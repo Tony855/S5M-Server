@@ -1,0 +1,11 @@
+services:
+  s5m-agent:
+    image: ghcr.io/tony855/s5m-agent:dev
+    container_name: s5m-agent
+    restart: unless-stopped
+    ports:
+      - "81:81"
+    volumes:
+      - ./data:/data
+    # TUN is disabled by default. Enable only on hosts that support it and
+    # after configuring /dev/net/tun and NET_ADMIN appropriately.
