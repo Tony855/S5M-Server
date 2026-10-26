@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/aes"
 	"crypto/cipher"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,9 +16,11 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -79,6 +82,19 @@ func mihomoConfigPath() string {
 
 // 独立的重载函数，防止变量冲突
 
+// preserveMihomoSecret keeps the local external-controller credential stable.
+// Mihomo may continue authenticating with its startup secret after a config reload,
+// so accepting a controller-provided replacement can lock the Agent out of its API.
+func preserveMihomoSecret(current, incoming map[string]interface{}) error {
+	secret, ok := current["secret"].(string)
+	secret = strings.TrimSpace(secret)
+	if !ok || secret == "" {
+		return fmt.Errorf("本地 Mihomo 配置缺少有效 secret，拒绝热更新以避免 API 鉴权失联")
+	}
+	incoming["secret"] = secret
+	return nil
+}
+
 // mergeConfig applies the complete controller-generated Mihomo YAML.
 // The previous config is kept until Mihomo successfully reloads.
 func validateMihomoConfigYAML(data []byte) (map[string]interface{}, error) {
@@ -122,6 +138,14 @@ func mergeConfig(agentYml []byte) (bool, error) {
 	if err := yaml.Unmarshal(oldData, &oldCfg); err != nil {
 		return false, fmt.Errorf("本地 Mihomo YAML 无效: %w", err)
 	}
+
+	// Mihomo's external-controller authentication is established at core startup.
+	// A normal /configs reload must not rotate the API secret behind the Agent's
+	// back: keep the currently configured secret stable across controller updates.
+	if err := preserveMihomoSecret(oldCfg, nextCfg); err != nil {
+		return false, err
+	}
+
 	oldNorm, err := yaml.Marshal(oldCfg)
 	if err != nil {
 		return false, err
@@ -137,7 +161,9 @@ func mergeConfig(agentYml []byte) (bool, error) {
 		return false, fmt.Errorf("备份旧 Mihomo 配置失败: %w", err)
 	}
 	tmpPath := mainPath + ".tmp"
-	if err := os.WriteFile(tmpPath, agentYml, 0600); err != nil {
+	// Write the normalized configuration so the preserved local secret is
+	// actually persisted; writing agentYml here would undo the protection above.
+	if err := os.WriteFile(tmpPath, newNorm, 0600); err != nil {
 		return false, err
 	}
 	if output, err := exec.Command("/usr/local/bin/mihomo", "-t", "-d", mihomoHome(), "-f", tmpPath).CombinedOutput(); err != nil {
@@ -168,78 +194,133 @@ func rollbackConfigAfterReloadFailure() error {
 	return nil
 }
 
-func reloadMihomo() error {
-	configPath := mihomoConfigPath()
-	configData, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("读取 Mihomo 配置失败: %w", err)
-	}
-	var config map[string]interface{}
-	if err := yaml.Unmarshal(configData, &config); err != nil {
-		return fmt.Errorf("解析 Mihomo 配置失败: %w", err)
-	}
-	// Mihomo 当前运行进程仍使用旧配置的 secret 来认证本次重载。
-	// 配置切换时先从 .previous 读取旧 secret；重载成功后调用方才删除备份。
-	secret := ""
+// mihomoSecretCandidates returns unique secrets in previous-then-current order.
+// During a config transition, the running core may still accept the old secret,
+// or it may already have applied the new one despite a lost/ambiguous response.
+func mihomoSecretCandidates(configPath string) ([]string, error) {
+	seen := make(map[string]struct{}, 2)
+	secrets := make([]string, 0, 2)
 	for _, path := range []string{configPath + ".previous", configPath} {
-		data, readErr := os.ReadFile(path)
-		if readErr != nil {
+		data, err := os.ReadFile(path)
+		if err != nil {
 			continue
 		}
 		var candidate map[string]interface{}
-		if yaml.Unmarshal(data, &candidate) == nil {
-			if value, ok := candidate["secret"].(string); ok && strings.TrimSpace(value) != "" {
-				secret = strings.TrimSpace(value)
-				break
-			}
+		if err := yaml.Unmarshal(data, &candidate); err != nil {
+			continue
 		}
+		value, ok := candidate["secret"].(string)
+		secret := strings.TrimSpace(value)
+		if !ok || secret == "" {
+			continue
+		}
+		if _, exists := seen[secret]; exists {
+			continue
+		}
+		seen[secret] = struct{}{}
+		secrets = append(secrets, secret)
 	}
-	if secret == "" {
-		return fmt.Errorf("当前 Mihomo 配置和备份均没有有效 secret，无法执行重载")
+	if len(secrets) == 0 {
+		return nil, fmt.Errorf("当前 Mihomo 配置和备份均没有有效 secret")
 	}
+	return secrets, nil
+}
 
-	reloadBody := strings.NewReader(
-		fmt.Sprintf(`{"path": %q}`, mihomoConfigPath()),
-	)
-
-	reloadReq, err := http.NewRequest(
-		http.MethodPut,
-		"http://127.0.0.1:8088/configs?force=true",
-		reloadBody,
-	)
+func reloadMihomo() error {
+	configPath := mihomoConfigPath()
+	secrets, err := mihomoSecretCandidates(configPath)
 	if err != nil {
-		return fmt.Errorf("创建 Mihomo 重载请求失败: %w", err)
+		return fmt.Errorf("无法确定 Mihomo API 鉴权密钥: %w", err)
 	}
-
-	reloadReq.Header.Set("Content-Type", "application/json")
-	reloadReq.Header.Set("Authorization", "Bearer "+secret)
 
 	client := &http.Client{Timeout: 10 * time.Second}
-	reloadResp, err := client.Do(reloadReq)
-	if err != nil {
-		return fmt.Errorf("请求 Mihomo 重载失败: %w", err)
-	}
-	defer reloadResp.Body.Close()
+	var lastUnauthorized string
+	for _, secret := range secrets {
+		reloadBody := strings.NewReader(
+			fmt.Sprintf(`{"path": %q}`, configPath),
+		)
+		reloadReq, err := http.NewRequest(
+			http.MethodPut,
+			"http://127.0.0.1:8088/configs?force=true",
+			reloadBody,
+		)
+		if err != nil {
+			return fmt.Errorf("创建 Mihomo 重载请求失败: %w", err)
+		}
+		reloadReq.Header.Set("Content-Type", "application/json")
+		reloadReq.Header.Set("Authorization", "Bearer "+secret)
 
-	responseBody, _ := io.ReadAll(io.LimitReader(reloadResp.Body, 4096))
-	if reloadResp.StatusCode != http.StatusOK &&
-		reloadResp.StatusCode != http.StatusNoContent {
+		reloadResp, err := client.Do(reloadReq)
+		if err != nil {
+			return fmt.Errorf("请求 Mihomo 重载失败: %w", err)
+		}
+		responseBody, _ := io.ReadAll(io.LimitReader(reloadResp.Body, 4096))
+		statusCode := reloadResp.StatusCode
+		_ = reloadResp.Body.Close()
+
+		if statusCode == http.StatusOK || statusCode == http.StatusNoContent {
+			return nil
+		}
+		if statusCode == http.StatusUnauthorized {
+			lastUnauthorized = strings.TrimSpace(string(responseBody))
+			continue
+		}
 		return fmt.Errorf(
 			"Mihomo 重载返回 HTTP %d: %s",
-			reloadResp.StatusCode,
+			statusCode,
 			strings.TrimSpace(string(responseBody)),
 		)
 	}
+	if lastUnauthorized == "" {
+		lastUnauthorized = http.StatusText(http.StatusUnauthorized)
+	}
+	return fmt.Errorf("Mihomo 重载鉴权失败：已尝试旧配置和当前配置的有效密钥，最后返回 HTTP 401: %s", lastUnauthorized)
+}
 
-	return nil
+var mihomoSpeedMu sync.Mutex
+var mihomoSpeedLastTime time.Time
+var mihomoSpeedLastUpload uint64
+var mihomoSpeedLastDownload uint64
+
+func trafficCounter(value any) (uint64, bool) {
+	n, ok := value.(float64)
+	if !ok || n < 0 || n > 1.8e19 {
+		return 0, false
+	}
+	return uint64(n), true
+}
+
+func calculateMihomoSpeeds(upload, download uint64, now time.Time) (uint64, uint64) {
+	mihomoSpeedMu.Lock()
+	defer mihomoSpeedMu.Unlock()
+	var upSpeed, downSpeed uint64
+	if !mihomoSpeedLastTime.IsZero() {
+		seconds := now.Sub(mihomoSpeedLastTime).Seconds()
+		if seconds > 0 {
+			if upload >= mihomoSpeedLastUpload {
+				upSpeed = uint64(float64(upload-mihomoSpeedLastUpload) / seconds)
+			}
+			if download >= mihomoSpeedLastDownload {
+				downSpeed = uint64(float64(download-mihomoSpeedLastDownload) / seconds)
+			}
+		}
+	}
+	mihomoSpeedLastTime = now
+	mihomoSpeedLastUpload = upload
+	mihomoSpeedLastDownload = download
+	return upSpeed, downSpeed
 }
 
 func collectMihomoStatus() map[string]any {
 	status := map[string]any{
-		"mihomo_version": "", "mihomo_healthy": false,
+		"arch": runtime.GOARCH, "os": runtime.GOOS,
+		"hostname": "", "mihomo_version": "", "mihomo_healthy": false,
 		"upload_total": int64(0), "download_total": int64(0),
 		"upload_speed": float64(0), "download_speed": float64(0),
 		"connections": 0, "config_sha256": "", "last_error": "",
+	}
+	if hostname, err := agentHostname(); err == nil {
+		status["hostname"] = hostname
 	}
 	configPath := mihomoConfigPath()
 	data, err := os.ReadFile(configPath)
@@ -283,24 +364,29 @@ func collectMihomoStatus() map[string]any {
 		status["last_error"] = "读取 Mihomo 版本失败: " + err.Error()
 		return status
 	}
-	status["mihomo_version"] = version["version"]
-	traffic, err := get("/traffic")
-	if err == nil {
-		status["upload_speed"] = traffic["up"]
-		status["download_speed"] = traffic["down"]
-	} else {
-		status["last_error"] = "读取流量失败: " + err.Error()
+	versionText, ok := version["version"].(string)
+	if !ok || strings.TrimSpace(versionText) == "" {
+		status["last_error"] = "读取 Mihomo 版本失败: /version 响应缺少有效 version 字段"
+		return status
 	}
+	status["mihomo_version"] = versionText
+	status["mihomo_healthy"] = true
 	connections, err := get("/connections")
 	if err == nil {
 		items, _ := connections["connections"].([]any)
 		status["connections"] = len(items)
 		status["upload_total"] = connections["uploadTotal"]
 		status["download_total"] = connections["downloadTotal"]
+		uploadTotal, uploadOK := trafficCounter(connections["uploadTotal"])
+		downloadTotal, downloadOK := trafficCounter(connections["downloadTotal"])
+		if uploadOK && downloadOK {
+			upSpeed, downSpeed := calculateMihomoSpeeds(uploadTotal, downloadTotal, time.Now())
+			status["upload_speed"] = upSpeed
+			status["download_speed"] = downSpeed
+		}
 	} else if status["last_error"] == "" {
 		status["last_error"] = "读取连接数失败: " + err.Error()
 	}
-	status["mihomo_healthy"] = true
 	return status
 }
 
@@ -416,6 +502,16 @@ func updateMihomoKernel(cmd agentCommand) (string, error) {
 	}
 	cmd.Version = strings.TrimSpace(cmd.Version)
 	cmd.SHA256 = strings.TrimSpace(cmd.SHA256)
+
+	// ACK delivery can fail after a successful update. If the same command is
+	// delivered again, recognize the already-installed target version and avoid
+	// downloading/replacing/restarting the kernel a second time.
+	if output, err := exec.Command("/usr/local/bin/mihomo", "-v").CombinedOutput(); err == nil {
+		versionPattern := regexp.MustCompile(`\bv` + regexp.QuoteMeta(strings.TrimPrefix(cmd.Version, "v")) + `\b`)
+		if versionPattern.Match(output) {
+			return "Mihomo 已是目标版本 " + cmd.Version + "，按幂等重试跳过重复安装", nil
+		}
+	}
 	asset := ""
 	switch runtime.GOARCH {
 	case "amd64":
@@ -627,32 +723,173 @@ func restoreMihomoKernel(binaryPath, backupPath, secret string) error {
 	return nil
 }
 
-func getMachineID() string {
-	data, err := os.ReadFile("/etc/machine-id")
-	if err != nil {
-		return ""
-	}
-
+func normalizeMachineID(data []byte) string {
 	id := strings.ToLower(strings.TrimSpace(string(data)))
-	if len(id) < 11 {
+	if len(id) < 11 || len(id) > 32 {
 		return ""
 	}
-
-	return id[:11]
+	for _, ch := range id {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+			return ""
+		}
+	}
+	if strings.Trim(id, "0") == "" {
+		return ""
+	}
+	return id
 }
 
+func machineIDPath() string {
+	return filepath.Join(mihomoHome(), "machine-id")
+}
+
+func validStoredFallbackMachineID(data []byte) string {
+	id := strings.ToLower(strings.TrimSpace(string(data)))
+	if len(id) != 32 {
+		return ""
+	}
+	for _, ch := range id {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+			return ""
+		}
+	}
+	if strings.Trim(id, "0") == "" {
+		return ""
+	}
+	return id
+}
+
+func readSystemMachineID(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	id := normalizeMachineID(data)
+	if id == "" {
+		return "", fmt.Errorf("系统机器标识文件为空或格式无效")
+	}
+	return id[:11], nil
+}
+
+// loadOrCreateMachineID prefers /etc/machine-id. If unavailable, it generates
+// a random ID and persists it under /data, which survives container recreation
+// when the configured volume is retained. Storage errors are never ignored.
+func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
+	if id, err := readSystemMachineID(systemPath); err == nil {
+		return id, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(storagePath), 0700); err != nil {
+		return "", fmt.Errorf("创建机器标识持久化目录失败: %w", err)
+	}
+	if data, err := os.ReadFile(storagePath); err == nil {
+		if id := validStoredFallbackMachineID(data); id != "" {
+			return id[:11], nil
+		}
+	} else if !os.IsNotExist(err) {
+		return "", fmt.Errorf("读取备用机器标识失败: %w", err)
+	}
+	randomID := make([]byte, 16)
+	if _, err := cryptorand.Read(randomID); err != nil {
+		return "", fmt.Errorf("生成备用机器标识失败: %w", err)
+	}
+	fullID := hex.EncodeToString(randomID)
+	tmp, err := os.CreateTemp(filepath.Dir(storagePath), ".machine-id-*")
+	if err != nil {
+		return "", fmt.Errorf("创建机器标识临时文件失败: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("设置机器标识文件权限失败: %w", err)
+	}
+	if _, err := tmp.WriteString(fullID + "\n"); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("写入备用机器标识失败: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("同步备用机器标识失败: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return "", fmt.Errorf("关闭机器标识临时文件失败: %w", err)
+	}
+	if err := os.Rename(tmpPath, storagePath); err != nil {
+		if data, readErr := os.ReadFile(storagePath); readErr == nil {
+			if id := validStoredFallbackMachineID(data); id != "" {
+				return id[:11], nil
+			}
+		}
+		return "", fmt.Errorf("持久化备用机器标识失败: %w", err)
+	}
+	return fullID[:11], nil
+}
+
+func getMachineID() (string, error) {
+	return loadOrCreateMachineID("/etc/machine-id", machineIDPath())
+}
+
+func agentHostname() (string, error) {
+	// Docker containers normally have their own hostname (often the container ID).
+	// Deployments should pass the host OS hostname via S5M_HOSTNAME.
+	if hostname := strings.TrimSpace(os.Getenv("S5M_HOSTNAME")); hostname != "" {
+		return hostname, nil
+	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		return "", err
+	}
+	hostname = strings.TrimSpace(hostname)
+	if hostname == "" {
+		return "", fmt.Errorf("hostname is empty")
+	}
+	return hostname, nil
+}
+
+func hostnameHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅允许 GET", http.StatusMethodNotAllowed)
+		return
+	}
+	hostname, err := agentHostname()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err != nil {
+		http.Error(w, "无法读取主机名", http.StatusInternalServerError)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"hostname": hostname})
+}
+
+func machineIDHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅允许 GET", http.StatusMethodNotAllowed)
+		return
+	}
+	id, err := getMachineID()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "无法生成或读取机器标识: " + err.Error(),
+		})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"machine_id": id})
+}
 func main() {
-	// 启动 81 端口提供 Web 注册界面
+	// 启动 80 端口提供 Web 注册界面
 	go func() {
 		http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			http.ServeFile(w, r, "/opt/s5m-agent/index.html")
+			http.ServeFile(w, r, "/app/index.html")
 		})
 
 		// ====== 提供前端页面的 API ======
-		http.HandleFunc("/api/machine-id", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"machine_id":"` + getMachineID() + `"}`))
-		})
+		http.HandleFunc("/api/machine-id", machineIDHandler)
+		http.HandleFunc("/api/hostname", hostnameHandler)
 
 		http.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
 			data, _ := os.ReadFile(mihomoHome() + "/agent.json")
@@ -687,9 +924,9 @@ func main() {
 				http.Error(w, "主控地址或授权密钥无效；地址必须是完整的 HTTP(S) URL，不能包含凭据、查询参数或片段", http.StatusBadRequest)
 				return
 			}
-			machineID := getMachineID()
-			if machineID == "" {
-				http.Error(w, "无法读取有效机器码", http.StatusInternalServerError)
+			machineID, machineErr := getMachineID()
+			if machineErr != nil {
+				http.Error(w, "无法生成或读取有效机器码: "+machineErr.Error(), http.StatusInternalServerError)
 				return
 			}
 			requestData, err := json.Marshal(map[string]string{"machine_code": machineID, "secret": in.Secret})
@@ -744,8 +981,8 @@ func main() {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{"message": "绑定成功"})
 		})
-		fmt.Println("Agent Web 服务已启动: :81")
-		if err := http.ListenAndServe(":81", nil); err != nil {
+		fmt.Println("Agent Web 服务已启动: :80")
+		if err := http.ListenAndServe(":80", nil); err != nil {
 			fmt.Println("Agent Web 服务启动失败:", err)
 		}
 	}()
@@ -767,7 +1004,7 @@ func main() {
 		}
 
 		if err := processAgentCommand(cfg); err != nil {
-			fmt.Printf("Agent 命令处理失败: %v\\n", err)
+			fmt.Printf("Agent 命令处理失败: %v\n", err)
 		}
 
 		fmt.Println("👉 正在向主控台发送心跳...")
@@ -777,7 +1014,7 @@ func main() {
 			nil,
 		)
 		if err != nil {
-			fmt.Printf("Agent 配置请求创建失败: %v\\n", err)
+			fmt.Printf("Agent 配置请求创建失败: %v\n", err)
 			continue
 		}
 		req.Header.Set("Authorization", "Bearer "+cfg.Token)
@@ -788,14 +1025,14 @@ func main() {
 		client := &http.Client{Timeout: 15 * time.Second}
 		resp, err := client.Do(req)
 		if err != nil {
-			fmt.Printf("❌ Agent 心跳请求失败: %v\\n", err)
+			fmt.Printf("❌ Agent 心跳请求失败: %v\n", err)
 			continue
 		}
 
 		if resp.StatusCode == http.StatusNotModified {
 			resp.Body.Close()
 			if err := reportHeartbeat(cfg, collectMihomoStatus()); err != nil {
-				fmt.Printf("Agent 状态上报失败: %v\\n", err)
+				fmt.Printf("Agent 状态上报失败: %v\n", err)
 			}
 			fmt.Println("主控端配置哈希未变化，跳过下载与重载")
 			continue
@@ -803,18 +1040,18 @@ func main() {
 		if resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			resp.Body.Close()
-			fmt.Printf("❌ Agent 心跳异常: HTTP %d，主控端响应: %s\\n", resp.StatusCode, strings.TrimSpace(string(body)))
+			fmt.Printf("❌ Agent 心跳异常: HTTP %d，主控端响应: %s\n", resp.StatusCode, strings.TrimSpace(string(body)))
 			continue
 		}
 
 		newYml, readErr := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
 		resp.Body.Close()
 		if readErr != nil {
-			fmt.Printf("读取主控台配置失败: %v\\n", readErr)
+			fmt.Printf("读取主控台配置失败: %v\n", readErr)
 			continue
 		}
 		if err := reportHeartbeat(cfg, collectMihomoStatus()); err != nil {
-			fmt.Printf("Agent 状态上报失败: %v\\n", err)
+			fmt.Printf("Agent 状态上报失败: %v\n", err)
 		}
 		if len(strings.TrimSpace(string(newYml))) == 0 {
 			fmt.Println("主控台返回空配置，本次跳过")
@@ -835,13 +1072,13 @@ func main() {
 		fmt.Printf("发现配置更新，已写入 Mihomo 主配置（目录：%s，文件：%s）\n", mihomoHome(), mihomoConfigPath())
 
 		if err := reloadMihomo(); err != nil {
-			fmt.Printf("Mihomo 配置重载失败，正在恢复旧配置: %v\\n", err)
+			fmt.Printf("Mihomo 配置重载失败，正在恢复旧配置: %v\n", err)
 			if restoreErr := rollbackConfigAfterReloadFailure(); restoreErr != nil {
-				fmt.Printf("恢复旧配置失败: %v\\n", restoreErr)
+				fmt.Printf("恢复旧配置失败: %v\n", restoreErr)
 				continue
 			}
 			if reloadErr := reloadMihomo(); reloadErr != nil {
-				fmt.Printf("旧配置已恢复，但重新加载失败: %v\\n", reloadErr)
+				fmt.Printf("旧配置已恢复，但重新加载失败: %v\n", reloadErr)
 				continue
 			}
 			fmt.Println("已恢复旧配置并重新加载")

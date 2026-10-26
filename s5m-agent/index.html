@@ -24,6 +24,8 @@
     .dot.error { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
     .machine-box { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: rgba(0,0,0,0.3); padding: 15px; border-radius: 8px; margin-bottom: 25px; border: 1px solid rgba(255,255,255,0.05); }
     .machine-text { font-size: 13px; color: #94a3b8; font-family: monospace; word-break: break-all; max-height: 120px; overflow-y: auto; line-height: 1.4; text-align: left; }
+    .hostname-text { font-size: 14px; color: #e2e8f0; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
+    .machine-label { color: #64748b; font-size: 11px; margin-bottom: 4px; text-align: left; }
     .btn-copy { width: 100%; padding: 10px; font-size: 14px; background: rgba(76,201,240,0.15); color: #4cc9f0; border: 1px solid rgba(76,201,240,0.3); border-radius: 6px; cursor: pointer; white-space: nowrap; }
   </style>
 </head>
@@ -32,10 +34,11 @@
   <div class="logo">S5</div>
   <h2>节点设备注册</h2>
   <div class="machine-box">
-    <div class="machine-text" id="machineId">获取机器码中...</div>
+    <div><div class="machine-label">主机名</div><div class="hostname-text" id="hostname">读取主机名中...</div></div>
+    <div><div class="machine-label">机器码</div><div class="machine-text" id="machineId">获取机器码中...</div></div>
     <button class="btn-copy" onclick="copyMachineId()">复制</button>
   </div>
-  <label>控制台服务器地址</label>
+  <label>服务器地址</label>
   <input type="text" id="url" placeholder="例如: http://1.2.3.4">
   <label>注册密钥</label>
   <input type="password" id="secret" placeholder="请输入 Token 绑定设备">
@@ -53,10 +56,19 @@
   }
   window.onload = async () => {
     try {
+      try {
+        const hostRes = await fetchWithTimeout('/api/hostname');
+        const hostData = await hostRes.json();
+        document.getElementById('hostname').innerText = hostRes.ok && hostData.hostname ? hostData.hostname : '未知';
+      } catch (_) {
+        document.getElementById('hostname').innerText = '暂不可用';
+      }
+
       const idRes = await fetchWithTimeout('/api/machine-id');
       const idData = await idRes.json();
-      currentMachineID = idData.machine_id || '';
-      document.getElementById('machineId').innerText = currentMachineID || '获取失败';
+      if (!idRes.ok || !idData.machine_id) throw new Error(idData.error || '机器标识不可用');
+      currentMachineID = idData.machine_id;
+      document.getElementById('machineId').innerText = currentMachineID;
       
       const res = await fetchWithTimeout('/api/config');
       const data = await res.json();
@@ -65,14 +77,14 @@
       if (data.has_token) {
         document.getElementById('btn').innerText = '重新绑定';
         if (data.connected) {
-          setStatus('active', '授权已保存，等待心跳验证');
+          setStatus('active', '授权已保存，节点设备绑定成功');
         } else {
           setStatus('error', '尚未连接，请检查网络');
         }
       } else {
         setStatus('', '等待绑定');
       }
-    } catch(e) { document.getElementById('machineId').innerText = '获取超时'; setStatus('error', 'Agent 后端无响应'); }
+    } catch(e) { document.getElementById('machineId').innerText = '获取失败'; if (!document.getElementById('hostname').innerText || document.getElementById('hostname').innerText === '读取主机名中...') document.getElementById('hostname').innerText = '读取失败'; setStatus('error', 'Agent 后端无响应'); }
   };
   function copyMachineId() {
     if (!currentMachineID) return;
