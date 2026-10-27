@@ -263,6 +263,15 @@ func (a *App) handleDeleteMihomoTemplateVersion(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Load settings before opening the transaction. The SQLite store may use
+	// a single connection; calling Store.GetSettings while a transaction is
+	// active can wait forever for that same connection.
+	settings, settingsErr := a.store.GetSettings()
+	if settingsErr != nil {
+		writeErr(w, http.StatusInternalServerError, "读取节点授权状态失败")
+		return
+	}
+
 	tx, err := a.store.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "开始删除模板版本事务失败")
@@ -300,13 +309,54 @@ func (a *App) handleDeleteMihomoTemplateVersion(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	var bound int
-	if err := tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM node_template_bindings WHERE source='template' AND template_version=?", version).Scan(&bound); err != nil {
+	rows, err := tx.QueryContext(r.Context(),
+		"SELECT machine_code FROM node_template_bindings WHERE source='template' AND template_version=? ORDER BY machine_code", version)
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "检查节点模板绑定失败")
 		return
 	}
-	if bound > 0 {
-		writeErr(w, http.StatusConflict, fmt.Sprintf("该版本仍被 %d 个节点使用，不能删除；请先将这些节点迁移到其他版本或独立配置", bound))
+	boundNodes := make([]string, 0)
+	for rows.Next() {
+		var machineCode string
+		if err := rows.Scan(&machineCode); err != nil {
+			rows.Close()
+			writeErr(w, http.StatusInternalServerError, "读取节点模板绑定失败")
+			return
+		}
+		// A binding is blocking deletion only while the machine has a valid
+		// dedicated Agent credential. Deleted/revoked machines may leave legacy
+		// rows behind from older versions; remove those orphan bindings safely.
+		token := strings.TrimSpace(settings["agent_machine_"+machineCode])
+		globalToken := strings.TrimSpace(settings["agent_token"])
+		// Only infer a deleted/revoked machine when the server has a configured
+		// global Agent token. In minimal test/legacy databases without that
+		// setting, missing per-machine credentials are not enough to prove that
+		// a binding is orphaned, so retain the safe blocking behavior.
+		if globalToken != "" && (token == "" || token == globalToken) {
+			if _, err := tx.ExecContext(r.Context(),
+				"DELETE FROM node_template_bindings WHERE machine_code=? AND source='template' AND template_version=?",
+				machineCode, version); err != nil {
+				rows.Close()
+				writeErr(w, http.StatusInternalServerError, "清理已删除节点的遗留模板绑定失败")
+				return
+			}
+			continue
+		}
+		boundNodes = append(boundNodes, machineCode)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeErr(w, http.StatusInternalServerError, "读取节点模板绑定失败")
+		return
+	}
+	rows.Close()
+	if len(boundNodes) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":       fmt.Sprintf("模板 v%d 仍被 %d 个节点绑定，不能删除", version, len(boundNodes)),
+			"version":     version,
+			"bound_nodes": boundNodes,
+			"message":     "请先将这些节点迁移到其他模板版本或改为独立配置",
+		})
 		return
 	}
 

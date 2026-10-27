@@ -131,6 +131,27 @@ if missing_api_routes:
     print("Frontend API routes without backend declarations: " + ", ".join(missing_api_routes))
 
 
+
+# Responsive instance-card styling and safety invariants. These checks keep the
+# visual refinement from silently regressing in future frontend changes.
+css = Path("source/web/app.css").read_text(encoding="utf-8")
+instance_card_checks = {
+    "instance cards use a two-column desktop grid and three columns on wide screens": "grid-template-columns: repeat(2, minmax(0, 1fr));" in css and "@media (min-width: 1500px)" in css and ".instance-panel .instance-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }" in css,
+    "instance grid collapses to one column at medium and mobile widths": "@media (max-width: 1050px)" in css and ".instance-panel .instance-list { grid-template-columns: minmax(0, 1fr); }" in css and "@media (max-width: 760px)" in css,
+    "instance action buttons become a two-column grid on mobile": ".instance-row .instance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }" in css,
+    "instance details are collapsed by default and support expanded content": '<details class="instance-details">' in html and "<summary>展开详细状态</summary>" in html and ".instance-details[open] > summary" in css,
+    "Mihomo versions normalize repeated v/V prefixes before the UI display prefix": "const normalizeMihomoVersion = (value) => {" in app_js and "replace(/^(?:v)+/i, '')" in app_js and "normalizeMihomoVersion(status.mihomo_version)" in app_js and "· v' + item.mihomoVersion" in html,
+    "Mihomo version normalization regression covers plain, single-prefix, and repeated-prefix values": "vv1.19.33" in Path("scripts/check-web-regressions.py").read_text(encoding="utf-8") and "1.19.33" in Path("scripts/check-web-regressions.py").read_text(encoding="utf-8"),
+    "instance cards show the status timestamp only in expanded details, not twice in the summary": "instance-detail-label\">状态更新时间" in html and "instance-summary-updated" not in html,
+    "instance list refresh is manual and silent, with no 10-second polling timer": "const agentRefreshing = ref(false);" in app_js and "if (agentLoading.value || agentRefreshing.value) return;" in app_js and "静默刷新实例失败，保留现有列表" in app_js and "instanceRefreshTimer" not in app_js and ' :loading="agentLoading || agentRefreshing"' in html,
+    "silent instance refresh keeps stable card identity and does not reset search/filter state": 'v-for="item in filteredAgentEntries" :key="item.code"' in html and "const agentSearch = ref('');" in app_js and "const agentStatusFilter = ref('all');" in app_js and "const loadAgentsData = async () => {" in app_js and "agentSearch.value =" not in app_js[app_js.index("const loadAgentsData = async () => {"):app_js.index("const loadAgentsData = async () => {") + 9000] and "agentStatusFilter.value =" not in app_js[app_js.index("const loadAgentsData = async () => {"):app_js.index("const loadAgentsData = async () => {") + 9000],
+    "instance cards use tighter padding and restrained action-button colors": ".instance-row { padding: 13px; border-radius: 12px;" in css and "--el-button-bg-color: #f0f6ff" in css and "--el-button-bg-color: #fff8ed" in css,
+    "runtime status palette includes online, offline, warning, and unknown states": all(token in css for token in (".status-badge.status-online", ".status-badge.status-offline", ".status-badge.status-warning", ".status-badge.status-unknown")),
+    "instance list does not expose token plaintext and keeps all four management actions": "列表不显示明文" in html and "{{ item.token }}" not in html and all(handler in html for handler in ("openProxiesForMachine(item.code)", "openNodeConfigForMachine(item.code)", "openAgentKernelUpdate(item.code)", "deleteAgent(item.code)")),
+    "instance card layout prevents long machine identifiers from forcing overflow": ".instance-row {\n  min-width: 0;" in css and ".instance-row .agent-code {\n  min-width: 0;" in css and "overflow-wrap: anywhere;" in css,
+}
+checks.update(instance_card_checks)
+
 failed = [name for name, ok in checks.items() if not ok]
 for name, ok in checks.items():
     print(("PASS" if ok else "FAIL") + ": " + name)

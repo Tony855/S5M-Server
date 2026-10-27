@@ -97,8 +97,8 @@
               <thead><tr><th>远程服务器</th><th>Agent / Mihomo 状态</th><th>版本</th><th>连接数</th><th>实时下载</th><th>实时上传</th><th>累计下载</th><th>累计上传</th><th>最后上报</th></tr></thead>
               <tbody><tr v-for="node in overview.remote_nodes" :key="node.machine_code">
                 <td><div class="remote-mihomo-main"><span class="remote-dot" :class="node.healthy ? 'good' : (node.online ? 'warn' : 'bad')"></span><div class="remote-mihomo-name"><strong>{{ node.hostname || node.machine_code }}</strong><small>{{ node.machine_code }}</small></div></div></td>
-                <td><div class="remote-mihomo-state"><span :class="node.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ node.online ? 'Agent 在线' : 'Agent 离线' }}</span><span :class="node.healthy ? 'status-badge status-online' : 'status-badge status-offline'">{{ node.healthy ? 'Mihomo 正常' : (node.mihomo_api_online ? '部分异常' : 'API 不可达') }}</span></div></td>
-                <td>{{ node.mihomo_version || '未知' }}</td><td>{{ node.connections ?? '—' }}</td>
+                <td><div class="remote-mihomo-state"><span :class="node.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ node.online ? 'Agent 在线' : 'Agent 离线' }}</span><span :class="node.healthy ? 'status-badge status-online' : (node.mihomo_api_online ? 'status-badge status-warning' : 'status-badge status-offline')">{{ node.healthy ? 'Mihomo 正常' : (node.mihomo_api_online ? '部分异常' : 'API 不可达') }}</span></div></td>
+                <td><span :class="node.mihomo_version ? '' : 'status-badge status-unknown'">{{ node.mihomo_version || '版本未知' }}</span></td><td>{{ node.connections ?? '—' }}</td>
                 <td>{{ (node.online && node.mihomo_api_online) ? fmtSpeed(node.downloadSpeed || 0) : '—' }}</td><td>{{ (node.online && node.mihomo_api_online) ? fmtSpeed(node.uploadSpeed || 0) : '—' }}</td>
                 <td>{{ fmtBytes(node.downloadTotal || 0) }}</td><td>{{ fmtBytes(node.uploadTotal || 0) }}</td><td>{{ node.updated_at || '尚未上报' }}</td>
               </tr></tbody>
@@ -109,12 +109,12 @@
               <div class="remote-node-card-head">
                 <span class="remote-dot" :class="node.healthy ? 'good' : (node.online ? 'warn' : 'bad')"></span>
                 <div class="remote-node-card-name"><strong>{{ node.hostname || node.machine_code }}</strong><small>{{ node.machine_code }}</small></div>
-                <span :class="node.healthy ? 'status-badge status-online' : 'status-badge status-offline'">{{ node.healthy ? '健康' : (node.online ? '异常' : '离线') }}</span>
+                <span :class="node.healthy ? 'status-badge status-online' : (node.online ? 'status-badge status-warning' : 'status-badge status-offline')">{{ node.healthy ? '健康' : (node.online ? '异常' : '离线') }}</span>
               </div>
               <div class="remote-node-statuses">
                 <span :class="node.online ? 'status-badge status-online' : 'status-badge status-offline'">Agent {{ node.online ? '在线' : '离线' }}</span>
-                <span :class="node.mihomo_api_online ? 'status-badge status-online' : 'status-badge status-offline'">Mihomo API {{ node.mihomo_api_online ? '可达' : '不可达' }}</span>
-                <span class="remote-node-version">{{ node.mihomo_version || '版本未知' }}</span>
+                <span :class="node.mihomo_api_online ? 'status-badge status-online' : (node.online ? 'status-badge status-warning' : 'status-badge status-offline')">Mihomo API {{ node.mihomo_api_online ? '可达' : (node.online ? '不可达/待检查' : '不可达') }}</span>
+                <span class="remote-node-version" :class="node.mihomo_version ? '' : 'status-badge status-unknown'">{{ node.mihomo_version || '版本未知' }}</span>
               </div>
               <div class="remote-node-metrics">
                 <div><small>连接数</small><strong>{{ node.connections ?? '—' }}</strong></div>
@@ -274,7 +274,7 @@
 
         <!-- Unified instance area: registration, status and proxy/config association. -->
         <div class="card-panel instance-panel">
-          <div class="card-title"><span>节点实例管理</span><el-button size="small" type="primary" :loading="agentLoading" @click="loadAgentsData">刷新节点实例</el-button></div>
+          <div class="card-title"><span>节点实例管理</span><el-button size="small" type="primary" :loading="agentLoading || agentRefreshing" :disabled="agentLoading || agentRefreshing" @click="loadAgentsData">刷新节点实例</el-button></div>
           <p class="import-note">在这里统一管理已注册节点实例，并直接查看该实例关联的代理节点和独立 Mihomo 配置。代理管理中的机器码绑定会自动同步到对应节点配置的 proxies/rules；自定义 YAML 的 DNS、TUN、端口等其他设置会保留。</p>
 
           <div class="subsection-heading"><span>已注册实例</span><span class="section-hint">共 {{ agentEntries.length }} 个，当前显示 {{ filteredAgentEntries.length }} 个</span></div>
@@ -296,27 +296,48 @@
                 <div class="agent-code">{{ item.code }}</div>
                 <span :class="item.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.online ? '在线' : '离线' }}</span>
               </div>
-              <div class="instance-token">专属 Token：{{ item.tokenConfigured ? '已分配（列表不再显示明文）' : '未分配' }} · 最近心跳：{{ item.last_seen ? new Date(item.last_seen * 1000).toLocaleString() : '暂无记录' }}</div>
-              <div v-if="item.updated_at" class="instance-token">状态更新时间：{{ item.updated_at }}</div>
-              <div v-if="item.runtimeReported" class="instance-token">
-                主机：{{ item.hostname || '未知' }} · 系统：{{ item.os || '未知' }}{{ item.arch ? '/' + item.arch : '' }} · Mihomo：{{ item.mihomoRunning ? '运行中' : '未运行' }}{{ item.mihomoVersion ? ' (' + item.mihomoVersion + ')' : '' }}
+              <div class="instance-summary">
+                <div class="instance-summary-primary">
+                  <span>{{ item.hostname || '主机未知' }}</span>
+                  <span>{{ item.os || '系统未知' }}{{ item.arch ? '/' + item.arch : '' }}</span>
+                </div>
+                <div class="instance-summary-secondary">
+                  <span class="instance-summary-mihomo" :class="item.mihomoRunning ? 'is-running' : (item.runtimeReported ? 'is-stopped' : 'is-unknown')">
+                    Mihomo：{{ item.mihomoRunning ? '运行中' : (item.runtimeReported ? '未运行/异常' : '状态未知') }}{{ item.mihomoVersion ? ' · v' + item.mihomoVersion : '' }}
+                  </span>
+                  <span>关联代理：<strong>{{ proxyCountForMachine(item.code) }}</strong></span>
+                </div>
               </div>
-              <div v-else class="instance-token">运行状态：{{ item.runtimeMessage || '尚未收到有效运行状态' }}</div>
-              <div v-if="item.lastError" class="instance-token">Agent 状态/错误信息：{{ item.lastError }}</div>
-              <div v-if="item.pendingCommand && item.pendingCommand.type === 'update_mihomo'" class="instance-token">
-                Mihomo 更新：<el-tag type="warning" size="small">待 Agent 确认</el-tag> · 目标版本 {{ item.pendingCommand.version || '未知' }}
-              </div>
-              <div v-else-if="item.commandResult && item.commandResult.type === 'update_mihomo'" class="instance-token">
-                上次 Mihomo 更新：
-                <el-tag :type="item.commandResult.status === 'success' ? 'success' : (item.commandResult.status === 'failed' ? 'danger' : 'info')" size="small">
-                  {{ item.commandResult.status === 'success' ? '成功' : (item.commandResult.status === 'failed' ? '失败' : (item.commandResult.status || '未知')) }}
-                </el-tag>
-                · {{ item.commandResult.message || '无详细信息' }}{{ item.commandResult.updated_at ? ' · ' + new Date(Number(item.commandResult.updated_at) * 1000).toLocaleString() : '' }}
-              </div>
-              <div class="instance-link-summary">
-                <span>关联代理：<strong>{{ proxyCountForMachine(item.code) }}</strong></span>
-                <span>独立配置：<strong>{{ nodeConfigState(item.code) }}</strong></span>
-              </div>
+              <details class="instance-details">
+                <summary>展开详细状态</summary>
+                <div class="instance-details-content">
+                  <div class="instance-detail-item">
+                    <span class="instance-detail-label">专属 Token</span>
+                    <span class="instance-token-state" :class="item.tokenConfigured ? 'is-configured' : 'is-missing'">{{ item.tokenConfigured ? '已分配（列表不显示明文）' : '未分配' }}</span>
+                  </div>
+                  <div class="instance-detail-item">
+                    <span class="instance-detail-label">主机与系统</span>
+                    <span>{{ item.hostname || '未知主机' }} · {{ item.os || '未知系统' }}{{ item.arch ? '/' + item.arch : '' }}</span>
+                  </div>
+                  <div class="instance-detail-item">
+                    <span class="instance-detail-label">状态更新时间</span>
+                    <span>{{ item.updated_at || '暂无记录' }}</span>
+                  </div>
+                  <div v-if="!item.runtimeReported" class="instance-detail-note is-unknown">{{ item.runtimeMessage || '尚未收到有效运行状态' }}</div>
+                  <div v-if="item.lastError" class="instance-detail-note is-error">Agent 状态/错误信息：{{ item.lastError }}</div>
+                  <div v-if="item.pendingCommand && item.pendingCommand.type === 'update_mihomo'" class="instance-detail-note">
+                    Mihomo 更新：<el-tag type="warning" size="small">待 Agent 确认</el-tag> · 目标版本 {{ item.pendingCommand.version || '未知' }}
+                  </div>
+                  <div v-else-if="item.commandResult && item.commandResult.type === 'update_mihomo'" class="instance-detail-note">
+                    上次 Mihomo 更新：
+                    <el-tag :type="item.commandResult.status === 'success' ? 'success' : (item.commandResult.status === 'failed' ? 'danger' : 'info')" size="small">
+                      {{ item.commandResult.status === 'success' ? '成功' : (item.commandResult.status === 'failed' ? '失败' : (item.commandResult.status || '未知')) }}
+                    </el-tag>
+                    · {{ item.commandResult.message || '无详细信息' }}{{ item.commandResult.updated_at ? ' · ' + new Date(Number(item.commandResult.updated_at) * 1000).toLocaleString() : '' }}
+                  </div>
+                  <div v-else class="instance-detail-note is-unknown">暂无 Mihomo 更新记录</div>
+                </div>
+              </details>
               <div class="instance-actions">
                 <el-button size="small" type="primary" plain @click="openProxiesForMachine(item.code)">关联代理（{{ proxyCountForMachine(item.code) }}）</el-button>
                 <el-button size="small" @click="openNodeConfigForMachine(item.code)">独立配置</el-button>
@@ -366,7 +387,8 @@
             <el-button type="primary" :loading="publishingTemplate" @click="publishMihomoTemplate">发布新版本</el-button>
           </div>
           <div style="margin-top:16px;font-weight:600;">模板历史版本</div>
-          <el-table :data="templateVersions" size="small" style="width:100%;margin-top:8px;">
+          <div class="template-table-wrap" style="width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px;">
+          <el-table :data="templateVersions" size="small" style="width:100%;min-width:760px;">
             <el-table-column prop="version" label="版本" width="82">
               <template #default="scope">v{{ scope.row.version }}</template>
             </el-table-column>
@@ -386,8 +408,10 @@
               </template>
             </el-table-column>
           </el-table>
+          </div>
           <div style="margin-top:18px;font-weight:600;">节点模板版本状态</div>
-          <el-table :data="templateNodes" size="small" style="width:100%;margin-top:8px;">
+          <div class="template-table-wrap" style="width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px;">
+          <el-table :data="templateNodes" size="small" style="width:100%;min-width:620px;">
             <el-table-column prop="machine_code" label="机器码" min-width="150"></el-table-column>
             <el-table-column label="绑定版本" width="100">
               <template #default="scope">{{ scope.row.source === 'independent' ? '独立配置' : (scope.row.template_version ? 'v' + scope.row.template_version : '未追踪') }}</template>
@@ -405,6 +429,7 @@
               </template>
             </el-table-column>
           </el-table>
+          </div>
           <div style="margin-top:18px;font-weight:600;">显式应用模板到节点</div>
           <p class="import-note">应用会替换所选节点的完整 YAML，并先保存原配置快照。请确认节点和版本后再执行。</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
@@ -452,7 +477,7 @@
           <div class="settings-grid" style="margin:16px 0;">
             <div class="setting-item">
               <span class="setting-label">当前 Mihomo 版本</span>
-              <strong>{{ mainMihomoStatus.version || '未知' }}</strong>
+              <strong :class="mainMihomoStatus.version ? '' : 'status-text-unknown'">{{ mainMihomoStatus.version || '未知' }}</strong>
             </div>
             <div class="setting-item">
               <span class="setting-label">systemd 服务状态</span>
@@ -462,7 +487,7 @@
             </div>
             <div class="setting-item">
               <span class="setting-label">运行中 API 版本</span>
-              <strong>{{ mainMihomoStatus.api_version || '未知' }}</strong>
+              <strong :class="mainMihomoStatus.api_version ? '' : 'status-text-unknown'">{{ mainMihomoStatus.api_version || '未知' }}</strong>
               <el-tag :type="mainMihomoStatus.api_online && !mainMihomoStatus.version_mismatch ? 'success' : 'danger'" size="small">
                 {{ mainMihomoStatus.version_mismatch ? '版本不一致' : (mainMihomoStatus.api_online ? 'API 可达' : 'API 不可达') }}
               </el-tag>
