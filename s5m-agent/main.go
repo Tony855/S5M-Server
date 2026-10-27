@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"gopkg.in/yaml.v3"
 )
 
@@ -74,6 +75,13 @@ func validateCentralURL(raw string) (string, error) {
 		return "", fmt.Errorf("主控地址格式无效")
 	}
 	return centralURL, nil
+}
+
+func mihomoBinaryPath() string {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("S5M_ROUTEROS")), "1") {
+		return filepath.Join(mihomoHome(), "bin", "mihomo")
+	}
+	return "/usr/local/bin/mihomo"
 }
 
 func mihomoConfigPath() string {
@@ -166,7 +174,7 @@ func mergeConfig(agentYml []byte) (bool, error) {
 	if err := os.WriteFile(tmpPath, newNorm, 0600); err != nil {
 		return false, err
 	}
-	if output, err := exec.Command("/usr/local/bin/mihomo", "-t", "-d", mihomoHome(), "-f", tmpPath).CombinedOutput(); err != nil {
+	if output, err := exec.Command(mihomoBinaryPath(), "-t", "-d", mihomoHome(), "-f", tmpPath).CombinedOutput(); err != nil {
 		_ = os.Remove(tmpPath)
 		return false, fmt.Errorf("新配置未通过 Mihomo 校验: %w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -390,7 +398,82 @@ func collectMihomoStatus() map[string]any {
 	return status
 }
 
+// reportHeartbeat uses WebSocket as the primary telemetry channel.
+// HTTP is retained only as a compatibility fallback if the WebSocket handshake,
+// heartbeat exchange, or acknowledgement fails.
 func reportHeartbeat(cfg Config, status map[string]any) error {
+	if err := reportHeartbeatWebSocket(cfg, status); err == nil {
+		return nil
+	} else {
+		fmt.Printf("WebSocket 心跳失败，回退 HTTP：%v\n", err)
+	}
+	return reportHeartbeatHTTP(cfg, status)
+}
+
+func reportHeartbeatWebSocket(cfg Config, status map[string]any) error {
+	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
+	if err != nil || base.Host == "" {
+		return fmt.Errorf("主控地址无效")
+	}
+	switch strings.ToLower(base.Scheme) {
+	case "http":
+		base.Scheme = "ws"
+	case "https":
+		base.Scheme = "wss"
+	default:
+		return fmt.Errorf("主控地址协议不支持")
+	}
+	base.Path = strings.TrimRight(base.Path, "/") + "/api/v1/agent/ws"
+	base.RawPath = ""
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+cfg.Token)
+	dialer := websocket.Dialer{HandshakeTimeout: 8 * time.Second}
+	conn, response, err := dialer.Dial(base.String(), header)
+	if err != nil {
+		if response != nil {
+			return fmt.Errorf("WebSocket 握手失败：HTTP %d：%w", response.StatusCode, err)
+		}
+		return fmt.Errorf("WebSocket 连接失败：%w", err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(8 * time.Second)); err != nil {
+		return err
+	}
+	if err := conn.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
+		return err
+	}
+	var welcome struct {
+		Type string `json:"type"`
+	}
+	if err := conn.ReadJSON(&welcome); err != nil {
+		return fmt.Errorf("读取 WebSocket 欢迎消息失败：%w", err)
+	}
+	if welcome.Type != "welcome" {
+		return fmt.Errorf("WebSocket 欢迎消息类型无效")
+	}
+	heartbeatID := fmt.Sprintf("hb-%d", time.Now().UnixNano())
+	if err := conn.WriteJSON(map[string]any{
+		"type":   "heartbeat",
+		"id":     heartbeatID,
+		"status": status,
+	}); err != nil {
+		return fmt.Errorf("发送 WebSocket 心跳失败：%w", err)
+	}
+	var ack struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+		OK   bool   `json:"ok"`
+	}
+	if err := conn.ReadJSON(&ack); err != nil {
+		return fmt.Errorf("读取 WebSocket 心跳确认失败：%w", err)
+	}
+	if ack.Type != "heartbeat.ack" || ack.ID != heartbeatID || !ack.OK {
+		return fmt.Errorf("主控端心跳确认无效")
+	}
+	return nil
+}
+
+func reportHeartbeatHTTP(cfg Config, status map[string]any) error {
 	body, err := json.Marshal(status)
 	if err != nil {
 		return err
@@ -506,7 +589,7 @@ func updateMihomoKernel(cmd agentCommand) (string, error) {
 	// ACK delivery can fail after a successful update. If the same command is
 	// delivered again, recognize the already-installed target version and avoid
 	// downloading/replacing/restarting the kernel a second time.
-	if output, err := exec.Command("/usr/local/bin/mihomo", "-v").CombinedOutput(); err == nil {
+	if output, err := exec.Command(mihomoBinaryPath(), "-v").CombinedOutput(); err == nil {
 		versionPattern := regexp.MustCompile(`\bv` + regexp.QuoteMeta(strings.TrimPrefix(cmd.Version, "v")) + `\b`)
 		if versionPattern.Match(output) {
 			return "Mihomo 已是目标版本 " + cmd.Version + "，按幂等重试跳过重复安装", nil
@@ -551,7 +634,7 @@ func updateMihomoKernel(cmd agentCommand) (string, error) {
 		return "", fmt.Errorf("Mihomo 压缩包损坏: %w", err)
 	}
 	defer gz.Close()
-	newBinary, err := os.CreateTemp("/usr/local/bin", ".mihomo-update-*")
+	newBinary, err := os.CreateTemp(filepath.Dir(mihomoBinaryPath()), ".mihomo-update-*")
 	if err != nil {
 		return "", fmt.Errorf("创建内核临时文件失败: %w", err)
 	}
@@ -590,7 +673,7 @@ func updateMihomoKernel(cmd agentCommand) (string, error) {
 	if strings.TrimSpace(secret) == "" {
 		return "", fmt.Errorf("当前配置没有 Mihomo API secret")
 	}
-	const binaryPath = "/usr/local/bin/mihomo"
+	binaryPath := mihomoBinaryPath()
 	backupPath := binaryPath + ".previous"
 	_ = os.Remove(backupPath)
 	if err := os.Rename(binaryPath, backupPath); err != nil {
@@ -709,15 +792,29 @@ func waitForMihomoVersion(secret, expected string, timeout time.Duration) error 
 	return fmt.Errorf("Mihomo 在 %s 内未通过版本健康检查: %w", timeout, lastErr)
 }
 
+func replaceFileAtomically(sourcePath, destinationPath string) error {
+	// The source and destination must be on the same filesystem for rename to
+	// replace the destination atomically. All Mihomo update files are created
+	// beside the installed binary, so this holds for supported Linux targets.
+	return os.Rename(sourcePath, destinationPath)
+}
+
 // restoreMihomoKernel reinstalls the backup and requests a restart.
 func restoreMihomoKernel(binaryPath, backupPath, secret string) error {
-	if err := os.Remove(binaryPath); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("删除异常内核失败: %w", err)
-	}
-	if err := os.Rename(backupPath, binaryPath); err != nil {
+	return restoreMihomoKernelWithRestart(binaryPath, backupPath, func() error {
+		return restartMihomo(secret)
+	})
+}
+
+// restoreMihomoKernelWithRestart separates file recovery from the controller
+// request so both failure modes can be tested without a live Mihomo API.
+func restoreMihomoKernelWithRestart(binaryPath, backupPath string, restart func() error) error {
+	// Never remove the new binary before attempting replacement: if the rename
+	// fails, keep the currently installed executable available for recovery.
+	if err := replaceFileAtomically(backupPath, binaryPath); err != nil {
 		return fmt.Errorf("恢复旧内核文件失败: %w", err)
 	}
-	if err := restartMihomo(secret); err != nil {
+	if err := restart(); err != nil {
 		return fmt.Errorf("旧内核文件已恢复，但请求重启失败: %w", err)
 	}
 	return nil
@@ -1082,6 +1179,9 @@ func main() {
 				continue
 			}
 			fmt.Println("已恢复旧配置并重新加载")
+			if err := os.Remove(mihomoConfigPath() + ".previous"); err != nil && !os.IsNotExist(err) {
+				fmt.Printf("旧配置备份清理失败（不影响已恢复的运行配置）: %v\n", err)
+			}
 			continue
 		}
 		_ = os.Remove(mihomoConfigPath() + ".previous")
