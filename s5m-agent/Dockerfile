@@ -56,6 +56,7 @@ RUN set -eux; \
     tar -Jxpf /tmp/s6-overlay-${s6_arch}.tar.xz -C /out
 
 FROM alpine:${ALPINE_VERSION} AS runtime
+LABEL org.opencontainers.image.source="https://github.com/Tony855/S5M-Master"
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S s5m && adduser -S -D -H -G s5m s5m \
     && mkdir -p /data /app
@@ -81,6 +82,6 @@ ENV S6_KEEP_ENV=1 \
     MIHOMO_HOME=/data \
     MIHOMO_API=127.0.0.1:8088
 VOLUME ["/data"]
-EXPOSE 80 7890 8088
+EXPOSE 80 7890
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]
 ENTRYPOINT ["/init"]

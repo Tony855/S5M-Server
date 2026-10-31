@@ -18,9 +18,18 @@ type App struct {
 	store  *Store
 	jwtKey []byte
 
-	agentWSMu         sync.Mutex
-	agentWSGeneration map[string]uint64
-	agentHeartbeatAt  map[string]int64
+	agentWSMu          sync.Mutex
+	agentWSGeneration  map[string]uint64
+	agentWSConnections map[string]*agentWSConnection
+	agentHeartbeatAt   map[string]int64
+	browserWSMu        sync.Mutex
+	browserWSClients   map[*browserEventClient]struct{}
+	browserTicketMu    sync.Mutex
+	browserTickets     map[string]browserWSTicket
+	mihomoUpdateMu     sync.Mutex
+	mihomoUpdateTask   *mihomoUpdateTask
+	mihomoUpdateTasks  map[string]*mihomoUpdateTask
+	mihomoUpdateOrder  []string
 }
 
 func New(cfg Config) (*App, error) {
@@ -76,15 +85,13 @@ func (a *App) Router(static fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", a.handleLogin)
 	mux.HandleFunc("GET /api/v1/subscribe", a.handleSubscribe)
 	mux.HandleFunc("POST /api/v1/agent/register", a.handleAgentRegister)
-	mux.HandleFunc("GET /api/v1/agent/config", a.handleAgentConfig)
-	mux.HandleFunc("POST /api/v1/agent/heartbeat", a.handleAgentHeartbeat)
-	mux.HandleFunc("GET /api/v1/agent/command", a.handleAgentCommand)
-	mux.HandleFunc("POST /api/v1/agent/command/ack", a.handleAgentCommandAck)
 	mux.HandleFunc("GET /api/v1/agent/ws", a.handleAgentWebSocket)
+	mux.HandleFunc("GET /api/v1/events/ws", a.handleBrowserEventsWebSocket)
 
 	authed := map[string]http.HandlerFunc{
 		"GET /api/v1/backup":                       a.handleDownloadBackup,
 		"GET /api/v1/auth/me":                      a.handleMe,
+		"POST /api/v1/events/ticket":               a.handleCreateBrowserEventsTicket,
 		"GET /api/v1/agents":                       a.handleGetAgents,
 		"POST /api/v1/agents/generate":             a.handleGenerateAgentToken,
 		"GET /api/v1/agents/kernel-update-info":    a.handleAgentMihomoUpdateInfo,
@@ -136,6 +143,12 @@ func (a *App) Router(static fs.FS) http.Handler {
 		}
 		mux.HandleFunc(pat, handler)
 	}
+
+	// Browsers request this conventional icon path automatically. Return 204 when no icon is bundled.
+	// This avoids treating a harmless browser request as an application/API warning.
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	mux.Handle("/", http.FileServer(http.FS(static)))
 	return withRecover(mux)

@@ -4,6 +4,8 @@ import (
 	"compress/gzip"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +69,33 @@ func decodeErrorStatus(err error) int {
 		return http.StatusRequestEntityTooLarge
 	}
 	return http.StatusBadRequest
+}
+
+func (a *App) handleCreateBrowserEventsTicket(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	if u == nil || u.Role != "admin" {
+		writeErr(w, http.StatusForbidden, "需要管理员权限")
+		return
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		writeErr(w, http.StatusInternalServerError, "生成实时通道授权失败")
+		return
+	}
+	ticket := hex.EncodeToString(buf)
+	now := time.Now()
+	a.browserTicketMu.Lock()
+	if a.browserTickets == nil {
+		a.browserTickets = make(map[string]browserWSTicket)
+	}
+	for key, value := range a.browserTickets {
+		if !value.ExpiresAt.After(now) {
+			delete(a.browserTickets, key)
+		}
+	}
+	a.browserTickets[ticket] = browserWSTicket{Username: u.Username, ExpiresAt: now.Add(30 * time.Second)}
+	a.browserTicketMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ticket": ticket, "expires_in": 30})
 }
 
 func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -180,11 +209,30 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if mode, ok := in["proxy_routing_mode"]; ok {
+		switch strings.TrimSpace(mode) {
+		case "global", "split", "return", "game", "rule":
+		default:
+			writeErr(w, http.StatusBadRequest, "代理模式必须是 rule、global、split、return 或 game")
+			return
+		}
+	}
+	// Keep the legacy public setting key for compatibility, but also persist the
+	// canonical global routing-mode key consumed by node config generation.
+	if mode, ok := in["proxy_routing_mode"]; ok {
+		in[proxyRoutingModeSettingKey("__GLOBAL__")] = strings.TrimSpace(mode)
+	}
 	if err := a.store.UpdateSettings(in); err != nil {
 		writeErr(w, http.StatusInternalServerError, "设置保存失败")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存"})
+	if _, modeChanged := in["proxy_routing_mode"]; modeChanged {
+		if err := a.syncAuthorizedNodeConfigs(); err != nil {
+			writeErr(w, http.StatusInternalServerError, "运行模式已保存，但节点配置重新生成失败: "+err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存；运行模式变更已同步到授权节点配置"})
 }
 
 func (a *App) handleListInstances(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +307,33 @@ func (a *App) handleListProxies(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "读取代理列表失败")
 		return
 	}
+	settings, settingsErr := a.store.GetSettings()
+	if settingsErr != nil {
+		writeErr(w, http.StatusInternalServerError, "读取代理运行模式失败")
+		return
+	}
+	globalMode := strings.TrimSpace(settings[proxyRoutingModeSettingKey("__GLOBAL__")])
+	for i := range list {
+		key := proxyRoutingModeSettingKey(list[i].MachineCode)
+		if list[i].MachineCode == "" {
+			continue
+		}
+		if mode := strings.TrimSpace(settings[key]); mode != "" {
+			list[i].Mode = normalizeProxyRoutingMode(mode)
+		} else if globalMode != "" {
+			list[i].Mode = normalizeProxyRoutingMode(globalMode)
+		}
+	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (a *App) persistProxyRoutingMode(p *Proxy) error {
+	if p == nil || strings.TrimSpace(p.MachineCode) == "" {
+		return nil // Unbound proxy rows must not change any node's routing policy.
+	}
+	return a.store.UpdateSettings(map[string]string{
+		proxyRoutingModeSettingKey(p.MachineCode): normalizeProxyRoutingMode(p.Mode),
+	})
 }
 
 func (a *App) validateProxy(p *Proxy) string {
@@ -267,12 +341,17 @@ func (a *App) validateProxy(p *Proxy) string {
 	if p.Name == "" {
 		return "名称不能为空"
 	}
+	p.MachineCode = strings.TrimSpace(p.MachineCode)
+	if p.MachineCode != "" && p.MachineCode != "__GLOBAL__" &&
+		(len(p.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(p.MachineCode)) {
+		return "关联机器码格式错误；留空表示未绑定，或选择全局节点"
+	}
 	p.Mode = strings.TrimSpace(p.Mode)
 	if p.Mode == "" {
-		p.Mode = "proxy"
+		p.Mode = "rule"
 	}
 	switch p.Mode {
-	case "proxy", "china", "game":
+	case "proxy", "china", "global", "split", "return", "game", "rule":
 		p.Type = strings.ToLower(strings.TrimSpace(p.Type))
 		p.Server = strings.TrimSpace(p.Server)
 		switch p.Type {
@@ -316,6 +395,10 @@ func (a *App) handleCreateProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, err.Error())
 		return
 	}
+	if err := a.persistProxyRoutingMode(&p); err != nil {
+		writeErr(w, http.StatusInternalServerError, "代理已保存，但节点运行模式保存失败: "+err.Error())
+		return
+	}
 	if err := a.syncAuthorizedNodeConfigs(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "代理已保存，但节点配置同步失败: "+err.Error())
 		return
@@ -345,6 +428,10 @@ func (a *App) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.store.UpdateProxy(&p); err != nil {
 		writeErr(w, 409, err.Error())
+		return
+	}
+	if err := a.persistProxyRoutingMode(&p); err != nil {
+		writeErr(w, http.StatusInternalServerError, "代理已更新，但节点运行模式保存失败: "+err.Error())
 		return
 	}
 	if err := a.syncAuthorizedNodeConfigs(); err != nil {
@@ -469,12 +556,21 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 			if code == "" {
 				continue
 			}
+			token := settings[key]
+			if strings.TrimSpace(token) == "" || token == settings["agent_token"] {
+				continue
+			}
 			lastSeen, _ := strconv.ParseInt(settings["agent_lastseen_"+code], 10, 64)
 			status := map[string]any{}
 			if raw := settings["agent_status_"+code]; raw != "" {
 				_ = json.Unmarshal([]byte(raw), &status)
 			}
-			online := lastSeen > 0 && now-lastSeen < 90
+			if lastSeen <= 0 {
+				if receivedAt, ok := status["received_at"].(float64); ok && receivedAt > 0 && receivedAt <= 9.0e15 {
+					lastSeen = int64(receivedAt)
+				}
+			}
+			online := lastSeen > 0 && now-lastSeen >= 0 && now-lastSeen < 90
 			healthy, _ := status["mihomo_healthy"].(bool)
 			apiOnline := healthy
 			updatedAt := ""
@@ -1171,48 +1267,245 @@ func (a *App) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
+func decodeProxyBase64(value string) ([]byte, error) {
+	value = strings.TrimSpace(value)
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding,
+		base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		if decoded, err := enc.DecodeString(value); err == nil {
+			return decoded, nil
+		}
+	}
+	return nil, fmt.Errorf("Base64 内容无效")
+}
+
+func proxyPort(value any) (int, error) {
+	switch v := value.(type) {
+	case string:
+		return strconv.Atoi(strings.TrimSpace(v))
+	case float64:
+		if v != float64(int(v)) {
+			return 0, fmt.Errorf("端口无效")
+		}
+		return int(v), nil
+	case json.Number:
+		n, err := v.Int64()
+		return int(n), err
+	case int:
+		return v, nil
+	default:
+		return 0, fmt.Errorf("缺少有效端口")
+	}
+}
+
 func parseProxyLine(line string) (*Proxy, error) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return nil, fmt.Errorf("内容为空")
+	}
 	p := &Proxy{Mode: "proxy", SourceCIDR: "0.0.0.0/0", Enabled: true, Extra: map[string]any{}}
-	if idx := strings.Index(line, "#"); idx != -1 {
-		p.Name = line[idx+1:]
+	if idx := strings.LastIndex(line, "#"); idx != -1 {
+		name, _ := url.QueryUnescape(line[idx+1:])
+		p.Name = strings.TrimSpace(name)
 		line = line[:idx]
 	}
 	schemeIdx := strings.Index(line, "://")
 	if schemeIdx == -1 {
-		return nil, fmt.Errorf("缺协议")
+		return nil, fmt.Errorf("缺少协议前缀")
 	}
-	p.Type = line[:schemeIdx]
-	line = line[schemeIdx+3:]
-	var hostport string
-	if atIdx := strings.LastIndex(line, "@"); atIdx != -1 {
-		auth, hostp := line[:atIdx], line[atIdx+1:]
-		hostport = hostp
-		if auth != ":" && auth != "" {
-			parts := strings.SplitN(auth, ":", 2)
-			if len(parts) > 0 {
-				p.Extra["username"] = parts[0]
-			}
-			if len(parts) > 1 {
-				p.Extra["password"] = parts[1]
-			}
+	p.Type = strings.ToLower(strings.TrimSpace(line[:schemeIdx]))
+	if p.Type == "socks" {
+		p.Type = "socks5"
+	}
+	if p.Type == "https" {
+		p.Type = "http"
+	}
+	if p.Type == "vmess" {
+		raw, err := decodeProxyBase64(line[schemeIdx+3:])
+		if err != nil {
+			return nil, fmt.Errorf("VMess 配置解码失败")
 		}
-	} else {
-		hostport = line
-	}
-	host, portStr, err := net.SplitHostPort(hostport)
-	if err != nil {
-		if lc := strings.LastIndex(hostport, ":"); lc != -1 {
-			host, portStr = hostport[:lc], hostport[lc+1:]
-		} else {
+		var vm map[string]any
+		if err := json.Unmarshal(raw, &vm); err != nil {
+			return nil, fmt.Errorf("VMess 配置 JSON 无效")
+		}
+		p.Server = strings.TrimSpace(fmt.Sprint(vm["add"]))
+		p.Port, err = proxyPort(vm["port"])
+		if err != nil {
 			return nil, err
 		}
+		if p.Name == "" {
+			p.Name = strings.TrimSpace(fmt.Sprint(vm["ps"]))
+		}
+		for key, value := range vm {
+			switch key {
+			case "add", "port", "ps", "v", "aid", "scy", "net", "tls", "sni", "host", "path", "type", "id":
+				continue
+			}
+			p.Extra[key] = value
+		}
+		if uuid := strings.TrimSpace(fmt.Sprint(vm["id"])); uuid != "" && uuid != "<nil>" {
+			p.Extra["uuid"] = uuid
+		}
+		if cipher := strings.TrimSpace(fmt.Sprint(vm["scy"])); cipher != "" && cipher != "<nil>" {
+			p.Extra["cipher"] = cipher
+		} else {
+			p.Extra["cipher"] = "auto"
+		}
+		if alterID, err := proxyPort(vm["aid"]); err == nil {
+			p.Extra["alterId"] = alterID
+		}
+		network := strings.TrimSpace(fmt.Sprint(vm["net"]))
+		if network != "" && network != "<nil>" {
+			p.Extra["network"] = network
+			if network == "ws" {
+				headers := map[string]any{}
+				if host := strings.TrimSpace(fmt.Sprint(vm["host"])); host != "" && host != "<nil>" {
+					headers["Host"] = host
+				}
+				ws := map[string]any{}
+				if path := strings.TrimSpace(fmt.Sprint(vm["path"])); path != "" && path != "<nil>" {
+					ws["path"] = path
+				}
+				if len(headers) > 0 {
+					ws["headers"] = headers
+				}
+				p.Extra["ws-opts"] = ws
+			}
+		}
+		if tls := strings.TrimSpace(fmt.Sprint(vm["tls"])); tls != "" && tls != "none" && tls != "<nil>" {
+			p.Extra["tls"] = true
+		}
+		if sni := strings.TrimSpace(fmt.Sprint(vm["sni"])); sni != "" && sni != "<nil>" {
+			p.Extra["servername"] = sni
+		}
+	} else if p.Type == "ss" {
+		payload := line[schemeIdx+3:]
+		if at := strings.LastIndex(payload, "@"); at != -1 {
+			auth, hostpart := payload[:at], payload[at+1:]
+			if decoded, err := decodeProxyBase64(auth); err == nil {
+				auth = string(decoded)
+			}
+			method, password, ok := strings.Cut(auth, ":")
+			if !ok {
+				return nil, fmt.Errorf("Shadowsocks 认证信息无效")
+			}
+			p.Extra["cipher"], p.Extra["password"] = method, password
+			payload = hostpart
+		} else {
+			// SIP002 also permits the entire method:password@host:port to be Base64 encoded.
+			decoded, err := decodeProxyBase64(strings.SplitN(payload, "?", 2)[0])
+			if err != nil {
+				return nil, fmt.Errorf("Shadowsocks URI 缺少认证信息")
+			}
+			decodedText := string(decoded)
+			at = strings.LastIndex(decodedText, "@")
+			if at < 0 {
+				return nil, fmt.Errorf("Shadowsocks 认证信息无效")
+			}
+			auth := decodedText[:at]
+			method, password, ok := strings.Cut(auth, ":")
+			if !ok {
+				return nil, fmt.Errorf("Shadowsocks 认证信息无效")
+			}
+			p.Extra["cipher"], p.Extra["password"] = method, password
+			payload = decodedText[at+1:]
+		}
+		parsed, err := url.Parse("ss://" + payload)
+		if err != nil {
+			return nil, fmt.Errorf("Shadowsocks URI 无效")
+		}
+		p.Server = parsed.Hostname()
+		p.Port, _ = strconv.Atoi(parsed.Port())
+	} else {
+		parsed, err := url.Parse(line)
+		if err != nil {
+			return nil, fmt.Errorf("代理 URI 无效")
+		}
+		p.Server = parsed.Hostname()
+		port, portErr := strconv.Atoi(parsed.Port())
+		if portErr != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("端口无效")
+		}
+		p.Port = port
+		if parsed.User != nil {
+			user := parsed.User.Username()
+			password, hasPassword := parsed.User.Password()
+			switch p.Type {
+			case "socks5", "http":
+				if user != "" {
+					p.Extra["username"] = user
+				}
+				if hasPassword {
+					p.Extra["password"] = password
+				}
+			case "trojan":
+				p.Extra["password"] = user
+			case "vless", "vmess":
+				if user != "" {
+					p.Extra["uuid"] = user
+				}
+			}
+		}
+		query := parsed.Query()
+		if value := query.Get("type"); value != "" {
+			p.Extra["network"] = value
+		}
+		security := strings.ToLower(query.Get("security"))
+		if security == "tls" || security == "reality" || query.Get("tls") == "true" {
+			p.Extra["tls"] = true
+		}
+		if sni := query.Get("sni"); sni != "" {
+			p.Extra["servername"] = sni
+		} else if sni := query.Get("peer"); sni != "" {
+			p.Extra["servername"] = sni
+		}
+		if fp := query.Get("fp"); fp != "" {
+			p.Extra["client-fingerprint"] = fp
+		}
+		if flow := query.Get("flow"); flow != "" {
+			p.Extra["flow"] = flow
+		}
+		if network := query.Get("type"); network == "ws" {
+			ws := map[string]any{}
+			if path := query.Get("path"); path != "" {
+				ws["path"] = path
+			}
+			if host := query.Get("host"); host != "" {
+				ws["headers"] = map[string]any{"Host": host}
+			}
+			p.Extra["ws-opts"] = ws
+		} else if network == "grpc" {
+			if service := query.Get("serviceName"); service != "" {
+				p.Extra["grpc-opts"] = map[string]any{"grpc-service-name": service}
+			}
+		}
+		if method := query.Get("encryption"); method != "" {
+			p.Extra["encryption"] = method
+		}
+		if cipher := query.Get("method"); cipher != "" {
+			p.Extra["cipher"] = cipher
+		}
+		if p.Type == "ss" {
+			if parsed.User != nil {
+				credential, _ := parsed.User.Password()
+				raw := parsed.User.Username()
+				if decoded, err := decodeProxyBase64(raw); err == nil {
+					raw = string(decoded)
+				}
+				method, password, ok := strings.Cut(raw, ":")
+				if ok {
+					p.Extra["cipher"], p.Extra["password"] = method, password
+				} else if credential != "" {
+					p.Extra["password"] = credential
+				}
+			}
+		}
 	}
-	p.Server = host
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return nil, fmt.Errorf("端口无效")
+	if p.Server == "" || p.Port < 1 || p.Port > 65535 {
+		return nil, fmt.Errorf("服务器或端口无效")
 	}
-	p.Port = port
 	if p.Name == "" {
 		p.Name = fmt.Sprintf("%s-%s:%d", p.Type, p.Server, p.Port)
 	}
@@ -1236,12 +1529,22 @@ func parseProxyImportContent(content string) ([]*Proxy, []string) {
 				Password string `json:"password"`
 			} `json:"authentication"`
 			Servers []struct {
-				Server   string `json:"server"`
-				Port     int    `json:"port"`
-				Username string `json:"username"`
-				Password string `json:"password"`
-				UDP      bool   `json:"udp"`
-				Name     string `json:"name"`
+				Server     string `json:"server"`
+				Port       int    `json:"port"`
+				Username   string `json:"username"`
+				Password   string `json:"password"`
+				UDP        bool   `json:"udp"`
+				Name       string `json:"name"`
+				VmessLink  string `json:"vmess_link"`
+				UUID       string `json:"uuid"`
+				AlterID    int    `json:"alterId"`
+				Cipher     string `json:"cipher"`
+				Network    string `json:"network"`
+				TLS        bool   `json:"tls"`
+				ServerName string `json:"servername"`
+				SNI        string `json:"sni"`
+				Host       string `json:"host"`
+				Path       string `json:"path"`
 			} `json:"servers"`
 		}
 		if err := json.Unmarshal([]byte(trimmed), &input); err != nil {
@@ -1259,8 +1562,62 @@ func parseProxyImportContent(content string) ([]*Proxy, []string) {
 		for i, server := range input.Servers {
 			p := &Proxy{Mode: "proxy", Type: protocol, Server: strings.TrimSpace(server.Server), Port: server.Port, SourceCIDR: "0.0.0.0/0", Enabled: true, Extra: map[string]any{}}
 			p.Name = strings.TrimSpace(server.Name)
-			if p.Name == "" {
-				p.Name = fmt.Sprintf("%s-%s:%d", protocol, p.Server, p.Port)
+			// Some provider JSON formats include a complete vmess:// URI per server.
+			// Parse that URI through the same tested path used by text imports so UUID,
+			// cipher, transport, WebSocket path/Host and TLS/SNI are not discarded.
+			if protocol == "vmess" && strings.TrimSpace(server.VmessLink) != "" {
+				parsed, err := parseProxyLine(strings.TrimSpace(server.VmessLink))
+				if err != nil {
+					failures = append(failures, fmt.Sprintf("第 %d 个节点 VMess 链接无效: %s", i+1, err))
+					continue
+				}
+				p = parsed
+				p.Mode = "proxy"
+				p.SourceCIDR = "0.0.0.0/0"
+				p.Enabled = true
+				if name := strings.TrimSpace(server.Name); name != "" {
+					p.Name = name
+				}
+			} else {
+				if p.Name == "" {
+					p.Name = fmt.Sprintf("%s-%s:%d", protocol, p.Server, p.Port)
+				}
+				if protocol == "vmess" {
+					if uuid := strings.TrimSpace(server.UUID); uuid != "" {
+						p.Extra["uuid"] = uuid
+					}
+					if server.AlterID >= 0 {
+						p.Extra["alterId"] = server.AlterID
+					}
+					if cipher := strings.TrimSpace(server.Cipher); cipher != "" {
+						p.Extra["cipher"] = cipher
+					} else {
+						p.Extra["cipher"] = "auto"
+					}
+					if network := strings.TrimSpace(server.Network); network != "" {
+						p.Extra["network"] = network
+					}
+					if server.TLS {
+						p.Extra["tls"] = true
+					}
+					serverName := strings.TrimSpace(server.ServerName)
+					if serverName == "" {
+						serverName = strings.TrimSpace(server.SNI)
+					}
+					if serverName != "" {
+						p.Extra["servername"] = serverName
+					}
+					if strings.EqualFold(strings.TrimSpace(server.Network), "ws") {
+						ws := map[string]any{}
+						if path := strings.TrimSpace(server.Path); path != "" {
+							ws["path"] = path
+						}
+						if host := strings.TrimSpace(server.Host); host != "" {
+							ws["headers"] = map[string]any{"Host": host}
+						}
+						p.Extra["ws-opts"] = ws
+					}
+				}
 			}
 			username, password := server.Username, server.Password
 			if username == "" && password == "" && input.Authentication.Enabled {
@@ -1272,7 +1629,10 @@ func parseProxyImportContent(content string) ([]*Proxy, []string) {
 			if password != "" {
 				p.Extra["password"] = password
 			}
-			p.Extra["udp"] = server.UDP
+			// Preserve URI-derived VMess UDP defaults unless JSON explicitly enables UDP.
+			if protocol != "vmess" || server.UDP {
+				p.Extra["udp"] = server.UDP
+			}
 			if msg := (&App{}).validateProxy(p); msg != "" {
 				failures = append(failures, fmt.Sprintf("第 %d 个节点失败: %s", i+1, msg))
 				continue
@@ -1375,6 +1735,12 @@ func (a *App) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, validationError)
 		return
 	}
+	// Serialize registration with dedicated-token allocation and revocation.
+	// Otherwise a registration racing with deletion could receive a freshly
+	// minted JWT for a credential that was revoked while the request was in flight.
+	agentTokenGenerateMu.Lock()
+	defer agentTokenGenerateMu.Unlock()
+
 	settings, err := a.store.GetSettings()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "读取 Agent 注册配置失败")
@@ -1388,7 +1754,7 @@ func (a *App) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 
 	// 只允许预先分配的专属 Token 注册对应机器码。
 	machineToken := settings["agent_machine_"+in.MachineCode]
-	if machineToken == "" ||
+	if strings.TrimSpace(machineToken) == "" ||
 		machineToken == expectedSecret ||
 		in.Secret == expectedSecret ||
 		in.Secret != machineToken {
@@ -1413,11 +1779,23 @@ func (a *App) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Serialize the legacy HTTP config endpoint with Agent revocation, and
+	// revalidate after acquiring the lock. Otherwise a request authenticated
+	// just before revocation could recreate last-seen state or return config
+	// after its binding has been removed.
+	a.agentWSMu.Lock()
+	defer a.agentWSMu.Unlock()
+	currentCode, currentAuthErr := a.agentMachineFromRequest(r)
+	if currentAuthErr != nil || currentCode != machineCode {
+		writeErr(w, http.StatusUnauthorized, "Agent 授权已失效")
+		return
+	}
+
 	now := fmt.Sprintf("%d", time.Now().Unix())
 	if err := a.store.UpdateSettings(map[string]string{
 		"agent_lastseen_" + machineCode: now,
 	}); err != nil {
-		writeErr(w, 500, "更新设备心跳失败")
+		writeErr(w, http.StatusInternalServerError, "更新设备心跳失败")
 		return
 	}
 
@@ -1429,17 +1807,38 @@ func (a *App) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	yml := ""
 	if nodeConfig != nil {
-		yml = strings.TrimSpace(nodeConfig.YAML)
+		// Preserve exact stored bytes so the optimistic compare matches the DB snapshot.
+		yml = nodeConfig.YAML
 	}
-	if yml == "" {
+	if strings.TrimSpace(yml) == "" {
 		yml, err = a.BuildConfigForMachine(machineCode)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, "生成节点配置失败: "+err.Error())
 			return
 		}
-		if err := a.store.SaveNodeConfig(machineCode, yml); err != nil {
-			writeErr(w, http.StatusInternalServerError, "保存节点配置失败")
+	}
+	// Keep legacy config delivery aligned with the Agent container's 7890:7890 mapping.
+	normalized, normalizeErr := normalizeAgentMixedPort(yml)
+	if normalizeErr != nil {
+		writeErr(w, http.StatusInternalServerError, "校正节点代理端口失败")
+		return
+	}
+	if normalized != yml {
+		updated, saveErr := a.store.SaveNodeConfigIfUnchanged(machineCode, yml, normalized)
+		if saveErr != nil {
+			writeErr(w, http.StatusInternalServerError, "保存校正后的节点配置失败")
 			return
+		}
+		if updated {
+			yml = normalized
+		} else {
+			// Do not send a stale config after a concurrent manual save.
+			latest, readErr := a.store.GetNodeConfig(machineCode)
+			if readErr != nil || latest == nil {
+				writeErr(w, http.StatusInternalServerError, "重新读取并发更新后的节点配置失败")
+				return
+			}
+			yml = latest.YAML
 		}
 	}
 	sum := sha256.Sum256([]byte(yml))
@@ -1485,7 +1884,10 @@ func (a *App) agentMachineFromRequest(r *http.Request) (string, error) {
 		return "", fmt.Errorf("读取 Agent 授权失败: %w", err)
 	}
 	machineToken := settings["agent_machine_"+code]
-	if machineToken == "" || machineToken == settings["agent_token"] ||
+	// A whitespace-only per-Agent token is not an active credential. Keep the
+	// exact token bytes for version verification; only use TrimSpace to reject
+	// blank values so valid credentials are never silently rewritten.
+	if strings.TrimSpace(machineToken) == "" || machineToken == settings["agent_token"] ||
 		version != fmt.Sprintf("%x", sha256.Sum256([]byte(machineToken))) {
 		return "", fmt.Errorf("Agent 未授权或授权已失效")
 	}
@@ -1624,58 +2026,38 @@ func (a *App) handleQueueMihomoUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, decodeErrorStatus(err), "请求 JSON 无效")
 		return
 	}
-	in.MachineCode = strings.TrimSpace(in.MachineCode)
-	in.Version = strings.TrimSpace(in.Version)
-	in.SHA256 = strings.ToLower(strings.TrimSpace(in.SHA256))
-	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(in.MachineCode) ||
-		!regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(in.Version) ||
-		!regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(in.SHA256) {
-		writeErr(w, http.StatusBadRequest, "机器码、版本号或 SHA-256 格式无效")
+	if err := a.queueAgentMihomoUpdate(in.MachineCode, in.Version, in.SHA256); err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "未授权") {
+			status = http.StatusNotFound
+		}
+		if strings.Contains(err.Error(), "已有待执行命令") {
+			status = http.StatusConflict
+		}
+		if strings.Contains(err.Error(), "读取 Agent 授权") || strings.Contains(err.Error(), "保存内核更新命令") {
+			status = http.StatusInternalServerError
+		}
+		writeErr(w, status, err.Error())
 		return
 	}
-	settings, err := a.store.GetSettings()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取 Agent 授权失败")
-		return
-	}
-	token := settings["agent_machine_"+in.MachineCode]
-	if token == "" || token == settings["agent_token"] {
-		writeErr(w, http.StatusNotFound, "目标 Agent 未授权")
-		return
-	}
-	if settings["agent_command_"+in.MachineCode] != "" {
-		writeErr(w, http.StatusConflict, "该 Agent 已有待执行命令，请等待完成后重试")
-		return
-	}
-	command := map[string]string{
-		"id":      fmt.Sprintf("%d", time.Now().UnixNano()),
-		"type":    "update_mihomo",
-		"version": in.Version,
-		"sha256":  in.SHA256,
-	}
-	payload, err := json.Marshal(command)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "生成内核更新命令失败")
-		return
-	}
-	// Use an atomic insert rather than a read-then-write check: two concurrent
-	// admin requests must not overwrite each other's pending Agent command.
-	created, err := a.store.CreateSettingIfAbsent("agent_command_"+in.MachineCode, string(payload))
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "保存内核更新命令失败")
-		return
-	}
-	if !created {
-		writeErr(w, http.StatusConflict, "该 Agent 已有待执行命令，请等待完成后重试")
-		return
-	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"message": "更新命令已排队；Agent 在线时会下载、校验并应用指定内核版本", "command_id": command["id"]})
+	writeJSON(w, http.StatusAccepted, map[string]string{"message": "更新命令已排队；Agent 在线时会下载、校验并应用指定内核版本"})
 }
 
 func (a *App) handleAgentCommand(w http.ResponseWriter, r *http.Request) {
 	code, err := a.agentMachineFromRequest(r)
 	if err != nil {
 		writeErr(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+
+	// Keep command delivery serialized with credential revocation. The second
+	// authorization check closes the gap between the initial JWT validation
+	// and reading the pending command.
+	a.agentWSMu.Lock()
+	defer a.agentWSMu.Unlock()
+	currentCode, authErr := a.agentMachineFromRequest(r)
+	if authErr != nil || currentCode != code {
+		writeErr(w, http.StatusUnauthorized, "Agent 授权已失效")
 		return
 	}
 	settings, err := a.store.GetSettings()
@@ -1710,35 +2092,32 @@ func (a *App) handleAgentCommandAck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, decodeErrorStatus(err), "命令结果 JSON 无效")
 		return
 	}
-	if in.ID == "" || (in.Status != "success" && in.Status != "failed") {
-		writeErr(w, http.StatusBadRequest, "命令 ID 或状态无效")
+	if strings.TrimSpace(in.ID) == "" || (in.Status != "success" && in.Status != "failed") || len(in.Message) > 2048 {
+		writeErr(w, http.StatusBadRequest, "命令 ID、状态或结果消息无效")
 		return
 	}
-	settings, err := a.store.GetSettings()
+	// Serialize ACK persistence with Agent binding revocation, then revalidate
+	// the credential while holding the same mutex used by DeleteAgentBinding.
+	// The initial authentication above can become stale while the request is decoded.
+	a.agentWSMu.Lock()
+	currentCode, authErr := a.agentMachineFromRequest(r)
+	if authErr != nil || currentCode != code {
+		a.agentWSMu.Unlock()
+		writeErr(w, http.StatusUnauthorized, "Agent 授权已失效")
+		return
+	}
+	duplicate, matched, err := a.store.AckAgentCommand(code, in.ID, in.Status, in.Message, time.Now().Unix())
+	a.agentWSMu.Unlock()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取待执行命令失败")
+		writeErr(w, http.StatusInternalServerError, "原子保存命令结果失败")
 		return
 	}
-	var pending map[string]string
-	if json.Unmarshal([]byte(settings["agent_command_"+code]), &pending) != nil || pending["id"] != in.ID {
-		// The first ACK may have been committed while its HTTP response was lost.
-		// Accept a retry only when the stored result belongs to this exact command ID.
-		var previous map[string]any
-		if json.Unmarshal([]byte(settings["agent_command_result_"+code]), &previous) == nil &&
-			previous["id"] == in.ID {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
-			return
-		}
+	if !matched {
 		writeErr(w, http.StatusConflict, "命令已被替换或不存在")
 		return
 	}
-	result, _ := json.Marshal(map[string]any{"id": in.ID, "type": pending["type"], "status": in.Status, "message": in.Message, "updated_at": time.Now().Unix()})
-	if err := a.store.UpdateSettings(map[string]string{"agent_command_result_" + code: string(result)}); err != nil {
-		writeErr(w, http.StatusInternalServerError, "保存命令结果失败")
-		return
-	}
-	if err := a.store.DeleteSettings([]string{"agent_command_" + code}); err != nil {
-		writeErr(w, http.StatusInternalServerError, "清除已执行命令失败")
+	if duplicate {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -1811,11 +2190,14 @@ func (a *App) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "机器码和密钥不能为空")
 		return
 	}
-	// Serialize revocation with heartbeat persistence so a concurrent heartbeat
-	// cannot restore status after the binding has been deleted.
+	// Serialize revocation with token allocation as well as heartbeat persistence.
+	// Without the shared token lock, a concurrent generator could insert a new
+	// credential after this delete commits, effectively resurrecting the binding.
+	agentTokenGenerateMu.Lock()
+	defer agentTokenGenerateMu.Unlock()
 	a.agentWSMu.Lock()
-	defer a.agentWSMu.Unlock()
 	if err := a.store.DeleteAgentBinding(code); err != nil {
+		a.agentWSMu.Unlock()
 		writeErr(w, http.StatusInternalServerError, "删除失败")
 		return
 	}
@@ -1826,6 +2208,20 @@ func (a *App) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	// before it can persist another heartbeat.
 	a.agentWSGeneration[code]++
 	delete(a.agentHeartbeatAt, code)
+	// Close the live socket immediately so a revoked idle Agent cannot remain
+	// connected until its next heartbeat timeout.
+	if session := a.agentWSConnections[code]; session != nil {
+		delete(a.agentWSConnections, code)
+		if session.conn != nil {
+			closeAgentWebSocket(session.conn, "Agent authorization revoked")
+		}
+	}
+	a.agentWSMu.Unlock()
+
+	// Publish only after revocation is committed and the Agent heartbeat lock is released.
+	a.publishBrowserEvent(map[string]any{
+		"type": "agent.binding.revoked", "machine_code": code, "at": time.Now().Unix(),
+	})
 	writeJSON(w, 200, map[string]string{"message": "已删除"})
 }
 
@@ -1863,7 +2259,7 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 	// 不使用全局 Token 回退，也不展示只有心跳记录的未授权设备。
 	for code := range codes {
 		token := settings["agent_machine_"+code]
-		if token == "" || token == settings["agent_token"] {
+		if strings.TrimSpace(token) == "" || token == settings["agent_token"] {
 			continue
 		}
 
@@ -1996,6 +2392,10 @@ func (a *App) handleGenerateAgentToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.publishBrowserEvent(map[string]any{
+		"type": "agent.binding.updated", "machine_code": in.MachineCode,
+		"authorized": true, "at": time.Now().Unix(),
+	})
 	writeJSON(w, http.StatusOK, map[string]string{
 		"message":      "生成成功",
 		"machine_code": in.MachineCode,
@@ -2048,7 +2448,7 @@ func (a *App) handleGetNodeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mt := settings["agent_machine_"+code]
-	if mt == "" || mt == settings["agent_token"] {
+	if strings.TrimSpace(mt) == "" || mt == settings["agent_token"] {
 		writeErr(w, 404, "节点未授权")
 		return
 	}
@@ -2073,6 +2473,31 @@ func (a *App) handleGetNodeConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Repair stale persisted Agent YAML before returning it to the management UI.
+	// Keep the controller/global template untouched and update only this machine's config.
+	normalized, normalizeErr := normalizeAgentMixedPort(cfg.YAML)
+	if normalizeErr != nil {
+		writeErr(w, http.StatusInternalServerError, "节点配置端口校正失败: "+normalizeErr.Error())
+		return
+	}
+	if normalized != cfg.YAML {
+		updated, saveErr := a.store.SaveNodeConfigIfUnchanged(code, cfg.YAML, normalized)
+		if saveErr != nil {
+			writeErr(w, http.StatusInternalServerError, "保存校正后的节点配置失败")
+			return
+		}
+		if updated {
+			// Keep any existing template/independent binding metadata intact; only refresh its config hash.
+			cfg.YAML = normalized
+		} else {
+			// A manual save won the race. Return the latest YAML instead of the stale snapshot.
+			cfg, err = a.store.GetNodeConfig(code)
+			if err != nil || cfg == nil {
+				writeErr(w, http.StatusInternalServerError, "重新读取并发更新后的节点配置失败")
+				return
+			}
+		}
+	}
 	writeJSON(w, 200, cfg)
 }
 
@@ -2088,7 +2513,7 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mt := settings["agent_machine_"+code]
-	if mt == "" || mt == settings["agent_token"] {
+	if strings.TrimSpace(mt) == "" || mt == settings["agent_token"] {
 		writeErr(w, 404, "节点未授权")
 		return
 	}
@@ -2108,8 +2533,12 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var cfg map[string]any
-	if err := yaml.Unmarshal([]byte(in.YAML), &cfg); err != nil || len(cfg) == 0 {
-		writeErr(w, 400, "Mihomo YAML 格式错误或配置为空")
+	if err := yaml.Unmarshal([]byte(in.YAML), &cfg); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("Mihomo YAML 解析失败：%v", err))
+		return
+	}
+	if len(cfg) == 0 {
+		writeErr(w, http.StatusBadRequest, "Mihomo YAML 配置为空：至少需要一个顶层配置项")
 		return
 	}
 	secret, _ := cfg["secret"].(string)
@@ -2123,6 +2552,10 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, ok := cfg["dns"]; !ok {
 		writeErr(w, 400, "完整配置缺少 dns 配置块")
+		return
+	}
+	if err := validateAgentPublishedProxyPort(in.YAML); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := a.store.SaveNodeConfig(code, in.YAML); err != nil {

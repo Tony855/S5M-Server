@@ -22,6 +22,66 @@ jobs:
         uses: actions/checkout@v5
       - name: Validate native installer shell syntax
         run: bash -n ../scripts/install.sh
+      - name: Guard installer against duplicate domain and certificate prompts
+        shell: bash
+        run: |
+          set -euo pipefail
+          installer=../scripts/install.sh
+          python3 - "$installer" <<'PY'
+          from pathlib import Path
+          import sys
+
+          script = Path(sys.argv[1]).read_text(encoding="utf-8")
+          detection = script.index("# 解析 nginx -T 输出，查找已存在的 S5M HTTPS 虚拟主机")
+          prompt = script.index('read -r -p "请输入面板域名（留空则暂不配置 HTTPS）: "')
+          cert_issue = script.index('certbot --nginx --non-interactive')
+          assert detection < prompt < cert_issue, "TLS detection must happen before prompting and certificate issuance"
+          for marker in (
+              "nginx -T 2>/dev/null | python3 -c",
+              "只复用 443+ssl+proxy_pass 127.0.0.1:8080 且证书有效的 server 块",
+              "proxy_pass",
+              "ssl_certificate_key",
+              "openssl x509 -in \"$cert_path\" -noout -checkhost",
+              "openssl x509 -in \"$cert_path\" -noout -checkend 0",
+              "HTTPS_ALREADY_CONFIGURED=1",
+              "不重新询问域名或签发证书",
+          ):
+              assert marker in script, f"missing existing TLS reuse guard: {marker}"
+          print("PASS: installer parses expanded Nginx server blocks and validates S5M TLS certificate/domain before prompting")
+          PY
+      - name: Test IPv4 and IPv6 HTTPS listener detection patterns
+        shell: bash
+        run: |
+          set -euo pipefail
+          listener_re='^[[:space:]]*listen[[:space:]]+(\[::\]:)?443[[:space:]]+ssl([[:space:]]|;|$)'
+          for line in 'listen 443 ssl;' '    listen [::]:443 ssl;' 'listen 443 ssl http2;'; do
+            printf '%s\n' "$line" | grep -Eq "$listener_re" || {
+              echo "FAIL: expected HTTPS listener to match: $line"
+              exit 1
+            }
+          done
+          for line in 'listen 80;' 'listen [::]:80;' 'listen 8443 ssl;'; do
+            if printf '%s\n' "$line" | grep -Eq "$listener_re"; then
+              echo "FAIL: non-443 listener matched: $line"
+              exit 1
+            fi
+          done
+          echo "PASS: IPv4/IPv6 port-443 SSL listeners detected; non-TLS listeners ignored"
+
+      - name: Guard installer against false Nginx port-80 conflicts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - ../scripts/install.sh <<'PY'
+          from pathlib import Path
+          import sys
+          script = Path(sys.argv[1]).read_text(encoding="utf-8")
+          assert 'EXISTING_ADDR="$(sed -n \'s/^S5M_ADDR=//p\' "$ENV_FILE" | tail -n1)"' in script
+          assert 'PORT_TO_USE=8080' in script
+          assert '不将其误判为 S5M 后端冲突' in script
+          assert 'grep -oP \'pid=\\K[0-9]+\'' in script
+          print("PASS: installer derives backend port from S5M_ADDR and does not mistake public Nginx :80 for S5M backend")
+          PY
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
@@ -47,6 +107,18 @@ jobs:
         run: go vet ./...
       - name: Build server
         run: go build -trimpath -o /tmp/s5m-server .
+      - name: Validate shared proxy YAML anchors with Mihomo
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="v1.19.33"
+          archive="/tmp/mihomo-${version}.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${version}/mihomo-linux-amd64-${version}.gz"
+          gzip -dc "$archive" > /tmp/mihomo
+          chmod +x /tmp/mihomo
+          /tmp/mihomo -t -f internal/app/testdata/mihomo-anchors.yaml
+          /tmp/mihomo -t -f ../s5m-agent/default-config.yaml
 
   agent:
     name: Agent tests, vet and build
@@ -65,6 +137,26 @@ jobs:
           sh -n routeros/cont-init.d/10-mihomo-config
           sh -n routeros/services/mihomo/run
           sh -n routeros/services/agent/run
+      - name: Verify Agent Compose TUN capabilities match the default config
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          compose = Path("s5m-agent/docker-compose.yml").read_text(encoding="utf-8")
+          active_compose = "\n".join(line.split("#", 1)[0] for line in compose.splitlines())
+          config = Path("s5m-agent/default-config.yaml").read_text(encoding="utf-8")
+          tun = config.split("tun:", 1)[1].split("proxies:", 1)[0]
+          assert re.search(r"(?m)^\s+cap_add:\s*\n\s+- NET_ADMIN$", compose), "Compose must grant NET_ADMIN for opt-in TUN"
+          assert re.search(r"(?m)^\s+devices:\s*\n\s+- /dev/net/tun:/dev/net/tun$", compose), "Compose must map /dev/net/tun for opt-in TUN"
+          assert re.search(r"(?m)^  enable: false$", tun), "first-boot Agent config must keep TUN disabled"
+          assert not re.search(r"(?m)^\s*network_mode:\s*['\"]?host['\"]?\s*$", active_compose), "Agent must not use host networking"
+          assert "Existing /data/config.yaml is intentionally preserved" in config, "existing runtime config must not be overwritten"
+          print("PASS: first-boot TUN is disabled; opt-in permissions exist; host networking is forbidden")
+          PY
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
@@ -128,6 +220,57 @@ jobs:
           bash -n scripts/install.sh
           password="$(openssl rand -hex 24)"
           [[ "$password" =~ ^[a-f0-9]{48}$ ]]
+      - name: Validate Agent TUN isolation and host SSH safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/s5m-deploy.sh
+          python3 - <<'PY'
+          from pathlib import Path
+
+          script = Path("scripts/s5m-deploy.sh").read_text(encoding="utf-8")
+          run_start = script.index("docker run -d")
+          run_end = script.index('|| die "容器启动失败"', run_start)
+          run_block = script[run_start:run_end]
+          checks = {
+              "Agent container explicitly uses Docker bridge networking": "--network bridge" in run_block,
+              "Agent docker run command never selects host networking": "--network host" not in run_block,
+              "Agent TUN route changes are documented as container namespace scoped": "Keep Mihomo TUN routes inside the Agent container's network namespace" in script,
+              "Runtime guard verifies the actual container network mode": "docker inspect -f '{{.HostConfig.NetworkMode}}' \"$CONTAINER\"" in script and 'if [ "$network_mode" != "bridge" ]; then' in script,
+              "Deployment does not publish host SSH port 22": '-p "22:' not in script and "-p 22:" not in script,
+              "Deployment does not perform global Docker cleanup": "docker system prune" not in script and "docker rm -f $(docker ps -aq)" not in script and "docker rmi -f $(docker images -aq)" not in script,
+              "Deployment does not delete persistent Agent data": 'rm -rf "/opt/s5m-agent"' not in script and "rm -rf /opt/s5m-agent" not in script,
+              "Health checks support curl, wget and Python fallbacks": "http_get()" in script and "http_head()" in script and "urllib.request" in script and "wget -qO-" in script,
+              "Health checks use fallback helpers instead of requiring curl": 'http_get "http://127.0.0.1:${PORT_WEB}/api/machine-id"' in script and 'http_head "http://127.0.0.1:${PORT_WEB}"' in script,
+          }
+          for name, passed in checks.items():
+              print(("PASS" if passed else "FAIL") + ": " + name)
+          if not all(checks.values()):
+              raise SystemExit(1)
+          PY
+      - name: Integration test Docker route isolation from host network
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v docker
+          docker info >/dev/null
+          test_cidr="198.51.100.0/24"
+          if ip route show table all | grep -Fq "$test_cidr"; then
+            echo "Refusing test: reserved test CIDR already exists on runner host"
+            exit 1
+          fi
+          # Change only a temporary bridge container's route table. If TUN-like
+          # route changes leak into the host namespace, the host assertion fails.
+          docker run --rm --network bridge --cap-add NET_ADMIN alpine:3.21 sh -ec '
+            apk add --no-cache iproute2 >/dev/null
+            ip route add blackhole 198.51.100.0/24
+            ip route show 198.51.100.0/24 | grep -F "blackhole 198.51.100.0/24"
+          '
+          if ip route show table all | grep -Fq "$test_cidr"; then
+            echo "FAIL: container route change leaked into host route table"
+            exit 1
+          fi
+          echo "PASS: container route change stayed in its bridge network namespace; host route table unchanged"
       - name: Validate inline JavaScript syntax
         shell: bash
         run: |
@@ -172,8 +315,33 @@ jobs:
             [[ -f "$file" ]] || continue
             node --check "$file"
           done
+      - name: Verify Agent first-boot DNS/TUN defaults match controller normalization
+        shell: bash
+        run: |
+          set -euo pipefail
+          config=s5m-agent/default-config.yaml
+          generator=source/internal/app/configgen.go
+          grep -Fq 'mixed-port: 7890' "$config"
+          grep -Fq 'external-controller: 127.0.0.1:8088' "$config"
+          grep -Fq '  ipv6: false' "$config"
+          grep -Fq '    - "*.local"' "$config"
+          grep -Fq '    - "geosite:private"' "$config"
+          grep -Fq '  default-nameserver:' "$config"
+          grep -Fq '    - "any:53"' "$config"
+          grep -A2 '^tun:' "$config" | grep -Fq '  enable: false'
+          grep -Fq "default-nameserver:" "$generator"
+          grep -Fq "'*.local'" "$generator"
+          grep -Fq "'geosite:private'" "$generator"
+          grep -Fq "dns-hijack:" "$generator"
+          grep -Fq "'any:53'" "$generator"
+          grep -Fq 'Existing /data/config.yaml is intentionally preserved' "$config"
+          grep -Fq "sendBrowserWSControl({ type: 'node.config.get', machine_code: code })" source/web/app.js
+          ! grep -Fq "api('/api/v1/nodes/' + encodeURIComponent(code) + '/config" source/web/app.js
+          echo "PASS: Agent DNS/TUN defaults match controller normalization; TUN stays disabled; node config reads use WebSocket."
       - name: Check UI data-integrity regressions
         run: python3 scripts/check-web-regressions.py
+      - name: Test YAML quick-settings behavior
+        run: node scripts/test-yaml-quick-settings.js
       - name: Verify required web files
         shell: bash
         run: |
@@ -182,7 +350,6 @@ jobs:
             source/web/index.html
             source/web/app.css
             source/web/app.js
-            source/web/agents.html
           )
           missing=0
           for file in "${required[@]}"; do

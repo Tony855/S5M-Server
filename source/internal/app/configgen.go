@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,75 +19,50 @@ import (
 
 const baseTemplate = `mode: rule
 mixed-port: 8080
+allow-lan: true
 log-level: info
+ipv6: false
 external-controller: 127.0.0.1:8088
 secret: "__S5M_MIHOMO_SECRET__"
-allow-lan: true
-find-process-mode: "off"
-tcp-concurrent: true
-ipv6: false
-unified-delay: true
-tcp-fast-open: true
-
-sniffer:
-    enable: true
-    sniff:
-        HTTP:
-            ports: [80]
-            override-destination: true
-        TLS:
-            ports: [443]
-        QUIC:
-            ports: [443]
-            override-destination: true
-tun:
-    enable: true
-    tcp-concurrent: true
-    bind-address: '*'
-    stack: mixed
-    dns-hijack:
-        - 'any:53'
-        - 'tcp://any:53'
-    auto-detect-interface: true
-    auto-route: true
-    strict-route: true
+profile:
+    store-selected: true
+    store-fake-ip: true
 dns:
     enable: true
-    # LAN clients may use this listener; firewall must restrict TCP/UDP 5353 to trusted LANs.
-    listen: 0.0.0.0:5353
+    ipv6: false
+    listen: 127.0.0.1:5353
     enhanced-mode: fake-ip
-    cache-algorithm: arc
     fake-ip-range: 198.18.0.1/16
     fake-ip-filter:
         - '*.lan'
         - '*.local'
-        - '*.msftconnecttest.com'
-        - '*.msftncsi.com'
-    # Bootstrap DNS is plain DNS; restrict its egress if a strict no-cleartext-DNS policy is required.
+        - '+.v2net.cc'
+        - 'geosite:private'
     default-nameserver:
         - 223.5.5.5
         - 119.29.29.29
-    # DNS 请求遵循 Mihomo 路由规则；DoH 服务器规则会把查询送入节点代理。
-    respect-rules: true
-    # 仅用于解析代理服务器自身的域名，避免代理启动与 DNS 代理之间形成循环。
     proxy-server-nameserver:
         - 223.5.5.5
         - 119.29.29.29
     nameserver:
-        - https://dns.alidns.com/dns-query
-        - https://doh.pub/dns-query
+        - 223.5.5.5
+        - 119.29.29.29
     fallback:
         - https://dns.cloudflare.com/dns-query
         - https://dns.google/dns-query
     fallback-filter:
         geoip: true
         geoip-code: CN
-        ipcidr:
-            - 240.0.0.0/4
-
+tun:
+    enable: false
+    stack: system
+    auto-route: true
+    auto-detect-interface: true
+    dns-hijack:
+        - 'any:53'
+        - 'tcp://any:53'
 proxies:__PROXIES__
-rules:__RULES__
-`
+rules:__RULES__`
 
 type proxyOut struct {
 	Name   string         `yaml:"name"`
@@ -93,6 +70,304 @@ type proxyOut struct {
 	Server string         `yaml:"server"`
 	Port   int            `yaml:"port"`
 	Extra  map[string]any `yaml:",inline"`
+}
+
+// normalizeAgentMixedPort enforces the Agent's published proxy port and TUN safety settings.
+// Controller/global configs intentionally retain their own 8080 listener.
+func normalizeAgentMixedPort(yml string) (string, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(yml), &doc); err != nil {
+		return "", fmt.Errorf("解析 Agent Mihomo 配置失败: %w", err)
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return "", fmt.Errorf("Agent Mihomo 配置必须是 YAML 对象")
+	}
+	root := doc.Content[0]
+	setScalar := func(mapping *yaml.Node, key, value, tag string) {
+		for i := 0; i+1 < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				mapping.Content[i+1].Kind = yaml.ScalarNode
+				mapping.Content[i+1].Tag = tag
+				mapping.Content[i+1].Value = value
+				mapping.Content[i+1].Content = nil
+				return
+			}
+		}
+		mapping.Content = append(mapping.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value},
+		)
+	}
+	mappingValue := func(mapping *yaml.Node, key string) *yaml.Node {
+		for i := 0; i+1 < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				return mapping.Content[i+1]
+			}
+		}
+		return nil
+	}
+	deleteKeys := map[string]bool{"port": true, "socks-port": true}
+	filtered := make([]*yaml.Node, 0, len(root.Content))
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if !deleteKeys[root.Content[i].Value] {
+			filtered = append(filtered, root.Content[i], root.Content[i+1])
+		}
+	}
+	root.Content = filtered
+	setScalar(root, "mixed-port", "7890", "!!int")
+	setScalar(root, "external-controller", "127.0.0.1:8088", "!!str")
+
+	// Keep the controller's own hostname out of fake-IP answers to avoid breaking
+	// Agent registration/heartbeats when strict-route TUN is enabled.
+	dns := mappingValue(root, "dns")
+	if dns == nil || dns.Kind != yaml.MappingNode {
+		dns = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		setNode := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "dns"}
+		root.Content = append(root.Content, setNode, dns)
+	}
+	filter := mappingValue(dns, "fake-ip-filter")
+	if filter == nil || filter.Kind != yaml.SequenceNode {
+		filter = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for i := 0; i+1 < len(dns.Content); i += 2 {
+			if dns.Content[i].Value == "fake-ip-filter" {
+				dns.Content[i+1] = filter
+				break
+			}
+		}
+		if mappingValue(dns, "fake-ip-filter") == nil {
+			dns.Content = append(dns.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "fake-ip-filter"}, filter)
+		}
+	}
+	// Disable AAAA answers and keep local/private/controller names out of fake-IP.
+	setScalar(dns, "ipv6", "false", "!!bool")
+	for _, pattern := range []string{"*.lan", "*.local", "geosite:private", "+.v2net.cc"} {
+		found := false
+		for _, item := range filter.Content {
+			if item.Value == pattern {
+				found = true
+				break
+			}
+		}
+		if !found {
+			filter.Content = append(filter.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: pattern})
+		}
+	}
+
+	// Resolve DoH endpoint hostnames through explicit bootstrap DNS servers.
+	defaultDNS := mappingValue(dns, "default-nameserver")
+	if defaultDNS == nil || defaultDNS.Kind != yaml.SequenceNode {
+		defaultDNS = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		found := false
+		for i := 0; i+1 < len(dns.Content); i += 2 {
+			if dns.Content[i].Value == "default-nameserver" {
+				dns.Content[i+1] = defaultDNS
+				found = true
+				break
+			}
+		}
+		if !found {
+			dns.Content = append(dns.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "default-nameserver"}, defaultDNS)
+		}
+	}
+	for _, server := range []string{"223.5.5.5", "119.29.29.29"} {
+		found := false
+		for _, item := range defaultDNS.Content {
+			if item.Value == server {
+				found = true
+				break
+			}
+		}
+		if !found {
+			defaultDNS.Content = append(defaultDNS.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: server})
+		}
+	}
+
+	// Resolve proxy endpoint hostnames through explicit bootstrap DNS servers rather
+	// than fake-IP answers. Preserve existing entries and append missing defaults.
+	proxyDNS := mappingValue(dns, "proxy-server-nameserver")
+	if proxyDNS == nil || proxyDNS.Kind != yaml.SequenceNode {
+		proxyDNS = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		found := false
+		for i := 0; i+1 < len(dns.Content); i += 2 {
+			if dns.Content[i].Value == "proxy-server-nameserver" {
+				dns.Content[i+1] = proxyDNS
+				found = true
+				break
+			}
+		}
+		if !found {
+			dns.Content = append(dns.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "proxy-server-nameserver"}, proxyDNS)
+		}
+	}
+	for _, server := range []string{"223.5.5.5", "119.29.29.29"} {
+		found := false
+		for _, item := range proxyDNS.Content {
+			if item.Value == server {
+				found = true
+				break
+			}
+		}
+		if !found {
+			proxyDNS.Content = append(proxyDNS.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: server})
+		}
+	}
+
+	// Use independent international DoH resolvers as fallback. Preserve any
+	// configured fallback endpoints and append defaults only when missing.
+	fallback := mappingValue(dns, "fallback")
+	if fallback == nil || fallback.Kind != yaml.SequenceNode {
+		fallback = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		found := false
+		for i := 0; i+1 < len(dns.Content); i += 2 {
+			if dns.Content[i].Value == "fallback" {
+				dns.Content[i+1] = fallback
+				found = true
+				break
+			}
+		}
+		if !found {
+			dns.Content = append(dns.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "fallback"}, fallback)
+		}
+	}
+	for _, server := range []string{"https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"} {
+		found := false
+		for _, item := range fallback.Content {
+			if item.Value == server {
+				found = true
+				break
+			}
+		}
+		if !found {
+			fallback.Content = append(fallback.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: server})
+		}
+	}
+	fallbackFilter := mappingValue(dns, "fallback-filter")
+	if fallbackFilter == nil || fallbackFilter.Kind != yaml.MappingNode {
+		fallbackFilter = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		dns.Content = append(dns.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "fallback-filter"}, fallbackFilter)
+	}
+	if mappingValue(fallbackFilter, "geoip") == nil {
+		fallbackFilter.Content = append(fallbackFilter.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "geoip"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	}
+	if mappingValue(fallbackFilter, "geoip-code") == nil {
+		fallbackFilter.Content = append(fallbackFilter.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "geoip-code"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "CN"})
+	}
+
+	// Exclude private/local ranges from TUN route capture and also exclude literal
+	// proxy endpoint IPs so TUN cannot recursively route its own upstream transport.
+	excluded := []string{
+		"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12",
+		"192.168.0.0/16",
+	}
+	seen := make(map[string]bool, len(excluded))
+	for _, cidr := range excluded {
+		seen[cidr] = true
+	}
+	if proxies := mappingValue(root, "proxies"); proxies != nil && proxies.Kind == yaml.SequenceNode {
+		for _, proxy := range proxies.Content {
+			if proxy.Kind != yaml.MappingNode {
+				continue
+			}
+			server := mappingValue(proxy, "server")
+			if server == nil || server.Kind != yaml.ScalarNode {
+				continue
+			}
+			ip := net.ParseIP(strings.Trim(server.Value, "[]"))
+			if ip == nil {
+				continue
+			}
+			bits := 32
+			if ip.To4() == nil {
+				bits = 128
+			}
+			cidr := fmt.Sprintf("%s/%d", ip.String(), bits)
+			if !seen[cidr] {
+				excluded = append(excluded, cidr)
+				seen[cidr] = true
+			}
+		}
+	}
+	tun := mappingValue(root, "tun")
+	if tun == nil || tun.Kind != yaml.MappingNode {
+		tun = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		root.Content = append(root.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tun"}, tun)
+	}
+	dnsHijack := mappingValue(tun, "dns-hijack")
+	if dnsHijack == nil || dnsHijack.Kind != yaml.SequenceNode {
+		dnsHijack = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		found := false
+		for i := 0; i+1 < len(tun.Content); i += 2 {
+			if tun.Content[i].Value == "dns-hijack" {
+				tun.Content[i+1] = dnsHijack
+				found = true
+				break
+			}
+		}
+		if !found {
+			tun.Content = append(tun.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "dns-hijack"}, dnsHijack)
+		}
+	}
+	foundDNSHijack := false
+	for _, item := range dnsHijack.Content {
+		if item.Value == "any:53" {
+			foundDNSHijack = true
+			break
+		}
+	}
+	if !foundDNSHijack {
+		dnsHijack.Content = append(dnsHijack.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "any:53"})
+	}
+
+	routeExclude := mappingValue(tun, "route-exclude-address")
+	if routeExclude == nil || routeExclude.Kind != yaml.SequenceNode {
+		routeExclude = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		found := false
+		for i := 0; i+1 < len(tun.Content); i += 2 {
+			if tun.Content[i].Value == "route-exclude-address" {
+				tun.Content[i+1] = routeExclude
+				found = true
+				break
+			}
+		}
+		if !found {
+			tun.Content = append(tun.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "route-exclude-address"}, routeExclude)
+		}
+	}
+	for _, cidr := range excluded {
+		found := false
+		for _, item := range routeExclude.Content {
+			if item.Value == cidr {
+				found = true
+				break
+			}
+		}
+		if !found {
+			routeExclude.Content = append(routeExclude.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: cidr})
+		}
+	}
+
+	var out strings.Builder
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return "", fmt.Errorf("序列化 Agent Mihomo 配置失败: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return "", fmt.Errorf("关闭 Agent YAML 编码器失败: %w", err)
+	}
+	return out.String(), nil
 }
 
 func indent(s, prefix string) string {
@@ -116,18 +391,33 @@ func (a *App) BuildConfigForMachine(machineCode string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	yml, err := buildConfigFromProxies(proxies, machineCode, secret)
+	settings, err := a.store.GetSettings()
+	if err != nil {
+		return "", fmt.Errorf("读取 Mihomo 设置失败: %w", err)
+	}
+	mode := strings.TrimSpace(settings[proxyRoutingModeSettingKey(machineCode)])
+	if mode == "" && strings.TrimSpace(machineCode) != "" {
+		mode = strings.TrimSpace(settings[proxyRoutingModeSettingKey("__GLOBAL__")])
+	}
+	if mode == "" {
+		mode = routingModeForMachine(proxies, machineCode)
+	}
+	mode = normalizeProxyRoutingMode(mode)
+	controllerHost := controllerHostFromSettings(settings)
+	yml, err := buildConfigFromProxiesWithMode(proxies, machineCode, secret, mode, controllerHost)
 	if err != nil {
 		return "", err
 	}
-	// The controller's TUN switch controls generated defaults. A saved per-node
-	// YAML remains authoritative and is preserved by syncAuthorizedNodeConfigs.
-	settings, err := a.store.GetSettings()
-	if err != nil {
-		return "", fmt.Errorf("读取 TUN 开关失败: %w", err)
+	// Controller configs use 8080; Agent configs must always match Docker's 7890:7890 mapping.
+	if strings.TrimSpace(machineCode) != "" {
+		yml, err = normalizeAgentMixedPort(yml)
+		if err != nil {
+			return "", err
+		}
 	}
-	if settings["tun_enable"] != "true" {
-		yml = strings.Replace(yml, "tun:\n    enable: true", "tun:\n    enable: false", 1)
+	// TUN is opt-in for generated configs. Existing saved per-node YAML remains authoritative.
+	if strings.EqualFold(strings.TrimSpace(settings["tun_enable"]), "true") {
+		yml = strings.Replace(yml, "tun:\n    enable: false", "tun:\n    enable: true", 1)
 	}
 	return yml, nil
 }
@@ -198,6 +488,9 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 			if err := yaml.Unmarshal([]byte(existing.YAML), &currentDoc); err != nil {
 				return fmt.Errorf("机器 %s 的独立 YAML 无效: %w", machineCode, err)
 			}
+			if len(currentDoc) == 0 {
+				return fmt.Errorf("机器 %s 的独立 YAML 必须是非空映射", machineCode)
+			}
 			if err := yaml.Unmarshal([]byte(generated), &generatedDoc); err != nil {
 				return fmt.Errorf("机器 %s 的生成 YAML 无效: %w", machineCode, err)
 			}
@@ -211,6 +504,10 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 				return fmt.Errorf("序列化机器 %s 的独立配置失败: %w", machineCode, marshalErr)
 			}
 			generated = string(marshaled)
+		}
+		generated, err = normalizeAgentMixedPort(generated)
+		if err != nil {
+			return fmt.Errorf("机器 %s 的代理端口校正失败: %w", machineCode, err)
 		}
 		var doc map[string]any
 		if err := yaml.Unmarshal([]byte(generated), &doc); err != nil {
@@ -227,7 +524,140 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 	return nil
 }
 
+func proxyRoutingModeSettingKey(machineCode string) string {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" {
+		machineCode = "__GLOBAL__"
+	}
+	return "proxy_routing_mode_" + machineCode
+}
+
+func normalizeProxyRoutingMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "global", "split", "return", "game", "rule", "legacy":
+		return strings.ToLower(strings.TrimSpace(raw))
+	case "proxy":
+		return "return"
+	case "china":
+		return "split"
+	default:
+		return "rule"
+	}
+}
+
+func routingModeForMachine(proxies []Proxy, machineCode string) string {
+	for _, p := range proxies {
+		if !p.Enabled || p.Mode == "direct" || p.Mode == "reject" {
+			continue
+		}
+		matches := p.MachineCode == "__GLOBAL__" && machineCode == ""
+		if machineCode != "" && strings.TrimSpace(p.MachineCode) == machineCode {
+			matches = true
+		}
+		if !matches {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(p.Mode)) {
+		case "global", "split", "return", "game", "rule":
+			return strings.ToLower(strings.TrimSpace(p.Mode))
+		case "proxy":
+			return "return"
+		case "china":
+			return "split"
+		}
+	}
+	return "rule"
+}
+
+func controllerHostFromSettings(settings map[string]string) string {
+	candidates := []string{settings["central_url"], settings["public_url"], settings["server_url"], settings["agent_central_url"]}
+	candidates = append(candidates, os.Getenv("S5M_CENTRAL_URL"), os.Getenv("S5M_PUBLIC_URL"), os.Getenv("PUBLIC_URL"))
+	for _, candidate := range candidates {
+		raw := strings.TrimSpace(candidate)
+		if raw == "" {
+			continue
+		}
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		u, err := url.Parse(raw)
+		if err == nil && u.Hostname() != "" {
+			return strings.Trim(strings.ToLower(u.Hostname()), "[]")
+		}
+	}
+	return ""
+}
+
+// marshalProxiesWithSharedAnchor emits a YAML merge anchor only when every
+// generated proxy has identical protocol, server and protocol-specific options.
+// Name and port are intentionally excluded: aliases override those per node.
+// Mixed endpoints/protocols fall back to ordinary YAML serialization.
+func marshalProxiesWithSharedAnchor(proxies []proxyOut) ([]byte, error) {
+	if len(proxies) < 2 {
+		return yaml.Marshal(proxies)
+	}
+	options := func(p proxyOut) (string, error) {
+		b, err := yaml.Marshal(p.Extra)
+		return string(b), err
+	}
+	firstOptions, err := options(proxies[0])
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range proxies[1:] {
+		currentOptions, err := options(p)
+		if err != nil {
+			return nil, err
+		}
+		if p.Type != proxies[0].Type || p.Server != proxies[0].Server || currentOptions != firstOptions {
+			return yaml.Marshal(proxies)
+		}
+	}
+	root := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	for i, p := range proxies {
+		m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		add := func(k string, v *yaml.Node) {
+			m.Content = append(m.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k},
+				v,
+			)
+		}
+		if i == 0 {
+			m.Anchor = "s5m_shared_proxy"
+			add("name", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: p.Name})
+			add("type", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: p.Type})
+			add("server", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: p.Server})
+			add("port", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(p.Port)})
+			keys := make([]string, 0, len(p.Extra))
+			for k := range p.Extra {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				var value yaml.Node
+				if err := value.Encode(p.Extra[k]); err != nil {
+					return nil, err
+				}
+				add(k, &value)
+			}
+		} else {
+			alias := &yaml.Node{Kind: yaml.AliasNode, Alias: root.Content[0], Value: "s5m_shared_proxy"}
+			add("<<", alias)
+			m.Content[len(m.Content)-2].Tag = "!!merge"
+			add("name", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: p.Name})
+			add("port", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(p.Port)})
+		}
+		root.Content = append(root.Content, m)
+	}
+	return yaml.Marshal(root)
+}
+
 func buildConfigFromProxies(proxies []Proxy, machineCode, secret string) (string, error) {
+	return buildConfigFromProxiesWithMode(proxies, machineCode, secret, "legacy", "")
+}
+
+func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routingMode, controllerHost string) (string, error) {
+	routingMode = normalizeProxyRoutingMode(routingMode)
 	// Normalize persisted rows before generating either proxy entries or routing
 	// rules. Older/imported rows may predate API validation.
 	proxies = append([]Proxy(nil), proxies...)
@@ -239,7 +669,11 @@ func buildConfigFromProxies(proxies []Proxy, machineCode, secret string) (string
 		proxies[i].MachineCode = strings.TrimSpace(proxies[i].MachineCode)
 	}
 	matchesMachine := func(p Proxy) bool {
-		return machineCode == "" || p.MachineCode == "" || p.MachineCode == machineCode
+		// Global proxies are explicitly marked; an empty machine code stays unbound.
+		if p.MachineCode == "__GLOBAL__" {
+			return true
+		}
+		return machineCode != "" && p.MachineCode == machineCode
 	}
 	eligible := func(p Proxy) bool {
 		return p.Enabled && p.Mode != "direct" && p.Mode != "reject" && matchesMachine(p)
@@ -262,7 +696,7 @@ func buildConfigFromProxies(proxies []Proxy, machineCode, secret string) (string
 			return "", fmt.Errorf("代理名称不能为空且不能超过 100 个字符")
 		}
 		switch p.Mode {
-		case "proxy", "china", "game":
+		case "proxy", "china", "global", "split", "return", "game", "rule":
 		default:
 			return "", fmt.Errorf("代理 %q 的运行模式无效：%q", p.Name, p.Mode)
 		}
@@ -300,18 +734,31 @@ func buildConfigFromProxies(proxies []Proxy, machineCode, secret string) (string
 
 	proxiesYAML := " []"
 	if len(outs) > 0 {
-		b, err := yaml.Marshal(outs)
+		b, err := marshalProxiesWithSharedAnchor(outs)
 		if err != nil {
 			return "", err
 		}
 		proxiesYAML = "\n" + indent(string(b), "    ")
 	}
 
-	rules := []string{}
-	// Send configured DoH endpoint traffic through the first enabled proxy. The
-	// proxy-server-nameserver list above remains the direct bootstrap resolver,
-	// preventing a DNS/proxy dependency loop when resolving proxy server names.
-	if len(outs) > 0 {
+	// The S5M control-plane domain is an explicit management-channel exception
+	// in every routing mode, including rule mode. Without this, Agents may route
+	// their own control connection through the proxy (or reject it before binding).
+	rules := []string{"DOMAIN-SUFFIX,v2net.cc,DIRECT"}
+	// Keep Agent-to-controller HTTPS/WebSocket traffic direct under TUN strict-route.
+	if controllerHost != "" {
+		if ip := net.ParseIP(controllerHost); ip != nil {
+			bits := 32
+			if ip.To4() == nil {
+				bits = 128
+			}
+			rules = append(rules, fmt.Sprintf("IP-CIDR,%s/%d,DIRECT,no-resolve", ip.String(), bits))
+		} else {
+			rules = append(rules, fmt.Sprintf("DOMAIN,%s,DIRECT", controllerHost))
+		}
+	}
+	// DNS bootstrap remains direct to avoid a DNS/proxy dependency loop.
+	if len(outs) > 0 && routingMode != "global" {
 		for _, domain := range []string{"dns.alidns.com", "doh.pub", "dns.cloudflare.com", "dns.google"} {
 			rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", domain, outs[0].Name))
 		}
@@ -364,7 +811,63 @@ func buildConfigFromProxies(proxies []Proxy, machineCode, secret string) (string
 		rules = append(rules, fmt.Sprintf("SRC-IP-CIDR,%s,%s", canonical, target))
 	}
 
-	rules = append(rules, "MATCH,DIRECT")
+	firstProxy, firstGameProxy := "", ""
+	for _, p := range outs {
+		if firstProxy == "" {
+			firstProxy = p.Name
+		}
+		for _, original := range proxies {
+			if original.Name == p.Name && original.Mode == "game" && firstGameProxy == "" {
+				firstGameProxy = p.Name
+			}
+		}
+	}
+	switch routingMode {
+	case "rule":
+		// Rule mode is fail-closed: preserve explicit source/domain rules and send
+		// every unmatched connection through the selected proxy. Never fall back to DIRECT.
+		if firstProxy != "" {
+			rules = append(rules, fmt.Sprintf("MATCH,%s", firstProxy))
+		} else {
+			rules = append(rules, "MATCH,REJECT")
+		}
+	case "global":
+		if firstProxy != "" {
+			rules = append(rules, fmt.Sprintf("MATCH,%s", firstProxy))
+		} else {
+			rules = append(rules, "MATCH,DIRECT")
+		}
+	case "split":
+		// Split mode sends mainland destinations direct and all other traffic
+		// through the selected proxy. Return mode intentionally does the inverse.
+		rules = append(rules, "GEOIP,CN,DIRECT")
+		if firstProxy != "" {
+			rules = append(rules, fmt.Sprintf("MATCH,%s", firstProxy))
+		} else {
+			rules = append(rules, "MATCH,DIRECT")
+		}
+	case "return":
+		// Return-to-China mode: mainland destinations use the proxy; overseas destinations go direct.
+		if firstProxy != "" {
+			rules = append(rules, fmt.Sprintf("GEOIP,CN,%s", firstProxy))
+		} else {
+			rules = append(rules, "GEOIP,CN,DIRECT")
+		}
+		rules = append(rules, "MATCH,DIRECT")
+	case "legacy":
+		rules = append(rules, "MATCH,DIRECT")
+	case "game":
+		gameProxy := firstGameProxy
+		if gameProxy == "" {
+			gameProxy = firstProxy
+		}
+		if gameProxy != "" {
+			for _, domain := range []string{"steampowered.com", "steamcommunity.com", "steamcontent.com", "epicgames.com", "playstation.net", "playstation.com", "xboxlive.com", "xbox.com", "battle.net", "blizzard.com", "riotgames.com", "leagueoflegends.com", "valorant.com", "ea.com"} {
+				rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", domain, gameProxy))
+			}
+		}
+		rules = append(rules, "MATCH,DIRECT")
+	}
 	rb, err := yaml.Marshal(rules)
 	if err != nil {
 		return "", err

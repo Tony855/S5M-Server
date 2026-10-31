@@ -137,6 +137,7 @@ CREATE INDEX IF NOT EXISTS idx_cv_version ON config_versions(version DESC);
 		s.db.Exec("ALTER TABLE proxies ADD COLUMN machine_code TEXT NOT NULL DEFAULT ''")
 	}
 
+	// TUN is disabled by default for new installations. Preserve an existing explicit operator choice.
 	s.db.Exec(`INSERT OR IGNORE INTO settings (key, value) VALUES ('tun_enable', 'false')`)
 	// 首次启动时自动生成随机 Agent 注册密钥（不再硬编码默认值）
 	var atCount int
@@ -211,6 +212,67 @@ func (s *Store) UpdateSettings(updates map[string]string) error {
 	}
 
 	return tx.Commit()
+}
+
+// AckAgentCommand atomically commits a command result and removes only the matching
+// pending command. A retry is accepted only when the persisted result has the same ID.
+// matched=false means the command was replaced or no longer exists.
+func (s *Store) AckAgentCommand(machineCode, commandID, status, message string, updatedAt int64) (duplicate bool, matched bool, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, false, err
+	}
+	defer tx.Rollback()
+
+	pendingKey := "agent_command_" + machineCode
+	resultKey := "agent_command_result_" + machineCode
+	var raw string
+	err = tx.QueryRow(`SELECT value FROM settings WHERE key=?`, pendingKey).Scan(&raw)
+	pendingExists := err == nil
+	if err == sql.ErrNoRows {
+		raw = ""
+	} else if err != nil {
+		return false, false, err
+	}
+	var pending map[string]string
+	if raw != "" && json.Unmarshal([]byte(raw), &pending) == nil && pending["id"] == commandID {
+		result, marshalErr := json.Marshal(map[string]any{
+			"id": commandID, "type": pending["type"], "status": status,
+			"message": message, "updated_at": updatedAt,
+		})
+		if marshalErr != nil {
+			return false, false, marshalErr
+		}
+		if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, resultKey, string(result)); err != nil {
+			return false, false, err
+		}
+		if _, err := tx.Exec(`DELETE FROM settings WHERE key=? AND value=?`, pendingKey, raw); err != nil {
+			return false, false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return false, false, err
+		}
+		return false, true, nil
+	}
+
+	// A different or malformed pending command takes precedence over an old
+	// result: an ACK for that old ID must not be accepted as a duplicate while
+	// a replacement command is waiting for acknowledgement.
+	if pendingExists {
+		return false, false, nil
+	}
+
+	var previous string
+	err = tx.QueryRow(`SELECT value FROM settings WHERE key=?`, resultKey).Scan(&previous)
+	if err != nil && err != sql.ErrNoRows {
+		return false, false, err
+	}
+	var previousResult map[string]any
+	if err == nil && json.Unmarshal([]byte(previous), &previousResult) == nil && previousResult["id"] == commandID {
+		return true, true, nil
+	}
+	return false, false, nil
 }
 
 func (s *Store) CountUsers() (int, error) {
@@ -442,6 +504,25 @@ func (s *Store) GetNodeConfig(machineCode string) (*NodeConfig, error) {
 func (s *Store) SaveNodeConfig(machineCode, yamlText string) error {
 	_, err := s.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?) ON CONFLICT(machine_code) DO UPDATE SET yaml_text=excluded.yaml_text, updated_at=excluded.updated_at`, machineCode, yamlText, time.Now().Format(time.RFC3339))
 	return err
+}
+
+// SaveNodeConfigIfUnchanged performs an optimistic write. It updates an existing
+// row only when the YAML still matches the caller's snapshot; an absent row may
+// be initialized only when expectedYAML is empty. This prevents background
+// normalization from overwriting a newer manual edit.
+func (s *Store) SaveNodeConfigIfUnchanged(machineCode, expectedYAML, yamlText string) (bool, error) {
+	result, err := s.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?)
+		ON CONFLICT(machine_code) DO UPDATE SET yaml_text=excluded.yaml_text, updated_at=excluded.updated_at
+		WHERE node_configs.yaml_text=?`,
+		machineCode, yamlText, time.Now().Format(time.RFC3339), expectedYAML)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
 }
 
 // SaveNodeConfigIfEmpty 只初始化不存在或内容为空的节点配置。

@@ -32,7 +32,7 @@
 
     <el-main class="main">
       <div class="top-bar">
-        <div class="topbar-status"><span class="topbar-dot"></span><span>控制台已连接</span></div>
+        <div class="topbar-status"><span class="topbar-dot" :class="{ 'realtime-online': realtimeStatus === 'connected', 'realtime-pending': realtimeStatus === 'connecting' || realtimeStatus === 'reconnecting' }"></span><span>{{ realtimeStatus === 'connected' ? '实时通道已连接' : (realtimeStatus === 'connecting' ? '实时通道连接中' : (realtimeStatus === 'reconnecting' ? '实时通道重连中' : '实时通道未连接')) }}</span></div>
         <el-dropdown trigger="click" @command="handleUserMenu">
           <button type="button" class="admin-menu-trigger" aria-label="管理员菜单">
             <span class="admin-avatar" :title="(currentUser || 'admin') + ' · 账户菜单'">{{ (currentUser || 'A').slice(0,1).toUpperCase() }}</span>
@@ -145,7 +145,7 @@
             <div class="group-tab danger" :class="{ active: activeGroup === 'UNBOUND' }" @click="activeGroup = 'UNBOUND'">未绑定 ({{ getUnboundCount() }})</div>
             <div v-for="code in proxyGroupCodes" :key="code" class="group-tab success" 
                  :class="{ active: activeGroup === code }" @click="activeGroup = code">
-              机器: {{ code }} ({{ getMachineCount(code) }})
+              {{ code === '__GLOBAL__' ? '全局节点' : '机器: ' + code }} ({{ getMachineCount(code) }})
             </div>
           </div>
 
@@ -155,13 +155,18 @@
             <el-table-column prop="name" label="名称" min-width="140"></el-table-column>
             <el-table-column prop="type" label="类型" width="90"></el-table-column>
             <el-table-column label="服务器" min-width="180"><template #default="scope">{{ scope.row.server }}:{{ scope.row.port }}</template></el-table-column>
+            <el-table-column prop="source_cidr" label="源 IP (CIDR)" min-width="170"></el-table-column>
             <el-table-column label="关联节点实例" min-width="190">
               <template #default="scope">
-                <div v-if="scope.row.machine_code">
+                <div v-if="scope.row.machine_code === '__GLOBAL__'">
+                  <span style="color:var(--sub);">全局节点</span>
+                  <div class="section-hint" style="margin-top:4px;">同步至所有已授权节点</div>
+                </div>
+                <div v-else-if="scope.row.machine_code">
                   <span class="machine-tag">{{ scope.row.machine_code }}</span>
                   <div class="section-hint" style="margin-top:4px;">{{ machineCodeStatus(scope.row.machine_code) }}</div>
                 </div>
-                <span v-else style="color:var(--sub);">全局节点</span>
+                <span v-else style="color:var(--sub);">未绑定</span>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="160">
@@ -178,8 +183,9 @@
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">名称</div><div class="proxy-mobile-value"><strong>{{ item.name }}</strong></div></div>
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">类型/模式</div><div class="proxy-mobile-value">{{ item.type }} / {{ item.mode }}</div></div>
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">服务器</div><div class="proxy-mobile-value">{{ item.server }}:{{ item.port }}</div></div>
+              <div class="proxy-mobile-row"><div class="proxy-mobile-label">源 IP (CIDR)</div><div class="proxy-mobile-value">{{ item.source_cidr || '0.0.0.0/0' }}</div></div>
               <div class="proxy-mobile-row">
-                <div class="proxy-mobile-label">关联实例</div><div class="proxy-mobile-value"><span v-if="item.machine_code" class="machine-tag">{{ item.machine_code }}</span><span v-else>全局节点</span><div class="section-hint">{{ item.machine_code ? machineCodeStatus(item.machine_code) : '同步至所有节点生成配置' }}</div></div>
+                <div class="proxy-mobile-label">关联实例</div><div class="proxy-mobile-value"><span v-if="item.machine_code === '__GLOBAL__'">全局节点</span><span v-else-if="item.machine_code" class="machine-tag">{{ item.machine_code }}</span><span v-else>未绑定</span><div class="section-hint">{{ item.machine_code === '__GLOBAL__' ? '同步至所有已授权节点' : (item.machine_code ? machineCodeStatus(item.machine_code) : '未关联节点实例，不会同步到节点配置') }}</div></div>
               </div>
               <div class="proxy-mobile-actions">
                 <el-button size="small" class="btn-action-edit" @click="openEditProxy(item)">编辑</el-button>
@@ -194,10 +200,11 @@
         <el-dialog v-model="proxyDialog" :title="proxyForm.id ? '编辑节点' : '新增节点'" width="90%" style="max-width: 520px;">
           <el-form :model="proxyForm" label-width="90px">
             <el-form-item label="关联节点实例">
-              <el-select v-model="proxyForm.machine_code" placeholder="不绑定（全局节点）" clearable filterable style="width:100%">
+              <el-select v-model="proxyForm.machine_code" placeholder="留空为未绑定；选择全局节点可同步到所有已授权节点" clearable filterable style="width:100%">
+                <el-option label="全局节点（同步到所有已授权节点）" value="__GLOBAL__"></el-option>
                 <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
               </el-select>
-              <div class="section-hint" style="line-height:1.6;margin-top:5px;">绑定后此代理只进入所选机器码对应的独立配置；全局节点会进入所有已授权节点的生成配置。保存后主控端自动同步 proxies/rules，不覆盖该节点其他自定义设置。</div>
+              <div class="section-hint" style="line-height:1.6;margin-top:5px;">选择具体实例后仅进入该实例配置；选择“全局节点”会同步到所有已授权节点；留空则为未绑定，仅保留在主控列表。保存后自动同步 proxies/rules，不覆盖节点其他自定义设置。</div>
             </el-form-item>
             <el-form-item label="启用代理">
               <el-switch v-model="proxyForm.enabled" active-text="启用" inactive-text="禁用"></el-switch>
@@ -208,9 +215,11 @@
             <el-form-item label="名称"><el-input v-model="proxyForm.name"></el-input></el-form-item>
             <el-form-item label="运行模式">
               <el-select v-model="proxyForm.mode" style="width:100%">
-                <el-option label="代理节点 (proxy)" value="proxy"></el-option>
-                <el-option label="中国直连规则 (china)" value="china"></el-option>
-                <el-option label="游戏规则 (game)" value="game"></el-option>
+                <el-option label="规则模式（全部按规则匹配，未命中默认走代理）" value="rule"></el-option>
+                <el-option label="全局模式（全部走代理）" value="global"></el-option>
+                <el-option label="分流模式（全部按规则匹配）" value="split"></el-option>
+                <el-option label="回国模式（大陆走代理，境外直连）" value="return"></el-option>
+                <el-option label="游戏模式（游戏域名走代理，其余直连）" value="game"></el-option>
               </el-select>
             </el-form-item>
             <el-form-item label="类型">
@@ -293,51 +302,49 @@
           <div v-else class="instance-list">
             <div v-for="item in filteredAgentEntries" :key="item.code" class="agent-item instance-row">
               <div class="instance-main">
-                <div class="agent-code">{{ item.code }}</div>
-                <span :class="item.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.online ? '在线' : '离线' }}</span>
+                <div class="instance-identity">
+                  <div class="instance-identity-top">
+                    <div class="agent-code">{{ item.code }}</div>
+                    <el-button size="small" plain class="instance-copy-button" @click="safeCopy(item.code)">复制机器码</el-button>
+                  </div>
+                </div>
+                <div class="instance-statuses">
+                  <span :class="item.authorized ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.authorized ? '已授权' : '未授权' }}</span>
+                  <span :class="item.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.online ? 'Agent 在线' : 'Agent 离线' }}</span>
+                </div>
+                <div class="instance-host-system">
+                  <span class="instance-host-label">主机与系统</span>
+                  <strong>{{ item.hostname || '主机未知' }} · {{ item.os || '系统未知' }}{{ item.arch ? '/' + item.arch : '' }}</strong>
+                </div>
               </div>
               <div class="instance-summary">
-                <div class="instance-summary-primary">
-                  <span>{{ item.hostname || '主机未知' }}</span>
-                  <span>{{ item.os || '系统未知' }}{{ item.arch ? '/' + item.arch : '' }}</span>
-                </div>
                 <div class="instance-summary-secondary">
-                  <span class="instance-summary-mihomo" :class="item.mihomoRunning ? 'is-running' : (item.runtimeReported ? 'is-stopped' : 'is-unknown')">
-                    Mihomo：{{ item.mihomoRunning ? '运行中' : (item.runtimeReported ? '未运行/异常' : '状态未知') }}{{ item.mihomoVersion ? ' · v' + item.mihomoVersion : '' }}
-                  </span>
+                  <span>连接数：<strong>{{ item.connections ?? '—' }}</strong></span>
+                  <span>实时上传：<strong>{{ fmtSpeed(item.uploadSpeed || 0) }}</strong></span>
+                  <span>实时下载：<strong>{{ fmtSpeed(item.downloadSpeed || 0) }}</strong></span>
+                  <span>最后上报：<strong>{{ item.updated_at || '暂无记录' }}</strong></span>
+                  <div class="instance-mihomo-status">
+                    <div class="instance-mihomo-runtime">
+                      <strong class="instance-mihomo-label">Mihomo 运行状态</strong>
+                      <span class="instance-summary-mihomo" :class="!item.online ? 'is-unknown' : (item.mihomoRunning ? 'is-running' : (item.runtimeReported ? 'is-stopped' : 'is-unknown'))">
+                        {{ !item.online ? (item.runtimeReported ? '状态未知（Agent 离线）' : '状态未知') : (item.mihomoRunning ? '运行中' : (item.runtimeReported ? '未运行/异常' : '状态未知')) }}
+                      </span>
+                      <strong class="instance-mihomo-version" v-if="item.mihomoVersion">{{ item.online ? 'v' : '最后上报 v' }}{{ item.mihomoVersion }}</strong>
+                      <span class="instance-mihomo-version is-unknown" v-else>版本未知</span>
+                    </div>
+                    <div class="instance-update-row">
+                      <span class="instance-update-label">更新状态</span>
+                      <span class="instance-summary-update" :class="item.pendingCommand && item.pendingCommand.type === 'update_mihomo' ? 'is-pending' : (item.commandResult && item.commandResult.type === 'update_mihomo' ? (item.commandResult.status === 'success' ? 'is-success' : (item.commandResult.status === 'failed' ? 'is-failed' : 'is-unknown')) : 'is-unknown')">
+                        <template v-if="item.pendingCommand && item.pendingCommand.type === 'update_mihomo'">正在更新 · 目标版本 {{ item.pendingCommand.version || '未知' }}</template>
+                        <template v-else-if="item.commandResult && item.commandResult.type === 'update_mihomo'">{{ item.commandResult.status === 'success' ? '更新成功' : (item.commandResult.status === 'failed' ? '更新失败' : (item.commandResult.status || '状态未知')) }} · {{ item.commandResult.message || '无详细信息' }}{{ item.commandResult.updated_at ? ' · ' + new Date(Number(item.commandResult.updated_at) * 1000).toLocaleString() : '' }}</template>
+                        <template v-else>暂无更新记录</template>
+                      </span>
+                    </div>
+                  </div>
                   <span>关联代理：<strong>{{ proxyCountForMachine(item.code) }}</strong></span>
+                  <span v-if="item.runtimeMessage || item.lastError" class="instance-summary-error">Agent 状态/错误信息：{{ item.runtimeMessage || item.lastError }}</span>
                 </div>
               </div>
-              <details class="instance-details">
-                <summary>展开详细状态</summary>
-                <div class="instance-details-content">
-                  <div class="instance-detail-item">
-                    <span class="instance-detail-label">专属 Token</span>
-                    <span class="instance-token-state" :class="item.tokenConfigured ? 'is-configured' : 'is-missing'">{{ item.tokenConfigured ? '已分配（列表不显示明文）' : '未分配' }}</span>
-                  </div>
-                  <div class="instance-detail-item">
-                    <span class="instance-detail-label">主机与系统</span>
-                    <span>{{ item.hostname || '未知主机' }} · {{ item.os || '未知系统' }}{{ item.arch ? '/' + item.arch : '' }}</span>
-                  </div>
-                  <div class="instance-detail-item">
-                    <span class="instance-detail-label">状态更新时间</span>
-                    <span>{{ item.updated_at || '暂无记录' }}</span>
-                  </div>
-                  <div v-if="!item.runtimeReported" class="instance-detail-note is-unknown">{{ item.runtimeMessage || '尚未收到有效运行状态' }}</div>
-                  <div v-if="item.lastError" class="instance-detail-note is-error">Agent 状态/错误信息：{{ item.lastError }}</div>
-                  <div v-if="item.pendingCommand && item.pendingCommand.type === 'update_mihomo'" class="instance-detail-note">
-                    Mihomo 更新：<el-tag type="warning" size="small">待 Agent 确认</el-tag> · 目标版本 {{ item.pendingCommand.version || '未知' }}
-                  </div>
-                  <div v-else-if="item.commandResult && item.commandResult.type === 'update_mihomo'" class="instance-detail-note">
-                    上次 Mihomo 更新：
-                    <el-tag :type="item.commandResult.status === 'success' ? 'success' : (item.commandResult.status === 'failed' ? 'danger' : 'info')" size="small">
-                      {{ item.commandResult.status === 'success' ? '成功' : (item.commandResult.status === 'failed' ? '失败' : (item.commandResult.status || '未知')) }}
-                    </el-tag>
-                    · {{ item.commandResult.message || '无详细信息' }}{{ item.commandResult.updated_at ? ' · ' + new Date(Number(item.commandResult.updated_at) * 1000).toLocaleString() : '' }}
-                  </div>
-                  <div v-else class="instance-detail-note is-unknown">暂无 Mihomo 更新记录</div>
-                </div>
-              </details>
               <div class="instance-actions">
                 <el-button size="small" type="primary" plain @click="openProxiesForMachine(item.code)">关联代理（{{ proxyCountForMachine(item.code) }}）</el-button>
                 <el-button size="small" @click="openNodeConfigForMachine(item.code)">独立配置</el-button>
@@ -365,7 +372,14 @@
             <el-button @click="loadAgentsData">刷新节点</el-button>
             <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新加载 YAML</el-button>
           </div>
-          <el-input v-model="configYaml" type="textarea" :rows="18" placeholder="先选择节点，再粘贴或编辑该节点专属的 Mihomo YAML 配置..."></el-input>
+          <div class="instance-link-summary" style="align-items:center;gap:14px;margin:10px 0;">
+            <div class="config-quick-toggle"><span>TUN</span><el-switch v-model="configTunEnabled" @change="applyConfigQuickSettings" /></div>
+            <div class="config-quick-toggle"><span>DNS</span><el-switch v-model="configDnsEnabled" @change="applyConfigQuickSettings" /></div>
+            <el-input v-model="configDnsNameservers" type="textarea" :rows="2" placeholder="DNS nameserver，每行一个地址" style="min-width:240px;flex:1;" />
+            <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用快捷设置到 YAML</el-button>
+          </div>
+          <p class="section-hint">快捷设置直接修改下方同一份完整 YAML；检查后再保存。</p>
+          <el-input v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="18" placeholder="先选择节点，再粘贴或编辑该节点专属的 Mihomo YAML 配置..."></el-input>
           <div style="display:flex;gap:10px;margin-top:15px;">
             <el-button type="primary" style="flex:1;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode">保存当前节点配置</el-button>
           </div>
@@ -507,6 +521,7 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
             <el-button :loading="mainMihomoStatus.loading" @click="loadMainMihomoStatus">刷新版本与状态</el-button>
             <el-button type="primary" :loading="updatingKernel" @click="updateKernel">更新主控 Mihomo 内核</el-button>
+            <el-button @click="recoverMihomoUpdateTask">查询最近更新任务</el-button>
           </div>
         </div>
       </div>
