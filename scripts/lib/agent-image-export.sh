@@ -5,7 +5,7 @@
 s5m_export_agent_image() {
   local container_name="${1:-s5m-agent}"
   local destination="${2:-${S5M_EXPORT_PATH:-}}"
-  local image_id image_meta architecture os image_size save_ref tag metadata source revision expected_source
+  local image_id image_meta architecture os image_size save_ref tag metadata source revision expected_source legacy_source
   local parent available required temp checksum
 
   command -v docker >/dev/null 2>&1 || { printf '[S5M-Agent][ERROR] Docker 不可用\n' >&2; return 1; }
