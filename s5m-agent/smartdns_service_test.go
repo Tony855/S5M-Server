@@ -32,13 +32,9 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 		t.Fatalf("write mock SmartDNS: %v", err)
 	}
 
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
-	runScript = strings.ReplaceAll(runScript, "/data/agent.json", binding)
-	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
-	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
-	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.05")
+	runScript := strings.ReplaceAll(string(script), "sleep 5", "sleep 0.05")
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped)
+	cmd.Env = append(os.Environ(), "MIHOMO_HOME="+dir, "S5M_AGENT_BIN="+mockAgent, "SMARTDNS_BIN="+mockSmartDNS, "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start service run script: %v", err)
 	}
@@ -107,11 +103,9 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 	if err := os.WriteFile(binding, []byte(`{"token":"test"}`), 0600); err != nil {
 		t.Fatalf("publish Agent binding: %v", err)
 	}
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", marker)
-	runScript = strings.ReplaceAll(runScript, "/data/agent.json", binding)
-	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
-	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
+	runScript := string(script)
 	cmd := exec.Command("sh", "-c", runScript)
+	cmd.Env = append(os.Environ(), "MIHOMO_HOME="+dir, "S5M_AGENT_BIN="+mockAgent, "SMARTDNS_BIN="+mockSmartDNS)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start service run script: %v", err)
 	}
