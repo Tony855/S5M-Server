@@ -454,6 +454,8 @@ jobs:
 
       - name: Test SmartDNS config initialization failure handling
         run: sh s5m-agent/smartdns/tests/config-init-faults.sh
+      - name: Test SmartDNS wait for initial Agent binding
+        run: bash scripts/tests/smartdns-agent-binding-wait.sh
 
       - name: Validate standalone SmartDNS smoke-test shell syntax
         run: sh -n docker/smartdns/tests/smoke-test.sh
