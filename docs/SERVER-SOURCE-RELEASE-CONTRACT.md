@@ -29,7 +29,7 @@ GitHub repository administrators must additionally configure a tag ruleset for `
 
 ## Agent migration status
 
-The Agent repository's current `server/` directory is a compatibility/test mirror, not yet a byte-identical release consumer. The dual-writer archive importer has been removed from Agent, but the remaining mirror must not be replaced wholesale until its Agent-only files and divergent common files are reconciled with Master. At the 2026-12-07 audit, the two trees had 83 common paths: 54 identical blobs and 29 divergent blobs; Master had 10 additional paths and Agent had 9 additional paths. This mismatch is a hard gate for enabling automatic Agent synchronization.
+The Agent repository's current `server/` directory is a compatibility/test mirror, not yet a byte-identical release consumer. The dual-writer archive importer has been removed from Agent, but the remaining mirror must not be replaced wholesale until its Agent-only files and divergent common files are reconciled with the canonical S5M-Server tree. At the 2026-12-07 audit, the two trees had 83 common paths: 54 identical blobs and 29 divergent blobs; S5M-Server had 10 additional paths and Agent had 9 additional paths. This mismatch is a hard gate for enabling automatic Agent synchronization.
 
 ## Change control
 
