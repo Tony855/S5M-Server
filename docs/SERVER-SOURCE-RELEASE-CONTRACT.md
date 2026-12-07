@@ -6,9 +6,9 @@
 
 ## Release identity
 
-A source release is created by pushing an immutable tag named `s5m-server-vX.Y.Z` to a tested Master commit. The tag identifies the exact repository commit; consumers must record the full 40-character commit SHA and must not follow a moving branch such as `main`.
+A source release is created by pushing an immutable tag named `s5m-server-vX.Y.Z` to a tested S5M-Server commit. The tag identifies the exact repository commit; consumers must record the full 40-character commit SHA and must not follow a moving branch such as `main`.
 
-The release workflow rejects tags that do not match the exact three-part semantic version form, verifies that the tag resolves to the event commit, and requires that commit to be reachable from Master `main`. It then:
+The release workflow rejects tags that do not match the exact three-part semantic version form, verifies that the tag resolves to the event commit, and requires that commit to be reachable from S5M-Server `main`. It then:
 
 1. Checks out the exact tagged commit.
 2. Runs `go test ./...` and builds `S5M-Server` from `server/`.
@@ -24,7 +24,7 @@ GitHub repository administrators must additionally configure a tag ruleset for `
 - Pin an exact release tag and full commit SHA; never consume a floating branch or an unverified `source.zip`.
 - Verify the manifest's repository, tag, commit SHA, server tree SHA, and archive SHA-256.
 - Extract into a new temporary directory only after verification; reject path traversal, symlinks, duplicate paths, and unexpected archive roots.
-- Never auto-commit imported source to either repository's `main`.
+- Never auto-commit imported source to any repository's `main`.
 - Keep controller database, environment, and runtime data separate from Agent node data.
 
 ## Agent migration status
