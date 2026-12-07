@@ -41,11 +41,13 @@ for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh
   grep -Fq 's5m_validate_image_identity()' "$script"
   grep -Fq 's5m_validate_image_identity "$IMAGE" any "$IMAGE_ID"' "$script" ||
     grep -Fq 's5m_validate_image_identity "${IMAGE}" any "${image_id}"' "$script"
-  grep -Fq 'https://github.com/Tony855/S5M-Master' "$script"
+  grep -Fq 'https://github.com/Tony855/S5M-Server' "$script"
 done
+grep -Fq 'REPO_URL="https://github.com/Tony855/S5M-Server.git"' "$ROOT/scripts/install.sh"
+grep -Fq 'REPO_DIR="/root/S5M-Server"' "$ROOT/scripts/install.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-master-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-master-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-master-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"
 grep -Fq 's5m-master-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 's5m-master-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-agent.sh"
-echo "Master-isolated GHCR image source, revision and variant validation tests passed."
+echo "S5M-Server-isolated GHCR image source, revision and variant validation tests passed."
