@@ -32,7 +32,7 @@ assert "s5m-server-vX.Y.Z" in contract
 assert "40-character commit SHA" in contract
 assert "archive SHA-256" in contract
 assert "not yet a byte-identical release consumer" in contract
-assert "reachable from Master" in contract
+assert "reachable from S5M-Server" in contract
 assert "tag ruleset" in contract
 
 print("Immutable S5M-Server source release contract passed.")
