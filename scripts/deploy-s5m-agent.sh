@@ -44,7 +44,7 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
     printf '[S5M-Agent][ERROR] 无法创建辅助库临时文件\\n' >&2
     exit 1
   }
-  HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Master/${SCRIPT_REF}/scripts/lib/agent-image-export.sh"
+  HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/agent-image-export.sh"
   if ! curl --fail --location --silent --show-error "${HELPER_URL}" -o "${HELPER_TMP}" ||
      ! bash -n "${HELPER_TMP}" ||
      ! grep -Fq 's5m_export_agent_image()' "${HELPER_TMP}"; then
@@ -163,7 +163,8 @@ esac
 # shellcheck disable=SC1091
 # Shared OCI identity checks for both supported Agent deployment entry points.
 # This intentionally accepts only the two canonical GHCR packages from this repo.
-S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Master"
+S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Server"
+S5M_LEGACY_IMAGE_SOURCE="https://github.com/Tony855/S5M-Master"
 
 s5m_validate_image_identity() {
   local image_ref="${1:-}" variant="${2:-any}" inspect_ref="${3:-${1:-}}" metadata source revision repository
@@ -189,7 +190,7 @@ s5m_validate_image_identity() {
   }
   source="${metadata%%|*}"
   revision="${metadata#*|}"
-  if [[ "$source" != "$S5M_OFFICIAL_IMAGE_SOURCE" ]]; then
+  if [[ "$source" != "$S5M_OFFICIAL_IMAGE_SOURCE" && "$source" != "$S5M_LEGACY_IMAGE_SOURCE" ]]; then
     printf '[S5M-Agent][ERROR] 镜像来源不匹配：%s（source=%s）\n' "$image_ref" "$source" >&2
     return 1
   fi

@@ -34,7 +34,7 @@ case "${1:-} ${2:-}" in
         printf '%s\n' '1.4.7'
       fi
     elif [[ "${3:-}" == "--format" ]]; then
-      printf '%s|%s\n' 'https://github.com/Tony855/S5M-Master' '0123456789abcdef0123456789abcdef01234567'
+      printf '%s|%s\n' 'https://github.com/Tony855/S5M-Server' '0123456789abcdef0123456789abcdef01234567'
     fi
     exit 0
     ;;

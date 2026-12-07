@@ -1,4 +1,4 @@
-# S5M 安装与部署运行手册（Tony855/S5M-Master）
+# S5M 安装与部署运行手册（Tony855/S5M-Server）
 
 > 本手册以本仓库安装器、部署脚本和 CI 工作流为准。请勿混用另一个 S5M 仓库的镜像标签、环境文件或数据目录。生产环境必须通过 `S5M_INSTALL_REF` 固定到已验证的正式版本 tag 或完整 commit SHA；`main` 仅用于开发/临时验证，Agent 镜像的 `:dev` / `:latest` 仅用于测试。安装器会输出最终解析的 commit SHA。
 
@@ -55,13 +55,13 @@ sudo apt-get update
 
 ### 安装
 
-安装入口固定使用 `/root/S5M-Master`。先将仓库克隆到该目录，再执行安装器；不要在普通用户 home 下 clone 后直接运行相对路径，也不要把 clone 和安装命令混为同一个工作目录。
+安装入口固定使用 `/root/S5M-Server`。先将仓库克隆到该目录，再执行安装器；不要在普通用户 home 下 clone 后直接运行相对路径，也不要把 clone 和安装命令混为同一个工作目录。
 
 生产首次安装必须选择已验证的正式版本 tag（示例名称仅作占位，替换为仓库实际存在的 tag）：
 
 ```bash
-sudo git clone https://github.com/Tony855/S5M-Master.git /root/S5M-Master
-sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Master/scripts/install.sh
+sudo git clone https://github.com/Tony855/S5M-Server.git /root/S5M-Server
+sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Server/scripts/install.sh
 ```
 
 如需按不可变 commit 安装，将 `S5M_INSTALL_REF` 设置为完整 commit SHA。仅开发/临时验证可显式使用 `S5M_INSTALL_REF=main`。安装器会先检查现有目录的 Git 来源和工作区是否干净，再获取指定 ref 并以 detached HEAD 安装；不会自动跟进 main。已有目录存在未提交修改、origin 不匹配或 ref 无法解析时会停止，不覆盖本地修改。
@@ -69,7 +69,7 @@ sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Master/scripts/install.sh
 首次安装不启用 HTTPS（二选一）：
 
 ```bash
-sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Master/scripts/install.sh
+sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Server/scripts/install.sh
 ```
 
 ### 安装时配置 HTTPS（推荐）
@@ -77,7 +77,7 @@ sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Master/scripts/install.sh
 先将域名 A/AAAA 记录指向主控服务器，确保公网 TCP 80/443 可达。首次安装时将版本和域名参数放在同一次调用中（二选一，不要再单独运行第二遍安装器）：
 
 ```bash
-sudo env S5M_INSTALL_REF=vX.Y.Z S5M_DOMAIN=panel.example.com S5M_EMAIL=admin@example.com bash /root/S5M-Master/scripts/install.sh
+sudo env S5M_INSTALL_REF=vX.Y.Z S5M_DOMAIN=panel.example.com S5M_EMAIL=admin@example.com bash /root/S5M-Server/scripts/install.sh
 ```
 
 替换为实际正式 tag、域名和邮箱。安装器会配置 Nginx、申请 Let's Encrypt 证书、设置 HTTPS 反向代理和续期检查。签发或 HTTPS 健康检查失败时安装器会执行回滚。若已有 HTTPS 配置，先检查现有 Nginx/证书，避免其他站点配置冲突。
@@ -110,7 +110,7 @@ sudo systemctl status certbot.timer --no-pager
 
 | 内容 | 路径 |
 |---|---|
-| 安装源码 | `/root/S5M-Master` |
+| 安装源码 | `/root/S5M-Server` |
 | 主控二进制 | `/opt/S5M-Server/S5M-Server` |
 | 环境配置 | `/etc/s5m-master-server.env`（应为 root-only，权限 0600） |
 | 主控数据与 Mihomo 配置 | `/var/lib/s5m-master-server` |
@@ -138,7 +138,7 @@ test -c /dev/net/tun && echo "TUN device available"
 在 Agent 节点安装 Docker Engine 后，下载本仓库部署脚本：
 
 ```bash
-sudo curl -fsSL https://raw.githubusercontent.com/Tony855/S5M-Master/main/scripts/deploy-agent.sh -o /usr/local/sbin/s5m-agent-deploy
+sudo curl -fsSL https://raw.githubusercontent.com/Tony855/S5M-Server/main/scripts/deploy-agent.sh -o /usr/local/sbin/s5m-agent-deploy
 sudo chmod 0755 /usr/local/sbin/s5m-agent-deploy
 sudo /usr/local/sbin/s5m-agent-deploy
 ```

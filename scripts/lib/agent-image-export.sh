@@ -5,7 +5,7 @@
 s5m_export_agent_image() {
   local container_name="${1:-s5m-agent}"
   local destination="${2:-${S5M_EXPORT_PATH:-}}"
-  local image_id image_meta architecture os image_size save_ref tag metadata source revision expected_source
+  local image_id image_meta architecture os image_size save_ref tag metadata source revision expected_source legacy_source
   local parent available required temp checksum
 
   command -v docker >/dev/null 2>&1 || { printf '[S5M-Agent][ERROR] Docker 不可用\n' >&2; return 1; }
@@ -33,8 +33,9 @@ s5m_export_agent_image() {
   metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_id")" || return 1
   source="${metadata%%|*}"
   revision="${metadata#*|}"
-  expected_source="${S5M_OFFICIAL_IMAGE_SOURCE:-https://github.com/Tony855/S5M-Master}"
-  [[ "$source" == "$expected_source" && "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || {
+  expected_source="${S5M_OFFICIAL_IMAGE_SOURCE:-https://github.com/Tony855/S5M-Server}"
+  legacy_source="${S5M_LEGACY_IMAGE_SOURCE:-https://github.com/Tony855/S5M-Master}"
+  [[ ( "$source" == "$expected_source" || "$source" == "$legacy_source" ) && "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || {
     printf '[S5M-Agent][ERROR] 当前镜像 OCI 来源或 revision 校验失败，拒绝导出（期望来源：%s）\n' "$expected_source" >&2
     return 1
   }

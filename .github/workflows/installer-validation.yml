@@ -238,10 +238,10 @@ jobs:
           )
           assert 'source "$phase_file"' in installer_entry
 
-          assert "https://github.com/Tony855/S5M-Master.git" in entry
+          assert "https://github.com/Tony855/S5M-Server.git" in entry
           assert 'INSTALL_REF="${S5M_INSTALL_REF:-main}"' in entry
           assert '安装版本：${INSTALL_REF}（${resolved_sha}）' in entry
-          assert 'REPO_DIR="/root/S5M-Master"' in entry
+          assert 'REPO_DIR="/root/S5M-Server"' in entry
           assert 'git check-ref-format --branch "$INSTALL_REF"' in entry
           assert 'git check-ref-format "refs/tags/$INSTALL_REF"' in entry
           assert 'Full immutable commit SHA.' in entry
@@ -509,6 +509,8 @@ jobs:
         run: python3 scripts/tests/server-installer-certbot-rollback.py
       - name: Test installer rollback failure aggregation
         run: python3 scripts/tests/server-installer-rollback-errors.py
+      - name: Test SmartDNS wait for initial Agent binding
+        run: bash scripts/tests/smartdns-agent-binding-wait.sh
       - name: Test Agent deployment rollback and DNS ingress fail-closed paths
         run: |
           bash scripts/tests/deploy-agent-rollback.sh

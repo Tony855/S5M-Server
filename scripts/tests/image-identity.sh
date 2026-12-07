@@ -14,6 +14,7 @@ docker() {
     return 91
   fi
   case "${MOCK_IDENTITY:-valid}" in
+    legacy-source) printf '%s|%s\n' "$S5M_LEGACY_IMAGE_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
     valid) printf '%s|%s\n' "$S5M_OFFICIAL_IMAGE_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
     wrong-source) printf '%s|%s\n' "https://github.com/Tony855/S5M-Agent-SmartDNS" "0123456789abcdef0123456789abcdef01234567" ;;
     missing-revision) printf '%s|%s\n' "$S5M_OFFICIAL_IMAGE_SOURCE" "" ;;
@@ -21,6 +22,7 @@ docker() {
   esac
 }
 
+MOCK_IDENTITY=legacy-source s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns
 s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns
 s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-no-smartdns:v1.4.1 no-smartdns
 MOCK_EXPECT_INSPECT_REF="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
@@ -41,11 +43,13 @@ for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh
   grep -Fq 's5m_validate_image_identity()' "$script"
   grep -Fq 's5m_validate_image_identity "$IMAGE" any "$IMAGE_ID"' "$script" ||
     grep -Fq 's5m_validate_image_identity "${IMAGE}" any "${image_id}"' "$script"
-  grep -Fq 'https://github.com/Tony855/S5M-Master' "$script"
+  grep -Fq 'https://github.com/Tony855/S5M-Server' "$script"
 done
+grep -Fq 'REPO_URL="https://github.com/Tony855/S5M-Server.git"' "$ROOT/scripts/install.sh"
+grep -Fq 'REPO_DIR="/root/S5M-Server"' "$ROOT/scripts/install.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-master-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-master-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-master-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"
 grep -Fq 's5m-master-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 's5m-master-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-agent.sh"
-echo "Master-isolated GHCR image source, revision and variant validation tests passed."
+echo "S5M-Server-isolated GHCR image source, revision and variant validation tests passed."

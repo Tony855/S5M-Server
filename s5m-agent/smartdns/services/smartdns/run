@@ -1,7 +1,11 @@
 #!/command/with-contenv sh
 set -eu
 
-SMARTDNS_DISABLED=/data/smartdns.disabled
+MIHOMO_HOME="${MIHOMO_HOME:-/data}"
+SMARTDNS_DISABLED="${MIHOMO_HOME}/smartdns.disabled"
+AGENT_BINDING="${MIHOMO_HOME}/agent.json"
+S5M_AGENT_BIN="${S5M_AGENT_BIN:-/app/s5m-agent}"
+SMARTDNS_BIN="${SMARTDNS_BIN:-/usr/sbin/smartdns}"
 SMARTDNS_PID=
 
 stop_smartdns() {
@@ -17,28 +21,38 @@ trap terminate TERM INT
 wait_until_enabled() {
   while [ -f "$SMARTDNS_DISABLED" ]; do sleep 1; done
 }
+wait_for_agent_binding() {
+  # An empty volume is an expected registration-pending state. Avoid invoking
+  # the fail-closed validator every five seconds until Master has committed
+  # the binding credential; the healthcheck keeps DNS explicitly not-ready.
+  while [ ! -f "$AGENT_BINDING" ] || [ -L "$AGENT_BINDING" ] || [ ! -s "$AGENT_BINDING" ]; do
+    sleep 5
+    wait_until_enabled
+  done
+}
 wait_for_ingress_proof() {
-  if /app/s5m-agent --validate-smartdns-ingress-before-service; then return 0; fi
+  if "$S5M_AGENT_BIN" --validate-smartdns-ingress-before-service; then return 0; fi
   echo "SmartDNS ingress proof is unavailable or stale; keeping the resolver stopped" >&2
   while ! /app/s5m-agent --validate-smartdns-ingress-before-service; do
     sleep 5; wait_until_enabled
   done
 }
 wait_for_upstream_route() {
-  if /app/s5m-agent --validate-smartdns-upstream-before-service; then return 0; fi
+  if "$S5M_AGENT_BIN" --validate-smartdns-upstream-before-service; then return 0; fi
   echo "SmartDNS has no usable proxy egress route; keeping the resolver stopped (bootstrap remains available)" >&2
   while ! /app/s5m-agent --validate-smartdns-upstream-before-service; do
     sleep 5; wait_until_enabled
   done
 }
 start_smartdns() {
-  /usr/sbin/smartdns -f -x -c /data/smartdns.conf &
+  "$SMARTDNS_BIN" -f -x -c "$MIHOMO_HOME/smartdns.conf" &
   SMARTDNS_PID=$!
 }
 
 # A fresh install starts with no proxy route and MATCH,REJECT. Do not start
 # SmartDNS until authenticated Master config provides a usable proxy egress.
 wait_until_enabled
+wait_for_agent_binding
 wait_for_ingress_proof
 wait_for_upstream_route
 start_smartdns
@@ -53,6 +67,7 @@ while :; do
      ! /app/s5m-agent --validate-smartdns-upstream-before-service; then
     stop_smartdns
     wait_until_enabled
+    wait_for_agent_binding
     wait_for_ingress_proof
     wait_for_upstream_route
     start_smartdns
