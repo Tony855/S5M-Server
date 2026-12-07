@@ -13,9 +13,9 @@
 
 ### A. 在电脑上准备镜像
 
-1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Master/releases)，选择目标正式版本。
+1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Server/releases)，选择目标正式版本。
 2. 下载 `s5m-agent-VERSION-routeros-arm64.tar.gz`（RB5009 应以设备报告的 `arm64` 为准）或 `s5m-agent-VERSION-routeros-amd64.tar.gz`，并同时下载 `SHA256SUMS`。
-3. 如需使用未正式发布的 CI 构建产物，才从 [Actions](https://github.com/Tony855/S5M-Master/actions) 下载对应 workflow run 的 RouterOS artifact。
+3. 如需使用未正式发布的 CI 构建产物，才从 [Actions](https://github.com/Tony855/S5M-Server/actions) 下载对应 workflow run 的 RouterOS artifact。
 4. 在电脑上校验镜像：
 
 ```bash
@@ -103,7 +103,7 @@ Container 是高权限攻击面。只运行可信镜像，限制管理入口，�
 
 ### 从 GitHub 正式 Release 下载（唯一正式分发渠道）
 
-1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Master/releases)。
+1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Server/releases)。
 2. 下载与设备架构匹配的 `s5m-agent-VERSION-routeros-amd64.tar.gz` 或 `s5m-agent-VERSION-routeros-arm64.tar.gz`，以及同一 Release 的 `SHA256SUMS`。
 3. 在电脑上执行 `sha256sum -c SHA256SUMS`，确认全部归档校验通过。
 4. 使用 `gzip -dk <routeros-archive>.tar.gz` 解压，上传生成的 Docker image `.tar` 到 RouterOS 外接磁盘。
@@ -112,7 +112,7 @@ RouterOS 镜像仅作为 GitHub 正式 Release 附件发布；**不提供 GHCR �
 
 ### CI 临时构建产物
 
-开发和验收阶段可从 [GitHub Actions](https://github.com/Tony855/S5M-Master/actions) 的成功运行下载 RouterOS artifact。CI artifact 只用于测试，不等同于正式版本；生产部署应优先使用带版本号的 GitHub Release 附件和对应的 `SHA256SUMS`。
+开发和验收阶段可从 [GitHub Actions](https://github.com/Tony855/S5M-Server/actions) 的成功运行下载 RouterOS artifact。CI artifact 只用于测试，不等同于正式版本；生产部署应优先使用带版本号的 GitHub Release 附件和对应的 `SHA256SUMS`。
 
 ## 3. 准备持久化目录
 
@@ -308,5 +308,5 @@ dig +short +time=4 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A
 
 - [MikroTik RouterOS Container 官方手册](https://manual.mikrotik.com/docs/containers/)
 - [MikroTik RouterOS VETH 官方手册](https://manual.mikrotik.com/docs/containers/veth/)
-- [S5M Agent + SmartDNS GitHub Actions](https://github.com/Tony855/S5M-Master/actions)
+- [S5M Agent + SmartDNS GitHub Actions](https://github.com/Tony855/S5M-Server/actions)
 - [S5M Agent RouterOS Dockerfile](../s5m-agent/Dockerfile.routeros)
