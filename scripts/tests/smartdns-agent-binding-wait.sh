@@ -29,7 +29,11 @@ cat >"$TMP/bin/agent" <<'SH'
 case "${1:-}" in
   --validate-smartdns-ingress-before-service)
     printf 'ingress\n' >>"$TEST_GUARD_LOG"
-    [ -s "$TEST_BINDING" ]
+    attempts=0
+    [ ! -f "$TEST_INGRESS_ATTEMPTS" ] || attempts="$(cat "$TEST_INGRESS_ATTEMPTS")"
+    attempts=$((attempts + 1))
+    printf '%s\n' "$attempts" >"$TEST_INGRESS_ATTEMPTS"
+    [ -s "$TEST_BINDING" ] && [ "$attempts" -ge 2 ]
     ;;
   --validate-smartdns-upstream-before-service)
     printf 'upstream\n' >>"$TEST_GUARD_LOG"
