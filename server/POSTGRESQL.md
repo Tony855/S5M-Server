@@ -10,7 +10,7 @@ This project intentionally does not import, convert, attach, dual-write, or fall
 
 | Repository | Database | Application role | Maintenance role |
 | --- | --- | --- | --- |
-| `Tony855/S5M-Master` | `s5m_master` | `s5m_master_app` | `s5m_master_maintenance` |
+| `Tony855/S5M-Server` | `s5m_master` | `s5m_master_app` | `s5m_master_maintenance` |
 | `Tony855/S5M-Agent-SmartDNS` | `s5m_agent_smartdns` | `s5m_agent_smartdns_app` | `s5m_agent_smartdns_maintenance` |
 
 The two repositories can use separate PostgreSQL 17 databases on one PostgreSQL service, or separate PostgreSQL instances. Database names, login roles, credentials, migration-version tables, backup archives, and ownership remain independent. Never share application roles or database volumes between repositories.
