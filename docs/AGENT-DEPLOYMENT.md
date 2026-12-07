@@ -5,7 +5,7 @@
 在 Debian/Ubuntu 主机上以 root 执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tony855/S5M-Master/main/scripts/deploy-agent.sh -o /usr/local/sbin/s5m-agent-deploy
+curl -fsSL https://raw.githubusercontent.com/Tony855/S5M-Server/main/scripts/deploy-agent.sh -o /usr/local/sbin/s5m-agent-deploy
 chmod 0755 /usr/local/sbin/s5m-agent-deploy
 /usr/local/sbin/s5m-agent-deploy
 ```
