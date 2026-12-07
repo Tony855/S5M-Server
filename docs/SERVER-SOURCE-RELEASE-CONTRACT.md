@@ -2,7 +2,7 @@
 
 ## Source of truth
 
-`Tony855/S5M-Master/server/` is the only canonical S5M-Server source tree. The Agent repository must not independently publish, import, or overwrite controller source.
+`Tony855/S5M-Server/server/` is the only canonical S5M-Server source tree. The Agent repository must not independently publish, import, or overwrite controller source.
 
 ## Release identity
 
