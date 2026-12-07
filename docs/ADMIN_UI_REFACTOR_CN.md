@@ -1,6 +1,6 @@
 # S5M Admin UI 重构基线
 
-目标仓库：`Tony855/S5M-Master`
+目标仓库：`Tony855/S5M-Server`
 
 ## 重构原则
 
