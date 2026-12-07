@@ -20,6 +20,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ingress.ready")
 	started := filepath.Join(dir, "smartdns.started")
+	binding := filepath.Join(dir, "agent.json")
 	stopped := filepath.Join(dir, "smartdns.stopped")
 	mockAgent := filepath.Join(dir, "agent")
 	mockSmartDNS := filepath.Join(dir, "smartdns")
@@ -32,6 +33,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	}
 
 	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript = strings.ReplaceAll(runScript, "/data/agent.json", binding)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.05")
@@ -50,6 +52,9 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	time.Sleep(100 * time.Millisecond)
 	if _, err := os.Stat(started); !os.IsNotExist(err) {
 		t.Fatalf("SmartDNS started without ingress proof, stat err=%v", err)
+	}
+	if err := os.WriteFile(binding, []byte(`{"token":"test"}`), 0600); err != nil {
+		t.Fatalf("publish Agent binding: %v", err)
 	}
 	if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
 		t.Fatalf("publish mock ingress proof: %v", err)
@@ -85,6 +90,7 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "smartdns.disabled")
 	started := filepath.Join(dir, "smartdns.started")
+	binding := filepath.Join(dir, "agent.json")
 	mockSmartDNS := filepath.Join(dir, "smartdns")
 	mockAgent := filepath.Join(dir, "agent")
 	mock := "#!/bin/sh\nprintf started > " + started + "\nexec sleep 30\n"
@@ -98,7 +104,11 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 		t.Fatalf("create disabled marker: %v", err)
 	}
 
+	if err := os.WriteFile(binding, []byte(`{"token":"test"}`), 0600); err != nil {
+		t.Fatalf("publish Agent binding: %v", err)
+	}
 	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", marker)
+	runScript = strings.ReplaceAll(runScript, "/data/agent.json", binding)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	cmd := exec.Command("sh", "-c", runScript)
