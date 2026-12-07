@@ -1,4 +1,4 @@
-# S5M-Master 一键部署
+# S5M Agent 一键部署
 
 ## 运行方式
 
