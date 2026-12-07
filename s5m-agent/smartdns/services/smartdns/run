@@ -33,14 +33,14 @@ wait_for_agent_binding() {
 wait_for_ingress_proof() {
   if "$S5M_AGENT_BIN" --validate-smartdns-ingress-before-service; then return 0; fi
   echo "SmartDNS ingress proof is unavailable or stale; keeping the resolver stopped" >&2
-  while ! /app/s5m-agent --validate-smartdns-ingress-before-service; do
+  while ! $S5M_AGENT_BIN --validate-smartdns-ingress-before-service; do
     sleep 5; wait_until_enabled
   done
 }
 wait_for_upstream_route() {
   if "$S5M_AGENT_BIN" --validate-smartdns-upstream-before-service; then return 0; fi
   echo "SmartDNS has no usable proxy egress route; keeping the resolver stopped (bootstrap remains available)" >&2
-  while ! /app/s5m-agent --validate-smartdns-upstream-before-service; do
+  while ! $S5M_AGENT_BIN --validate-smartdns-upstream-before-service; do
     sleep 5; wait_until_enabled
   done
 }
@@ -63,8 +63,8 @@ while :; do
   if ! kill -0 "$SMARTDNS_PID" 2>/dev/null; then wait "$SMARTDNS_PID"; exit $?; fi
   sleep 5
   if [ -f "$SMARTDNS_DISABLED" ] ||
-     ! /app/s5m-agent --validate-smartdns-ingress-before-service ||
-     ! /app/s5m-agent --validate-smartdns-upstream-before-service; then
+     ! $S5M_AGENT_BIN --validate-smartdns-ingress-before-service ||
+     ! $S5M_AGENT_BIN --validate-smartdns-upstream-before-service; then
     stop_smartdns
     wait_until_enabled
     wait_for_agent_binding
