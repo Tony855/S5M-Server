@@ -21,7 +21,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate release tag and tested Master ancestry
+      - name: Validate release tag and canonical main ancestry
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -38,7 +38,7 @@ jobs:
           fi
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$commit" origin/main; then
-            echo "Release commit must be reachable from Master main." >&2
+            echo "Release commit must be reachable from S5M-Server main." >&2
             exit 1
           fi
 
@@ -77,7 +77,7 @@ jobs:
           tag, commit, tree_sha, archive, archive_sha256 = sys.argv[1:]
           manifest = {
               "schema_version": 1,
-              "repository": "Tony855/S5M-Master",
+              "repository": "Tony855/S5M-Server",
               "component": "S5M-Server",
               "tag": tag,
               "commit_sha": commit,
