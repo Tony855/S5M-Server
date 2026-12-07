@@ -14,14 +14,16 @@ docker() {
     return 91
   fi
   case "${MOCK_IDENTITY:-valid}" in
-    legacy-source) printf '%s|%s\\n' "$S5M_LEGACY_IMAGE_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;\n    valid) printf '%s|%s\n' "$S5M_OFFICIAL_IMAGE_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
+    legacy-source) printf '%s|%s\n' "$S5M_LEGACY_IMAGE_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
+    valid) printf '%s|%s\n' "$S5M_OFFICIAL_IMAGE_SOURCE" "0123456789abcdef0123456789abcdef01234567" ;;
     wrong-source) printf '%s|%s\n' "https://github.com/Tony855/S5M-Agent-SmartDNS" "0123456789abcdef0123456789abcdef01234567" ;;
     missing-revision) printf '%s|%s\n' "$S5M_OFFICIAL_IMAGE_SOURCE" "" ;;
     malformed-revision) printf '%s|%s\n' "$S5M_OFFICIAL_IMAGE_SOURCE" "sha-0123456789" ;;
   esac
 }
 
-MOCK_IDENTITY=legacy-source s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns\ns5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns
+MOCK_IDENTITY=legacy-source s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns
+s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns
 s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-no-smartdns:v1.4.1 no-smartdns
 MOCK_EXPECT_INSPECT_REF="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
   s5m_validate_image_identity ghcr.io/tony855/s5m-master-agent-smartdns:latest smartdns \
