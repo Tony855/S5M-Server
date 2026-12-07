@@ -456,7 +456,7 @@ jobs:
             ${{ needs.prepare.outputs.image_tags }}
           labels: |
             org.opencontainers.image.title=S5M Agent + SmartDNS
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Master
+            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
@@ -492,7 +492,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=S5M Agent without SmartDNS
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Master
+            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
