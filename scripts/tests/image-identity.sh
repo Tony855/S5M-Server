@@ -47,6 +47,8 @@ for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh
 done
 grep -Fq 'REPO_URL="https://github.com/Tony855/S5M-Server.git"' "$ROOT/scripts/install.sh"
 grep -Fq 'REPO_DIR="/root/S5M-Server"' "$ROOT/scripts/install.sh"
+grep -Fq 'org.opencontainers.image.source=https://github.com/Tony855/S5M-Server' "$ROOT/.github/workflows/release.yml"
+! grep -Fq 'org.opencontainers.image.source=https://github.com/Tony855/S5M-Master' "$ROOT/.github/workflows/release.yml"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-master-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-master-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-master-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"

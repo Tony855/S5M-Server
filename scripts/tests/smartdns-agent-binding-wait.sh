@@ -16,6 +16,7 @@ cleanup() {
 trap cleanup EXIT
 
 sh -n "$RUN_SCRIPT"
+! grep -Fq '/app/s5m-agent --validate-' "$RUN_SCRIPT"
 mkdir -p "$TMP/bin" "$TMP/home"
 cp "$RUN_SCRIPT" "$TMP/run"
 
@@ -28,7 +29,11 @@ cat >"$TMP/bin/agent" <<'SH'
 case "${1:-}" in
   --validate-smartdns-ingress-before-service)
     printf 'ingress\n' >>"$TEST_GUARD_LOG"
-    [ -s "$TEST_BINDING" ]
+    attempts=0
+    [ ! -f "$TEST_INGRESS_ATTEMPTS" ] || attempts="$(cat "$TEST_INGRESS_ATTEMPTS")"
+    attempts=$((attempts + 1))
+    printf '%s\n' "$attempts" >"$TEST_INGRESS_ATTEMPTS"
+    [ -s "$TEST_BINDING" ] && [ "$attempts" -ge 2 ]
     ;;
   --validate-smartdns-upstream-before-service)
     printf 'upstream\n' >>"$TEST_GUARD_LOG"
@@ -51,6 +56,7 @@ ln -s "$TMP/linked-binding" "$TMP/home/agent.json"
 
 TEST_GUARD_LOG="$TMP/guard.log" \
 TEST_BINDING="$TMP/home/agent.json" \
+TEST_INGRESS_ATTEMPTS="$TMP/ingress.attempts" \
 TEST_SMARTDNS_STARTED="$TMP/smartdns.started" \
 TEST_SMARTDNS_STOPPED="$TMP/smartdns.stopped" \
 MIHOMO_HOME="$TMP/home" \
@@ -78,6 +84,7 @@ done
 [[ -e "$TMP/smartdns.started" ]] || { cat "$TMP/service.log" >&2; echo "SmartDNS did not start after binding" >&2; exit 1; }
 grep -Fqx ingress "$TMP/guard.log"
 grep -Fqx upstream "$TMP/guard.log"
+[[ "$(cat "$TMP/ingress.attempts")" -ge 2 ]]
 
 kill "$PID"
 wait "$PID" || true
