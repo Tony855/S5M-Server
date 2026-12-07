@@ -7,9 +7,9 @@ log_success() { printf "%s [OK]    %s\n" "$LOG_PREFIX" "$*"; }
 log_error()   { printf "%s [ERROR] %s\n" "$LOG_PREFIX" "$*" >&2; }
 die()         { log_error "$1"; exit "${2:-1}"; }
 
-REPO_URL="https://github.com/Tony855/S5M-Master.git"
+REPO_URL="https://github.com/Tony855/S5M-Server.git"
 INSTALL_REF="${S5M_INSTALL_REF:-main}"
-REPO_DIR="/root/S5M-Master"
+REPO_DIR="/root/S5M-Server"
 INSTALLER="$REPO_DIR/scripts/install-server.sh"
 
 [[ $EUID -eq 0 ]] || die "需要 root 权限。请执行：sudo env S5M_INSTALL_REF=main bash scripts/install.sh"
@@ -32,7 +32,7 @@ else
 fi
 
 if [[ ! -e "$REPO_DIR" ]]; then
-  log_info "首次获取 S5M-Master 安装源：${REPO_URL}（ref: ${INSTALL_REF}）"
+  log_info "首次获取 S5M-Server 安装源：${REPO_URL}（ref: ${INSTALL_REF}）"
   install -d -m 0755 "$REPO_DIR"
   git -C "$REPO_DIR" init -q ||
     die "初始化安装源目录失败。"
@@ -44,7 +44,7 @@ else
 
   origin_url="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)"
   case "$origin_url" in
-    "$REPO_URL"|"https://github.com/Tony855/S5M-Master") ;;
+    "$REPO_URL"|"https://github.com/Tony855/S5M-Server") ;;
     *) die "$REPO_DIR 的 origin 不匹配（${origin_url:-未配置}），拒绝切换仓库。" ;;
   esac
 
