@@ -15,7 +15,6 @@ S5M_DATABASE_BOOTSTRAP_PASSWORD=REPLACE_WITH_DB3
 MIHOMO_SECRET=REPLACE_WITH_OPTIONAL
 S5M_SERVER_PORT=18082
 EOF
-chown root:root "$config"
 chmod 0600 "$config"
 python3 "$helper" "$config"
 python3 - "$config" <<'PY'
@@ -36,7 +35,7 @@ before="$(sha256sum "$config" | cut -d' ' -f1)"
 python3 "$helper" "$config"
 after="$(sha256sum "$config" | cut -d' ' -f1)"
 [[ "$before" == "$after" ]] || { echo "secrets changed on rerun" >&2; exit 1; }
-[[ "$(stat -c '%a:%U:%G' "$config")" == "600:root:root" ]]
+[[ "$(stat -c '%a:%u:%g' "$config")" == "600:$(id -u):$(id -g)" ]]
 # Refuse symlinked configuration files.
 ln -s "$config" "$tmp/symlink.env"
 if python3 "$helper" "$tmp/symlink.env" >/dev/null 2>&1; then

@@ -15,8 +15,8 @@ except FileNotFoundError:
     raise SystemExit("configuration file does not exist")
 if not stat.S_ISREG(st.st_mode):
     raise SystemExit("configuration file must be a regular file, not a symlink")
-if st.st_uid != 0:
-    raise SystemExit("configuration file must be owned by root")
+if st.st_uid not in (0, os.geteuid()):
+    raise SystemExit("configuration file must be owned by root or the invoking installer user")
 
 with open(path, encoding="utf-8") as stream:
     original = stream.readlines()
@@ -63,14 +63,16 @@ for key in sorted(managed - seen):
 
 fd, temporary = tempfile.mkstemp(prefix=".config.env.", dir=os.path.dirname(path))
 try:
-    os.fchown(fd, 0, 0)
+    if os.geteuid() == 0:
+        os.fchown(fd, 0, 0)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
         stream.writelines(output)
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
-    os.chown(path, 0, 0)
+    if os.geteuid() == 0:
+        os.chown(path, 0, 0)
     os.chmod(path, 0o600)
 finally:
     if os.path.exists(temporary):

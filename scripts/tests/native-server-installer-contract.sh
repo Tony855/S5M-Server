@@ -46,6 +46,7 @@ if grep -Eq 'docker compose version|command -v docker.*die' "$native"; then
 fi
 # systemd-analyze verify needs the installed binary and service account; those are
 # validated by the real Debian host acceptance, not fabricated in this static test.
+bash "$ROOT/scripts/tests/installer-secret-generation.sh"
 echo "Native-default / Docker-opt-in installer contract passed."
 
 # Controller deployments must never provision or depend on a local Mihomo runtime.
