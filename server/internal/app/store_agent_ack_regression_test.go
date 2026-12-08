@@ -170,3 +170,72 @@ func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsDesiredState(t *tes
 		})
 	}
 }
+
+
+// Inject a persistence error after the ACK transaction has already written the
+// desired SmartDNS state. The pending command, desired state and result must
+// all remain at their pre-transaction values.
+func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "ack-atomic-failure.db"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.db.Close()
+
+	const machineCode = "ack_atomic_failure"
+	const commandID = "cmd-atomic-failure"
+	const pending = `{"id":"cmd-atomic-failure","type":"set_smartdns_enabled","enabled":true}`
+	if err := store.UpdateSettings(map[string]string{
+		"agent_token": "global-token",
+		"agent_machine_" + machineCode: "dedicated-token",
+		"agent_command_" + machineCode: pending,
+		"smartdns_enabled_" + machineCode: "false",
+	}); err != nil {
+		t.Fatalf("seed command state: %v", err)
+	}
+
+	_, err = store.db.Exec(`CREATE OR REPLACE FUNCTION test_fail_agent_ack_result() RETURNS trigger
+		LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.key = 'agent_command_result_ack_atomic_failure' THEN
+				RAISE EXCEPTION 'injected ACK result persistence failure';
+			END IF;
+			RETURN NEW;
+		END;
+		$$`)
+	if err != nil {
+		t.Fatalf("create failure-injection function: %v", err)
+	}
+	_, err = store.db.Exec(`CREATE TRIGGER test_fail_agent_ack_result_trigger
+		BEFORE INSERT OR UPDATE ON settings
+		FOR EACH ROW EXECUTE FUNCTION test_fail_agent_ack_result()`)
+	if err != nil {
+		t.Fatalf("create failure-injection trigger: %v", err)
+	}
+	defer store.db.Exec("DROP TRIGGER IF EXISTS test_fail_agent_ack_result_trigger ON settings")
+	defer store.db.Exec("DROP FUNCTION IF EXISTS test_fail_agent_ack_result()")
+
+	duplicate, matched, err := store.AckAgentCommandWithConfig(
+		machineCode, commandID, "success", "injected failure", "", 456,
+	)
+	if err == nil {
+		t.Fatal("ACK unexpectedly succeeded despite injected result persistence failure")
+	}
+	if duplicate || matched {
+		t.Fatalf("failed ACK = duplicate %v, matched %v; want both false", duplicate, matched)
+	}
+
+	settings, err := store.GetSettings()
+	if err != nil {
+		t.Fatalf("read settings after injected failure: %v", err)
+	}
+	if got := settings["agent_command_"+machineCode]; got != pending {
+		t.Fatalf("pending command changed after rollback: got %q, want %q", got, pending)
+	}
+	if got := settings["smartdns_enabled_"+machineCode]; got != "false" {
+		t.Fatalf("desired SmartDNS state partially committed: got %q, want false", got)
+	}
+	if _, exists := settings["agent_command_result_"+machineCode]; exists {
+		t.Fatal("ACK result was persisted despite transaction failure")
+	}
+}
