@@ -167,16 +167,32 @@ trap 'rm -rf "$build"' EXIT
 log "构建 Server 原生二进制。"
 (cd "$SERVER" && GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$build/S5M-Server" .)
 old="$INSTALL_DIR/S5M-Server.previous"
+unit=/etc/systemd/system/s5m-server.service
+old_unit="$INSTALL_DIR/s5m-server.service.previous"
+unit_was_present=0
 [[ ! -x "$INSTALL_DIR/S5M-Server" ]] || install -o root -g root -m 0755 "$INSTALL_DIR/S5M-Server" "$old"
+if [[ -e "$unit" || -L "$unit" ]]; then
+  [[ -f "$unit" && ! -L "$unit" ]] || die "现有 systemd 单元不是普通文件；拒绝覆盖。"
+  install -o root -g root -m 0644 "$unit" "$old_unit"
+  unit_was_present=1
+else
+  rm -f "$old_unit"
+fi
 restore_previous_binary() {
   [[ -f "$old" ]] || return 1
   install -o root -g root -m 0755 "$old" "$INSTALL_DIR/S5M-Server"
+  if (( unit_was_present )); then
+    [[ -f "$old_unit" ]] || return 1
+    install -o root -g root -m 0644 "$old_unit" "$unit"
+  else
+    rm -f "$unit"
+  fi
   systemctl daemon-reload || true
   systemctl restart s5m-server || true
 }
 install -o root -g root -m 0755 "$build/S5M-Server" "$INSTALL_DIR/S5M-Server.new"
 mv -f "$INSTALL_DIR/S5M-Server.new" "$INSTALL_DIR/S5M-Server"
-if ! install -o root -g root -m 0644 "$ROOT/server/systemd/s5m-server.service" /etc/systemd/system/s5m-server.service; then
+if ! install -o root -g root -m 0644 "$ROOT/server/systemd/s5m-server.service" "$unit"; then
   restore_previous_binary || true
   die "安装 systemd 服务定义失败；已尝试恢复旧版 Server。"
 fi
