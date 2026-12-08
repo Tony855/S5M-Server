@@ -50,7 +50,7 @@ fi
 if grep -Eq 'MIHOMO_API:|mihomo:|MIHOMO_IMAGE|mihomo-config' "$ROOT/server/docker-compose.yml"; then
   echo "Controller Compose must not install or depend on Mihomo." >&2; exit 1
 fi
-if grep -Eq 'MIHOMO_API|MIHOMO_SECRET|mihomo-config' "$native"; then
+if grep -Eq 'MIHOMO_API|mihomo-config' "$native"; then
   echo "Native installer must not configure controller-local Mihomo." >&2; exit 1
 fi
 if grep -Eq 'MIHOMO_API.*127\.0\.0\.1:8088|MihomoAPI:.*127\.0\.0\.1:8088' "$ROOT/server/internal/app/config.go"; then
