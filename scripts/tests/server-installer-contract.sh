@@ -8,6 +8,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+if [[ -n "${DOCKER_CALL_LOG:-}" ]]; then printf '%s\n' "$*" >> "$DOCKER_CALL_LOG"; fi
 case "${1:-}" in
   info) exit 0 ;;
   compose)
@@ -43,8 +44,14 @@ with open(p, "w", encoding="utf-8") as f:
 PY
 chmod 0600 "$tmp/server.env"
 
-sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" \
+sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
   bash "$ROOT/scripts/install-server.sh"
+
+printf 'S5M_SERVER_IMAGE=ghcr.io/tony855/s5m-server:1.2.0\n' >> "$tmp/server.env"
+sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
+  bash "$ROOT/scripts/install-server.sh"
+grep -Eq 'pull s5m-server' "$tmp/docker.calls"
+grep -Eq 'up -d --no-build' "$tmp/docker.calls"
 
 # The compatibility entry point must delegate to the same in-repository installer.
 grep -Fq 'install-server.sh' "$ROOT/scripts/install.sh"

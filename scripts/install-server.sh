@@ -85,7 +85,7 @@ for raw in open(sys.argv[1], encoding="utf-8"):
     if not line or line.startswith("#") or "=" not in line:
         continue
     key, value = line.split("=", 1)
-    value = value.strip().strip("\\"").strip("'")
+    value = value.strip().strip(chr(34)).strip(chr(39))
     values[key.strip()] = value
 print(values.get("S5M_SERVER_IMAGE", ""))
 PY
