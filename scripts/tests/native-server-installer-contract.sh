@@ -41,7 +41,7 @@ if grep -Eiq "mihomo:|MIHOMO_API|MIHOMO_IMAGE|mihomo-config" "$ROOT/server/docke
   echo "Server Compose must not define or depend on a controller-side Mihomo runtime." >&2
   exit 1
 fi
-if grep -Eq "MIHOMO_API|MIHOMO_SECRET|mihomo-config" "$native"; then
+if grep -Eq "MIHOMO_API|mihomo-config" "$native"; then
   echo "Native Server installer must not configure a controller-side Mihomo runtime." >&2
   exit 1
 fi
@@ -70,3 +70,4 @@ for obsolete in mihomo.go mihomo_update_task.go; do
 done
 grep -Fq 'docker ps -a --filter label=com.docker.compose.project=s5m-agent-smartdns' "$native"
 grep -Fq 'Docker daemon 未运行' "$native"
+grep -Fq 'MIHOMO_SECRET' "$native"
