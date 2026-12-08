@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -9,9 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -849,6 +845,9 @@ func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request)
 
 // handleValidateMihomoTemplate validates YAML structure first, then asks the
 // installed Mihomo binary to parse the candidate without restarting the service.
+// handleValidateMihomoTemplate performs controller-side structural validation only.
+// The actual Mihomo parser/runtime validation is performed on the target Agent
+// before that Agent applies the configuration.
 func (a *App) handleValidateMihomoTemplate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		YAML string `json:"yaml"`
@@ -861,56 +860,10 @@ func (a *App) handleValidateMihomoTemplate(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	const binaryPath = "/opt/mihomo/mihomo"
-	info, err := os.Stat(binaryPath)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
-		writeErr(w, http.StatusServiceUnavailable, "未找到可执行的主控 Mihomo 内核，无法进行真实内核校验；当前仅完成 YAML 基础校验")
-		return
-	}
-	file, err := os.CreateTemp("", "s5m-mihomo-validate-*.yaml")
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "创建临时校验文件失败")
-		return
-	}
-	path := filepath.Clean(file.Name())
-	defer os.Remove(path)
-	if _, err := file.WriteString(in.YAML); err != nil {
-		_ = file.Close()
-		writeErr(w, http.StatusInternalServerError, "写入临时校验文件失败")
-		return
-	}
-	if err := file.Close(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "关闭临时校验文件失败")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binaryPath, "-t", "-f", path)
-	output, runErr := cmd.CombinedOutput()
-	if ctx.Err() == context.DeadlineExceeded {
-		writeErr(w, http.StatusGatewayTimeout, "Mihomo 配置校验超过 10 秒，已终止校验进程")
-		return
-	}
-	if runErr != nil {
-		detail := strings.TrimSpace(string(output))
-		if len(detail) > 3000 {
-			detail = detail[:3000]
-		}
-		if detail == "" {
-			detail = runErr.Error()
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error":        "Mihomo 内核拒绝此配置",
-			"detail":       detail,
-			"validated_by": "local-mihomo-binary",
-		})
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"message":      "Mihomo 内核配置校验通过；未重启或修改正在运行的服务",
-		"validated_by": "local-mihomo-binary",
-		"output":       strings.TrimSpace(string(output)),
+		"message": "Server 静态结构校验通过；真实 Mihomo 内核校验将在目标 Agent 应用配置时执行",
+		"validated_by": "server-static-validator",
+		"runtime_validation": "agent-apply",
+		"output": "",
 	})
 }
