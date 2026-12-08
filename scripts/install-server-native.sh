@@ -112,6 +112,8 @@ if ss -ltnH | awk -v p=":$PORT" '$4 ~ p"$"{f=1} END{exit !f}'; then
 fi
 systemctl enable --now postgresql
 systemctl is-active --quiet postgresql || die "PostgreSQL 未运行。"
+cluster_port="$(pg_lsclusters --no-header | awk '$1 == 17 && $2 == "main" { print $3; exit }')"
+[[ "$cluster_port" == 5432 ]] || die "PostgreSQL 17/main 必须监听 5432；当前端口为 ${cluster_port:-unknown}。为避免连接错误，拒绝继续。"
 
 if [[ "$MODE_STATE" != native ]]; then
  exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
