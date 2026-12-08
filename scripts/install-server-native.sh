@@ -102,12 +102,12 @@ for line in lines:
     if stripped and not stripped.startswith("#") and "=" in stripped:
         key = stripped.split("=", 1)[0].strip()
         if key in known:
-            output.append(f"{key}={values.get(key, '')}\\n")
+            output.append(f"{key}={values.get(key, '')}\n")
             seen.add(key)
             continue
-    output.append(line if line.endswith("\\n") else line + "\\n")
+    output.append(line if line.endswith("\n") else line + "\n")
 for key in sorted(known - seen):
-    output.append(f"{key}={values.get(key, '')}\\n")
+    output.append(f"{key}={values.get(key, '')}\n")
 fd, temporary = tempfile.mkstemp(prefix=".config.env.", dir=os.path.dirname(path))
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
