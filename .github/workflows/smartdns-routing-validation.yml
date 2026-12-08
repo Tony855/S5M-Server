@@ -4,6 +4,7 @@ name: SmartDNS routing plan validation
 on:
   push:
     branches:
+      - main
       - "feat/smartdns-*"
     paths:
       - "server/**"
