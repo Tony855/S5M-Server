@@ -5,6 +5,7 @@ on:
     paths:
       - "*.md"
       - "docs/**"
+      - "server/**/*.md"
       - "scripts/tests/docs-index-links.py"
       - ".github/workflows/docs-validation.yml"
 
