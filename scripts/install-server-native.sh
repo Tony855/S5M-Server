@@ -71,7 +71,7 @@ if not os.path.exists(dst):
  with open(dst,"w",encoding="utf-8") as f:
   for k,x in out.items():
    if "\n" in x or "\r" in x: raise SystemExit(k+" 包含换行")
-   f.write(k+"="+x.replace("\\","\\\\").replace('"','\\"')+"\n")
+   f.write(k+'="'+x.replace("\\","\\\\").replace('"','\\"')+'"\n')
  os.chmod(dst,0o600)
 PY
 install -d -o root -g root -m 0750 "$MODE_DIR"
@@ -82,7 +82,10 @@ allow={"S5M_ADDR","S5M_DATABASE_URL","S5M_DATABASE_ADMIN_URL","S5M_BACKUP","MIHO
 for line in open(sys.argv[1]):
  if "=" in line:
   k,v=line.rstrip("\n").split("=",1)
-  if k in allow: print("export "+k+"="+shlex.quote(v))
+  if k in allow:
+   parsed=shlex.split(v, posix=True)
+   if len(parsed)!=1: raise SystemExit("invalid EnvironmentFile entry: "+k)
+   print("export "+k+"="+shlex.quote(parsed[0]))
 PY
 )"
 [[ "$S5M_ADDR" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || die "Server 仅允许绑定本机回环地址。"
