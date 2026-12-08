@@ -128,7 +128,7 @@ PY
       if [[ "${2:-}" == "--format" && "${3:-}" == *"org.opencontainers.image.version"* ]]; then
         printf '%s\n' '1.4.7'
       elif [[ "${2:-}" == "--format" && "${3:-}" == *"org.opencontainers.image.source"* ]]; then
-        printf '%s|%s\n' 'https://github.com/Tony855/S5M-Agent-SmartDNS' '0123456789abcdef0123456789abcdef01234567'
+        printf '%s|%s\n' 'https://github.com/Tony855/S5M-Server' '0123456789abcdef0123456789abcdef01234567'
       else
         printf '%s\n' "${MOCK_IMAGE_ID:-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
       fi
