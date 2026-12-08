@@ -145,12 +145,22 @@ log "构建 Server 原生二进制。"
 (cd "$SERVER" && GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$build/S5M-Server" .)
 old="$INSTALL_DIR/S5M-Server.previous"
 [[ ! -x "$INSTALL_DIR/S5M-Server" ]] || install -o root -g root -m 0755 "$INSTALL_DIR/S5M-Server" "$old"
+restore_previous_binary() {
+  [[ -f "$old" ]] || return 1
+  install -o root -g root -m 0755 "$old" "$INSTALL_DIR/S5M-Server"
+  systemctl daemon-reload || true
+  systemctl restart s5m-server || true
+}
 install -o root -g root -m 0755 "$build/S5M-Server" "$INSTALL_DIR/S5M-Server.new"
 mv -f "$INSTALL_DIR/S5M-Server.new" "$INSTALL_DIR/S5M-Server"
-install -o root -g root -m 0644 "$ROOT/server/systemd/s5m-server.service" /etc/systemd/system/s5m-server.service
-systemctl daemon-reload
-systemctl enable s5m-server
-systemctl restart s5m-server
+if ! install -o root -g root -m 0644 "$ROOT/server/systemd/s5m-server.service" /etc/systemd/system/s5m-server.service; then
+  restore_previous_binary || true
+  die "安装 systemd 服务定义失败；已尝试恢复旧版 Server。"
+fi
+if ! systemctl daemon-reload || ! systemctl enable s5m-server || ! systemctl restart s5m-server; then
+  restore_previous_binary || true
+  die "systemd 部署/重启失败；已尝试恢复旧版 Server。"
+fi
 ready=0
 for _ in $(seq 1 45); do
  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/v1/health" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="ok" and d.get("database")=="ok" else 1)' >/dev/null 2>&1; then ready=1; break; fi
@@ -158,7 +168,7 @@ for _ in $(seq 1 45); do
 done
 if (( ready == 0 )); then
  journalctl -u s5m-server -n 80 --no-pager >&2 || true
- if [[ -f "$old" ]]; then install -o root -g root -m 0755 "$old" "$INSTALL_DIR/S5M-Server"; systemctl restart s5m-server || true; die "健康检查失败，已回滚二进制；数据库备份保留，迁移未自动回滚。"; fi
+ if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已回滚二进制；数据库备份保留，迁移未自动回滚。"; fi
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
 printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
