@@ -14,6 +14,8 @@ on:
       - refactor/dns-mihomo-control-plane
     paths:
       - "scripts/host-egress/**"
+      - "docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md"
+      - "docs/HOST-EGRESS-PLAN-V2-CONTROLLER-APPLY-CONTRACT.md"
       - ".github/workflows/host-egress-validation.yml"
 
 permissions:
