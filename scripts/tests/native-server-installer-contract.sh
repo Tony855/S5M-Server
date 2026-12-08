@@ -18,6 +18,7 @@ grep -Fq 'pg_dump --format=custom' "$native"
 grep -Fq 'pg_restore --list' "$native"
 grep -Fq 'S5M_DATABASE_ADMIN_URL' "$native"
 grep -Fq 'ensure-server-secrets.py' "$native"
+grep -Fq 'generate-server-runtime-env.py' "$native"
 grep -Fq 'ensure-server-secrets.py' "$compose"
 grep -Fq 'S5M_ADMIN_PASSWORD=hcd1008610086' "$ROOT/server/.env.example"
 grep -Fq 'restore_previous_binary' "$native"
@@ -48,6 +49,7 @@ fi
 # systemd-analyze verify needs the installed binary and service account; those are
 # validated by the real Debian host acceptance, not fabricated in this static test.
 bash "$ROOT/scripts/tests/installer-secret-generation.sh"
+bash "$ROOT/scripts/tests/native-runtime-env-sync.sh"
 bash "$ROOT/scripts/tests/legacy-server-env-migration.sh"
 echo "Native-default / Docker-opt-in installer contract passed."
 
