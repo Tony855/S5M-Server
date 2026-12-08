@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"net/http"
 	"net/http/httptest"
@@ -146,5 +147,22 @@ func TestValidateMihomoTemplateRejectsUnsafeDNSAndRoutes(t *testing.T) {
 func TestValidateMihomoTemplateAllowsOnlyEncryptedBootstrapDirect(t *testing.T) {
 	if err := validateMihomoTemplate(defaultMihomoTemplate); err != nil {
 		t.Fatalf("safe bootstrap exceptions should be accepted: %v", err)
+	}
+}
+
+
+func TestValidateMihomoTemplateDoesNotRequireControllerBinary(t *testing.T) {
+	body, err := json.Marshal(map[string]string{"yaml": defaultMihomoTemplate})
+	if err != nil { t.Fatalf("marshal request: %v", err) }
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/mihomo/template/validate", strings.NewReader(string(body)))
+	rec := httptest.NewRecorder()
+	(&App{}).handleValidateMihomoTemplate(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil { t.Fatalf("decode response: %v", err) }
+	if payload["validated_by"] != "server-static-validator" || payload["runtime_validation"] != "agent-apply" {
+		t.Fatalf("validation must be truthful about Agent-side runtime validation: %#v", payload)
 	}
 }

@@ -16,11 +16,11 @@ assert_image_override() {
 assert_image_override "s5m-agent/docker-compose.yml" "S5M_AGENT_IMAGE" "ghcr.io/tony855/s5m-agent-smartdns:dev"
 assert_image_override "s5m-agent/smartdns/docker-compose.example.yml" "S5M_AGENT_IMAGE" "ghcr.io/tony855/s5m-agent-smartdns:dev"
 assert_image_override "docker/smartdns/compose.example.yaml" "SMARTDNS_IMAGE" "ghcr.io/tony855/smartdns:latest"
-assert_image_override "server/docker-compose.yml" "MIHOMO_IMAGE" "metacubex/mihomo:v1.19.12"
+assert_image_override "server/docker-compose.yml" "S5M_SERVER_IMAGE" "s5m-agent-smartdns-server:local"
 
 grep -Fq 'S5M_AGENT_IMAGE' docs/AGENT-DEPLOYMENT.md
 grep -Fq 'SMARTDNS_IMAGE' docs/AGENT-DEPLOYMENT.md
-grep -Fq 'MIHOMO_IMAGE' docs/AGENT-DEPLOYMENT.md
+grep -Fq 'S5M_SERVER_IMAGE' server/DOCKER_DEPLOY.md
 grep -Fq 'manifest-list/index digest' docs/AGENT-DEPLOYMENT.md
 
 echo "Compose image override references and production digest guidance verified."

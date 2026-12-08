@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+entry="$ROOT/scripts/install-server.sh"
+native="$ROOT/scripts/install-server-native.sh"
+compose="$ROOT/scripts/install-server-compose.sh"
+unit="$ROOT/server/systemd/s5m-server.service"
+
+for script in "$entry" "$native" "$compose"; do bash -n "$script"; done
+grep -Fq 'MODE="native"' "$entry"
+grep -Fq 'install-server-native.sh' "$entry"
+grep -Fq 'install-server-compose.sh' "$entry"
+grep -Fq 'postgresql-17 postgresql-client-17' "$native"
+grep -Fq '10-create-app-db.sh' "$native"
+grep -Fq 'go build' "$native"
+grep -Fq 'pg_dump --format=custom' "$native"
+grep -Fq 'pg_restore --list' "$native"
+grep -Fq 'S5M_DATABASE_ADMIN_URL' "$native"
+grep -Fq 'restore_previous_binary' "$native"
+grep -Fq 'S5M_DATABASE_URL' "$native"
+grep -Fq 'native-initializing' "$native"
+grep -Fq '迁移未自动回滚' "$native"
+grep -Fq 'docker compose' "$compose"
+grep -Fq 'docker compose version' "$compose"
+if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$compose"; then echo "Compose installer must never remove production volumes." >&2; exit 1; fi
+grep -Fq "printf '%s" "$compose"
+grep -Fq "printf 'native" "$native"
+grep -Fq 'User=s5m-server' "$unit"
+grep -Fq 'ProtectSystem=strict' "$unit"
+grep -Fq 'ReadWritePaths=/var/lib/s5m-agent-smartdns-server' "$unit"
+if grep -Eq 'docker compose version|command -v docker.*die' "$native"; then
+  echo "Native installer must not require or invoke Docker." >&2
+  exit 1
+fi
+# systemd-analyze verify needs the installed binary and service account; those are
+# validated by the real Debian host acceptance, not fabricated in this static test.
+echo "Native-default / Docker-opt-in installer contract passed."
+
+# Controller deployments must never provision or depend on a local Mihomo runtime.
+if grep -Eiq "mihomo:|MIHOMO_API|MIHOMO_IMAGE|mihomo-config" "$ROOT/server/docker-compose.yml"; then
+  echo "Server Compose must not define or depend on a controller-side Mihomo runtime." >&2
+  exit 1
+fi
+if grep -Eq "MIHOMO_API|mihomo-config" "$native"; then
+  echo "Native Server installer must not configure a controller-side Mihomo runtime." >&2
+  exit 1
+fi
+
+# Controller runtime must not expose local Mihomo API, binary update, or traffic commands.
+if grep -Eq 'MIHOMO_API:|mihomo:|MIHOMO_IMAGE|mihomo-config' "$ROOT/server/docker-compose.yml"; then
+  echo "Controller Compose must not install or depend on Mihomo." >&2; exit 1
+fi
+if grep -Eq 'MIHOMO_API|mihomo-config' "$native"; then
+  echo "Native installer must not configure controller-local Mihomo." >&2; exit 1
+fi
+if grep -Eq 'MIHOMO_API.*127\.0\.0\.1:8088|MihomoAPI:.*127\.0\.0\.1:8088' "$ROOT/server/internal/app/config.go"; then
+  echo "Server must not default to a local Mihomo API." >&2; exit 1
+fi
+if grep -Eq 'mihomo\.status\.get|mihomo\.update\.start|mihomo\.update\.status\.get|mihomo\.update\.latest\.get|handleMihomoStatus|handleUpdateMihomo' "$ROOT/server/internal/app/agent_websocket.go" "$ROOT/server/internal/app/router.go" "$ROOT/server/web/app.js" "$ROOT/server/web/index.html"; then
+  echo "Controller-local Mihomo UI/API controls must be absent." >&2; exit 1
+fi
+
+if grep -Eq 'MihomoInfo\(|mihomoReq\(|handleMihomoStatus|handleUpdateMihomo|MIHOMO_API|MihomoAPI' "$ROOT/server/internal/app/handlers.go" "$ROOT/server/internal/app/config.go"; then
+  echo "Controller handlers/config must not contain a local Mihomo runtime client." >&2; exit 1
+fi
+if grep -Eq '/opt/mihomo/mihomo|local-mihomo-binary|exec\.CommandContext' "$ROOT/server/internal/app/template.go"; then
+  echo "Server template validation must not execute a local Mihomo binary." >&2; exit 1
+fi
+for obsolete in mihomo.go mihomo_update_task.go; do
+  if [[ -e "$ROOT/server/internal/app/$obsolete" ]]; then
+    echo "Obsolete controller-local Mihomo implementation remains: $obsolete" >&2; exit 1
+  fi
+done
+grep -Fq 'docker ps -a --filter label=com.docker.compose.project=s5m-agent-smartdns' "$native"
+grep -Fq 'Docker daemon 未运行' "$native"
+grep -Fq 'MIHOMO_SECRET' "$native"
+
+# A failed native upgrade restores both the previous binary and systemd unit.
+grep -Fq 'old_unit="$INSTALL_DIR/s5m-server.service.previous"' "$native"
+grep -Fq 'install -o root -g root -m 0644 "$old_unit" "$unit"' "$native"

@@ -36,10 +36,6 @@ type App struct {
 	browserTicketMu    sync.Mutex
 	browserTickets     map[string]browserWSTicket
 	configPublishMu    sync.Mutex
-	mihomoUpdateMu     sync.Mutex
-	mihomoUpdateTask   *mihomoUpdateTask
-	mihomoUpdateTasks  map[string]*mihomoUpdateTask
-	mihomoUpdateOrder  []string
 }
 
 func New(cfg Config) (*App, error) {
@@ -134,9 +130,6 @@ func (a *App) Router(static fs.FS) http.Handler {
 		"POST /api/v1/proxies/bulk-delete":        a.handleBulkDeleteProxies,
 		"POST /api/v1/proxies/bulk-bind":          a.handleBulkBindProxies,
 		"GET /api/v1/monitor/overview":             a.handleOverview,
-		"GET /api/v1/monitor/traffic":              a.handleMonitorTraffic,
-		"GET /api/v1/mihomo/status":                a.handleMihomoStatus,
-		"POST /api/v1/mihomo/update":               a.handleUpdateMihomo,
 		"GET /api/v1/logs":                         a.handleGetLogs,
 		"POST /api/v1/restore":                     a.handleRestoreBackup,
 	}

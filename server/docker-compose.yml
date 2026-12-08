@@ -38,15 +38,11 @@ services:
       S5M_ADMIN_USER: ${S5M_ADMIN_USER:-admin}
       S5M_ADMIN_PASSWORD: ${S5M_ADMIN_PASSWORD:?Set S5M_ADMIN_PASSWORD in .env before starting}
       S5M_JWT_SECRET: ${S5M_JWT_SECRET:?Set S5M_JWT_SECRET in .env before starting}
-      MIHOMO_API: http://mihomo:9090
       MIHOMO_SECRET: ${MIHOMO_SECRET:-}
     volumes:
       - s5m-data:/data
-      - mihomo-config:/data/mihomo:ro
     depends_on:
       postgres:
-        condition: service_healthy
-      mihomo:
         condition: service_healthy
     networks: [s5m-internal]
     security_opt:
@@ -62,31 +58,11 @@ services:
       retries: 3
       start_period: 10s
 
-  mihomo:
-    image: ${MIHOMO_IMAGE:-metacubex/mihomo:v1.19.12}
-    restart: unless-stopped
-    command: ["-d", "/root/.config/mihomo"]
-    volumes:
-      - mihomo-config:/root/.config/mihomo
-    expose:
-      - "9090"
-    networks: [s5m-internal]
-    # TUN/transparent routing is intentionally opt-in. Add NET_ADMIN and /dev/net/tun
-    # only after host routing requirements are configured and tested.
-    healthcheck:
-      test: ["CMD", "mihomo", "-v"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-
 volumes:
   postgres-data:
     name: s5m-agent-smartdns-postgres-data
   s5m-data:
     name: s5m-agent-smartdns-data
-  mihomo-config:
-    name: s5m-agent-smartdns-mihomo-config
 
 networks:
   s5m-internal:

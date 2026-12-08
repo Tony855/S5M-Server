@@ -16,7 +16,7 @@ This document records the currently implemented controller/Agent contract and di
 - The Agent must not fall back to HTTP heartbeat, configuration polling, command polling, or HTTP command ACK when WebSocket fails. It reconnects with exponential backoff capped at 60 seconds.
 - The server validates the Agent bearer token at handshake and revalidates authorization for each message. A newer connection supersedes an older connection for the same machine code.
 - Application messages are versioned JSON envelopes with request/command IDs. The server stores command results before clearing pending work; duplicate ACKs for the same completed command are idempotent.
-- HTTP Mihomo API requests to `127.0.0.1:8088` are local core operations, not Agent-to-controller transport. Never expose that local API beyond loopback.
+- Mihomo API requests to `127.0.0.1:8088` are local core operations on the Agent device, not Agent-to-controller transport. Never expose that local API beyond loopback.
 
 
 ## Runtime platform capabilities
@@ -35,8 +35,8 @@ This document records the currently implemented controller/Agent contract and di
 - The Agent downloads and applies the complete node-specific Mihomo YAML, including TUN, DNS, ports, proxies and rules. The controller stores a desired-config SHA-256; the Agent reports the hash of its local config so the UI can show whether the desired configuration has been applied.
 - A node without a saved custom YAML receives a generated full configuration when its editor is first opened.
 - During a config change, the Agent authenticates the reload request with the currently running Mihomo secret from the previous config when available. This permits the new YAML to rotate the secret without locking out the reload request.
-- Controller overview/traffic and controller-side Mihomo update handlers still operate on the controller host's local Mihomo. Per-Agent kernel upgrades use the authenticated command/acknowledgement workflow described below.
-- Agent status combines authenticated heartbeats with reported local Mihomo API probes; a heartbeat alone does not prove all subsystems are healthy. The reported `mihomo_healthy` field means the Agent's local API probe succeeded, not that every proxy route or upstream is reachable.
+- Controller overview and traffic metrics are derived from authenticated Agent heartbeat telemetry. The Server does not install, start, query, or update a local Mihomo runtime. Per-Agent kernel upgrades use the authenticated command/acknowledgement workflow described below.
+- Template validation on Server checks YAML structure and policy only. The target Agent runs the actual local Mihomo parser check before applying its node-specific configuration. Agent status combines authenticated heartbeats with reported local Mihomo API probes; a heartbeat alone does not prove all subsystems are healthy. The reported `mihomo_healthy` field means the Agent's local API probe succeeded, not that every proxy route or upstream is reachable.
 
 ## Unified data/config directory
 

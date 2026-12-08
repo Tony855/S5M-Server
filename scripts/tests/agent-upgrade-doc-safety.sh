@@ -9,13 +9,17 @@ runbook = Path("docs/INSTALL_DEPLOY_RUNBOOK_CN.md").read_text(encoding="utf-8")
 installer = Path("scripts/deploy-agent.sh").read_text(encoding="utf-8")
 legacy_entry = Path("scripts/install.sh").read_text(encoding="utf-8")
 legacy_server_entry = Path("scripts/install-server.sh").read_text(encoding="utf-8")
+compose_server_entry = Path("scripts/install-server-compose.sh").read_text(encoding="utf-8")
+native_server_entry = Path("scripts/install-server-native.sh").read_text(encoding="utf-8")
 readme = Path("README.md").read_text(encoding="utf-8")
 
 assert "INSTALL_DEPLOY_RUNBOOK_CN.md" in entry, "deployment entry page must link to the canonical runbook"
 assert "scripts/deploy-agent.sh" in runbook, "canonical runbook must identify the deployment script"
 assert "unified source of truth" in readme and "not split into separate source repositories" in readme
 assert "install-server.sh" in legacy_entry, "install.sh must delegate to the in-repository Server installer"
-assert "docker compose" in legacy_server_entry, "Server installer must deploy the in-repository Server Compose project"
+assert "MODE=\"native\"" in legacy_server_entry and "install-server-native.sh" in legacy_server_entry, "Server installer must default to native deployment"
+assert "docker compose" in compose_server_entry, "optional Docker installer must deploy the in-repository Server Compose project"
+assert "postgresql-17" in native_server_entry, "native Server installer must provision PostgreSQL 17"
 assert "S5M-Server 主控" in runbook and "scripts/install-server.sh" in runbook
 assert "不在本仓库执行" not in runbook
 section = runbook.split("## 5. 升级、备份与回滚", 1)[1].split("## 6. 发布与镜像来源", 1)[0]

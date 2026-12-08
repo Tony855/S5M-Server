@@ -181,7 +181,6 @@ createApp({
     });
     let nodeConfigLoadGeneration = 0;
     const publishing = ref(false);
-    const updatingKernel = ref(false);
     const kernelUpdateDialog = ref(false);
     const kernelUpdateMachineCode = ref('');
     const kernelUpdateVersion = ref('');
@@ -190,7 +189,6 @@ createApp({
     const kernelUpdateInfoLoading = ref(false);
     const queueingKernelUpdate = ref(false);
     const systemLogs = ref('');
-    const mainMihomoStatus = ref({ loading: false, version: '未知', service: 'unknown', online: false, binary_path: '/opt/mihomo/mihomo' });
     const loadingSystemLogs = ref(false);
     const restoringBackup = ref(false);
 
@@ -785,7 +783,7 @@ createApp({
       if (v === 'proxies') { loadProxies(); loadAgentsData(); }
       if (v === 'instances') { loadAgentsData(); loadProxies(); }
       if (v === 'config') { loadAgentsData(); loadSettings(); }
-      if (v === 'system') { loadSystemLogs(); loadMainMihomoStatus(); }
+      if (v === 'system') { loadSystemLogs(); }
     };
 
     const loadOverview = async () => {
@@ -806,66 +804,6 @@ createApp({
       }
 
       // Remote Agent telemetry events continuously update remote_nodes.
-      // monitor.traffic.get measures controller-local Mihomo and must not
-      // overwrite the remote-agent aggregate shown on this dashboard.
-    };
-
-    const recoverMihomoUpdateTask = async () => {
-      try {
-        const result = await sendBrowserWSControl({ type: 'mihomo.update.latest.get' });
-        const task = result.data || null;
-        if (!task) { showMsg('没有可恢复的 Mihomo 更新任务', 'info'); return; }
-        const statusText = task.status === 'running' || task.status === 'queued' ? '仍在执行' : task.status === 'completed' ? '已完成' : '失败';
-        const detail = task.error || task.message || task.version || '';
-        showMsg('最近一次主控 Mihomo 更新' + statusText + '（任务 ' + task.task_id + '）' + (detail ? '：' + detail : ''), task.status === 'failed' ? 'error' : 'info');
-      } catch (e) { showMsg(e.message || '查询最近更新任务失败', 'error'); }
-    };
-
-    const updateKernel = async () => {
-      try {
-        await ElementPlus.ElMessageBox.confirm(
-          '此操作只更新主控服务器上的 Mihomo 二进制文件，并会重启主控机的 mihomo 服务；不会更新各个 Agent 节点。更新期间主控代理流量可能中断，请确认已安排维护窗口。',
-          '确认更新主控 Mihomo',
-          { type: 'warning', confirmButtonText: '确认更新', cancelButtonText: '取消' }
-        );
-      } catch (_) {
-        return;
-      }
-      updatingKernel.value = true;
-      try {
-        const started = await sendBrowserWSControl({ type: 'mihomo.update.start' });
-        const taskID = String((started.data || started).task_id || '');
-        if (!taskID) throw new Error('更新任务未返回有效任务 ID');
-        const deadline = Date.now() + 5 * 60 * 1000;
-        let task;
-        while (Date.now() < deadline) {
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          const result = await sendBrowserWSControl({ type: 'mihomo.update.status.get', task_id: taskID });
-          task = result.data || result;
-          if (task.status === 'completed' || task.status === 'failed') break;
-        }
-        if (!task || (task.status !== 'completed' && task.status !== 'failed')) throw new Error('更新仍在后台执行，任务 ID：' + taskID + '。可使用“查询最近更新任务”恢复查看。');
-        if (task.status === 'failed') throw new Error(task.error || '主控 Mihomo 更新失败');
-        await loadMainMihomoStatus();
-        const expectedVersion = String(task.version || '').trim();
-        const actualVersion = String(mainMihomoStatus.value.version || '').trim();
-        if (!mainMihomoStatus.value.online) throw new Error('更新任务已完成，但主控 Mihomo 当前未正常运行，请查看服务日志。');
-        if (expectedVersion && actualVersion !== expectedVersion) throw new Error('版本确认不一致：任务返回 ' + expectedVersion + '，状态页读取到 ' + (actualVersion || '未知'));
-        showMsg(task.message || 'Mihomo 运行版本已确认', task.result_status === 'latest' ? 'info' : 'success');
-        await loadOverview();
-      } catch (e) { showMsg(e.message || '网络错误', 'error'); }
-      finally { updatingKernel.value = false; }
-    };
-
-    const loadMainMihomoStatus = async () => {
-      mainMihomoStatus.value = { ...mainMihomoStatus.value, loading: true };
-      try {
-        const result = await sendBrowserWSControl({ type: 'mihomo.status.get' });
-        const data = result.data || {};
-        mainMihomoStatus.value = { ...data, loading: false };
-      } catch (e) {
-        mainMihomoStatus.value = { ...mainMihomoStatus.value, loading: false, online: false, queryError: e.message || '状态查询失败' };
-      }
     };
 
     const loadSystemLogs = async () => {
@@ -2065,13 +2003,12 @@ createApp({
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
       systemLogs, loadingSystemLogs, restoringBackup, loadSystemLogs, downloadBackup, restoreBackup,
-      mainMihomoStatus, loadMainMihomoStatus,
       proxyDialog, proxyForm, savingProxy,
       machineProxyModes, savingMachineProxyMode, saveMachineProxyMode,
       savingMachineSmartDNS, setMachineSmartDNS,
       showImport, importTab, importText, importing, importMachineCode, selectedProxyIds, proxyTableRef, allFilteredProxiesSelected, toggleSelectAllFilteredProxies, bulkMachineCode, bulkProxyBusy, onProxySelectionChange, toggleMobileProxySelection, bulkDeleteProxies, bulkBindProxies,
       switchPage, doLogin, logout, loadOverview,
-      updateKernel, recoverMihomoUpdateTask, loadProxies, openCreateProxy, openEditProxy, saveProxy, deleteProxy, importProxies, handleFileUpload,
+      loadProxies, openCreateProxy, openEditProxy, saveProxy, deleteProxy, importProxies, handleFileUpload,
       loadAgentsData, generateAgentToken, deleteAgent, safeCopy,
       loadNodeConfig, loadSettings, saveNodeConfig,
       fmtBytes, fmtSpeed

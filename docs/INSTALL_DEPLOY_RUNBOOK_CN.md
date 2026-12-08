@@ -11,19 +11,27 @@
 
 ## 2. 主控安装（在本仓库执行）
 
-在主控服务器上获取统一源码仓库并准备独立的 Server 环境文件：
+默认原生部署（Debian 13 Trixie）：
 
 ```bash
 git clone https://github.com/Tony855/S5M-Server.git /opt/S5M-Server
 cd /opt/S5M-Server
 cp server/.env.example server/.env
-# 编辑 server/.env：替换全部占位符，数据库三组密钥必须彼此不同。
+# 编辑 server/.env：设置管理员密码、JWT 密钥和两组独立的 PostgreSQL 应用/维护密码；第三组 bootstrap 密钥仅在选择 Docker 模式时需要。
 sudo bash scripts/install-server.sh
 ```
 
-安装器会先验证密钥与 Docker Compose 配置，再构建并启动 Server、PostgreSQL 17 和 Mihomo；随后检查 `/api/v1/health` 的数据库就绪状态。常规升级不会删除命名卷。禁止对生产项目执行 `docker compose down -v`。
+默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
 
-当前 Compose 默认将管理端口发布到宿主机 18082。生产环境应通过防火墙限制访问，并在前置反向代理上配置 HTTPS。
+可选 Docker Compose 部署：
+
+```bash
+sudo bash scripts/install-server.sh --mode docker
+```
+
+Docker 模式仅部署 Server 与 PostgreSQL 17，不包含 Mihomo 或 SmartDNS sidecar。主控只负责管理、生成 Agent 配置和下发命令；代理内核、TUN、DNS 劫持和流量转发由 Agent 节点负责。部署模式会写入 `/etc/s5m-server/deployment-mode`；安装器拒绝直接在 native/docker 模式间切换。现有 Compose 命名卷不会被原生安装器接管。**从旧 Compose 安装迁移到原生模式需要单独的数据迁移步骤，不能直接切换安装命令。**
+
+原生模式将数据库备份保存在 `/var/lib/s5m-agent-smartdns-server/backups`。升级前创建 PostgreSQL custom-format 备份；新版本健康检查失败时恢复旧 Server 二进制和旧 systemd 单元；数据库迁移采用向前兼容策略，不会自动回滚数据库迁移。主控端不安装、不启动或更新 Mihomo。代理内核、TUN、DNS 劫持和流量转发均属于 Agent 节点职责；Server 只管理节点配置、状态与升级命令。Agent 节点自己的 Mihomo 运行不受影响。
 
 ## 3. Agent 节点部署（Docker）
 
@@ -140,7 +148,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份与恢复通过
 
 | 现象 | 排查 |
 |---|---|
-| 主控安装失败 | 检查 `scripts/install-server.sh` 输出、`docker compose -p s5m-agent-smartdns ps`、Server/PostgreSQL 容器日志和数据库健康接口 |
+| 主控安装失败 | 原生模式检查 `journalctl -u s5m-server`、`systemctl status postgresql` 和 `/api/v1/health`；Docker 模式检查 `docker compose -p s5m-agent-smartdns ps` 及容器日志 |
 | HTTPS 健康检查失败 | 检查 DNS、80/443、安全组、Nginx 配置、证书和 certbot timer |
 | Agent 容器无法启动 | `docker logs s5m-agent`；核对架构、镜像身份、目录权限、TUN 设备和配置 |
 | Agent 注册页面无法访问 | 检查 Agent 容器端口映射、`WEB_PORT` 和防火墙来源规则 |
@@ -151,7 +159,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份与恢复通过
 
 - [ ] Server 与 Agent 均来自本仓库；部署版本符合 Master API/协议兼容要求。
 - [ ] Server `/api/v1/health` 返回成功；公网 HTTPS 由前置反向代理提供且证书有效。
-- [ ] PostgreSQL 17 正常；本项目数据库、应用账号、维护账号和密钥均独立。
+- [ ] PostgreSQL 17 正常；本项目数据库、应用账号、维护账号和密钥均独立；部署模式标记与实际运行方式一致。
 - [ ] 主控环境文件权限为 0600，备份不可被普通用户读取。
 - [ ] Agent 镜像来源与架构正确，/data 已持久化。
 - [ ] Agent 注册页面仅对受信任管理来源开放。

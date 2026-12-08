@@ -101,13 +101,12 @@ assert '.node-yaml-editor textarea{min-height:360px}' in css, "node YAML editor 
 
 
 # System operations expose navigable logs and clearly grouped destructive/maintenance actions.
+assert "主控服务器 Mihomo 内核" not in html, "controller UI must not expose a local Mihomo runtime panel"
+assert "Agent / Mihomo 状态" in html, "Agent-side Mihomo telemetry must remain visible"
 assert 'class="system-log-viewer" role="region" aria-label="最近 100 行 S5M 系统日志" tabindex="0"' in html, "system log viewer needs a keyboard-accessible region"
 assert 'class="backup-actions" role="group" aria-label="数据库备份与恢复操作"' in html, "backup and restore actions need a semantic group"
 assert 'aria-label="选择用于恢复的 PostgreSQL 数据库备份文件"' in html, "database restore file input needs an accessible label"
-assert 'class="settings-grid main-mihomo-status-grid" role="group" aria-label="主控服务器 Mihomo 状态"' in html, "main Mihomo status cards need a semantic group"
-assert 'class="main-mihomo-actions" role="group" aria-label="主控 Mihomo 状态与更新操作"' in html, "main Mihomo actions need a semantic group"
 assert '@media(max-width:600px)' in css and '.backup-actions{display:grid!important' in css, "backup controls must stack on mobile"
-assert '@media(max-width:600px)' in css and '.main-mihomo-actions{display:grid!important' in css, "main Mihomo actions must stack on mobile"
 assert '.system-log-viewer:focus-visible' in css, "system log viewer needs a visible keyboard focus state"
 
 
