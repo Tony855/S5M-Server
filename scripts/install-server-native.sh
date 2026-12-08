@@ -75,6 +75,29 @@ chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 # Generate missing credentials once; the helper preserves existing configured values.
 python3 "$ROOT/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
+# Keep the previous systemd environment until the new binary passes health checks.
+RUNTIME_BACKUP="$(mktemp)"
+RUNTIME_WAS_PRESENT=0
+if [[ -e "$SYS_ENV" ]]; then
+  install -o root -g root -m 0600 "$SYS_ENV" "$RUNTIME_BACKUP" || die "无法备份现有 runtime.env。"
+  RUNTIME_WAS_PRESENT=1
+fi
+RUNTIME_COMMITTED=0
+cleanup_native_installer() {
+  local status=$?
+  if (( status != 0 && RUNTIME_COMMITTED == 0 )); then
+    if (( RUNTIME_WAS_PRESENT )); then
+      install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || log "警告：自动恢复旧 runtime.env 失败。"
+    else
+      rm -f "$SYS_ENV" || log "警告：无法清理首次安装生成的 runtime.env。"
+    fi
+  fi
+  [[ -z "${build:-}" ]] || rm -rf "$build"
+  rm -f "$RUNTIME_BACKUP"
+  return "$status"
+}
+trap cleanup_native_installer EXIT
+
 command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
 [[ -r /etc/os-release ]] || die "无法识别系统。"
 . /etc/os-release
@@ -159,7 +182,6 @@ if [[ -f "$MODE_FILE" && -x "$BIN_DIR/S5M-Server" ]]; then
  chown s5m-server:s5m-server "$BACKUP_DIR/database/pre-upgrade-$stamp.dump"; chmod 0600 "$BACKUP_DIR/database/pre-upgrade-$stamp.dump"
 fi
 build="$(mktemp -d)"
-trap 'rm -rf "$build"' EXIT
 log "构建 Server 原生二进制。"
 (cd "$SERVER" && GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$build/S5M-Server" .)
 unit=/etc/systemd/system/s5m-server.service
@@ -189,6 +211,11 @@ restore_previous_binary() {
   else
     rm -f "$unit" || return 1
   fi
+  if (( RUNTIME_WAS_PRESENT )); then
+    install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || return 1
+  else
+    rm -f "$SYS_ENV" || return 1
+  fi
   systemctl daemon-reload || return 1
   if [[ -x "$BIN_DIR/S5M-Server" ]]; then
     systemctl restart s5m-server || return 1
@@ -216,6 +243,7 @@ if (( ready == 0 )); then
  if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"; fi
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
+RUNTIME_COMMITTED=1
 printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
