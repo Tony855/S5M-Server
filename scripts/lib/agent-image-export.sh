@@ -33,7 +33,7 @@ s5m_export_agent_image() {
   metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_id")" || return 1
   source="${metadata%%|*}"
   revision="${metadata#*|}"
-  expected_source="${S5M_OFFICIAL_IMAGE_SOURCE:-https://github.com/Tony855/S5M-Master}"
+  expected_source="${S5M_OFFICIAL_IMAGE_SOURCE:-https://github.com/Tony855/S5M-Server}"
   [[ "$source" == "$expected_source" && "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || {
     printf '[S5M-Agent][ERROR] 当前镜像 OCI 来源或 revision 校验失败，拒绝导出（期望来源：%s）\n' "$expected_source" >&2
     return 1
