@@ -1,0 +1,32 @@
+[Unit]
+Description=S5M-Server management control plane
+Documentation=https://github.com/Tony855/S5M-Server
+Wants=network-online.target
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=s5m-server
+Group=s5m-server
+EnvironmentFile=/etc/s5m-server/server.env
+ExecStart=/usr/local/libexec/s5m-server/S5M-Server
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/s5m-agent-smartdns-server
+
+[Install]
+WantedBy=multi-user.target
