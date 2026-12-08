@@ -66,6 +66,15 @@ test_path="$export_dir/agent.tar"
 s5m_export_agent_image s5m-agent "$test_path"
 [[ -s "$test_path" ]]
 [[ "$(stat -c %a "$export_dir")" == "711" ]]
+
+# The shared helper must default to this unified repository even when callers
+# do not export S5M_OFFICIAL_IMAGE_SOURCE (for example, a standalone helper use).
+unset S5M_OFFICIAL_IMAGE_SOURCE
+MOCK_SOURCE="https://github.com/Tony855/S5M-Server"
+s5m_export_agent_image s5m-agent "$tmp/default-source.tar"
+[[ -s "$tmp/default-source.tar" ]]
+export S5M_OFFICIAL_IMAGE_SOURCE
+
 tar -tf "$test_path" | grep -Fx manifest.json >/dev/null
 
 if s5m_export_agent_image missing "$tmp/missing.tar"; then
