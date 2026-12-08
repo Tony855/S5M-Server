@@ -16,6 +16,7 @@ MODE_FILE="${S5M_SERVER_MODE_FILE:-$MODE_DIR/deployment-mode}"
 if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" != "docker" ]]; then
   die "检测到原生部署标记；拒绝切换到 Docker Compose。请先执行明确的迁移流程。"
 fi
+[[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" ]] || die "部署状态目录或模式标记不能是符号链接。"
 [[ -f "$COMPOSE_FILE" && ! -L "$COMPOSE_FILE" ]] || die "Server Compose 文件缺失或不安全：$COMPOSE_FILE"
 [[ "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "Compose 项目名称格式无效。"
 

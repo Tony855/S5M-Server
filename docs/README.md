@@ -1,4 +1,4 @@
-# S5M-Agent-SmartDNS 文档索引
+# S5M-Server / S5M-Agent-SmartDNS 文档索引
 
 本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；具体行为以当前 main 的脚本、配置、源码和 CI 为准。
 
@@ -8,12 +8,13 @@
 
 | 文档 | 用途 / 状态 |
 |---|---|
-| [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) | **Agent 规范手册**：Agent 部署、绑定、数据保留升级、显式重置和回滚；主控安装转到 Master 仓库 |
+| [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) | **主控与 Agent 部署规范手册**：主控 Native / Docker 双模式、目录布局、Agent 部署、绑定、数据保留升级、显式重置和回滚 |
 | [部署指南入口](DEPLOYMENT_GUIDE_CN.md) | 简短入口，转到规范手册及 RouterOS 专项说明 |
 | [注册页多入口客服配置](TELEGRAM_SUPPORT_REGISTRATION_CN.md) | 可选 Telegram、WhatsApp、官网和文档入口；不配置时自动隐藏 |
 | [Agent 一键部署参考](AGENT-DEPLOYMENT.md) | deploy-agent.sh 参数、Compose 镜像覆盖、端口和安全约束；不是第二套安装步骤 |
 | [RouterOS 原生容器部署](ROUTEROS_NATIVE_AGENT_CN.md) | MikroTik RouterOS 专用镜像、导入、网络和验收 |
 | [Agent 部署生命周期](../s5m-agent/docs/DEPLOYMENT-LIFECYCLE.md) | 普通替换、显式全量重置及回滚生命周期 |
+| [安装目录布局规范](SERVER_INSTALL_DIRECTORY_LAYOUT_CN.md) | 源码、程序、配置、状态、备份和日志的标准路径与权限 |
 | [Docker Compose 部署](../server/DOCKER_DEPLOY.md) | 可选容器化管理服务部署；不是原生安装器的替代说明 |
 | [正式版本与资产说明](S5M_AGENT_RELEASES.md) | Release 工作流、附件和镜像发布边界 |
 

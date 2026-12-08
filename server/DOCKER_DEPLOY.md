@@ -10,30 +10,32 @@
 
 ## Image selection
 
-The Server service defaults to `s5m-agent-smartdns-server:local`. Set `S5M_SERVER_IMAGE` in `.env` to pin an approved Server release tag or digest; this variable selects only the Server image and never a proxy-core image.
+The Server service defaults to `s5m-agent-smartdns-server:local`. Set `S5M_SERVER_IMAGE` in `/etc/s5m-server/config.env` to pin an approved Server release tag or digest; this variable selects only the Server image and never a proxy-core image.
 
 ## Start
 
 Set `S5M_DATABASE_PASSWORD`, `S5M_DATABASE_ADMIN_PASSWORD`, and `S5M_DATABASE_BOOTSTRAP_PASSWORD` in `.env` to three independent 64-character hexadecimal secrets (generate each with `openssl rand -hex 32`). Compose uses the bootstrap credential only for PostgreSQL first-time initialization; the management server receives only the non-superuser maintenance credential and its application credential. The Master application is a separate control-plane project. Agent node data is stored independently and must never share this PostgreSQL volume.
 
 ```sh
-cp .env.example .env
-# Edit .env and replace all placeholder secrets. Do not commit .env.
-docker compose config
-docker compose -p s5m-agent-smartdns up -d --build
-docker compose -p s5m-agent-smartdns ps
+sudo install -d -o root -g root -m 0750 /etc/s5m-server
+sudo install -o root -g root -m 0600 .env.example /etc/s5m-server/config.env
+sudoedit /etc/s5m-server/config.env
+# Replace all placeholders with independent secrets. Do not keep production secrets in the source checkout.
+docker compose --env-file /etc/s5m-server/config.env config
+docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns up -d --build
+docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
 curl -fsS http://127.0.0.1:18082/api/v1/health
 ```
 
 ## Logs / stop / update
 
 ```sh
-docker compose -p s5m-agent-smartdns logs --tail=200 -f s5m-server
+docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns logs --tail=200 -f s5m-server
 # When S5M_SERVER_IMAGE points to a remote pinned image:
-docker compose -p s5m-agent-smartdns pull s5m-server
+docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns pull s5m-server
 # When using the default local image:
-docker compose -p s5m-agent-smartdns up -d --build
-docker compose -p s5m-agent-smartdns down
+docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns up -d --build
+docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns down
 ```
 
 `docker compose -p s5m-agent-smartdns down -v` deletes persistent data volumes and must not be used for routine updates.
