@@ -127,6 +127,8 @@ PGPASSWORD="$MAINT_PASS" psql "$S5M_DATABASE_ADMIN_URL" -X -v ON_ERROR_STOP=1 -A
 
 getent group s5m-server >/dev/null || groupadd --system s5m-server
 id s5m-server >/dev/null 2>&1 || useradd --system --gid s5m-server --home-dir /nonexistent --shell /usr/sbin/nologin s5m-server
+getent group systemd-journal >/dev/null || die "缺少 systemd-journal 组，无法安全提供主控日志读取权限。"
+usermod -aG systemd-journal s5m-server
 install -d -o s5m-server -g s5m-server -m 0750 "$DATA_DIR" "$BACKUP_DIR"
 install -d -o root -g root -m 0755 "$INSTALL_DIR"
 if [[ -f "$MODE_FILE" && -x "$INSTALL_DIR/S5M-Server" ]]; then
