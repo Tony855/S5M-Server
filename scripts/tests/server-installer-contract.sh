@@ -49,9 +49,9 @@ sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" \
 # The compatibility entry point must delegate to the same in-repository installer.
 grep -Fq 'install-server.sh' "$ROOT/scripts/install.sh"
 grep -Fq 'docker compose' "$ROOT/scripts/install-server.sh"
-grep -Fq 'down -v' "$ROOT/scripts/install-server.sh" && {
+if grep -Fq 'down -v' "$ROOT/scripts/install-server.sh"; then
   echo "Installer must never remove named volumes." >&2
   exit 1
-} || true
+fi
 
 echo "Unified Server installer contract and mocked healthy deployment passed."

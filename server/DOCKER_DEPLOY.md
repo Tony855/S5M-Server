@@ -2,7 +2,7 @@
 
 ## Files and persistence
 
-- `postgres-data` stores the PostgreSQL 17 database. `s5m-data` stores generated Mihomo config and application backup files under `/data/s5m-server`.
+- `postgres-data` stores the PostgreSQL 17 database. `s5m-data` stores generated Mihomo config and application backup files under `/data/s5m-agent-smartdns-server`.
 - `mihomo-config` is reserved for Mihomo's runtime config.
 - The management service runs as an unprivileged user, drops Linux capabilities, uses a read-only root filesystem and does not publish the Mihomo controller port.
 - The management UI is exposed on host port `18082` by default. This is separate from the legacy S5M service.
@@ -15,7 +15,7 @@ Set `S5M_DATABASE_PASSWORD`, `S5M_DATABASE_ADMIN_PASSWORD`, and `S5M_DATABASE_BO
 cp .env.example .env
 # Edit .env and replace all placeholder secrets. Do not commit .env.
 docker compose config
-docker compose -p s5m-server up -d --build
+docker compose -p s5m-agent-smartdns up -d --build
 docker compose ps
 curl -fsS http://127.0.0.1:18082/api/v1/health
 ```
@@ -23,8 +23,8 @@ curl -fsS http://127.0.0.1:18082/api/v1/health
 ## Logs / stop / update
 
 ```sh
-docker compose logs --tail=200 -f s5m-server
-docker compose pull mihomo
+docker compose -p s5m-agent-smartdns logs --tail=200 -f s5m-server
+docker compose -p s5m-agent-smartdns pull mihomo
 docker compose -p s5m-agent-smartdns up -d --build
 docker compose -p s5m-agent-smartdns down
 ```
