@@ -24,7 +24,7 @@ cp server/.env.example server/.env
 sudo bash scripts/install-server.sh
 ```
 
-The installer defaults to native deployment on Debian 13 (Trixie): it installs PostgreSQL 17 and Go, builds the Server binary, and manages it with systemd. Docker Compose remains available explicitly with `sudo bash scripts/install-server.sh --mode docker`. Deployment modes are recorded and direct mode switching is refused; existing Compose volumes are never adopted by the native installer. Native upgrades keep a PostgreSQL backup and restore the previous binary if the health check fails. The Server controller does not install or run Mihomo; the proxy kernel runs independently on Agent nodes. See the [installation runbook](docs/INSTALL_DEPLOY_RUNBOOK_CN.md).
+The installer defaults to native deployment on Debian 13 (Trixie): it installs PostgreSQL 17 and Go, builds the Server binary, and manages it with systemd. Docker Compose remains available explicitly with `sudo bash scripts/install-server.sh --mode docker`. Deployment modes are recorded and direct mode switching is refused; existing Compose volumes are never adopted by the native installer. Native upgrades keep a PostgreSQL backup and restore the previous binary and systemd unit if the health check fails. The Server controller does not install or run Mihomo; the proxy kernel runs independently on Agent nodes. See the [installation runbook](docs/INSTALL_DEPLOY_RUNBOOK_CN.md).
 
 ## Build Agent images
 
@@ -38,4 +38,4 @@ See [Agent deployment guide](docs/AGENT-DEPLOYMENT.md), [SmartDNS guide](s5m-age
 
 ## Compose image references
 
-Agent Compose examples accept explicit image overrides: `S5M_AGENT_IMAGE`, `SMARTDNS_IMAGE`, and `MIHOMO_IMAGE`. For production, pin the multi-architecture index digest, verify image platforms with `docker buildx imagetools inspect`, and retain the previous reference for rollback. Do not reuse the Server PostgreSQL volume for Agent node data.
+Agent Compose examples accept `S5M_AGENT_IMAGE` and `SMARTDNS_IMAGE`; the optional Server Compose deployment accepts `S5M_SERVER_IMAGE`. There is no controller-side Mihomo image. For production, pin each selected multi-architecture image to an index digest, verify platforms with `docker buildx imagetools inspect`, and retain the previous reference for rollback. Do not reuse the Server PostgreSQL volume for Agent node data.
