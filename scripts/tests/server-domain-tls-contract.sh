@@ -6,6 +6,8 @@ NATIVE="$ROOT/scripts/install-server-native.sh"
 COMPOSE="$ROOT/scripts/install-server-compose.sh"
 [[ -f "$TLS" && -f "$NATIVE" && -f "$COMPOSE" ]]
 bash -n "$TLS" "$NATIVE" "$COMPOSE"
+grep -Fq 'listen [::]:80;' "$TLS"
+grep -Fq 'listen [::]:443 ssl;' "$TLS"
 grep -Fq 'proxy_pass http://127.0.0.1:$PORT;' "$TLS"
 grep -Fq 'LEGACY_CONF="$NGINX_AVAILABLE_DIR/s5m-server"' "$TLS"
 grep -Fq 'LEGACY_ENABLED="$NGINX_ENABLED_DIR/s5m-server"' "$TLS"
