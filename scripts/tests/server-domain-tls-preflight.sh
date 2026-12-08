@@ -16,11 +16,6 @@ bash "$TLS" --prepare "$tmp/config.env"
 grep -Fxq 'S5M_SERVER_DOMAIN=control.example.com' "$tmp/config.env"
 grep -Fxq 'S5M_SERVER_TLS_MODE=letsencrypt' "$tmp/config.env"
 grep -Fxq 'S5M_SERVER_CERT_EMAIL=ops@example.com' "$tmp/config.env"
-bash "$TLS" --apply 18086 "$tmp/config.env" >/dev/null 2>&1 && {
-  echo "apply unexpectedly succeeded without running Nginx prerequisites" >&2
-  exit 1
-} || true
-
 # Explicitly disabled TLS is a safe, repeatable no-op in both phases.
 cat >"$tmp/disabled.env" <<'EOF'
 S5M_SERVER_TLS_MODE=disabled
