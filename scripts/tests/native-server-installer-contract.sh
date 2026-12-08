@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+entry="$ROOT/scripts/install-server.sh"
+native="$ROOT/scripts/install-server-native.sh"
+compose="$ROOT/scripts/install-server-compose.sh"
+unit="$ROOT/server/systemd/s5m-server.service"
+
+bash -n "$entry" "$native" "$compose"
+grep -Fq 'MODE="native"' "$entry"
+grep -Fq 'install-server-native.sh' "$entry"
+grep -Fq 'install-server-compose.sh' "$entry"
+grep -Fq 'postgresql-17 postgresql-client-17' "$native"
+grep -Fq 'go build' "$native"
+grep -Fq 'pg_dump --format=custom' "$native"
+grep -Fq 'S5M_DATABASE_URL' "$native"
+grep -Fq 'native-initializing' "$native"
+grep -Fq 'database migration' "$native"
+grep -Fq 'docker compose' "$compose"
+grep -Fq 'docker compose version' "$compose"
+grep -Fq 'down -v' "$compose" && { echo "Compose installer must never remove production volumes." >&2; exit 1; }
+grep -Fq 'printf "docker' "$compose"
+grep -Fq 'printf '''native' "$native"
+grep -Fq 'User=s5m-server' "$unit"
+grep -Fq 'ProtectSystem=strict' "$unit"
+grep -Fq 'ReadWritePaths=/var/lib/s5m-agent-smartdns-server' "$unit"
+if grep -Eq 'docker (run|compose)' "$native"; then
+  echo "Native installer must not require or invoke Docker." >&2
+  exit 1
+fi
+if command -v systemd-analyze >/dev/null 2>&1; then
+  systemd-analyze verify "$unit"
+fi
+echo "Native-default / Docker-opt-in installer contract passed."
