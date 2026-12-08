@@ -223,7 +223,7 @@ jobs:
             ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.title=S5M Agent without SmartDNS
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Agent-SmartDNS
+            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
