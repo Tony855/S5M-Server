@@ -4,8 +4,8 @@ umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SERVER="$ROOT/server"
 ENV_FILE="${S5M_SERVER_ENV_FILE:-$SERVER/.env}"
-MODE_DIR=/etc/s5m-server
-MODE_FILE="$MODE_DIR/deployment-mode"
+MODE_DIR="${S5M_SERVER_MODE_DIR:-/etc/s5m-server}"
+MODE_FILE="${S5M_SERVER_MODE_FILE:-$MODE_DIR/deployment-mode}"
 SYS_ENV="$MODE_DIR/server.env"
 INSTALL_DIR=/usr/local/libexec/s5m-server
 DATA_DIR=/var/lib/s5m-agent-smartdns-server
