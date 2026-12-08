@@ -34,6 +34,7 @@ if [[ ! -e "$ENV_FILE" ]]; then
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件。"
 chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
+command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
 [[ -r /etc/os-release ]] || die "无法识别系统。"
 . /etc/os-release
 [[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
