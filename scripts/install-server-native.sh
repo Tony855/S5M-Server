@@ -36,7 +36,8 @@ if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
     # A stopped Docker daemon is not itself a conflict. Inspect persisted
     # metadata and known named volumes before allowing native installation.
     docker_root=/var/lib/docker
-    if [[ -f /etc/docker/daemon.json ]] && command -v python3 >/dev/null 2>&1; then
+    if [[ -f /etc/docker/daemon.json ]]; then
+      command -v python3 >/dev/null 2>&1 || die "Docker daemon 未运行且缺少 Python 3，无法安全检查自定义 data-root。"
       docker_root="$(python3 -c 'import json; print(json.load(open("/etc/docker/daemon.json")).get("data-root", "/var/lib/docker"))' 2>/dev/null)" || die "无法读取 Docker data-root；拒绝跳过旧部署检查。"
       [[ -n "$docker_root" ]] || die "Docker data-root 为空；拒绝跳过旧部署检查。"
     fi
