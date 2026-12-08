@@ -29,6 +29,7 @@
 ## 迁移与兼容
 
 - 如果旧源码 checkout 本身位于 `/opt/S5M-Server`，必须先将源码目录迁移到 `/usr/local/src/S5M-Server`；安装器会检测并拒绝源码目录与运行目录重叠。
+- 首次安装会自动生成 JWT 与三个互不相同的 PostgreSQL 随机密钥，并以 0600 权限持久保存；不会在升级时轮换已有密钥。初始管理员账号为 `admin`，初始密码为 `hcd1008610086`，首次登录后必须立即修改。
 - 首次安装若发现旧版 `server/.env`，安装器只复制到 `/etc/s5m-server/config.env`，保留原文件，不打印密钥。
 - 若发现旧版二进制 `/usr/local/libexec/s5m-server/S5M-Server`，安装器将其复制到新的 `/opt/S5M-Server/bin/S5M-Server`，保留旧文件。
 - 旧版 systemd unit 会在升级前备份到 `/var/backups/s5m-server/releases/<UTC时间戳>/`。

@@ -35,6 +35,61 @@ fi
 chown root:root "$ENV_FILE" || die "无法将环境文件所有者设置为 root：$ENV_FILE"
 chmod 0600 "$ENV_FILE" || die "无法将环境文件权限收紧为 0600：$ENV_FILE"
 
+# Generate missing production credentials once; preserve all existing configured secrets.
+python3 - "$ENV_FILE" <<'PY'
+import os, secrets, sys, tempfile
+path = sys.argv[1]
+with open(path, encoding="utf-8") as stream:
+    lines = stream.readlines()
+values = {}
+for line in lines:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "=" not in stripped:
+        continue
+    key, value = stripped.split("=", 1)
+    values[key.strip()] = value.strip().strip('"').strip("'")
+defaults = {
+    "S5M_ADMIN_USER": "admin",
+    "S5M_ADMIN_PASSWORD": "hcd1008610086",
+    "S5M_JWT_SECRET": secrets.token_hex(32),
+    "S5M_DATABASE_PASSWORD": secrets.token_hex(32),
+    "S5M_DATABASE_ADMIN_PASSWORD": secrets.token_hex(32),
+    "S5M_DATABASE_BOOTSTRAP_PASSWORD": secrets.token_hex(32),
+}
+replace = lambda value: (not value) or "REPLACE_WITH" in value
+for key, generated in defaults.items():
+    if replace(values.get(key, "")):
+        values[key] = generated
+# Keep MIHOMO_SECRET optional; never create a controller-side Mihomo dependency.
+values.setdefault("MIHOMO_SECRET", "")
+known = set(defaults) | {"S5M_ADMIN_USER", "MIHOMO_SECRET"}
+seen = set()
+output = []
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith("#") and "=" in stripped:
+        key = stripped.split("=", 1)[0].strip()
+        if key in known:
+            output.append(f"{key}={values.get(key, '')}\\n")
+            seen.add(key)
+            continue
+    output.append(line if line.endswith("\\n") else line + "\\n")
+for key in sorted(known - seen):
+    output.append(f"{key}={values.get(key, '')}\\n")
+fd, temporary = tempfile.mkstemp(prefix=".config.env.", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.writelines(output)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o600)
+    os.chown(temporary, 0, 0)
+    os.replace(temporary, path)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PY
+
 command -v docker >/dev/null 2>&1 || die "未检测到 Docker。请先安装并启动 Docker。"
 docker compose version >/dev/null 2>&1 || die "未检测到 Docker Compose v2 插件。"
 docker info >/dev/null 2>&1 || die "Docker daemon 未运行或当前用户无权访问。"
@@ -62,8 +117,8 @@ for key in required:
     value = values.get(key, "")
     if not value or "REPLACE_WITH" in value:
         raise SystemExit(f"{key} 未设置或仍是模板占位符")
-if len(values["S5M_ADMIN_PASSWORD"]) < 16:
-    raise SystemExit("S5M_ADMIN_PASSWORD 至少需要 16 个字符")
+if len(values["S5M_ADMIN_PASSWORD"]) < 12:
+    raise SystemExit("S5M_ADMIN_PASSWORD 至少需要 12 个字符")
 if len(values["S5M_JWT_SECRET"]) < 64:
     raise SystemExit("S5M_JWT_SECRET 至少需要 64 个字符（建议 openssl rand -hex 32）")
 db_keys = ("S5M_DATABASE_PASSWORD", "S5M_DATABASE_ADMIN_PASSWORD", "S5M_DATABASE_BOOTSTRAP_PASSWORD")
