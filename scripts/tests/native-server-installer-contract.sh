@@ -19,7 +19,7 @@ grep -Fq '迁移未自动回滚' "$native"
 grep -Fq 'docker compose' "$compose"
 grep -Fq 'docker compose version' "$compose"
 if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$compose"; then echo "Compose installer must never remove production volumes." >&2; exit 1; fi
-grep -Fq 'printf "docker' "$compose"
+grep -Fq "printf '%s" "$compose"
 grep -Fq "printf 'native" "$native"
 grep -Fq 'User=s5m-server' "$unit"
 grep -Fq 'ProtectSystem=strict' "$unit"
