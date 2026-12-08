@@ -9,9 +9,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// No-SmartDNS is a capability contract, not a business routing mode. Every
-// business mode must retain its own rules while using the independent Mihomo
-// resolver path and must not reference the SmartDNS-only listeners or process.
+// No-SmartDNS is a capability contract, not a Mihomo top-level mode. The
+// business routing mode is represented by generated rules; Mihomo itself
+// remains in rule mode for all five business policies.
 func TestNoSmartDNSAgentDNSContractAcrossBusinessModes(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "no-smartdns-mode-matrix.db"))
 	if err != nil {
@@ -19,6 +19,16 @@ func TestNoSmartDNSAgentDNSContractAcrossBusinessModes(t *testing.T) {
 	}
 	defer store.db.Close()
 
+	wantRules := map[string][]string{
+		"global": {"MATCH,REJECT"},
+		"rule":   {"MATCH,REJECT"},
+		"split":  {"MATCH,DIRECT"},
+		"return": {"GEOIP,CN,REJECT", "MATCH,DIRECT"},
+		"game": {
+			"DOMAIN-SUFFIX,steampowered.com,REJECT",
+			"MATCH,DIRECT",
+		},
+	}
 	modes := []string{"global", "rule", "split", "return", "game"}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
@@ -27,17 +37,17 @@ func TestNoSmartDNSAgentDNSContractAcrossBusinessModes(t *testing.T) {
 				t.Fatalf("SetMachineProxyMode(%s): %v", mode, err)
 			}
 			status, err := json.Marshal(map[string]any{
-				"smartdns_available": false,
+				"smartdns_available":        false,
 				"smartdns_control_supported": false,
-				"smartdns_enabled": false,
+				"smartdns_enabled":          false,
 			})
 			if err != nil {
 				t.Fatalf("marshal Agent capability: %v", err)
 			}
 			if err := store.UpdateSettings(map[string]string{
 				"agent_status_" + machine: string(status),
-				// A stale/incorrect desired-on value must not override an
-				// explicit negative capability report from the Agent.
+				// A stale desired-on value must not override an explicit
+				// negative capability report from the Agent.
 				"smartdns_enabled_" + machine: "true",
 			}); err != nil {
 				t.Fatalf("UpdateSettings: %v", err)
@@ -51,8 +61,10 @@ func TestNoSmartDNSAgentDNSContractAcrossBusinessModes(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(got), &config); err != nil {
 				t.Fatalf("decode generated config: %v", err)
 			}
-			if config["mode"] != mode {
-				t.Fatalf("business mode changed: got %#v, want %q", config["mode"], mode)
+			// Mihomo's top-level mode is a different concept from the
+			// application's global/rule/split/return/game routing policy.
+			if config["mode"] != "rule" {
+				t.Fatalf("Mihomo mode must remain rule, got %#v", config["mode"])
 			}
 			for _, forbidden := range []string{
 				"127.0.0.1:6053", "127.0.0.1:6054",
@@ -81,9 +93,29 @@ func TestNoSmartDNSAgentDNSContractAcrossBusinessModes(t *testing.T) {
 					}
 				}
 			}
-			rules, ok := config["rules"].([]any)
-			if !ok || len(rules) == 0 {
+			rawRules, ok := config["rules"].([]any)
+			if !ok || len(rawRules) == 0 {
 				t.Fatalf("business routing rules missing for %s mode: %#v", mode, config["rules"])
+			}
+			rules := make([]string, 0, len(rawRules))
+			for _, raw := range rawRules {
+				rule, ok := raw.(string)
+				if !ok {
+					t.Fatalf("unexpected non-string routing rule: %#v", raw)
+				}
+				rules = append(rules, rule)
+			}
+			for _, expected := range wantRules[mode] {
+				found := false
+				for _, actual := range rules {
+					if actual == expected {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("%s mode is missing expected business rule %q; got %#v", mode, expected, rules)
+				}
 			}
 		})
 	}
