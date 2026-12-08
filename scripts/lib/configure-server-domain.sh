@@ -1,11 +1,30 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-PORT="${1:-}"; ENV_FILE="${2:-/etc/s5m-server/config.env}"
-[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || { echo "invalid backend port" >&2; exit 2; }
+
+ACTION="${1:-}"
+case "$ACTION" in
+  --prepare)
+    [[ $# -eq 2 ]] || { echo "usage: $0 --prepare CONFIG_ENV" >&2; exit 2; }
+    PORT=""
+    ENV_FILE="$2"
+    ;;
+  --apply)
+    [[ $# -eq 3 ]] || { echo "usage: $0 --apply PORT CONFIG_ENV" >&2; exit 2; }
+    PORT="$2"
+    ENV_FILE="$3"
+    [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || { echo "invalid backend port" >&2; exit 2; }
+    ;;
+  *)
+    echo "usage: $0 --prepare CONFIG_ENV | --apply PORT CONFIG_ENV" >&2
+    exit 2
+    ;;
+esac
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || { echo "unsafe config file" >&2; exit 1; }
-# Import only the explicitly supported, non-secret TLS settings; never source config.env.
-eval "$(python3 - "$ENV_FILE" <<'PY'
+
+# Import only non-secret domain/TLS settings; never source config.env.
+load_settings() {
+  eval "$(python3 - "$ENV_FILE" <<'PY'
 import shlex,sys
 allowed={"S5M_SERVER_DOMAIN","S5M_SERVER_TLS_MODE","S5M_SERVER_CERT_EMAIL","S5M_SERVER_CERT_FILE","S5M_SERVER_KEY_FILE"}
 values={}
@@ -19,18 +38,20 @@ for raw in open(sys.argv[1],encoding="utf-8"):
 for k,v in values.items(): print("export "+k+"="+shlex.quote(v))
 PY
 )"
+}
 save_setting() {
- python3 - "$ENV_FILE" "$1" "$2" <<'PY'
-import os,sys,tempfile
+  python3 - "$ENV_FILE" "$1" "$2" <<'PY'
+import os,re,sys,tempfile
 path,key,value=sys.argv[1:]
 if any(c in value for c in "\r\n"): raise SystemExit("invalid setting")
 with open(path,encoding="utf-8") as f: lines=f.readlines()
-prefix=key+"="; out=[]; found=False
+pattern=re.compile(r"^\\s*"+re.escape(key)+r"\\s*=")
+out=[]; found=False
 for line in lines:
- if line.lstrip().startswith(prefix):
-  if not found: out.append(prefix+value+"\n"); found=True
+ if pattern.match(line):
+  if not found: out.append(key+"="+value+"\\n"); found=True
  else: out.append(line)
-if not found: out.append(prefix+value+"\n")
+if not found: out.append(key+"="+value+"\\n")
 fd,tmp=tempfile.mkstemp(prefix=".config.env.",dir=os.path.dirname(path))
 try:
  os.fchmod(fd,0o600)
@@ -40,37 +61,89 @@ finally:
  if os.path.exists(tmp): os.unlink(tmp)
 PY
 }
+validate_domain() {
+  DOMAIN="${DOMAIN,,}"
+  [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$ ]] || { echo "invalid domain" >&2; return 1; }
+}
+validate_custom_certificate() {
+  [[ "$CERT" =~ ^\\/[A-Za-z0-9._/-]+$ ]] || { echo "certificate path must be absolute and contain no special characters" >&2; return 1; }
+  [[ "$KEY" =~ ^\\/[A-Za-z0-9._/-]+$ ]] || { echo "private-key path must be absolute and contain no special characters" >&2; return 1; }
+  CERT="$(realpath -e -- "$CERT")" || { echo "certificate path does not resolve" >&2; return 1; }
+  KEY="$(realpath -e -- "$KEY")" || { echo "private-key path does not resolve" >&2; return 1; }
+  [[ -f "$CERT" && -r "$CERT" ]] || { echo "invalid certificate file" >&2; return 1; }
+  [[ -f "$KEY" && -r "$KEY" ]] || { echo "invalid private key file" >&2; return 1; }
+  command -v openssl >/dev/null 2>&1 || { echo "openssl is required to validate custom certificates" >&2; return 1; }
+  openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
+  openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
+  openssl pkey -in "$KEY" -noout >/dev/null
+  cert_pub="$(openssl x509 -in "$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
+  key_pub="$(openssl pkey -in "$KEY" -pubout -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
+  [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]] || { echo "certificate and private key do not match" >&2; return 1; }
+}
+load_settings
 DOMAIN="${S5M_SERVER_DOMAIN:-}"
-if [[ -z "$DOMAIN" && -t 0 ]]; then read -r -p "主控域名（留空跳过 HTTPS）: " DOMAIN; fi
-if [[ -z "$DOMAIN" ]]; then echo "[S5M-Server][TLS] skipped."; exit 0; fi
-DOMAIN="${DOMAIN,,}"
-[[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { echo "invalid domain" >&2; exit 1; }
 MODE="${S5M_SERVER_TLS_MODE:-}"
-if [[ -z "$MODE" && -t 0 ]]; then
- read -r -p "证书方式 [1=Let's Encrypt, 2=已有证书, 3=跳过，默认1]: " choice
- case "${choice:-1}" in 1) MODE=letsencrypt ;; 2) MODE=custom ;; *) exit 0 ;; esac
+EMAIL="${S5M_SERVER_CERT_EMAIL:-}"
+CERT="${S5M_SERVER_CERT_FILE:-}"
+KEY="${S5M_SERVER_KEY_FILE:-}"
+
+if [[ "$ACTION" == --prepare ]]; then
+  if [[ -z "$DOMAIN" && -t 0 ]]; then read -r -p "主控域名（留空跳过 HTTPS）: " DOMAIN; fi
+  if [[ -z "$DOMAIN" ]]; then
+    save_setting S5M_SERVER_TLS_MODE disabled
+    echo "[S5M-Server][TLS] HTTPS disabled by configuration; no domain supplied."
+    exit 0
+  fi
+  validate_domain
+  if [[ -z "$MODE" || "$MODE" == disabled ]]; then
+    if [[ -t 0 ]]; then
+      read -r -p "证书方式 [1=Let's Encrypt, 2=已有证书, 3=跳过，默认1]: " choice
+      case "${choice:-1}" in
+        1) MODE=letsencrypt ;;
+        2) MODE=custom ;;
+        3) MODE=disabled ;;
+        *) echo "invalid TLS choice" >&2; exit 2 ;;
+      esac
+    else
+      [[ "$MODE" == disabled ]] || { echo "set S5M_SERVER_TLS_MODE=letsencrypt|custom|disabled in config.env" >&2; exit 1; }
+    fi
+  fi
+  if [[ "$MODE" == disabled ]]; then
+    save_setting S5M_SERVER_DOMAIN "$DOMAIN"
+    save_setting S5M_SERVER_TLS_MODE disabled
+    echo "[S5M-Server][TLS] HTTPS disabled by configuration."
+    exit 0
+  fi
+  [[ "$MODE" == letsencrypt || "$MODE" == custom ]] || { echo "invalid TLS mode" >&2; exit 1; }
+  if [[ "$MODE" == letsencrypt ]]; then
+    if [[ -z "$EMAIL" && -t 0 ]]; then read -r -p "证书通知邮箱: " EMAIL; fi
+    [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
+    save_setting S5M_SERVER_CERT_EMAIL "$EMAIL"
+  else
+    if [[ -z "$CERT" && -t 0 ]]; then read -r -p "证书链路径: " CERT; fi
+    if [[ -z "$KEY" && -t 0 ]]; then read -r -p "私钥路径: " KEY; fi
+    validate_custom_certificate
+    save_setting S5M_SERVER_CERT_FILE "$CERT"
+    save_setting S5M_SERVER_KEY_FILE "$KEY"
+  fi
+  save_setting S5M_SERVER_DOMAIN "$DOMAIN"
+  save_setting S5M_SERVER_TLS_MODE "$MODE"
+  echo "[S5M-Server][TLS] Configuration collected and validated; Nginx will be applied after Server health checks."
+  exit 0
 fi
-[[ "$MODE" == letsencrypt || "$MODE" == custom ]] || { echo "set S5M_SERVER_TLS_MODE=letsencrypt|custom in config.env" >&2; exit 1; }
-EMAIL="${S5M_SERVER_CERT_EMAIL:-}"; CERT="${S5M_SERVER_CERT_FILE:-}"; KEY="${S5M_SERVER_KEY_FILE:-}"
+
+# Apply phase is deliberately non-interactive: every choice was collected
+# before package installation, database changes, and service restart.
+if [[ -z "$DOMAIN" || "$MODE" == disabled ]]; then
+  echo "[S5M-Server][TLS] skipped."
+  exit 0
+fi
+validate_domain
+[[ "$MODE" == letsencrypt || "$MODE" == custom ]] || { echo "TLS settings were not prepared; rerun installer interactively." >&2; exit 1; }
 if [[ "$MODE" == letsencrypt ]]; then
- if [[ -z "$EMAIL" && -t 0 ]]; then read -r -p "证书通知邮箱: " EMAIL; fi
- [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
+  [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
 else
- if [[ -z "$CERT" && -t 0 ]]; then read -r -p "证书链路径: " CERT; fi
- if [[ -z "$KEY" && -t 0 ]]; then read -r -p "私钥路径: " KEY; fi
- [[ "$CERT" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "certificate path must be absolute and contain no special characters" >&2; exit 1; }
- [[ "$KEY" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "private-key path must be absolute and contain no special characters" >&2; exit 1; }
- # Certbot and common certificate stores expose symlinked live paths.
- CERT="$(realpath -e -- "$CERT")" || { echo "certificate path does not resolve" >&2; exit 1; }
- KEY="$(realpath -e -- "$KEY")" || { echo "private-key path does not resolve" >&2; exit 1; }
- [[ -f "$CERT" && -r "$CERT" ]] || { echo "invalid certificate file" >&2; exit 1; }
- [[ -f "$KEY" && -r "$KEY" ]] || { echo "invalid private key file" >&2; exit 1; }
- openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
- openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
- openssl pkey -in "$KEY" -noout >/dev/null
- cert_pub="$(openssl x509 -in "$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
- key_pub="$(openssl pkey -in "$KEY" -pubout -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
- [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]] || { echo "certificate and private key do not match" >&2; exit 1; }
+  validate_custom_certificate
 fi
 if ! command -v nginx >/dev/null 2>&1; then
  command -v apt-get >/dev/null 2>&1 || { echo "nginx is required (Debian apt-get unavailable)" >&2; exit 1; }
