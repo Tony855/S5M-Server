@@ -135,7 +135,7 @@ PY
 # BASH_REMATCH, whose contents are transient shell state. Keep it immutable
 # for the remainder of the installer so later commands cannot clobber it.
 PORT="${S5M_ADDR##*:}"
-[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || die "Server 监听端口无效。"
+[[ "${PORT}" =~ ^[0-9]{1,5}$ ]] && (( 10#${PORT} >= 1 && 10#${PORT} <= 65535 )) || die "Server 监听端口无效。"
 readonly PORT
 APP_PASS="$(python3 - "$S5M_DATABASE_URL" <<'PY'
 import sys,urllib.parse
@@ -154,8 +154,8 @@ apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go curl ca-certificates iproute2 python3
 command -v pg_dump >/dev/null && command -v pg_restore >/dev/null || die "缺少 PostgreSQL 备份/恢复工具。"
 go version | grep -Eq 'go1\.(2[3-9]|[3-9][0-9])' || die "需要 Go 1.23 或更高版本。"
-if ss -ltnH | awk -v p=":$PORT" '$4 ~ p"$"{f=1} END{exit !f}'; then
- [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:$PORT 已被占用。"
+if ss -ltnH | awk -v p=":${PORT}" '$4 ~ p"$"{f=1} END{exit !f}'; then
+ [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:${PORT} 已被占用。"
 fi
 systemctl enable --now postgresql
 systemctl is-active --quiet postgresql || die "PostgreSQL 未运行。"
@@ -243,7 +243,7 @@ if ! systemctl daemon-reload || ! systemctl enable s5m-server || ! systemctl res
 fi
 ready=0
 for _ in $(seq 1 45); do
- if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/v1/health" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="ok" and d.get("database")=="ok" else 1)' >/dev/null 2>&1; then ready=1; break; fi
+ if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/api/v1/health" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="ok" and d.get("database")=="ok" else 1)' >/dev/null 2>&1; then ready=1; break; fi
  sleep 2
 done
 if (( ready == 0 )); then
@@ -252,7 +252,7 @@ if (( ready == 0 )); then
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
 printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
-log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:$PORT。"
+log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
 log "运行目录：$INSTALL_DIR；配置目录：$MODE_DIR；状态目录：$DATA_DIR。"
 log "升级前数据库备份保留于 $BACKUP_DIR/database；旧版程序与 unit 保留于 $BACKUP_DIR/releases。"
