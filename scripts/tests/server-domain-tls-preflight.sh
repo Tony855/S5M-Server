@@ -34,6 +34,20 @@ bash "$TLS" --prepare "$tmp/no-domain.env"
 grep -Fxq 'S5M_SERVER_TLS_MODE=disabled' "$tmp/no-domain.env"
 bash "$TLS" --apply 18086 "$tmp/no-domain.env"
 
+# Custom certificates are validated before package installation and canonicalized.
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/custom.key" -out "$tmp/custom.crt" \
+  -subj "/CN=custom.example.com" -addext "subjectAltName=DNS:custom.example.com" -days 2 >/dev/null 2>&1
+cat >"$tmp/custom.env" <<EOF
+S5M_SERVER_DOMAIN=custom.example.com
+S5M_SERVER_TLS_MODE=custom
+S5M_SERVER_CERT_FILE=$tmp/custom.crt
+S5M_SERVER_KEY_FILE=$tmp/custom.key
+EOF
+chmod 0600 "$tmp/custom.env"
+bash "$TLS" --prepare "$tmp/custom.env"
+grep -Fxq "S5M_SERVER_CERT_FILE=$tmp/custom.crt" "$tmp/custom.env"
+grep -Fxq "S5M_SERVER_KEY_FILE=$tmp/custom.key" "$tmp/custom.env"
+
 # Invalid non-interactive TLS settings must fail before deployment work.
 cat >"$tmp/invalid.env" <<'EOF'
 S5M_SERVER_DOMAIN=not a domain
