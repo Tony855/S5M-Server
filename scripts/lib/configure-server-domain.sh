@@ -240,6 +240,7 @@ server {
 }
 server {
  listen 443 ssl;
+ listen [::]:443 ssl;
  server_name $DOMAIN;
  ssl_certificate $CERT;
  ssl_certificate_key $KEY;
