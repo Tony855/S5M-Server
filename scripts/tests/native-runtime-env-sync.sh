@@ -9,7 +9,7 @@ runtime="$tmp/runtime.env"
 backup="$tmp/backups"
 mkdir -p "$backup"
 cat >"$config" <<'EOF'
-S5M_SERVER_PORT=18082
+S5M_SERVER_PORT=18086
 S5M_ADMIN_USER=admin
 S5M_ADMIN_PASSWORD="initial admin password!"
 S5M_JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -27,7 +27,7 @@ values={}
 for line in open(sys.argv[1], encoding="utf-8"):
     key,value=line.rstrip("\n").split("=",1)
     values[key]=shlex.split(value)[0]
-assert values["S5M_ADDR"] == "127.0.0.1:18082"
+assert values["S5M_ADDR"] == "127.0.0.1:18086"
 assert values["S5M_ADMIN_PASSWORD"] == "initial admin password!"
 assert values["S5M_BACKUP"].endswith("/backups/database")
 assert values["MIHOMO_SECRET"] == ""
@@ -35,7 +35,7 @@ assert "1111111111111111111111111111111111111111111111111111111111111111" in val
 PY
 
 # A config change must refresh runtime values while preserving credentials not changed in config.
-sed -i 's/S5M_SERVER_PORT=18082/S5M_SERVER_PORT=19090/' "$config"
+sed -i 's/S5M_SERVER_PORT=18086/S5M_SERVER_PORT=19090/' "$config"
 sed -i 's/1111111111111111111111111111111111111111111111111111111111111111/3333333333333333333333333333333333333333333333333333333333333333/' "$config"
 before="$(sha256sum "$runtime" | cut -d' ' -f1)"
 if python3 "$helper" "$config" "$runtime" "$backup" >/dev/null 2>&1; then

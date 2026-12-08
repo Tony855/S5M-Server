@@ -63,7 +63,7 @@ if "REPLACE_WITH" in mihomo_secret:
 if mihomo_secret and len(mihomo_secret) < 32:
     raise SystemExit("MIHOMO_SECRET must be at least 32 characters when set")
 
-port = values.get("S5M_SERVER_PORT", "18082")
+port = values.get("S5M_SERVER_PORT", "18086")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
     raise SystemExit("S5M_SERVER_PORT is invalid")
 

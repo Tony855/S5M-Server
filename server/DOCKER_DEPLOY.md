@@ -6,7 +6,7 @@
 - `s5m-data` stores Server application backups and persistent control-plane data. Per-Agent policy/configuration records are stored in PostgreSQL.
 - The Compose project contains only the Server management service and PostgreSQL. It does not install or run Mihomo or SmartDNS; those runtimes belong to Agent nodes.
 - The management service runs as an unprivileged user, drops Linux capabilities, and uses a read-only root filesystem.
-- The management UI is exposed on host port `18082` by default. This is separate from the legacy S5M service.
+- The management UI is exposed on host port `18086` by default. This is separate from the legacy S5M service.
 
 ## Image selection
 
@@ -22,7 +22,7 @@ sudo install -o root -g root -m 0600 .env.example /etc/s5m-server/config.env
 sudo bash scripts/install-server.sh --mode docker
 # The initial administrator is admin / hcd1008610086. First login must change it before management APIs are enabled.
 docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
-curl -fsS http://127.0.0.1:18082/api/v1/health
+curl -fsS http://127.0.0.1:18086/api/v1/health
 ```
 
 ## Logs / stop / update

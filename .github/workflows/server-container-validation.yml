@@ -43,7 +43,7 @@ jobs:
           cleanup_env() { rm -f "$env_file"; }
           trap cleanup_env EXIT
           cat >"$env_file" <<EOF
-          S5M_SERVER_PORT=18082
+          S5M_SERVER_PORT=18086
           S5M_ADMIN_USER=admin
           S5M_ADMIN_PASSWORD=$(openssl rand -hex 16)
           S5M_JWT_SECRET=$(openssl rand -hex 32)
@@ -108,7 +108,7 @@ jobs:
 
           database_url="postgres://s5m_ci:${password}@${postgres}:5432/s5m_ci?sslmode=disable"
           docker run -d --name "$server" --platform "$PLATFORM" --network "$network" \
-            -p 127.0.0.1:18082:8080 \
+            -p 127.0.0.1:18086:8080 \
             -e S5M_ADDR=:8080 \
             -e S5M_DATABASE_URL="$database_url" \
             -e S5M_DATABASE_ADMIN_URL="$database_url" \
@@ -128,7 +128,7 @@ jobs:
           healthy=0
           for _ in $(seq 1 90); do
             if curl -fsS --max-time 8 --retry 2 --retry-all-errors --retry-delay 1 \
-              http://127.0.0.1:18082/api/v1/health -o "$response_file" \
+              http://127.0.0.1:18086/api/v1/health -o "$response_file" \
               && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" and d.get("database") == "ok" else 1)' "$response_file"; then
               healthy=1
               break
@@ -142,7 +142,7 @@ jobs:
           done
           [[ "$healthy" == "1" ]] || { cat "$response_file"; docker logs "$server"; exit 1; }
           curl -fsS --retry 3 --retry-all-errors --retry-delay 1 \
-            http://127.0.0.1:18082/ -o "$root_file"
+            http://127.0.0.1:18086/ -o "$root_file"
           grep -qi '<html' "$root_file"
           container_healthy=0
           for _ in $(seq 1 60); do

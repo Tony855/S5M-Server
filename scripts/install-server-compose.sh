@@ -78,7 +78,7 @@ if len({values[key] for key in db_keys}) != len(db_keys):
 mihomo = values.get("MIHOMO_SECRET", "")
 if mihomo and ("REPLACE_WITH" in mihomo or len(mihomo) < 32):
     raise SystemExit("MIHOMO_SECRET 若设置，必须替换模板并至少包含 32 个字符")
-port = values.get("S5M_SERVER_PORT", "18082")
+port = values.get("S5M_SERVER_PORT", "18086")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
     raise SystemExit("S5M_SERVER_PORT 必须是 1-65535 的端口")
 print(port)

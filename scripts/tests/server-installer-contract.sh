@@ -33,7 +33,7 @@ python3 - "$tmp/server.env" <<'PY'
 import secrets, sys
 p = sys.argv[1]
 with open(p, "w", encoding="utf-8") as f:
-    f.write("S5M_SERVER_PORT=18082\n")
+    f.write("S5M_SERVER_PORT=18086\n")
     f.write("S5M_ADMIN_USER=admin\n")
     f.write("S5M_ADMIN_PASSWORD=" + secrets.token_hex(16) + "\n")
     f.write("S5M_JWT_SECRET=" + secrets.token_hex(32) + "\n")

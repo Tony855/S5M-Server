@@ -13,7 +13,7 @@ S5M_DATABASE_PASSWORD=REPLACE_WITH_DB1
 S5M_DATABASE_ADMIN_PASSWORD=REPLACE_WITH_DB2
 S5M_DATABASE_BOOTSTRAP_PASSWORD=REPLACE_WITH_DB3
 MIHOMO_SECRET=REPLACE_WITH_OPTIONAL
-S5M_SERVER_PORT=18082
+S5M_SERVER_PORT=18086
 EOF
 chmod 0600 "$config"
 python3 "$helper" "$config"
@@ -29,7 +29,7 @@ assert len(v["S5M_JWT_SECRET"]) == 64 and re.fullmatch(r"[0-9a-f]{64}",v["S5M_JW
 db=[v[k] for k in ("S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD","S5M_DATABASE_BOOTSTRAP_PASSWORD")]
 assert all(re.fullmatch(r"[0-9a-f]{64}",x) for x in db) and len(set(db)) == 3
 assert len(v["MIHOMO_SECRET"]) == 64 and re.fullmatch(r"[0-9a-f]{64}",v["MIHOMO_SECRET"])
-assert v["S5M_SERVER_PORT"] == "18082"
+assert v["S5M_SERVER_PORT"] == "18086"
 PY
 before="$(sha256sum "$config" | cut -d' ' -f1)"
 python3 "$helper" "$config"
