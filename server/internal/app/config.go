@@ -69,7 +69,6 @@ func LoadEnv() Config {
 		JWTSecret:        jwtSecret(env("S5M_JWT_SECRET", "")),
 		AdminUser:        env("S5M_ADMIN_USER", "admin"),
 		AdminPass:        env("S5M_ADMIN_PASSWORD", ""),
-		MihomoAPI:        env("MIHOMO_API", "http://127.0.0.1:8088"),
 		MihomoSecret:     env("MIHOMO_SECRET", ""),
 	}
 }
