@@ -17,7 +17,7 @@
 git clone https://github.com/Tony855/S5M-Server.git /opt/S5M-Server
 cd /opt/S5M-Server
 cp server/.env.example server/.env
-# 编辑 server/.env：替换全部占位符；三组 PostgreSQL 密钥必须彼此不同。
+# 编辑 server/.env：设置管理员密码、JWT 密钥和两组独立的 PostgreSQL 应用/维护密码；第三组 bootstrap 密钥仅在选择 Docker 模式时需要。
 sudo bash scripts/install-server.sh
 ```
 
