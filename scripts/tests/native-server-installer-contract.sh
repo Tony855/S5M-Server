@@ -45,3 +45,17 @@ if grep -Eq "MIHOMO_API|MIHOMO_SECRET|mihomo-config" "$native"; then
   echo "Native Server installer must not configure a controller-side Mihomo runtime." >&2
   exit 1
 fi
+
+# Controller runtime must not expose local Mihomo API, binary update, or traffic commands.
+if grep -Eq 'MIHOMO_API:|mihomo:|MIHOMO_IMAGE|mihomo-config' "$ROOT/server/docker-compose.yml"; then
+  echo "Controller Compose must not install or depend on Mihomo." >&2; exit 1
+fi
+if grep -Eq 'MIHOMO_API|MIHOMO_SECRET|mihomo-config' "$native"; then
+  echo "Native installer must not configure controller-local Mihomo." >&2; exit 1
+fi
+if grep -Eq 'MIHOMO_API.*127\.0\.0\.1:8088|MihomoAPI:.*127\.0\.0\.1:8088' "$ROOT/server/internal/app/config.go"; then
+  echo "Server must not default to a local Mihomo API." >&2; exit 1
+fi
+if grep -Eq 'mihomo\.status\.get|mihomo\.update\.start|mihomo\.update\.status\.get|mihomo\.update\.latest\.get|handleMihomoStatus|handleUpdateMihomo' "$ROOT/server/internal/app/agent_websocket.go" "$ROOT/server/internal/app/router.go" "$ROOT/server/web/app.js" "$ROOT/server/web/index.html"; then
+  echo "Controller-local Mihomo UI/API controls must be absent." >&2; exit 1
+fi
