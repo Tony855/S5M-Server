@@ -2,9 +2,10 @@
 
 ## Files and persistence
 
-- `postgres-data` stores the PostgreSQL 17 database. `s5m-data` stores generated Mihomo config and application backup files under `/data/s5m-agent-smartdns-server`.
-- `mihomo-config` is reserved for Mihomo's runtime config.
-- The management service runs as an unprivileged user, drops Linux capabilities, uses a read-only root filesystem and does not publish the Mihomo controller port.
+- `postgres-data` stores the PostgreSQL 17 database.
+- `s5m-data` stores Server application backups and persistent control-plane data. Per-Agent policy/configuration records are stored in PostgreSQL.
+- The Compose project contains only the Server management service and PostgreSQL. It does not install or run Mihomo or SmartDNS; those runtimes belong to Agent nodes.
+- The management service runs as an unprivileged user, drops Linux capabilities, and uses a read-only root filesystem.
 - The management UI is exposed on host port `18082` by default. This is separate from the legacy S5M service.
 
 ## Start
@@ -24,7 +25,7 @@ curl -fsS http://127.0.0.1:18082/api/v1/health
 
 ```sh
 docker compose -p s5m-agent-smartdns logs --tail=200 -f s5m-server
-docker compose -p s5m-agent-smartdns pull mihomo
+docker compose -p s5m-agent-smartdns pull s5m-server
 docker compose -p s5m-agent-smartdns up -d --build
 docker compose -p s5m-agent-smartdns down
 ```
@@ -33,4 +34,4 @@ docker compose -p s5m-agent-smartdns down
 
 ## Important limitations
 
-This Compose file provides an isolated management container and Mihomo container, but does not automatically enable TUN or transparent proxying. Configure host routing and add only the required `NET_ADMIN` capability and `/dev/net/tun` device after validating the intended traffic path. The Go service and Compose file are maintained in this unified repository. Validate any custom Mihomo runtime mount changes against the application configuration before enabling config publishing. On a low-memory production host, build the image elsewhere and deploy the resulting image to avoid exhausting disk/RAM.
+This Compose file provides only the Server control plane and PostgreSQL. Mihomo, SmartDNS, TUN, DNS interception, and transparent proxying are Agent-node responsibilities; do not mount Agent runtime data or expose Agent proxy ports on the Server host. On a low-memory production host, build the Server image elsewhere and deploy the resulting image to avoid exhausting disk/RAM.
