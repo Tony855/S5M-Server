@@ -25,7 +25,7 @@ sudo bash scripts/install-server.sh
 
 如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
 
-初始管理员账号为 `admin`，初始密码为 `hcd1008610086`。首次登录会强制修改密码，在修改前管理 API 不开放；修改成功后需要重新登录。安装器只在首次缺少密钥时生成，升级时保留现有密钥。不要公开或提交 `/etc/s5m-server/config.env`。
+初始管理员账号为 `admin`，初始密码为 `hcd1008610086`。首次登录会强制修改密码，在修改前管理 API 不开放；修改成功后需要重新登录。安装器只在首次缺少密钥时生成，升级时保留现有密钥。若检测到旧版 `/etc/s5m-server/server.env`，会先迁移其中的现有数据库与管理员凭据，避免新密钥与旧数据库不匹配。不要公开或提交 `/etc/s5m-server/config.env`。
 
 可选 Docker Compose 部署：
 
