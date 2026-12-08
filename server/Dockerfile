@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/S5M-Ser
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata postgresql17-client && addgroup -S s5m && adduser -S -G s5m -h /app s5m \
- && mkdir -p /data/s5m-agent-smartdns-server/backups && chown -R s5m:s5m /data
+ && mkdir -p /data/backups && chown -R s5m:s5m /data
 WORKDIR /app
 COPY --from=builder /out/S5M-Server /app/S5M-Server
 ENV S5M_ADDR=:8080 \

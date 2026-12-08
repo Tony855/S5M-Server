@@ -64,7 +64,7 @@ func LoadEnv() Config {
 		Addr:             env("S5M_ADDR", ":80"),
 		DatabaseURL:      env("S5M_DATABASE_URL", ""),
 		DatabaseAdminURL: env("S5M_DATABASE_ADMIN_URL", ""),
-		BackupDir:        env("S5M_BACKUP", "/var/lib/s5m-agent-smartdns-server/backups"),
+		BackupDir:        env("S5M_BACKUP", "/var/backups/s5m-server/database"),
 		JWTSecret:        jwtSecret(env("S5M_JWT_SECRET", "")),
 		AdminUser:        env("S5M_ADMIN_USER", "admin"),
 		AdminPass:        env("S5M_ADMIN_PASSWORD", ""),

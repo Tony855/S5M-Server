@@ -17,14 +17,17 @@ The Master application remains a separate control-plane project and integrates w
 Run on the controller host:
 
 ```sh
-git clone https://github.com/Tony855/S5M-Server.git
-cd S5M-Server
-cp server/.env.example server/.env
-# Edit server/.env and set the native-required admin/JWT credentials and two distinct PostgreSQL app/maintenance passwords. The bootstrap password is only required for Docker mode.
+sudo install -d -o root -g root -m 0755 /usr/local/src
+sudo git clone https://github.com/Tony855/S5M-Server.git /usr/local/src/S5M-Server
+cd /usr/local/src/S5M-Server
+sudo install -d -o root -g root -m 0750 /etc/s5m-server
+sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/server.env
+sudoedit /etc/s5m-server/server.env
+# Set the native-required admin/JWT credentials and two distinct PostgreSQL app/maintenance passwords. The bootstrap password is only required for Docker mode.
 sudo bash scripts/install-server.sh
 ```
 
-The installer defaults to native deployment on Debian 13 (Trixie): it installs PostgreSQL 17 and Go, builds the Server binary, and manages it with systemd. Docker Compose remains available explicitly with `sudo bash scripts/install-server.sh --mode docker`. Deployment modes are recorded and direct mode switching is refused; existing Compose volumes are never adopted by the native installer. Native upgrades keep a PostgreSQL backup and attempt to restore the previous binary and systemd unit if the health check fails; database migrations are not automatically rolled back. The Server controller does not install or run Mihomo; the proxy kernel runs independently on Agent nodes. See the [installation runbook](docs/INSTALL_DEPLOY_RUNBOOK_CN.md).
+The installer defaults to native deployment on Debian 13 (Trixie): source is under `/usr/local/src/S5M-Server`, configuration under `/etc/s5m-server`, the executable under `/opt/S5M-Server/bin`, runtime state under `/var/lib/s5m-server`, and backups under `/var/backups/s5m-server`. It installs PostgreSQL 17 and Go, builds the Server binary, and manages it with systemd. Docker Compose remains available explicitly with `sudo bash scripts/install-server.sh --mode docker`. Deployment modes are recorded and direct mode switching is refused; existing Compose volumes are never adopted by the native installer. Native upgrades keep a PostgreSQL backup and attempt to restore the previous binary and systemd unit if the health check fails; database migrations are not automatically rolled back. The Server controller does not install or run Mihomo; the proxy kernel runs independently on Agent nodes. See the [installation runbook](docs/INSTALL_DEPLOY_RUNBOOK_CN.md).
 
 ## Build Agent images
 

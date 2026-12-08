@@ -4,7 +4,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SERVER_DIR="${ROOT_DIR}/server"
 COMPOSE_FILE="${SERVER_DIR}/docker-compose.yml"
-ENV_FILE="${S5M_SERVER_ENV_FILE:-${SERVER_DIR}/.env}"
+ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/server.env}"
 PROJECT_NAME="${S5M_SERVER_COMPOSE_PROJECT_NAME:-s5m-agent-smartdns}"
 
 log() { printf '[S5M-Server] %s\n' "$*"; }
@@ -19,6 +19,7 @@ fi
 [[ -f "$COMPOSE_FILE" && ! -L "$COMPOSE_FILE" ]] || die "Server Compose 文件缺失或不安全：$COMPOSE_FILE"
 [[ "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "Compose 项目名称格式无效。"
 
+install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
   install -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
@@ -100,9 +101,9 @@ if [[ -n "$SERVER_IMAGE" ]]; then
   [[ "$SERVER_IMAGE" =~ ^ghcr\.io/tony855/s5m-server:(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "S5M_SERVER_IMAGE 必须使用固定的 MAJOR.MINOR.PATCH 版本标签。"
   log "拉取固定版本 Server 镜像：$SERVER_IMAGE"
   compose pull s5m-server || die "Server 镜像拉取失败；现有容器和数据卷保持不变。"
-  log "使用预构建镜像启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
+  log "使用预构建镜像启动 S5M-Server 与 PostgreSQL 17..."
   compose up -d --no-build || {
-    compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+    compose logs --tail=100 s5m-server postgres >&2 || true
     die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
   }
 else
