@@ -20,7 +20,7 @@ Run on the controller host:
 git clone https://github.com/Tony855/S5M-Server.git
 cd S5M-Server
 cp server/.env.example server/.env
-# Edit server/.env and replace every placeholder with independent strong secrets.
+# Edit server/.env and set the native-required admin/JWT credentials and two distinct PostgreSQL app/maintenance passwords. The bootstrap password is only required for Docker mode.
 sudo bash scripts/install-server.sh
 ```
 
