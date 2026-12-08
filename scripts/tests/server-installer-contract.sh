@@ -47,7 +47,7 @@ chmod 0600 "$tmp/server.env"
 sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
   bash "$ROOT/scripts/install-server.sh"
 
-printf 'S5M_SERVER_IMAGE=ghcr.io/tony855/s5m-server:1.2.0\n' >> "$tmp/server.env"
+printf 'S5M_SERVER_IMAGE=ghcr.io/tony855/s5m-server:1.2.0\n' | sudo tee -a "$tmp/server.env" >/dev/null
 sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
   bash "$ROOT/scripts/install-server.sh"
 grep -Eq 'pull s5m-server' "$tmp/docker.calls"
