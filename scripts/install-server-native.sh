@@ -144,6 +144,7 @@ install -d -o root -g root -m 0755 "$INSTALL_DIR"
 if [[ -f "$MODE_FILE" && -x "$INSTALL_DIR/S5M-Server" ]]; then
  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
  PGPASSWORD="$APP_PASS" pg_dump --format=custom --no-owner --no-privileges --file="$BACKUP_DIR/pre-upgrade-$stamp.dump" "$S5M_DATABASE_URL" || die "升级前数据库备份失败，停止替换。"
+ pg_restore --list "$BACKUP_DIR/pre-upgrade-$stamp.dump" >/dev/null || die "升级前数据库备份完整性检查失败，停止替换。"
  chown s5m-server:s5m-server "$BACKUP_DIR/pre-upgrade-$stamp.dump"; chmod 0600 "$BACKUP_DIR/pre-upgrade-$stamp.dump"
 fi
 build="$(mktemp -d)"
