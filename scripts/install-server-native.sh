@@ -75,6 +75,9 @@ chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 # Generate missing credentials once; the helper preserves existing configured values.
 python3 "$ROOT/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
+# Collect and validate all interactive domain/TLS choices before touching packages or PostgreSQL.
+bash "$ROOT/scripts/lib/configure-server-domain.sh" --prepare "$ENV_FILE" || die "域名/TLS 预配置失败；尚未修改服务或数据库。"
+
 # Keep the previous systemd environment until the new binary passes health checks.
 CONFIG_BACKUP="$(mktemp)"
 install -o root -g root -m 0600 "$ENV_FILE" "$CONFIG_BACKUP" || die "无法备份现有 config.env。"
@@ -265,7 +268,7 @@ fi
 RUNTIME_COMMITTED=1
 CONFIG_COMMITTED=1
 # Optional post-health TLS setup must never roll back a healthy Server.
-if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" "$PORT" "$ENV_FILE"; then
+if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" --apply "$PORT" "$ENV_FILE"; then
   log "警告：域名/HTTPS 配置未完成；Server 本体已健康运行，可修复 TLS 后重试。"
 fi
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
