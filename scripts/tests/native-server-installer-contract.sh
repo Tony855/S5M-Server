@@ -63,6 +63,9 @@ fi
 if grep -Eq 'MihomoInfo\(|mihomoReq\(|handleMihomoStatus|handleUpdateMihomo|MIHOMO_API|MihomoAPI' "$ROOT/server/internal/app/handlers.go" "$ROOT/server/internal/app/config.go"; then
   echo "Controller handlers/config must not contain a local Mihomo runtime client." >&2; exit 1
 fi
+if grep -Eq '/opt/mihomo/mihomo|local-mihomo-binary|exec\.CommandContext' "$ROOT/server/internal/app/template.go"; then
+  echo "Server template validation must not execute a local Mihomo binary." >&2; exit 1
+fi
 for obsolete in mihomo.go mihomo_update_task.go; do
   if [[ -e "$ROOT/server/internal/app/$obsolete" ]]; then
     echo "Obsolete controller-local Mihomo implementation remains: $obsolete" >&2; exit 1
