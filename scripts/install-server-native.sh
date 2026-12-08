@@ -23,19 +23,19 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" && ! -L "$BIN_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
 if [[ "$ROOT" == "$INSTALL_DIR" || -d "$INSTALL_DIR/.git" || -f "$INSTALL_DIR/server/go.mod" ]]; then
-  die "检测到源码 checkout 占用运行目录 $INSTALL_DIR；请将源码放到 /usr/local/src/S5M-Server 后重新运行。"
+  die "检测到源码 checkout 占用运行目录 ${INSTALL_DIR}；请将源码放到 /usr/local/src/S5M-Server 后重新运行。"
 fi
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
 for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
-  [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
+  [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 ${v}；拒绝创建空白原生实例。"
 done
 if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
   if docker info >/dev/null 2>&1; then
     running_containers="$(docker ps -a --filter label=com.docker.compose.project=s5m-agent-smartdns --format '{{.ID}}')" || die "无法检查 Docker 中的旧主控容器；拒绝继续原生安装。"
     [[ -z "$running_containers" ]] || die "检测到旧 Compose 主控容器；必须先做显式迁移。"
     for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
-      docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
+      docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 ${v}；拒绝创建空白原生实例。"
     done
   else
     # A stopped Docker daemon is not itself a conflict. Inspect persisted
@@ -47,7 +47,7 @@ if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
       [[ -n "$docker_root" ]] || die "Docker data-root 为空；拒绝跳过旧部署检查。"
     fi
     for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
-      [[ ! -d "$docker_root/volumes/$v/_data" ]] || die "Docker daemon 未运行，但发现旧 Docker 数据卷 $v；必须先做显式迁移。"
+      [[ ! -d "$docker_root/volumes/$v/_data" ]] || die "Docker daemon 未运行，但发现旧 Docker 数据卷 ${v}；必须先做显式迁移。"
     done
     if [[ -d "$docker_root/containers" ]] && grep -RIlq '"com.docker.compose.project":"s5m-agent-smartdns"' "$docker_root"/containers/*/config.v2.json 2>/dev/null; then
       die "Docker daemon 未运行，但磁盘元数据表明存在旧 Compose 主控容器；必须先做显式迁移。"
@@ -63,10 +63,10 @@ if [[ ! -e "$ENV_FILE" ]]; then
     log "已从旧版 $MODE_DIR/server.env 迁移现有数据库凭据和管理员配置；旧文件保留。"
   elif [[ -f "$SERVER/.env" && ! -L "$SERVER/.env" ]]; then
     install -o root -g root -m 0600 "$SERVER/.env" "$ENV_FILE"
-    log "已将旧源码目录环境文件迁移副本到 $ENV_FILE。"
+    log "已将旧源码目录环境文件迁移副本到 ${ENV_FILE}。"
   else
     install -o root -g root -m 0600 "$SERVER/.env.example" "$ENV_FILE"
-    die "已创建 $ENV_FILE，请替换占位符和强密钥后重试。"
+    die "已创建 ${ENV_FILE}，请替换占位符和强密钥后重试。"
   fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件。"
@@ -131,7 +131,12 @@ for line in open(sys.argv[1]):
 PY
 )"
 [[ "$S5M_ADDR" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || die "Server 仅允许绑定本机回环地址。"
-PORT="${BASH_REMATCH[1]}"
+# Derive the port from the already-validated address instead of relying on
+# BASH_REMATCH, whose contents are transient shell state. Keep it immutable
+# for the remainder of the installer so later commands cannot clobber it.
+PORT="${S5M_ADDR##*:}"
+[[ "${PORT}" =~ ^[0-9]{1,5}$ ]] && (( 10#${PORT} >= 1 && 10#${PORT} <= 65535 )) || die "Server 监听端口无效。"
+readonly PORT
 APP_PASS="$(python3 - "$S5M_DATABASE_URL" <<'PY'
 import sys,urllib.parse
 print(urllib.parse.urlparse(sys.argv[1]).password or "")
@@ -149,8 +154,8 @@ apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go curl ca-certificates iproute2 python3
 command -v pg_dump >/dev/null && command -v pg_restore >/dev/null || die "缺少 PostgreSQL 备份/恢复工具。"
 go version | grep -Eq 'go1\.(2[3-9]|[3-9][0-9])' || die "需要 Go 1.23 或更高版本。"
-if ss -ltnH | awk -v p=":$PORT" '$4 ~ p"$"{f=1} END{exit !f}'; then
- [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:$PORT 已被占用。"
+if ss -ltnH | awk -v p=":${PORT}" '$4 ~ p"$"{f=1} END{exit !f}'; then
+ [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:${PORT} 已被占用。"
 fi
 systemctl enable --now postgresql
 systemctl is-active --quiet postgresql || die "PostgreSQL 未运行。"
@@ -238,7 +243,7 @@ if ! systemctl daemon-reload || ! systemctl enable s5m-server || ! systemctl res
 fi
 ready=0
 for _ in $(seq 1 45); do
- if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/v1/health" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="ok" and d.get("database")=="ok" else 1)' >/dev/null 2>&1; then ready=1; break; fi
+ if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/api/v1/health" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="ok" and d.get("database")=="ok" else 1)' >/dev/null 2>&1; then ready=1; break; fi
  sleep 2
 done
 if (( ready == 0 )); then
@@ -247,7 +252,7 @@ if (( ready == 0 )); then
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
 printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
-log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:$PORT。"
+log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
-log "运行目录：$INSTALL_DIR；配置目录：$MODE_DIR；状态目录：$DATA_DIR。"
+log "运行目录：${INSTALL_DIR}；配置目录：${MODE_DIR}；状态目录：${DATA_DIR}。"
 log "升级前数据库备份保留于 $BACKUP_DIR/database；旧版程序与 unit 保留于 $BACKUP_DIR/releases。"
