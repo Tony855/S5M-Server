@@ -158,9 +158,20 @@ def run_nft(script: str, *, check_only: bool = False) -> None:
 def owned_table_exists(table: str = TABLE) -> bool:
     if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
         raise GuardError("invalid or unsupported nftables table name")
+    # Distinguish an absent table from an inability to inspect nftables.
+    # Treating every non-zero exit as "not found" can hide permission and
+    # subsystem failures and lead apply() down an unsafe create path.
+    inventory = subprocess.run(["nft", "list", "tables"], text=True, capture_output=True)
+    if inventory.returncode:
+        raise GuardError(f"nft table inventory failed: {inventory.stderr.strip()}")
+    expected = f"table inet {table}"
+    present = any(line.strip().split()[:3] == expected.split() for line in inventory.stdout.splitlines())
+    if not present:
+        return False
+
     proc = subprocess.run(["nft", "list", "table", "inet", table], text=True, capture_output=True)
     if proc.returncode:
-        return False
+        raise GuardError(f"nft table inspection failed: {proc.stderr.strip()}")
     lines = [re.sub(r"\\s+# handle [0-9]+$", "", x.strip()) for x in proc.stdout.splitlines() if x.strip()]
     if not lines or lines[0] != f"table inet {table} {{":
         raise GuardError("refusing to replace a table without the expected table header")
