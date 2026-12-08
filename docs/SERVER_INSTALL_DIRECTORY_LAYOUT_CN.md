@@ -8,7 +8,7 @@
 |---|---|---|
 | 源码 | `/usr/local/src/S5M-Server` | Git checkout、构建脚本和文档；不作为运行目录 |
 | 程序 | `/opt/S5M-Server/bin/S5M-Server` | root:root、0755；只放主控可执行文件 |
-| 配置 | `/etc/s5m-server/server.env` | root:root、0600；管理员/JWT/数据库原始密钥 |
+| 配置 | `/etc/s5m-server/config.env` | root:root、0600；管理员/JWT/数据库原始密钥 |
 | systemd 环境 | `/etc/s5m-server/runtime.env` | root:root、0600；安装器生成的运行时变量和数据库 DSN |
 | 部署标记 | `/etc/s5m-server/deployment-mode` | root 管理；native/docker 模式互斥 |
 | 运行状态 | `/var/lib/s5m-server` | s5m-server 用户可写；仅应用运行状态 |
@@ -21,14 +21,14 @@
 ## Docker Compose 目录与数据
 
 - Compose 配置仍由源码中的 `server/docker-compose.yml` 管理。
-- 敏感配置统一放在宿主机 `/etc/s5m-server/server.env`，不放在源码目录。
+- 敏感配置统一放在宿主机 `/etc/s5m-server/config.env`，不放在源码目录。
 - PostgreSQL 和 Server 持久化仍由 Compose named volumes 管理；Server 容器内备份路径为 `/data/backups`。
 - Docker 模式不会创建或接管 Native 的程序目录、状态目录或 PostgreSQL 主机数据目录。
 - Native 与 Docker 模式仍通过 `/etc/s5m-server/deployment-mode` 互斥，切换必须执行单独迁移。
 
 ## 迁移与兼容
 
-- 首次安装若发现旧版 `server/.env`，安装器只复制到 `/etc/s5m-server/server.env`，保留原文件，不打印密钥。
+- 首次安装若发现旧版 `server/.env`，安装器只复制到 `/etc/s5m-server/config.env`，保留原文件，不打印密钥。
 - 若发现旧版二进制 `/usr/local/libexec/s5m-server/S5M-Server`，安装器将其复制到新的 `/opt/S5M-Server/bin/S5M-Server`，保留旧文件。
 - 旧版 systemd unit 会在升级前备份到 `/var/backups/s5m-server/releases/<UTC时间戳>/`。
 - PostgreSQL 数据目录、数据库名、数据库角色和 schema 不因目录调整而改名或迁移。

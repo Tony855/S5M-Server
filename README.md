@@ -21,8 +21,8 @@ sudo install -d -o root -g root -m 0755 /usr/local/src
 sudo git clone https://github.com/Tony855/S5M-Server.git /usr/local/src/S5M-Server
 cd /usr/local/src/S5M-Server
 sudo install -d -o root -g root -m 0750 /etc/s5m-server
-sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/server.env
-sudoedit /etc/s5m-server/server.env
+sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.env
+sudoedit /etc/s5m-server/config.env
 # Set the native-required admin/JWT credentials and two distinct PostgreSQL app/maintenance passwords. The bootstrap password is only required for Docker mode.
 sudo bash scripts/install-server.sh
 ```

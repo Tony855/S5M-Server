@@ -4,7 +4,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SERVER_DIR="${ROOT_DIR}/server"
 COMPOSE_FILE="${SERVER_DIR}/docker-compose.yml"
-ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/server.env}"
+ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/config.env}"
 PROJECT_NAME="${S5M_SERVER_COMPOSE_PROJECT_NAME:-s5m-agent-smartdns}"
 
 log() { printf '[S5M-Server] %s\n' "$*"; }
