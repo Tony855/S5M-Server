@@ -81,11 +81,121 @@ if [[ "$MODE" == letsencrypt ]] && ! command -v certbot >/dev/null 2>&1; then
  apt-get update
  DEBIAN_FRONTEND=noninteractive apt-get install -y certbot
 fi
-CONF=/etc/nginx/sites-available/s5m-server.conf
-ENABLED=/etc/nginx/sites-enabled/s5m-server.conf
-WEBROOT=/var/www/s5m-server-acme
-BACKUP_DIR=/var/backups/s5m-server/nginx
-install -d -o root -g root -m 0755 /etc/nginx/sites-available /etc/nginx/sites-enabled "$WEBROOT/.well-known/acme-challenge" "$BACKUP_DIR"
+NGINX_AVAILABLE_DIR="${S5M_NGINX_AVAILABLE_DIR:-/etc/nginx/sites-available}"
+NGINX_ENABLED_DIR="${S5M_NGINX_ENABLED_DIR:-/etc/nginx/sites-enabled}"
+WEBROOT="${S5M_SERVER_ACME_WEBROOT:-/var/www/s5m-server-acme}"
+BACKUP_DIR="${S5M_SERVER_NGINX_BACKUP_DIR:-/var/backups/s5m-server/nginx}"
+CONF="$NGINX_AVAILABLE_DIR/s5m-server.conf"
+ENABLED="$NGINX_ENABLED_DIR/s5m-server.conf"
+LEGACY_CONF="$NGINX_AVAILABLE_DIR/s5m-server"
+LEGACY_ENABLED="$NGINX_ENABLED_DIR/s5m-server"
+LEGACY_ADOPTED=0
+install -d -o root -g root -m 0755 "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR" "$WEBROOT/.well-known/acme-challenge" "$BACKUP_DIR"
+
+# Older releases used sites-available/s5m-server (without .conf) and did not
+# write the managed marker. Adopt only the exact, enabled legacy layout after
+# validating its domain, ACME webroot, Let's Encrypt paths, and loopback proxy.
+if [[ ! -e "$CONF" && ! -L "$CONF" && -f "$LEGACY_CONF" && ! -L "$LEGACY_CONF" \
+      && -L "$LEGACY_ENABLED" && "$(readlink "$LEGACY_ENABLED")" == "$LEGACY_CONF" ]]; then
+ legacy_names="$(grep -Ec '^[[:space:]]*server_name[[:space:]]+' "$LEGACY_CONF" || true)"
+ legacy_domain_names="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+$DOMAIN;[[:space:]]*$" "$LEGACY_CONF" || true)"
+ legacy_proxy_count="$(grep -Ec '^[[:space:]]*proxy_pass[[:space:]]+http://127\\.0\\.0\\.1:[0-9]{1,5};[[:space:]]*
+if [[ -e "$ENABLED" || -L "$ENABLED" ]]; then
+ [[ -L "$ENABLED" && "$(readlink "$ENABLED")" == "$CONF" ]] || { echo "unexpected Nginx enabled path" >&2; exit 1; }
+fi
+if [[ -e "$CONF" && "$LEGACY_ADOPTED" != 1 ]] && ! grep -Fq '# S5M-SERVER-MANAGED-VHOST' "$CONF"; then
+ echo "refusing to overwrite an unmanaged Nginx config" >&2; exit 1
+fi
+if [[ -e "$CONF" && "$LEGACY_ADOPTED" != 1 ]] && ! grep -Eq "server_name[[:space:]]+$DOMAIN([[:space:];]|$)" "$CONF"; then
+ echo "managed Nginx vhost belongs to another domain; refusing to overwrite" >&2; exit 1
+fi
+AVAILABLE="$(nginx -T 2>&1)"
+domain_count="$(awk -v d="$DOMAIN" '/^[[:space:]]*server_name[[:space:]]/ { line=$0; sub(/;.*/, "", line); n=split(line, a, /[[:space:]]+/); for (i=2; i<=n; i++) if (a[i] == d) count++ } END { print count+0 }' <<<"$AVAILABLE")"
+managed_count=0
+if [[ -f "$CONF" ]]; then managed_count="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+$DOMAIN[[:space:]]*;" "$CONF" || true)"; fi
+if (( domain_count > managed_count )); then
+ echo "domain already belongs to another Nginx vhost; refusing to overwrite" >&2; exit 1
+fi
+BACKUP=""; OLD_LINK=""
+if [[ -e "$CONF" ]]; then BACKUP="$(mktemp "$BACKUP_DIR/s5m-server.XXXXXX")"; cp -a "$CONF" "$BACKUP"; fi
+if [[ -L "$ENABLED" ]]; then OLD_LINK="$(readlink "$ENABLED")"; fi
+restore_config() {
+ if [[ -n "$BACKUP" ]]; then cp -a "$BACKUP" "$CONF"; else rm -f "$CONF"; fi
+ if [[ -n "$OLD_LINK" ]]; then ln -sfn "$OLD_LINK" "$ENABLED"; else rm -f "$ENABLED"; fi
+ nginx -t && systemctl reload nginx || true
+}
+write_config() {
+ local tmp; tmp="$(mktemp /etc/nginx/sites-available/.s5m-server.XXXXXX)"
+ cat >"$tmp"; chown root:root "$tmp"; chmod 0644 "$tmp"; mv -f "$tmp" "$CONF"
+}
+if [[ "$MODE" == letsencrypt ]]; then
+ write_config <<EOF
+# S5M-SERVER-MANAGED-VHOST
+server {
+ listen 80;
+ listen [::]:80;
+ server_name $DOMAIN;
+ location ^~ /.well-known/acme-challenge/ { root $WEBROOT; }
+ location / { return 404; }
+}
+EOF
+ ln -sfn "$CONF" "$ENABLED"
+ if ! nginx -t || ! systemctl reload nginx; then restore_config; echo "temporary ACME vhost failed" >&2; exit 1; fi
+ if ! certbot certonly --webroot -w "$WEBROOT" -d "$DOMAIN" --email "$EMAIL" --agree-tos --non-interactive --keep-until-expiring; then
+  restore_config; echo "certificate issuance failed; prior Nginx config restored" >&2; exit 1
+ fi
+ CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"; KEY="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
+fi
+write_config <<EOF
+# S5M-SERVER-MANAGED-VHOST
+server {
+ listen 80;
+ server_name $DOMAIN;
+ location ^~ /.well-known/acme-challenge/ { root $WEBROOT; }
+ location / { return 301 https://\$host\$request_uri; }
+}
+server {
+ listen 443 ssl;
+ listen [::]:443 ssl;
+ server_name $DOMAIN;
+ ssl_certificate $CERT;
+ ssl_certificate_key $KEY;
+ ssl_protocols TLSv1.2 TLSv1.3;
+ location / {
+  proxy_pass http://127.0.0.1:$PORT;
+  proxy_http_version 1.1;
+  proxy_set_header Host \$host;
+  proxy_set_header X-Real-IP \$remote_addr;
+  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_read_timeout 90s;
+ }
+}
+EOF
+ln -sfn "$CONF" "$ENABLED"
+if ! nginx -t || ! systemctl reload nginx; then restore_config; echo "final Nginx config failed; prior config restored" >&2; exit 1; fi
+if [[ "$MODE" == letsencrypt ]]; then
+ install -d -o root -g root -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+ printf '#!/usr/bin/env sh\nset -eu\nnginx -t\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/deploy/50-s5m-server-nginx-reload
+ chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/50-s5m-server-nginx-reload
+ systemctl enable --now certbot.timer >/dev/null 2>&1 || echo "warning: certbot.timer unavailable" >&2
+fi
+save_setting S5M_SERVER_DOMAIN "$DOMAIN"
+save_setting S5M_SERVER_TLS_MODE "$MODE"
+[[ "$MODE" != letsencrypt ]] || save_setting S5M_SERVER_CERT_EMAIL "$EMAIL"
+if [[ "$MODE" == custom ]]; then save_setting S5M_SERVER_CERT_FILE "$CERT"; save_setting S5M_SERVER_KEY_FILE "$KEY"; fi
+echo "[S5M-Server][TLS] HTTPS enabled: https://$DOMAIN/ -> 127.0.0.1:$PORT"
+ "$LEGACY_CONF" || true)"
+ if [[ "$legacy_names" == 2 && "$legacy_domain_names" == 2 && "$legacy_proxy_count" == 1 ]] \
+    && grep -Fq "root $WEBROOT;" "$LEGACY_CONF" \
+    && grep -Fq "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" "$LEGACY_CONF" \
+    && grep -Fq "/etc/letsencrypt/live/$DOMAIN/privkey.pem" "$LEGACY_CONF"; then
+  CONF="$LEGACY_CONF"
+  ENABLED="$LEGACY_ENABLED"
+  LEGACY_ADOPTED=1
+  echo "[S5M-Server][TLS] adopting verified legacy S5M-Server Nginx vhost."
+ fi
+fi
 [[ ! -L "$CONF" && ( ! -e "$CONF" || -f "$CONF" ) ]] || { echo "managed Nginx config is unsafe" >&2; exit 1; }
 if [[ -e "$ENABLED" || -L "$ENABLED" ]]; then
  [[ -L "$ENABLED" && "$(readlink "$ENABLED")" == "$CONF" ]] || { echo "unexpected Nginx enabled path" >&2; exit 1; }
