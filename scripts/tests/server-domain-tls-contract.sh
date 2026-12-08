@@ -24,8 +24,10 @@ grep -Fq 'certbot.timer' "$TLS"
 grep -Fq '50-s5m-server-nginx-reload' "$TLS"
 grep -Fq 'S5M_SERVER_DOMAIN' "$TLS"
 grep -Fq 'S5M_SERVER_TLS_MODE' "$TLS"
-grep -Fq 'configure-server-domain.sh" "$PORT" "$ENV_FILE"' "$NATIVE"
-grep -Fq 'configure-server-domain.sh" "$SERVER_PORT" "$ENV_FILE"' "$COMPOSE"
+grep -Fq 'configure-server-domain.sh" --prepare "$ENV_FILE"' "$NATIVE"
+grep -Fq 'configure-server-domain.sh" --apply "$PORT" "$ENV_FILE"' "$NATIVE"
+grep -Fq 'configure-server-domain.sh" --prepare "$ENV_FILE"' "$COMPOSE"
+grep -Fq 'configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"' "$COMPOSE"
 grep -Fq 'TLS 配置失败不会回滚已健康的 Server/数据库部署' "$ROOT/docs/INSTALL_DEPLOY_RUNBOOK_CN.md"
 # Configuration collection must happen before dependency/database/container changes;
 # Nginx activation is delayed until after the Server health check.
