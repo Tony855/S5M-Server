@@ -24,7 +24,7 @@ cp server/.env.example server/.env
 sudo bash scripts/install-server.sh
 ```
 
-The installer validates the environment and Compose configuration before starting services. Routine installation and upgrades preserve named volumes; **never use `docker compose down -v`** on a production deployment. See [Server Docker deployment guide](server/DOCKER_DEPLOY.md) and [installation runbook](docs/INSTALL_DEPLOY_RUNBOOK_CN.md).
+The installer defaults to native deployment on Debian 13 (Trixie): it installs PostgreSQL 17 and Go, builds the Server binary, and manages it with systemd. Docker Compose remains available explicitly with `sudo bash scripts/install-server.sh --mode docker`. Deployment modes are recorded and direct mode switching is refused; existing Compose volumes are never adopted by the native installer. Native upgrades keep a PostgreSQL backup and restore the previous binary if the health check fails. See the [installation runbook](docs/INSTALL_DEPLOY_RUNBOOK_CN.md).
 
 ## Build Agent images
 
