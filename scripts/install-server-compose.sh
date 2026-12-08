@@ -12,7 +12,7 @@ die() { printf '[S5M-Server][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "请使用 root 运行：sudo bash scripts/install-server.sh --mode docker"
 MODE_FILE="/etc/s5m-server/deployment-mode"
-if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" == "native" ]]; then
+if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" != "docker" ]]; then
   die "检测到原生部署标记；拒绝切换到 Docker Compose。请先执行明确的迁移流程。"
 fi
 [[ -f "$COMPOSE_FILE" && ! -L "$COMPOSE_FILE" ]] || die "Server Compose 文件缺失或不安全：$COMPOSE_FILE"
@@ -140,3 +140,6 @@ fi
 log "S5M-Server 已启动并通过数据库健康检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
 log "数据卷保留策略：升级不删除卷；禁止对生产项目执行 down -v。"
+install -d -o root -g root -m 0755 /etc/s5m-server
+printf "docker\\n" >"$MODE_FILE"
+chmod 0644 "$MODE_FILE"
