@@ -32,7 +32,7 @@ for mode in wrong-source missing-revision malformed-revision; do
 done
 for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh"; do
   grep -Fq 's5m_validate_image_identity()' "$script"
-  grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' "$script"
+  grep -Fq 'https://github.com/Tony855/S5M-Server' "$script"
 done
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
