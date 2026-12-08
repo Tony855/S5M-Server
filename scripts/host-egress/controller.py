@@ -172,7 +172,7 @@ def owned_table_exists(table: str = TABLE) -> bool:
     proc = subprocess.run(["nft", "list", "table", "inet", table], text=True, capture_output=True)
     if proc.returncode:
         raise GuardError(f"nft table inspection failed: {proc.stderr.strip()}")
-    lines = [re.sub(r"\\s+# handle [0-9]+$", "", x.strip()) for x in proc.stdout.splitlines() if x.strip()]
+    lines = [re.sub(r"\s+# handle [0-9]+$", "", x.strip()) for x in proc.stdout.splitlines() if x.strip()]
     if not lines or lines[0] != f"table inet {table} {{":
         raise GuardError("refusing to replace a table without the expected table header")
     if len(lines) < 2 or lines[1].rstrip(";") != OWNER:
