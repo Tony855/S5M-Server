@@ -326,6 +326,14 @@ jobs:
           grep -Fq '/users/Tony855/packages/container/package/s5m-agent-smartdns' .github/workflows/release.yml
           grep -Fq '/users/Tony855/packages/container/package/s5m-agent-no-smartdns' .github/workflows/release.yml
           grep -q 'packages: write' .github/workflows/release.yml
+          # Every published Agent image must identify this unified source repository.
+          grep -Fq 'org.opencontainers.image.source=https://github.com/Tony855/S5M-Server' .github/workflows/release.yml
+          grep -Fq 'org.opencontainers.image.source=https://github.com/Tony855/S5M-Server' .github/workflows/s5m-agent.yml
+          ! grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' .github/workflows/release.yml
+          ! grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' .github/workflows/s5m-agent.yml
+          grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile
+          grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile.smartdns
+          grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile.routeros
 
 
       - name: Validate default and opt-in TUN deployment permissions

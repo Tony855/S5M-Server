@@ -25,7 +25,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: s5m-agent-smartdns-server:local
+    image: ${S5M_SERVER_IMAGE:-s5m-agent-smartdns-server:local}
     restart: unless-stopped
     init: true
     ports:

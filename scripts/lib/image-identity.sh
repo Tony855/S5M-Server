@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared OCI identity checks for both supported Agent deployment entry points.
 # This intentionally accepts only the two canonical GHCR packages from this repo.
-S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Agent-SmartDNS"
+S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Server"
 
 s5m_validate_image_identity() {
   local image_ref="${1:-}" variant="${2:-any}" metadata source revision repository

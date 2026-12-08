@@ -1,24 +1,29 @@
-# S5M Agent 节点安装与部署运行手册（Tony855/S5M-Agent-SmartDNS）
+# S5M-Server 与 Agent 安装、部署和运行手册（Tony855/S5M-Server）
 
-> 本仓库只负责 Agent 节点、Agent 镜像和 SmartDNS/Mihomo 运行时。S5M-Server 主控的安装、升级、数据库、备份与恢复唯一以 [Tony855/S5M-Master](https://github.com/Tony855/S5M-Master) 为准；不得从本仓库安装主控。
+> 本仓库统一维护 S5M-Server 主控与 Agent 节点源码。主控服务位于 `server/`，Agent 与 SmartDNS/Mihomo 运行时位于 `s5m-agent/`；两者共享同一源码仓库，但运行数据和数据库必须隔离。
 
 ## 1. 部署边界与拓扑
 
-- **S5M-Server 主控**：唯一主控安装源为 `Tony855/S5M-Master`。主控系统服务、PostgreSQL 17、Nginx/HTTPS、主控备份和恢复均由 Master 仓库维护。
+- **S5M-Server 主控**：源码与部署定义位于本仓库 `server/`；通过 `scripts/install-server.sh` 安装，使用 PostgreSQL 17，并通过管理界面执行数据库备份与恢复。
 - **Agent 节点**：本仓库维护独立 Docker 容器，包含 Agent 与 Mihomo；SmartDNS 版本还包含 SmartDNS。每个节点持有独立的持久化数据目录。
 - **数据隔离**：Agent 的 `DATA_DIR` 仅保存节点运行状态、绑定和运行配置；不得用它存放主控数据库，也不得将 Master 的数据库/环境文件复制到 Agent 节点。
 - **连接方向**：Agent 主动连接主控 HTTPS 地址。Agent 容器不连接 PostgreSQL；主控不需要直接访问 Agent 的 Mihomo API。
 
-## 2. 主控安装来源（不在本仓库执行）
+## 2. 主控安装（在本仓库执行）
 
-请在主控服务器上按 [Master 主控安装与运维手册](https://github.com/Tony855/S5M-Master/blob/main/docs/INSTALL_DEPLOY_RUNBOOK_CN.md) 操作。标准入口如下，生产环境必须替换为 Master 仓库中已验证存在的正式 tag 或完整 commit SHA：
+在主控服务器上获取统一源码仓库并准备独立的 Server 环境文件：
 
 ```bash
-sudo git clone https://github.com/Tony855/S5M-Master.git /root/S5M-Master
-sudo env S5M_INSTALL_REF=vX.Y.Z bash /root/S5M-Master/scripts/install.sh
+git clone https://github.com/Tony855/S5M-Server.git /opt/S5M-Server
+cd /opt/S5M-Server
+cp server/.env.example server/.env
+# 编辑 server/.env：替换全部占位符，数据库三组密钥必须彼此不同。
+sudo bash scripts/install-server.sh
 ```
 
-不要运行本仓库旧版 `scripts/install.sh` 或 `scripts/install-server.sh`；这两个兼容入口现已明确拒绝执行，并提示转到 Master 仓库。不要混用两个仓库的数据库名、系统用户、环境文件、数据目录或镜像命名空间。
+安装器会先验证密钥与 Docker Compose 配置，再构建并启动 Server、PostgreSQL 17 和 Mihomo；随后检查 `/api/v1/health` 的数据库就绪状态。常规升级不会删除命名卷。禁止对生产项目执行 `docker compose down -v`。
+
+当前 Compose 默认将管理端口发布到宿主机 18082。生产环境应通过防火墙限制访问，并在前置反向代理上配置 HTTPS。
 
 ## 3. Agent 节点部署（Docker）
 
@@ -40,7 +45,7 @@ test -c /dev/net/tun && echo "TUN device available"
 在 Agent 节点安装 Docker Engine 后，下载本仓库部署脚本：
 
 ```bash
-sudo curl -fsSL https://raw.githubusercontent.com/Tony855/S5M-Agent-SmartDNS/main/scripts/deploy-agent.sh -o /usr/local/sbin/s5m-agent-deploy
+sudo curl -fsSL https://raw.githubusercontent.com/Tony855/S5M-Server/main/scripts/deploy-agent.sh -o /usr/local/sbin/s5m-agent-deploy
 sudo chmod 0755 /usr/local/sbin/s5m-agent-deploy
 sudo /usr/local/sbin/s5m-agent-deploy
 ```
@@ -102,7 +107,7 @@ curl -fsS http://127.0.0.1:80/api/hostname
 
 ### 升级前备份
 
-- 主控：数据库、主控环境文件、主控 Mihomo 配置及证书的备份/恢复请严格按 [Master 运维手册](https://github.com/Tony855/S5M-Master/blob/main/docs/INSTALL_DEPLOY_RUNBOOK_CN.md) 执行；不要在 Agent 仓库复制或维护主控备份命令。
+- 主控：PostgreSQL 数据库通过主控管理界面的备份/恢复功能维护；同时备份 `server/.env` 与部署配置。不要将主控数据库备份放入 Agent 的 `DATA_DIR`，也不要将 Agent 节点数据卷用于主控数据库。
 - Agent：备份 `/opt/s5m-agent/data`（即部署配置中的 DATA_DIR），并记录当前镜像引用。
 
 示例（先确认环境文件中的数据库 URL 变量名及本机 PostgreSQL 权限）：
@@ -112,7 +117,7 @@ sudo install -d -m 0700 /var/backups/s5m
 sudo tar -czf /var/backups/s5m/agent-data-$(date +%F-%H%M).tar.gz -C "$(dirname "/opt/s5m-agent/data")" "$(basename "/opt/s5m-agent/data")"
 ```
 
-Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数据库切换必须在 Master 仓库维护的主控流程中完成；恢复前核对产品身份与目标数据库，并先在隔离环境验证。
+Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份与恢复通过 Server 管理界面执行；恢复前核对目标数据库和备份来源，并先在隔离环境验证。
 
 ### 升级与回滚原则
 
@@ -122,7 +127,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数
 - 每次升级前记录镜像 tag、Image ID 和数据备份。
 - 启动/健康检查失败时保留旧容器和日志，确认回滚完成后再清理。
 - 容器回滚不等于回滚共享 `/data` 中被新版本修改的数据；不兼容数据格式必须先在测试节点验证。
-- 主控升级后检查 systemd 状态、健康接口、数据库迁移日志，再确认 Agent 心跳与配置下发。
+- 主控升级后检查 Compose 服务状态、健康接口、数据库迁移日志，再确认 Agent 心跳与配置下发。
 
 ## 6. 发布与镜像来源
 
@@ -135,7 +140,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数
 
 | 现象 | 排查 |
 |---|---|
-| 主控安装失败 | 按 Master 仓库安装手册检查安装器输出、`journalctl -u s5m-server`、PostgreSQL 服务与数据库连接 |
+| 主控安装失败 | 检查 `scripts/install-server.sh` 输出、`docker compose -p s5m-agent-smartdns ps`、Server/PostgreSQL 容器日志和数据库健康接口 |
 | HTTPS 健康检查失败 | 检查 DNS、80/443、安全组、Nginx 配置、证书和 certbot timer |
 | Agent 容器无法启动 | `docker logs s5m-agent`；核对架构、镜像身份、目录权限、TUN 设备和配置 |
 | Agent 注册页面无法访问 | 检查 Agent 容器端口映射、`WEB_PORT` 和防火墙来源规则 |
@@ -144,8 +149,8 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份、恢复和数
 
 ## 8. 上线检查清单
 
-- [ ] 主控来自 Master 仓库，Agent 来自本仓库，二者版本符合 API 契约的兼容要求。
-- [ ] 主控健康接口返回成功，HTTPS 证书有效且自动续期已启用。
+- [ ] Server 与 Agent 均来自本仓库；部署版本符合 Master API/协议兼容要求。
+- [ ] Server `/api/v1/health` 返回成功；公网 HTTPS 由前置反向代理提供且证书有效。
 - [ ] PostgreSQL 17 正常；本项目数据库、应用账号、维护账号和密钥均独立。
 - [ ] 主控环境文件权限为 0600，备份不可被普通用户读取。
 - [ ] Agent 镜像来源与架构正确，/data 已持久化。

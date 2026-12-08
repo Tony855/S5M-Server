@@ -1,4 +1,4 @@
-# S5M Next Docker deployment
+# S5M-Server controller Docker deployment
 
 ## Files and persistence
 
@@ -9,22 +9,22 @@
 
 ## Start
 
-Set `S5M_DATABASE_PASSWORD`, `S5M_DATABASE_ADMIN_PASSWORD`, and `S5M_DATABASE_BOOTSTRAP_PASSWORD` in `.env` to three independent 64-character hexadecimal secrets (generate each with `openssl rand -hex 32`). Compose uses the bootstrap credential only for PostgreSQL first-time initialization; the management server receives only the non-superuser maintenance credential and its application credential. The Master and Agent-SmartDNS repositories use separate database names and role names. Do not reuse a database volume between repositories.
+Set `S5M_DATABASE_PASSWORD`, `S5M_DATABASE_ADMIN_PASSWORD`, and `S5M_DATABASE_BOOTSTRAP_PASSWORD` in `.env` to three independent 64-character hexadecimal secrets (generate each with `openssl rand -hex 32`). Compose uses the bootstrap credential only for PostgreSQL first-time initialization; the management server receives only the non-superuser maintenance credential and its application credential. The Master application is a separate control-plane project. Agent node data is stored independently and must never share this PostgreSQL volume.
 
 ```sh
 cp .env.example .env
 # Edit .env and replace all placeholder secrets. Do not commit .env.
 docker compose config
 docker compose -p s5m-agent-smartdns up -d --build
-docker compose ps
+docker compose -p s5m-agent-smartdns ps
 curl -fsS http://127.0.0.1:18082/api/v1/health
 ```
 
 ## Logs / stop / update
 
 ```sh
-docker compose logs --tail=200 -f s5m-server
-docker compose pull mihomo
+docker compose -p s5m-agent-smartdns logs --tail=200 -f s5m-server
+docker compose -p s5m-agent-smartdns pull mihomo
 docker compose -p s5m-agent-smartdns up -d --build
 docker compose -p s5m-agent-smartdns down
 ```
@@ -33,4 +33,4 @@ docker compose -p s5m-agent-smartdns down
 
 ## Important limitations
 
-This Compose file provides an isolated management container and Mihomo container, but does not automatically enable TUN or transparent proxying. Configure host routing and add only the required `NET_ADMIN` capability and `/dev/net/tun` device after validating the intended traffic path. The current Go app's Mihomo config path and runtime volume conventions should be verified against the selected deployment mode before enabling config publishing. On a low-memory production host, build the image elsewhere and deploy the resulting image to avoid exhausting disk/RAM.
+This Compose file provides an isolated management container and Mihomo container, but does not automatically enable TUN or transparent proxying. Configure host routing and add only the required `NET_ADMIN` capability and `/dev/net/tun` device after validating the intended traffic path. The Go service and Compose file are maintained in this unified repository. Validate any custom Mihomo runtime mount changes against the application configuration before enabling config publishing. On a low-memory production host, build the image elsewhere and deploy the resulting image to avoid exhausting disk/RAM.
