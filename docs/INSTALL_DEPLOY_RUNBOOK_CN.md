@@ -1,10 +1,10 @@
 # S5M Agent 节点安装与部署运行手册（Tony855/S5M-Agent-SmartDNS）
 
-> 本仓库只负责 Agent 节点、Agent 镜像和 SmartDNS/Mihomo 运行时。S5M-Server 主控的安装、升级、数据库、备份与恢复唯一以 [Tony855/S5M-Master](https://github.com/Tony855/S5M-Master) 为准；不得从本仓库安装主控。
+> 本仓库统一维护 S5M-Server 主控与 Agent 节点源码。主控服务位于 `server/`，Agent 与 SmartDNS/Mihomo 运行时位于 `s5m-agent/`；两者共享同一源码仓库，但运行数据和数据库必须隔离。
 
 ## 1. 部署边界与拓扑
 
-- **S5M-Server 主控**：唯一主控安装源为 `Tony855/S5M-Master`。主控系统服务、PostgreSQL 17、Nginx/HTTPS、主控备份和恢复均由 Master 仓库维护。
+- **S5M-Server 主控**：源码与部署定义位于本仓库 `server/`；通过 `scripts/install-server.sh` 安装，使用 PostgreSQL 17，并通过管理界面执行数据库备份与恢复。
 - **Agent 节点**：本仓库维护独立 Docker 容器，包含 Agent 与 Mihomo；SmartDNS 版本还包含 SmartDNS。每个节点持有独立的持久化数据目录。
 - **数据隔离**：Agent 的 `DATA_DIR` 仅保存节点运行状态、绑定和运行配置；不得用它存放主控数据库，也不得将 Master 的数据库/环境文件复制到 Agent 节点。
 - **连接方向**：Agent 主动连接主控 HTTPS 地址。Agent 容器不连接 PostgreSQL；主控不需要直接访问 Agent 的 Mihomo API。
@@ -102,7 +102,7 @@ curl -fsS http://127.0.0.1:80/api/hostname
 
 ### 升级前备份
 
-- 主控：数据库、主控环境文件、主控 Mihomo 配置及证书的备份/恢复请严格按 [Master 运维手册](https://github.com/Tony855/S5M-Master/blob/main/docs/INSTALL_DEPLOY_RUNBOOK_CN.md) 执行；不要在 Agent 仓库复制或维护主控备份命令。
+- 主控：PostgreSQL 数据库通过主控管理界面的备份/恢复功能维护；同时备份 `server/.env` 与部署配置。不要将主控数据库备份放入 Agent 的 `DATA_DIR`，也不要将 Agent 节点数据卷用于主控数据库。
 - Agent：备份 `/opt/s5m-agent/data`（即部署配置中的 DATA_DIR），并记录当前镜像引用。
 
 示例（先确认环境文件中的数据库 URL 变量名及本机 PostgreSQL 权限）：

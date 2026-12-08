@@ -17,6 +17,7 @@ on:
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
+      - "scripts/tests/server-installer-contract.sh"
       - "scripts/recover-mihomo-update.sh"
       - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/tests/mihomo-update-runtime-contract.py"
@@ -127,7 +128,8 @@ jobs:
         run: |
           bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
           bash -n scripts/install.sh scripts/lib/run-postgres-tests.sh
-          bash -n scripts/install-server.sh
+          bash -n scripts/install-server.sh scripts/tests/server-installer-contract.sh
+          bash scripts/tests/server-installer-contract.sh
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/host-egress/docker-dns-capture-lab.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
@@ -173,19 +175,10 @@ jobs:
       - name: Verify admin UI stylesheet contract
         run: python3 scripts/tests/admin-ui-style-contract.test.py
 
-      - name: Verify deprecated controller installer shims fail closed
+      - name: Verify unified Server installer and Agent deployment boundaries
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          for name in ("scripts/install.sh", "scripts/install-server.sh"):
-              entry = Path(name).read_text(encoding="utf-8")
-              assert "Tony855/S5M-Master" in entry, f"{name} must point to Master"
-              assert "exit 2" in entry, f"{name} must fail closed"
-              assert "S5M-Agent-SmartDNS.git" not in entry, f"{name} must not clone Agent as controller"
-          assert not Path("scripts/server-installer").exists(), "Agent must not retain controller installer phases"
-          print("Agent controller installer shims fail closed and direct operators to Master.")
-          PY
+          bash scripts/tests/server-installer-contract.sh
+          bash scripts/tests/agent-upgrade-doc-safety.sh
       - name: Test interrupted Mihomo update recovery
         run: bash scripts/tests/mihomo-update-recovery.sh
 
