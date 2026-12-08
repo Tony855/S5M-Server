@@ -54,20 +54,25 @@ for raw in open(src,encoding="utf-8"):
  k,x=s.split("=",1); x=x.strip()
  if len(x)>1 and x[0]==x[-1] and x[0] in "\"'": x=x[1:-1]
  v[k.strip()]=x
-req=("S5M_ADMIN_USER","S5M_ADMIN_PASSWORD","S5M_JWT_SECRET","S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD","S5M_DATABASE_BOOTSTRAP_PASSWORD")
+req=("S5M_ADMIN_USER","S5M_ADMIN_PASSWORD","S5M_JWT_SECRET","S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD")
 for k in req:
  if not v.get(k) or "REPLACE_WITH" in v[k]: raise SystemExit(k+" 未设置或仍为占位符")
 if len(v["S5M_ADMIN_PASSWORD"])<16 or len(v["S5M_JWT_SECRET"])<64: raise SystemExit("管理员密码至少16字符，JWT密钥至少64字符")
 for k in req[3:]:
  if not re.fullmatch(r"[0-9a-fA-F]{64}",v[k]): raise SystemExit(k+" 必须为64位十六进制")
-if len({v[k] for k in req[3:]})!=3: raise SystemExit("三组数据库密钥必须不同")
-if v.get("MIHOMO_SECRET") and ("REPLACE_WITH" in v["MIHOMO_SECRET"] or len(v["MIHOMO_SECRET"])<32): raise SystemExit("MIHOMO_SECRET 若设置，必须替换模板并至少包含32字符")
+if len({v[k] for k in req[3:]})!=2: raise SystemExit("应用和维护数据库密码必须彼此不同")
+bootstrap=v.get("S5M_DATABASE_BOOTSTRAP_PASSWORD","")
+if bootstrap and "REPLACE_WITH" not in bootstrap:
+ if not re.fullmatch(r"[0-9a-fA-F]{64}",bootstrap) or bootstrap in {v[k] for k in req[3:]}: raise SystemExit("Docker 模式 bootstrap 密码必须是独立的64位十六进制密钥")
+mihomo_secret=v.get("MIHOMO_SECRET","")
+if "REPLACE_WITH" in mihomo_secret: mihomo_secret=""
+if mihomo_secret and len(mihomo_secret)<32: raise SystemExit("MIHOMO_SECRET 若设置，至少需要32字符")
 port=v.get("S5M_SERVER_PORT","18082")
 if not port.isdigit() or not 1<=int(port)<=65535: raise SystemExit("S5M_SERVER_PORT 无效")
 q=lambda x:urllib.parse.quote(x,safe="")
 app="postgres://s5m_agent_smartdns_app:"+q(v["S5M_DATABASE_PASSWORD"])+"@127.0.0.1:5432/s5m_agent_smartdns?sslmode=disable"
 maint="postgres://s5m_agent_smartdns_maintenance:"+q(v["S5M_DATABASE_ADMIN_PASSWORD"])+"@127.0.0.1:5432/postgres?sslmode=disable"
-out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"],"MIHOMO_API":v.get("MIHOMO_API","http://127.0.0.1:1"),"MIHOMO_SECRET":v.get("MIHOMO_SECRET","")}
+out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"],"MIHOMO_API":v.get("MIHOMO_API","http://127.0.0.1:1"),"MIHOMO_SECRET":mihomo_secret}
 if not os.path.exists(dst):
  os.makedirs(os.path.dirname(dst),mode=0o750,exist_ok=True)
  with open(dst,"w",encoding="utf-8") as f:
