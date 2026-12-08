@@ -20,9 +20,13 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 [[ -f "$SERVER/go.mod" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码或 systemd 模板缺失。"
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
+for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
+  [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
+done
 if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
   docker info >/dev/null 2>&1 || die "Docker daemon 不可用，无法排除旧 Compose 数据；拒绝继续原生安装。"
-  docker compose --project-directory "$SERVER" -f "$SERVER/docker-compose.yml" -p s5m-agent-smartdns ps --services --filter status=running 2>/dev/null | grep -q . && die "检测到运行中的 Compose 主控；必须先做显式迁移。"
+  running_services="$(docker compose --project-directory "$SERVER" -f "$SERVER/docker-compose.yml" -p s5m-agent-smartdns ps --services --filter status=running 2>/dev/null)" || die "无法检查现有 Compose 服务；拒绝原生安装。"
+  [[ -z "$running_services" ]] || die "检测到运行中的 Compose 主控；必须先做显式迁移。"
   for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
     docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
     [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
@@ -55,6 +59,7 @@ if len(v["S5M_ADMIN_PASSWORD"])<16 or len(v["S5M_JWT_SECRET"])<64: raise SystemE
 for k in req[3:]:
  if not re.fullmatch(r"[0-9a-fA-F]{64}",v[k]): raise SystemExit(k+" 必须为64位十六进制")
 if len({v[k] for k in req[3:]})!=3: raise SystemExit("三组数据库密钥必须不同")
+if v.get("MIHOMO_SECRET") and ("REPLACE_WITH" in v["MIHOMO_SECRET"] or len(v["MIHOMO_SECRET"])<32): raise SystemExit("MIHOMO_SECRET 若设置，必须替换模板并至少包含32字符")
 port=v.get("S5M_SERVER_PORT","18082")
 if not port.isdigit() or not 1<=int(port)<=65535: raise SystemExit("S5M_SERVER_PORT 无效")
 q=lambda x:urllib.parse.quote(x,safe="")
