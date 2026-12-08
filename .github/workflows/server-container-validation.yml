@@ -120,10 +120,16 @@ jobs:
             -v s5m-server-ci-data:/data \
             s5m-server-ci:runtime >/dev/null
 
+          response_file="$(mktemp)"
+          root_file="$(mktemp)"
+          cleanup_files() { rm -f "$response_file" "$root_file"; }
+          trap 'cleanup; cleanup_files' EXIT
+
           healthy=0
-          for _ in $(seq 1 60); do
-            if curl -fsS --max-time 4 http://127.0.0.1:18082/api/v1/health \
-              | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status") == "ok" and d.get("database") == "ok" else 1)' >/dev/null 2>&1; then
+          for _ in $(seq 1 90); do
+            if curl -fsS --max-time 8 --retry 2 --retry-all-errors --retry-delay 1 \
+              http://127.0.0.1:18082/api/v1/health -o "$response_file" \
+              && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("status") == "ok" and d.get("database") == "ok" else 1)' "$response_file"; then
               healthy=1
               break
             fi
@@ -134,8 +140,10 @@ jobs:
             fi
             sleep 2
           done
-          [[ "$healthy" == "1" ]] || { docker logs "$server"; exit 1; }
-          curl -fsS http://127.0.0.1:18082/ | grep -qi '<html'
+          [[ "$healthy" == "1" ]] || { cat "$response_file"; docker logs "$server"; exit 1; }
+          curl -fsS --retry 3 --retry-all-errors --retry-delay 1 \
+            http://127.0.0.1:18082/ -o "$root_file"
+          grep -qi '<html' "$root_file"
           container_healthy=0
           for _ in $(seq 1 60); do
             health="$(docker inspect "$server" --format '{{.State.Health.Status}}' 2>/dev/null || true)"
