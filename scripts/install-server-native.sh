@@ -75,47 +75,36 @@ chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 # Generate missing credentials once; the helper preserves existing configured values.
 python3 "$ROOT/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
+# Keep the previous systemd environment until the new binary passes health checks.
+RUNTIME_BACKUP="$(mktemp)"
+RUNTIME_WAS_PRESENT=0
+if [[ -e "$SYS_ENV" ]]; then
+  install -o root -g root -m 0600 "$SYS_ENV" "$RUNTIME_BACKUP" || die "无法备份现有 runtime.env。"
+  RUNTIME_WAS_PRESENT=1
+fi
+RUNTIME_COMMITTED=0
+RUNTIME_BACKUP_KEEP=0
+cleanup_native_installer() {
+  local status=$?
+  if (( status != 0 && RUNTIME_COMMITTED == 0 )); then
+    if (( RUNTIME_WAS_PRESENT )); then
+      if ! install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV"; then RUNTIME_BACKUP_KEEP=1; log "警告：自动恢复旧 runtime.env 失败，备份保留在 ${RUNTIME_BACKUP}。"; fi
+    else
+      rm -f "$SYS_ENV" || log "警告：无法清理首次安装生成的 runtime.env。"
+    fi
+  fi
+  [[ -z "${build:-}" ]] || rm -rf "$build"
+  (( RUNTIME_BACKUP_KEEP )) || rm -f "$RUNTIME_BACKUP"
+  return "$status"
+}
+trap cleanup_native_installer EXIT
+
 command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
 [[ -r /etc/os-release ]] || die "无法识别系统。"
 . /etc/os-release
 [[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
 
-python3 - "$ENV_FILE" "$SYS_ENV" "$BACKUP_DIR" <<'PY'
-import re,sys,urllib.parse,os
-src,dst,data=sys.argv[1:]; v={}
-for raw in open(src,encoding="utf-8"):
- s=raw.strip()
- if not s or s.startswith("#") or "=" not in s: continue
- k,x=s.split("=",1); x=x.strip()
- if len(x)>1 and x[0]==x[-1] and x[0] in "\"'": x=x[1:-1]
- v[k.strip()]=x
-req=("S5M_ADMIN_USER","S5M_ADMIN_PASSWORD","S5M_JWT_SECRET","S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD")
-for k in req:
- if not v.get(k) or "REPLACE_WITH" in v[k]: raise SystemExit(k+" 未设置或仍为占位符")
-if len(v["S5M_ADMIN_PASSWORD"])<12 or len(v["S5M_JWT_SECRET"])<64: raise SystemExit("管理员密码至少12字符，JWT密钥至少64字符")
-for k in req[3:]:
- if not re.fullmatch(r"[0-9a-fA-F]{64}",v[k]): raise SystemExit(k+" 必须为64位十六进制")
-if len({v[k] for k in req[3:]})!=2: raise SystemExit("应用和维护数据库密码必须彼此不同")
-mihomo_secret=v.get("MIHOMO_SECRET","")
-if "REPLACE_WITH" in mihomo_secret: mihomo_secret=""
-if mihomo_secret and len(mihomo_secret)<32: raise SystemExit("MIHOMO_SECRET 若设置，至少需要32字符")
-bootstrap=v.get("S5M_DATABASE_BOOTSTRAP_PASSWORD","")
-if bootstrap and "REPLACE_WITH" not in bootstrap:
- if not re.fullmatch(r"[0-9a-fA-F]{64}",bootstrap) or bootstrap in {v[k] for k in req[3:]}: raise SystemExit("Docker 模式 bootstrap 密码必须是独立的64位十六进制密钥")
-port=v.get("S5M_SERVER_PORT","18082")
-if not port.isdigit() or not 1<=int(port)<=65535: raise SystemExit("S5M_SERVER_PORT 无效")
-q=lambda x:urllib.parse.quote(x,safe="")
-app="postgres://s5m_agent_smartdns_app:"+q(v["S5M_DATABASE_PASSWORD"])+"@127.0.0.1:5432/s5m_agent_smartdns?sslmode=disable"
-maint="postgres://s5m_agent_smartdns_maintenance:"+q(v["S5M_DATABASE_ADMIN_PASSWORD"])+"@127.0.0.1:5432/postgres?sslmode=disable"
-out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/database","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"],"MIHOMO_SECRET":mihomo_secret}
-if not os.path.exists(dst):
- os.makedirs(os.path.dirname(dst),mode=0o750,exist_ok=True)
- with open(dst,"w",encoding="utf-8") as f:
-  for k,x in out.items():
-   if "\n" in x or "\r" in x: raise SystemExit(k+" 包含换行")
-   f.write(k+'="'+x.replace("\\","\\\\").replace('"','\\"')+'"\n')
- os.chmod(dst,0o600)
-PY
+python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$ENV_FILE" "$SYS_ENV" "$BACKUP_DIR" || die "生成或同步 systemd 运行环境失败；原运行环境文件保持不变。"
 install -d -o root -g root -m 0750 "$MODE_DIR"
 chown root:root "$SYS_ENV"; chmod 0600 "$SYS_ENV"
 eval "$(python3 - "$SYS_ENV" <<'PY'
@@ -194,7 +183,6 @@ if [[ -f "$MODE_FILE" && -x "$BIN_DIR/S5M-Server" ]]; then
  chown s5m-server:s5m-server "$BACKUP_DIR/database/pre-upgrade-$stamp.dump"; chmod 0600 "$BACKUP_DIR/database/pre-upgrade-$stamp.dump"
 fi
 build="$(mktemp -d)"
-trap 'rm -rf "$build"' EXIT
 log "构建 Server 原生二进制。"
 (cd "$SERVER" && GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$build/S5M-Server" .)
 unit=/etc/systemd/system/s5m-server.service
@@ -224,6 +212,11 @@ restore_previous_binary() {
   else
     rm -f "$unit" || return 1
   fi
+  if (( RUNTIME_WAS_PRESENT )); then
+    install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || return 1
+  else
+    rm -f "$SYS_ENV" || return 1
+  fi
   systemctl daemon-reload || return 1
   if [[ -x "$BIN_DIR/S5M-Server" ]]; then
     systemctl restart s5m-server || return 1
@@ -251,7 +244,11 @@ if (( ready == 0 )); then
  if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"; fi
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
-printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
+if ! printf 'native\n' >"$MODE_FILE" || ! chmod 0644 "$MODE_FILE"; then
+  restore_previous_binary || true
+  die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
+fi
+RUNTIME_COMMITTED=1
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
 log "运行目录：${INSTALL_DIR}；配置目录：${MODE_DIR}；状态目录：${DATA_DIR}。"

@@ -20,10 +20,12 @@ on:
       - "scripts/install-server-native.sh"
       - "scripts/install-server-compose.sh"
       - "scripts/lib/ensure-server-secrets.py"
+      - "scripts/lib/generate-server-runtime-env.py"
       - "scripts/lib/migrate-legacy-server-env.py"
       - "scripts/tests/installer-secret-generation.sh"
       - "scripts/tests/legacy-server-env-migration.sh"
       - "scripts/tests/native-server-installer-contract.sh"
+      - "scripts/tests/native-runtime-env-sync.sh"
       - "server/systemd/**"
       - "scripts/tests/server-installer-contract.sh"
       - "scripts/lib/run-postgres-tests.sh"
@@ -82,6 +84,7 @@ on:
       - "scripts/tests/installer-secret-generation.sh"
       - "scripts/tests/legacy-server-env-migration.sh"
       - "scripts/tests/native-server-installer-contract.sh"
+      - "scripts/tests/native-runtime-env-sync.sh"
       - "server/systemd/**"
       - "scripts/lib/run-postgres-tests.sh"
       - "scripts/tests/postgres-test-runner-guard.py"
@@ -138,7 +141,7 @@ jobs:
       - name: Check Bash syntax
         run: |
           bash -n scripts/install.sh scripts/lib/run-postgres-tests.sh
-          for script in scripts/install-server.sh scripts/install-server-native.sh scripts/install-server-compose.sh scripts/tests/server-installer-contract.sh scripts/tests/native-server-installer-contract.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh; do bash -n "$script"; done
+          for script in scripts/install-server.sh scripts/install-server-native.sh scripts/install-server-compose.sh scripts/tests/server-installer-contract.sh scripts/tests/native-server-installer-contract.sh scripts/tests/native-runtime-env-sync.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/host-egress/docker-dns-capture-lab.sh
@@ -185,7 +188,7 @@ jobs:
         run: python3 scripts/tests/admin-ui-style-contract.test.py
 
       - name: Compile Server installer credential migration helpers
-        run: python3 -m py_compile scripts/lib/ensure-server-secrets.py scripts/lib/migrate-legacy-server-env.py
+        run: python3 -m py_compile scripts/lib/ensure-server-secrets.py scripts/lib/migrate-legacy-server-env.py scripts/lib/generate-server-runtime-env.py
 
       - name: Verify unified Server installer and Agent deployment boundaries
         run: |
