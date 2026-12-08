@@ -96,6 +96,6 @@ grep -Fq 'MIHOMO_SECRET' "$native"
 # A failed native upgrade restores both the previous binary and systemd unit.
 grep -Fq 'old_unit="$release_backup_dir/s5m-server.service"' "$native"
 grep -Fq 'install -o root -g root -m 0644 "$old_unit" "$unit"' "$native"
-grep -Fq '"S5M_BACKUP":data+"/database"' "$native"
+grep -Fq '"S5M_BACKUP": backup_dir + "/database"' "$ROOT/scripts/lib/generate-server-runtime-env.py"
 grep -Fq 'ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/config.env}"' "$compose"
 grep -Fq 'S5M_BACKUP=/data/backups' "$ROOT/server/Dockerfile"
