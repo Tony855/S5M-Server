@@ -20,3 +20,14 @@ sudo bash scripts/install-server.sh
 The installer pulls that exact image and starts Compose with `--no-build`. Leave `S5M_SERVER_IMAGE` empty to retain the source-build installation path. Do not use floating `latest` tags for production deployments.
 
 PostgreSQL and application data volumes are unchanged by image selection or normal upgrades. Never use `docker compose down -v` on a production deployment.
+
+## Registry access and rollback
+
+The installer runs Docker Compose as root. For unauthenticated production installs, set the `ghcr.io/tony855/s5m-server` package visibility to **Public** in GitHub Packages after the first successful publish. If the package is private, authenticate the root Docker client before running the installer, using a token with `read:packages`:
+
+```bash
+sudo docker login ghcr.io -u YOUR_GITHUB_USERNAME
+sudo bash scripts/install-server.sh
+```
+
+For a rollback, change `S5M_SERVER_IMAGE` in `server/.env` to the exact previously deployed version and rerun the installer. The installer does not delete volumes or perform automatic database rollback; confirm application/database schema compatibility before reverting an image across a migration boundary.
