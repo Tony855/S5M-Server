@@ -153,7 +153,7 @@ jobs:
           from pathlib import Path
           import re
 
-          paths = [Path("scripts/install.sh"), Path("scripts/install-server.sh"), Path("scripts/deploy-agent.sh"), Path("scripts/s5m-deploy.sh")]
+          paths = [Path("scripts/install.sh"), Path("scripts/install-server.sh"), Path("scripts/install-server-native.sh"), Path("scripts/deploy-agent.sh"), Path("scripts/s5m-deploy.sh")]
           unsafe = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]")
           failures = []
           for path in paths:
