@@ -55,13 +55,15 @@ EMAIL="${S5M_SERVER_CERT_EMAIL:-}"; CERT="${S5M_SERVER_CERT_FILE:-}"; KEY="${S5M
 if [[ "$MODE" == letsencrypt ]]; then
  if [[ -z "$EMAIL" && -t 0 ]]; then read -r -p "证书通知邮箱: " EMAIL; fi
  [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
- command -v certbot >/dev/null 2>&1 || { echo "certbot is required; install certbot before enabling Let's Encrypt" >&2; exit 1; }
 else
  if [[ -z "$CERT" && -t 0 ]]; then read -r -p "证书链路径: " CERT; fi
  if [[ -z "$KEY" && -t 0 ]]; then read -r -p "私钥路径: " KEY; fi
+ [[ "$CERT" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "certificate path must be absolute and contain no special characters" >&2; exit 1; }
+ [[ "$KEY" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "private-key path must be absolute and contain no special characters" >&2; exit 1; }
  [[ -f "$CERT" && ! -L "$CERT" && -r "$CERT" ]] || { echo "invalid certificate file" >&2; exit 1; }
  [[ -f "$KEY" && ! -L "$KEY" && -r "$KEY" ]] || { echo "invalid private key file" >&2; exit 1; }
- openssl x509 -in "$CERT" -noout >/dev/null
+ openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
+ openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
  openssl pkey -in "$KEY" -noout >/dev/null
  cert_pub="$(openssl x509 -in "$CERT" -pubkey -noout | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
  key_pub="$(openssl pkey -in "$KEY" -pubout -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
@@ -91,7 +93,10 @@ if [[ -e "$CONF" ]] && ! grep -Eq "server_name[[:space:]]+$DOMAIN([[:space:];]|$
  echo "managed Nginx vhost belongs to another domain; refusing to overwrite" >&2; exit 1
 fi
 AVAILABLE="$(nginx -T 2>&1)"
-if grep -Eq "server_name[[:space:]][^;]*\b$DOMAIN\b" <<<"$AVAILABLE" && ! grep -Fq '# S5M-SERVER-MANAGED-VHOST' "$CONF" 2>/dev/null; then
+domain_count="$(awk -v d="$DOMAIN" '/^[[:space:]]*server_name[[:space:]]/ { line=$0; sub(/;.*/, "", line); n=split(line, a, /[[:space:]]+/); for (i=2; i<=n; i++) if (a[i] == d) count++ } END { print count+0 }' <<<"$AVAILABLE")"
+managed_count=0
+if [[ -f "$CONF" ]]; then managed_count="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+$DOMAIN[[:space:]]*;" "$CONF" || true)"; fi
+if (( domain_count > managed_count )); then
  echo "domain already belongs to another Nginx vhost; refusing to overwrite" >&2; exit 1
 fi
 BACKUP=""; OLD_LINK=""
