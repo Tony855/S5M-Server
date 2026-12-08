@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+SERVER="$ROOT/server"
+ENV_FILE="${S5M_SERVER_ENV_FILE:-$SERVER/.env}"
+MODE_DIR=/etc/s5m-server
+MODE_FILE="$MODE_DIR/deployment-mode"
+SYS_ENV="$MODE_DIR/server.env"
+INSTALL_DIR=/usr/local/libexec/s5m-server
+DATA_DIR=/var/lib/s5m-agent-smartdns-server
+BACKUP_DIR="$DATA_DIR/backups"
+APP_ROLE=s5m_agent_smartdns_app
+MAINT_ROLE=s5m_agent_smartdns_maintenance
+DB_NAME=s5m_agent_smartdns
+log(){ printf '[S5M-Server][native] %s\n' "$*"; }
+die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
+
+[[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
+[[ -f "$SERVER/go.mod" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码或 systemd 模板缺失。"
+[[ ! -f "$MODE_FILE" || "$(cat "$MODE_FILE")" == native ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
+if [[ ! -f "$MODE_FILE" ]] && command -v docker >/dev/null 2>&1; then
+  docker compose --project-directory "$SERVER" -f "$SERVER/docker-compose.yml" -p s5m-agent-smartdns ps --services --filter status=running 2>/dev/null | grep -q . && die "检测到运行中的 Compose 主控；必须先做显式迁移。"
+  for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
+    docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
+  done
+fi
+if [[ ! -e "$ENV_FILE" ]]; then
+  install -m 0600 "$SERVER/.env.example" "$ENV_FILE"
+  die "已创建 $ENV_FILE，请替换占位符和强密钥后重试。"
+fi
+[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件。"
+chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
+[[ -r /etc/os-release ]] || die "无法识别系统。"
+. /etc/os-release
+[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
+
+python3 - "$ENV_FILE" "$SYS_ENV" "$DATA_DIR" <<'PY'
+import re,sys,urllib.parse,os
+src,dst,data=sys.argv[1:]; v={}
+for raw in open(src,encoding="utf-8"):
+ s=raw.strip()
+ if not s or s.startswith("#") or "=" not in s: continue
+ k,x=s.split("=",1); x=x.strip()
+ if len(x)>1 and x[0]==x[-1] and x[0] in "\"'": x=x[1:-1]
+ v[k.strip()]=x
+req=("S5M_ADMIN_USER","S5M_ADMIN_PASSWORD","S5M_JWT_SECRET","S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD","S5M_DATABASE_BOOTSTRAP_PASSWORD")
+for k in req:
+ if not v.get(k) or "REPLACE_WITH" in v[k]: raise SystemExit(k+" 未设置或仍为占位符")
+if len(v["S5M_ADMIN_PASSWORD"])<16 or len(v["S5M_JWT_SECRET"])<64: raise SystemExit("管理员密码至少16字符，JWT密钥至少64字符")
+for k in req[3:]:
+ if not re.fullmatch(r"[0-9a-fA-F]{64}",v[k]): raise SystemExit(k+" 必须为64位十六进制")
+if len({v[k] for k in req[3:]})!=3: raise SystemExit("三组数据库密钥必须不同")
+port=v.get("S5M_SERVER_PORT","18082")
+if not port.isdigit() or not 1<=int(port)<=65535: raise SystemExit("S5M_SERVER_PORT 无效")
+q=lambda x:urllib.parse.quote(x,safe="")
+app="postgres://s5m_agent_smartdns_app:"+q(v["S5M_DATABASE_PASSWORD"])+"@127.0.0.1:5432/s5m_agent_smartdns?sslmode=disable"
+maint="postgres://s5m_agent_smartdns_maintenance:"+q(v["S5M_DATABASE_ADMIN_PASSWORD"])+"@127.0.0.1:5432/postgres?sslmode=disable"
+out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"],"MIHOMO_API":v.get("MIHOMO_API","http://127.0.0.1:1"),"MIHOMO_SECRET":v.get("MIHOMO_SECRET","")}
+if not os.path.exists(dst):
+ os.makedirs(os.path.dirname(dst),mode=0o750,exist_ok=True)
+ with open(dst,"w",encoding="utf-8") as f:
+  for k,x in out.items():
+   if "\n" in x or "\r" in x: raise SystemExit(k+" 包含换行")
+   f.write(k+"="+x.replace("\\","\\\\").replace('"','\\"')+"\n")
+ os.chmod(dst,0o600)
+PY
+install -d -o root -g root -m 0750 "$MODE_DIR"
+chown root:root "$SYS_ENV"; chmod 0600 "$SYS_ENV"
+eval "$(python3 - "$SYS_ENV" <<'PY'
+import shlex,sys
+allow={"S5M_ADDR","S5M_DATABASE_URL","S5M_DATABASE_ADMIN_URL","S5M_BACKUP","MIHOMO_API"}
+for line in open(sys.argv[1]):
+ if "=" in line:
+  k,v=line.rstrip("\n").split("=",1)
+  if k in allow: print("export "+k+"="+shlex.quote(v))
+PY
+)"
+[[ "$S5M_ADDR" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || die "Server 仅允许绑定本机回环地址。"
+PORT="${BASH_REMATCH[1]}"
+APP_PASS="$(python3 - "$S5M_DATABASE_URL" <<'PY'
+import sys,urllib.parse
+print(urllib.parse.urlparse(sys.argv[1]).password or "")
+PY
+)"
+MAINT_PASS="$(python3 - "$S5M_DATABASE_ADMIN_URL" <<'PY'
+import sys,urllib.parse
+print(urllib.parse.urlparse(sys.argv[1]).password or "")
+PY
+)"
+[[ "$APP_PASS" =~ ^[0-9a-fA-F]{64}$ && "$MAINT_PASS" =~ ^[0-9a-fA-F]{64}$ ]] || die "系统环境文件中的数据库凭据无效。"
+
+log "安装 PostgreSQL 17、客户端、Go 和运行工具。"
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go curl ca-certificates iproute2 python3
+command -v pg_dump >/dev/null && command -v pg_restore >/dev/null || die "缺少 PostgreSQL 备份/恢复工具。"
+go version | grep -Eq 'go1\.(2[3-9]|[3-9][0-9])' || die "需要 Go 1.23 或更高版本。"
+if ss -ltnH | awk -v p=":$PORT" '$4 ~ p"$"{f=1} END{exit !f}'; then
+ [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:$PORT 已被占用。"
+fi
+systemctl enable --now postgresql
+systemctl is-active --quiet postgresql || die "PostgreSQL 未运行。"
+
+if [[ ! -f "$MODE_FILE" ]]; then
+ exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
+ [[ "$exists" == 0:0 ]] || die "发现同名 PostgreSQL 角色或数据库；拒绝覆盖现有数据。"
+ runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 --set=app_user="$APP_ROLE" --set=app_password="$APP_PASS" --set=maintenance_user="$MAINT_ROLE" --set=maintenance_password="$MAINT_PASS" --set=app_database="$DB_NAME" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'app_user', :'app_password') \gexec
+SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'maintenance_user', :'maintenance_password') \gexec
+SELECT format('GRANT %I TO %I', :'app_user', :'maintenance_user') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'app_database', :'app_user') \gexec
+SQL
+fi
+PGPASSWORD="$APP_PASS" psql "$S5M_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$APP_ROLE" >/dev/null || die "PostgreSQL 应用账号连接验证失败。"
+PGPASSWORD="$MAINT_PASS" psql "$S5M_DATABASE_ADMIN_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$MAINT_ROLE" >/dev/null || die "PostgreSQL 维护账号连接验证失败。"
+
+getent group s5m-server >/dev/null || groupadd --system s5m-server
+id s5m-server >/dev/null 2>&1 || useradd --system --gid s5m-server --home-dir /nonexistent --shell /usr/sbin/nologin s5m-server
+install -d -o s5m-server -g s5m-server -m 0750 "$DATA_DIR" "$BACKUP_DIR"
+install -d -o root -g root -m 0755 "$INSTALL_DIR"
+if [[ -f "$MODE_FILE" && -x "$INSTALL_DIR/S5M-Server" ]]; then
+ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+ PGPASSWORD="$APP_PASS" pg_dump --format=custom --no-owner --no-privileges --file="$BACKUP_DIR/pre-upgrade-$stamp.dump" "$S5M_DATABASE_URL" || die "升级前数据库备份失败，停止替换。"
+ chown s5m-server:s5m-server "$BACKUP_DIR/pre-upgrade-$stamp.dump"; chmod 0600 "$BACKUP_DIR/pre-upgrade-$stamp.dump"
+fi
+build="$(mktemp -d)"
+trap 'rm -rf "$build"' EXIT
+log "构建 Server 原生二进制。"
+(cd "$SERVER" && GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$build/S5M-Server" .)
+old="$INSTALL_DIR/S5M-Server.previous"
+[[ ! -x "$INSTALL_DIR/S5M-Server" ]] || install -o root -g root -m 0755 "$INSTALL_DIR/S5M-Server" "$old"
+install -o root -g root -m 0755 "$build/S5M-Server" "$INSTALL_DIR/S5M-Server.new"
+mv -f "$INSTALL_DIR/S5M-Server.new" "$INSTALL_DIR/S5M-Server"
+install -o root -g root -m 0644 "$ROOT/server/systemd/s5m-server.service" /etc/systemd/system/s5m-server.service
+systemctl daemon-reload
+systemctl enable s5m-server
+systemctl restart s5m-server
+ready=0
+for _ in $(seq 1 45); do
+ if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/v1/health" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="ok" and d.get("database")=="ok" else 1)' >/dev/null 2>&1; then ready=1; break; fi
+ sleep 2
+done
+if (( ready == 0 )); then
+ journalctl -u s5m-server -n 80 --no-pager >&2 || true
+ if [[ -f "$old" ]]; then install -o root -g root -m 0755 "$old" "$INSTALL_DIR/S5M-Server"; systemctl restart s5m-server || true; die "健康检查失败，已回滚二进制；数据库备份保留，迁移未自动回滚。"; fi
+ die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
+fi
+printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
+log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:$PORT。"
+log "Mihomo API 当前为 $MIHOMO_API；原生模式不自动安装 Mihomo，需要时单独部署并配置 API。"
+log "升级前数据库备份保留于 $BACKUP_DIR；禁止手工删除备份和数据库目录。"
