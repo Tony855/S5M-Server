@@ -580,7 +580,7 @@ func (s *Store) CreateUserWithPasswordChange(username, hash, role string, mustCh
 func (s *Store) UserByUsername(name string) (*User, error) {
 	u := &User{}
 	var en bool
-	err := s.db.QueryRow(`SELECT id,username,password_hash,role,enabled,auth_version FROM users WHERE username=?`, name).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &en, &u.AuthVersion)
+	err := s.db.QueryRow(`SELECT id,username,password_hash,role,enabled,auth_version,must_change_password FROM users WHERE username=?`, name).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &en, &u.AuthVersion, &u.MustChangePassword)
 	if err != nil {
 		return nil, err
 	}
