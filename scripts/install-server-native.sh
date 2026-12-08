@@ -131,7 +131,12 @@ for line in open(sys.argv[1]):
 PY
 )"
 [[ "$S5M_ADDR" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || die "Server 仅允许绑定本机回环地址。"
-PORT="${BASH_REMATCH[1]}"
+# Derive the port from the already-validated address instead of relying on
+# BASH_REMATCH, whose contents are transient shell state. Keep it immutable
+# for the remainder of the installer so later commands cannot clobber it.
+PORT="${S5M_ADDR##*:}"
+[[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$PORT >= 1 && 10#$PORT <= 65535 )) || die "Server 监听端口无效。"
+readonly PORT
 APP_PASS="$(python3 - "$S5M_DATABASE_URL" <<'PY'
 import sys,urllib.parse
 print(urllib.parse.urlparse(sys.argv[1]).password or "")
