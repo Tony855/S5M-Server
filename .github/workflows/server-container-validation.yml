@@ -35,6 +35,28 @@ jobs:
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Validate production Server Compose configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          env_file="server/.env"
+          cleanup_env() { rm -f "$env_file"; }
+          trap cleanup_env EXIT
+          cat >"$env_file" <<EOF
+          S5M_SERVER_PORT=18082
+          S5M_ADMIN_USER=admin
+          S5M_ADMIN_PASSWORD=$(openssl rand -hex 16)
+          S5M_JWT_SECRET=$(openssl rand -hex 32)
+          MIHOMO_SECRET=$(openssl rand -hex 32)
+          S5M_DATABASE_PASSWORD=$(openssl rand -hex 32)
+          S5M_DATABASE_ADMIN_PASSWORD=$(openssl rand -hex 32)
+          S5M_DATABASE_BOOTSTRAP_PASSWORD=$(openssl rand -hex 32)
+          EOF
+          chmod 0600 "$env_file"
+          docker compose --project-directory server -f server/docker-compose.yml \
+            --env-file "$env_file" -p s5m-agent-smartdns config --quiet
+          rm -f "$env_file"
+          trap - EXIT
       - name: Build Server image
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -114,4 +136,11 @@ jobs:
           done
           [[ "$healthy" == "1" ]] || { docker logs "$server"; exit 1; }
           curl -fsS http://127.0.0.1:18082/ | grep -qi '<html'
-          docker inspect "$server" --format '{{.State.Health.Status}}' | grep -Eq 'healthy|starting'
+          container_healthy=0
+          for _ in $(seq 1 60); do
+            health="$(docker inspect "$server" --format '{{.State.Health.Status}}' 2>/dev/null || true)"
+            [[ "$health" == "healthy" ]] && { container_healthy=1; break; }
+            [[ "$health" == "unhealthy" ]] && { docker logs "$server"; exit 1; }
+            sleep 2
+          done
+          [[ "$container_healthy" == "1" ]] || { docker inspect "$server" --format '{{json .State.Health}}'; docker logs "$server"; exit 1; }
