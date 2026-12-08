@@ -29,7 +29,9 @@ curl -fsS http://127.0.0.1:18082/api/v1/health
 
 ```sh
 docker compose -p s5m-agent-smartdns logs --tail=200 -f s5m-server
+# When S5M_SERVER_IMAGE points to a remote pinned image:
 docker compose -p s5m-agent-smartdns pull s5m-server
+# When using the default local image:
 docker compose -p s5m-agent-smartdns up -d --build
 docker compose -p s5m-agent-smartdns down
 ```
