@@ -38,6 +38,9 @@ chmod 0600 "$ENV_FILE" || die "无法将环境文件权限收紧为 0600：$ENV_
 # Generate missing credentials once; the helper preserves existing configured values.
 python3 "$ROOT_DIR/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
+# Collect and validate domain/TLS choices before Docker checks, image pulls, or container changes.
+bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --prepare "$ENV_FILE" || die "域名/TLS 预配置失败；尚未更改容器或数据卷。"
+
 command -v docker >/dev/null 2>&1 || die "未检测到 Docker。请先安装并启动 Docker。"
 docker compose version >/dev/null 2>&1 || die "未检测到 Docker Compose v2 插件。"
 docker info >/dev/null 2>&1 || die "Docker daemon 未运行或当前用户无权访问。"
@@ -149,7 +152,7 @@ if (( ready == 0 )); then
 fi
 
 # Optional post-health TLS setup must never tear down healthy containers.
-if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" "$SERVER_PORT" "$ENV_FILE"; then
+if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"; then
   log "警告：域名/HTTPS 配置未完成；Server 容器已健康运行，可修复 TLS 后重试。"
 fi
 log "S5M-Server 已启动并通过数据库健康检查。"
