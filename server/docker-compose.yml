@@ -38,6 +38,7 @@ services:
       S5M_ADMIN_USER: ${S5M_ADMIN_USER:-admin}
       S5M_ADMIN_PASSWORD: ${S5M_ADMIN_PASSWORD:?Set S5M_ADMIN_PASSWORD in .env before starting}
       S5M_JWT_SECRET: ${S5M_JWT_SECRET:?Set S5M_JWT_SECRET in .env before starting}
+      MIHOMO_SECRET: ${MIHOMO_SECRET:-}
     volumes:
       - s5m-data:/data
     depends_on:
