@@ -20,7 +20,7 @@ assert_image_override "server/docker-compose.yml" "S5M_SERVER_IMAGE" "s5m-agent-
 
 grep -Fq 'S5M_AGENT_IMAGE' docs/AGENT-DEPLOYMENT.md
 grep -Fq 'SMARTDNS_IMAGE' docs/AGENT-DEPLOYMENT.md
-grep -Fq 'MIHOMO_IMAGE' docs/AGENT-DEPLOYMENT.md
+grep -Fq 'S5M_SERVER_IMAGE' docs/INSTALL_DEPLOY_RUNBOOK_CN.md
 grep -Fq 'manifest-list/index digest' docs/AGENT-DEPLOYMENT.md
 
 echo "Compose image override references and production digest guidance verified."
