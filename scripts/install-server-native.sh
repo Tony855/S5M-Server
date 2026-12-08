@@ -83,17 +83,18 @@ if [[ -e "$SYS_ENV" ]]; then
   RUNTIME_WAS_PRESENT=1
 fi
 RUNTIME_COMMITTED=0
+RUNTIME_BACKUP_KEEP=0
 cleanup_native_installer() {
   local status=$?
   if (( status != 0 && RUNTIME_COMMITTED == 0 )); then
     if (( RUNTIME_WAS_PRESENT )); then
-      install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || log "警告：自动恢复旧 runtime.env 失败。"
+      if ! install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV"; then RUNTIME_BACKUP_KEEP=1; log "警告：自动恢复旧 runtime.env 失败，备份保留在 $RUNTIME_BACKUP。"; fi
     else
       rm -f "$SYS_ENV" || log "警告：无法清理首次安装生成的 runtime.env。"
     fi
   fi
   [[ -z "${build:-}" ]] || rm -rf "$build"
-  rm -f "$RUNTIME_BACKUP"
+  (( RUNTIME_BACKUP_KEEP )) || rm -f "$RUNTIME_BACKUP"
   return "$status"
 }
 trap cleanup_native_installer EXIT
