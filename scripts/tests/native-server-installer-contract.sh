@@ -74,3 +74,7 @@ done
 grep -Fq 'docker ps -a --filter label=com.docker.compose.project=s5m-agent-smartdns' "$native"
 grep -Fq 'Docker daemon 未运行' "$native"
 grep -Fq 'MIHOMO_SECRET' "$native"
+
+# A failed native upgrade restores both the previous binary and systemd unit.
+grep -Fq 'old_unit="$INSTALL_DIR/s5m-server.service.previous"' "$native"
+grep -Fq 'install -o root -g root -m 0644 "$old_unit" "$unit"' "$native"
