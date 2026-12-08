@@ -2,7 +2,6 @@
 """Atomically render the native systemd runtime environment from config.env."""
 import os
 import re
-import shlex
 import stat
 import sys
 import tempfile
