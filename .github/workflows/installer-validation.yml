@@ -30,6 +30,7 @@ on:
       - "scripts/lib/generate-server-runtime-env.py"
       - "scripts/lib/configure-server-domain.sh"
       - "scripts/tests/server-domain-tls-contract.sh"
+      - "scripts/tests/server-domain-tls-preflight.sh"
       - "scripts/tests/installer-secret-generation.sh"
       - "scripts/tests/legacy-server-env-migration.sh"
       - "scripts/tests/native-server-installer-contract.sh"
