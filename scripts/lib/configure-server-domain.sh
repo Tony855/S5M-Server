@@ -114,10 +114,10 @@ fi
 if [[ -e "$ENABLED" || -L "$ENABLED" ]]; then
  [[ -L "$ENABLED" && "$(readlink "$ENABLED")" == "$CONF" ]] || { echo "unexpected Nginx enabled path" >&2; exit 1; }
 fi
-if [[ -e "$CONF" ]] && ! grep -Fq '# S5M-SERVER-MANAGED-VHOST' "$CONF"; then
+if [[ -e "$CONF" && "$LEGACY_ADOPTED" != 1 ]] && ! grep -Fq '# S5M-SERVER-MANAGED-VHOST' "$CONF"; then
  echo "refusing to overwrite an unmanaged Nginx config" >&2; exit 1
 fi
-if [[ -e "$CONF" ]] && ! grep -Eq "server_name[[:space:]]+$DOMAIN([[:space:];]|$)" "$CONF"; then
+if [[ -e "$CONF" && "$LEGACY_ADOPTED" != 1 ]] && ! grep -Eq "server_name[[:space:]]+$DOMAIN([[:space:];]|$)" "$CONF"; then
  echo "managed Nginx vhost belongs to another domain; refusing to overwrite" >&2; exit 1
 fi
 AVAILABLE="$(nginx -T 2>&1)"
@@ -160,6 +160,7 @@ write_config <<EOF
 # S5M-SERVER-MANAGED-VHOST
 server {
  listen 80;
+ listen [::]:80;
  server_name $DOMAIN;
  location ^~ /.well-known/acme-challenge/ { root $WEBROOT; }
  location / { return 301 https://\$host\$request_uri; }
