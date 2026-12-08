@@ -48,15 +48,15 @@ sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_MODE_DIR="$tmp/mode" S5M_SERVER_ENV_FI
   bash "$ROOT/scripts/install-server-compose.sh"
 
 printf 'S5M_SERVER_IMAGE=ghcr.io/tony855/s5m-server:1.2.0\n' | sudo tee -a "$tmp/server.env" >/dev/null
-sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
-  bash "$ROOT/scripts/install-server.sh"
+sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_MODE_DIR="$tmp/mode" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
+  bash "$ROOT/scripts/install-server-compose.sh"
 grep -Eq 'pull s5m-server' "$tmp/docker.calls"
 grep -Eq 'up -d --no-build' "$tmp/docker.calls"
 
 # The compatibility entry point must delegate to the same in-repository installer.
 grep -Fq 'install-server.sh' "$ROOT/scripts/install.sh"
 grep -Fq 'docker compose' "$ROOT/scripts/install-server-compose.sh"
-if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$ROOT/scripts/install-server.sh"; then
+if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$ROOT/scripts/install-server-compose.sh"; then
   echo "Installer must never remove named volumes." >&2
   exit 1
 fi
