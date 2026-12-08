@@ -20,10 +20,12 @@ on:
       - "scripts/install-server-native.sh"
       - "scripts/install-server-compose.sh"
       - "scripts/lib/ensure-server-secrets.py"
+      - "scripts/lib/generate-server-runtime-env.py"
       - "scripts/lib/migrate-legacy-server-env.py"
       - "scripts/tests/installer-secret-generation.sh"
       - "scripts/tests/legacy-server-env-migration.sh"
       - "scripts/tests/native-server-installer-contract.sh"
+      - "scripts/tests/native-runtime-env-sync.sh"
       - "server/systemd/**"
       - "scripts/tests/server-installer-contract.sh"
       - "scripts/lib/run-postgres-tests.sh"
@@ -185,7 +187,7 @@ jobs:
         run: python3 scripts/tests/admin-ui-style-contract.test.py
 
       - name: Compile Server installer credential migration helpers
-        run: python3 -m py_compile scripts/lib/ensure-server-secrets.py scripts/lib/migrate-legacy-server-env.py
+        run: python3 -m py_compile scripts/lib/ensure-server-secrets.py scripts/lib/migrate-legacy-server-env.py scripts/lib/generate-server-runtime-env.py
 
       - name: Verify unified Server installer and Agent deployment boundaries
         run: |
