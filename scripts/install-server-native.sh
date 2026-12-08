@@ -17,7 +17,7 @@ log(){ printf '[S5M-Server][native] %s\n' "$*"; }
 die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
-[[ -f "$SERVER/go.mod" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码或 systemd 模板缺失。"
+[[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
@@ -126,12 +126,10 @@ if [[ "$MODE_STATE" != native ]]; then
  exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
  if [[ "$exists" == 0:0 ]]; then
    printf 'native-initializing\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
-   runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 --set=app_user="$APP_ROLE" --set=app_password="$APP_PASS" --set=maintenance_user="$MAINT_ROLE" --set=maintenance_password="$MAINT_PASS" --set=app_database="$DB_NAME" <<'SQL'
-SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'app_user', :'app_password') \gexec
-SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'maintenance_user', :'maintenance_password') \gexec
-SELECT format('GRANT %I TO %I', :'app_user', :'maintenance_user') \gexec
-SELECT format('CREATE DATABASE %I OWNER %I', :'app_database', :'app_user') \gexec
-SQL
+   runuser -u postgres -- env POSTGRES_USER=postgres POSTGRES_DB=postgres \
+     S5M_APP_USER="$APP_ROLE" S5M_DATABASE_PASSWORD="$APP_PASS" S5M_APP_DATABASE="$DB_NAME" \
+     S5M_MAINTENANCE_USER="$MAINT_ROLE" S5M_MAINTENANCE_PASSWORD="$MAINT_PASS" \
+     bash "$SERVER/postgres/init/10-create-app-db.sh"
  elif [[ "$exists" != 2:1 ]]; then die "原生初始化状态不完整 ($exists)；请人工审计 PostgreSQL 后再继续。"; fi
 fi
 PGPASSWORD="$APP_PASS" psql "$S5M_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$APP_ROLE" >/dev/null || die "PostgreSQL 应用账号连接验证失败。"
