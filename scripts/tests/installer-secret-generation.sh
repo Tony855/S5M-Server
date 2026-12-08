@@ -28,7 +28,7 @@ assert v["S5M_ADMIN_USER"] == "admin"
 assert len(v["S5M_JWT_SECRET"]) == 64 and re.fullmatch(r"[0-9a-f]{64}",v["S5M_JWT_SECRET"])
 db=[v[k] for k in ("S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD","S5M_DATABASE_BOOTSTRAP_PASSWORD")]
 assert all(re.fullmatch(r"[0-9a-f]{64}",x) for x in db) and len(set(db)) == 3
-assert v["MIHOMO_SECRET"] == ""
+assert len(v["MIHOMO_SECRET"]) == 64 and re.fullmatch(r"[0-9a-f]{64}",v["MIHOMO_SECRET"])
 assert v["S5M_SERVER_PORT"] == "18082"
 PY
 before="$(sha256sum "$config" | cut -d' ' -f1)"

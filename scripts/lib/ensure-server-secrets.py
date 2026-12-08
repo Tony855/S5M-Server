@@ -36,15 +36,14 @@ defaults = {
     "S5M_DATABASE_PASSWORD": secrets.token_hex(32),
     "S5M_DATABASE_ADMIN_PASSWORD": secrets.token_hex(32),
     "S5M_DATABASE_BOOTSTRAP_PASSWORD": secrets.token_hex(32),
+    "MIHOMO_SECRET": secrets.token_hex(32),
 }
 for key, generated in defaults.items():
     current = values.get(key, "")
     if not current or "REPLACE_WITH" in current:
         values[key] = generated
 
-mihomo = values.get("MIHOMO_SECRET", "")
-if "REPLACE_WITH" in mihomo:
-    values["MIHOMO_SECRET"] = ""
+
 
 managed = set(defaults) | {"MIHOMO_SECRET"}
 seen = set()
