@@ -232,8 +232,6 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 		switch message.Type {
 		case "monitor.overview.get":
 			a.runBrowserHTTPHandler(client, message.RequestID, a.handleOverview, httptest.NewRequest(http.MethodGet, "/api/v1/monitor/overview", nil))
-		case "monitor.traffic.get":
-			a.runBrowserHTTPHandler(client, message.RequestID, a.handleMonitorTraffic, httptest.NewRequest(http.MethodGet, "/api/v1/monitor/traffic", nil))
 		case "agents.list.get":
 			a.runBrowserHTTPHandler(client, message.RequestID, a.handleGetAgents, httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil))
 		case "proxies.list.get":
@@ -246,14 +244,6 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 			a.runBrowserHTTPHandler(client, message.RequestID, a.handlePassword, req)
 		case "settings.get":
 			a.runBrowserHTTPHandler(client, message.RequestID, a.handleGetSettings, httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil))
-		case "mihomo.status.get":
-			a.runBrowserHTTPHandler(client, message.RequestID, a.handleMihomoStatus, httptest.NewRequest(http.MethodGet, "/api/v1/mihomo/status", nil))
-		case "mihomo.update.start":
-			a.startMihomoUpdateTask(client, message.RequestID)
-		case "mihomo.update.status.get":
-			a.handleMihomoUpdateTaskStatus(client, message.RequestID, message.TaskID)
-		case "mihomo.update.latest.get":
-			a.handleLatestMihomoUpdateTaskStatus(client, message.RequestID)
 		case "mihomo.template.get":
 			a.runBrowserHTTPHandler(client, message.RequestID, a.handleGetMihomoTemplate, httptest.NewRequest(http.MethodGet, "/api/v1/mihomo/template", nil))
 		case "mihomo.template.nodes.get":
