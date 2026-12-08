@@ -685,35 +685,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 先获取内核状态；内核异常时仍返回仪表盘数据。
-	mihomo := a.MihomoInfo()
-
+	// Server is control-plane only. Runtime and traffic telemetry come from Agent nodes.
 	var downloadTotal uint64
 	var uploadTotal uint64
-	var connections []any
-
-	resp, monitorErr := a.mihomoReq(http.MethodGet, "/connections", nil)
-	if monitorErr == nil {
-		defer resp.Body.Close()
-		if resp.StatusCode < 300 {
-			var data struct {
-				DownloadTotal uint64 `json:"downloadTotal"`
-				UploadTotal   uint64 `json:"uploadTotal"`
-				Connections   []any  `json:"connections"`
-			}
-			if raw, readErr := readMihomoAPIResponse(resp.Body, 2<<20); readErr == nil {
-				if json.Unmarshal(raw, &data) == nil {
-					downloadTotal = data.DownloadTotal
-					uploadTotal = data.UploadTotal
-					connections = data.Connections
-				}
-			}
-		}
-	}
-
-	if connections == nil {
-		connections = []any{}
-	}
+	connections := []any{}
 
 	// Remote Agent telemetry is stored separately from the controller's own Mihomo
 	// overview. Include it explicitly because the dashboard renders remote_nodes.
@@ -777,9 +752,15 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	for _, node := range remoteNodes {
+		if online, _ := node["online"].(bool); !online { continue }
+		if stale, _ := node["telemetryStale"].(bool); stale { continue }
+		if value, ok := node["downloadTotal"].(float64); ok && value > 0 { downloadTotal += uint64(value) }
+		if value, ok := node["uploadTotal"].(float64); ok && value > 0 { uploadTotal += uint64(value) }
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"server_time":    time.Now().Unix(),
-		"mihomo":         mihomo,
+		"mihomo":         map[string]any{"managed_by": "agent_nodes"},
 		"total":          len(list),
 		"enabled":        enabled,
 		"proxy_total":    len(list),
