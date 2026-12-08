@@ -36,10 +36,6 @@ type App struct {
 	browserTicketMu    sync.Mutex
 	browserTickets     map[string]browserWSTicket
 	configPublishMu    sync.Mutex
-	mihomoUpdateMu     sync.Mutex
-	mihomoUpdateTask   *mihomoUpdateTask
-	mihomoUpdateTasks  map[string]*mihomoUpdateTask
-	mihomoUpdateOrder  []string
 }
 
 func New(cfg Config) (*App, error) {
