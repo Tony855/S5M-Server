@@ -23,7 +23,7 @@ sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.
 sudo bash scripts/install-server.sh
 ```
 
-如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。安装交互按以下顺序执行：先检查部署模式和已有实例/配置；若配置模板仍有占位符，先停止并要求管理员补齐；随后自动生成并持久化缺失密钥，再在安装依赖、初始化/迁移数据库或替换服务之前，收集主控域名、TLS 方式（Let’s Encrypt、已有证书或跳过）及邮箱/证书路径，并验证输入。确认配置后才安装 PostgreSQL 17、客户端和 Go，备份数据库、构建并启动原生 Server；Server 与数据库健康检查通过后，才安装/配置 Nginx、申请证书并切换反向代理。这样不会在新后端尚未健康时把公网流量切过去。域名和 TLS 选项保存在 `/etc/s5m-server/config.env`，升级时沿用；Nginx 仅反向代理到实际配置的 `S5M_SERVER_PORT`（默认 18086），不将应用端口直接暴露到公网。Let’s Encrypt 需要域名 A/AAAA 记录指向本机且公网 TCP 80 可达；自动续期由 certbot.timer 负责，续期后通过 deploy hook 校验并 reload Nginx。TLS 配置失败不会回滚已健康的 Server/数据库部署。管理 API 默认只监听 `127.0.0.1:18086`，生产环境应通过反向代理提供 HTTPS。
+如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。安装交互按以下顺序执行：先检查部署模式和已有实例/配置；若 `config.env` 尚不存在，先创建模板并安全退出，管理员确认配置文件后重新运行；已有配置则自动生成并持久化缺失密钥，再在安装依赖、初始化/迁移数据库或替换服务之前，收集主控域名、TLS 方式（Let’s Encrypt、已有证书或跳过）及邮箱/证书路径，并验证输入。确认配置后才安装 PostgreSQL 17、客户端和 Go，备份数据库、构建并启动原生 Server；Server 与数据库健康检查通过后，才安装/配置 Nginx、申请证书并切换反向代理。这样不会在新后端尚未健康时把公网流量切过去。域名和 TLS 选项保存在 `/etc/s5m-server/config.env`，升级时沿用；Nginx 仅反向代理到实际配置的 `S5M_SERVER_PORT`（默认 18086），不将应用端口直接暴露到公网。Let’s Encrypt 需要域名 A/AAAA 记录指向本机且公网 TCP 80 可达；自动续期由 certbot.timer 负责，续期后通过 deploy hook 校验并 reload Nginx。TLS 配置失败不会回滚已健康的 Server/数据库部署。管理 API 默认只监听 `127.0.0.1:18086`，生产环境应通过反向代理提供 HTTPS。
 
 初始管理员账号为 `admin`，初始密码为 `hcd1008610086`。首次登录会强制修改密码，在修改前管理 API 不开放；修改成功后需要重新登录。安装器只在首次缺少密钥时生成，升级时保留现有密钥。若检测到旧版 `/etc/s5m-server/server.env`，会先迁移其中的现有数据库与管理员凭据，避免新密钥与旧数据库不匹配。不要公开或提交 `/etc/s5m-server/config.env`。
 
