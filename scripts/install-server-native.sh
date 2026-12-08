@@ -22,14 +22,14 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
-for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
+for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
   [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
 done
 if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
   docker info >/dev/null 2>&1 || die "Docker daemon 不可用，无法排除旧 Compose 数据；拒绝继续原生安装。"
   running_services="$(docker compose --project-directory "$SERVER" -f "$SERVER/docker-compose.yml" -p s5m-agent-smartdns ps --services --filter status=running 2>/dev/null)" || die "无法检查现有 Compose 服务；拒绝原生安装。"
   [[ -z "$running_services" ]] || die "检测到运行中的 Compose 主控；必须先做显式迁移。"
-  for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
+  for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
     docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
     [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
   done
@@ -64,15 +64,12 @@ if len({v[k] for k in req[3:]})!=2: raise SystemExit("应用和维护数据库�
 bootstrap=v.get("S5M_DATABASE_BOOTSTRAP_PASSWORD","")
 if bootstrap and "REPLACE_WITH" not in bootstrap:
  if not re.fullmatch(r"[0-9a-fA-F]{64}",bootstrap) or bootstrap in {v[k] for k in req[3:]}: raise SystemExit("Docker 模式 bootstrap 密码必须是独立的64位十六进制密钥")
-mihomo_secret=v.get("MIHOMO_SECRET","")
-if "REPLACE_WITH" in mihomo_secret: mihomo_secret=""
-if mihomo_secret and len(mihomo_secret)<32: raise SystemExit("MIHOMO_SECRET 若设置，至少需要32字符")
 port=v.get("S5M_SERVER_PORT","18082")
 if not port.isdigit() or not 1<=int(port)<=65535: raise SystemExit("S5M_SERVER_PORT 无效")
 q=lambda x:urllib.parse.quote(x,safe="")
 app="postgres://s5m_agent_smartdns_app:"+q(v["S5M_DATABASE_PASSWORD"])+"@127.0.0.1:5432/s5m_agent_smartdns?sslmode=disable"
 maint="postgres://s5m_agent_smartdns_maintenance:"+q(v["S5M_DATABASE_ADMIN_PASSWORD"])+"@127.0.0.1:5432/postgres?sslmode=disable"
-out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"],"MIHOMO_API":v.get("MIHOMO_API","http://127.0.0.1:1"),"MIHOMO_SECRET":mihomo_secret}
+out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"]}
 if not os.path.exists(dst):
  os.makedirs(os.path.dirname(dst),mode=0o750,exist_ok=True)
  with open(dst,"w",encoding="utf-8") as f:
@@ -85,7 +82,7 @@ install -d -o root -g root -m 0750 "$MODE_DIR"
 chown root:root "$SYS_ENV"; chmod 0600 "$SYS_ENV"
 eval "$(python3 - "$SYS_ENV" <<'PY'
 import shlex,sys
-allow={"S5M_ADDR","S5M_DATABASE_URL","S5M_DATABASE_ADMIN_URL","S5M_BACKUP","MIHOMO_API"}
+allow={"S5M_ADDR","S5M_DATABASE_URL","S5M_DATABASE_ADMIN_URL","S5M_BACKUP"}
 for line in open(sys.argv[1]):
  if "=" in line:
   k,v=line.rstrip("\n").split("=",1)
@@ -181,5 +178,5 @@ if (( ready == 0 )); then
 fi
 printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:$PORT。"
-log "Mihomo API 当前为 $MIHOMO_API；原生模式不自动安装 Mihomo，需要时单独部署并配置 API。"
+log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
 log "升级前数据库备份保留于 $BACKUP_DIR；禁止手工删除备份和数据库目录。"

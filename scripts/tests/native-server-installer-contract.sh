@@ -33,3 +33,13 @@ fi
 # systemd-analyze verify needs the installed binary and service account; those are
 # validated by the real Debian host acceptance, not fabricated in this static test.
 echo "Native-default / Docker-opt-in installer contract passed."
+
+# Controller deployments must never provision or depend on a local Mihomo runtime.
+if grep -Eiq "mihomo:|MIHOMO_API|MIHOMO_IMAGE|mihomo-config" "$ROOT/server/docker-compose.yml"; then
+  echo "Server Compose must not define or depend on a controller-side Mihomo runtime." >&2
+  exit 1
+fi
+if grep -Eq "MIHOMO_API|MIHOMO_SECRET|mihomo-config" "$native"; then
+  echo "Native Server installer must not configure a controller-side Mihomo runtime." >&2
+  exit 1
+fi
