@@ -92,7 +92,7 @@ PY
 )" || die "无法读取 S5M_SERVER_IMAGE。"
 
 if [[ -n "$SERVER_IMAGE" ]]; then
-  [[ "$SERVER_IMAGE" =~ ^ghcr\.io/tony855/s5m-server:[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "S5M_SERVER_IMAGE 必须是 ghcr.io/tony855/s5m-server:<固定版本标签>。"
+  [[ "$SERVER_IMAGE" =~ ^ghcr\.io/tony855/s5m-server:(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "S5M_SERVER_IMAGE 必须使用固定的 MAJOR.MINOR.PATCH 版本标签。"
   log "拉取固定版本 Server 镜像：$SERVER_IMAGE"
   compose pull s5m-server || die "Server 镜像拉取失败；现有容器和数据卷保持不变。"
   log "使用预构建镜像启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
