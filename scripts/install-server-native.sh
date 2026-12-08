@@ -180,15 +180,15 @@ else
 fi
 restore_previous_binary() {
   [[ -f "$old" ]] || return 1
-  install -o root -g root -m 0755 "$old" "$INSTALL_DIR/S5M-Server"
+  install -o root -g root -m 0755 "$old" "$INSTALL_DIR/S5M-Server" || return 1
   if (( unit_was_present )); then
     [[ -f "$old_unit" ]] || return 1
-    install -o root -g root -m 0644 "$old_unit" "$unit"
+    install -o root -g root -m 0644 "$old_unit" "$unit" || return 1
   else
-    rm -f "$unit"
+    rm -f "$unit" || return 1
   fi
-  systemctl daemon-reload || true
-  systemctl restart s5m-server || true
+  systemctl daemon-reload || return 1
+  systemctl restart s5m-server || return 1
 }
 install -o root -g root -m 0755 "$build/S5M-Server" "$INSTALL_DIR/S5M-Server.new"
 mv -f "$INSTALL_DIR/S5M-Server.new" "$INSTALL_DIR/S5M-Server"
@@ -207,7 +207,7 @@ for _ in $(seq 1 45); do
 done
 if (( ready == 0 )); then
  journalctl -u s5m-server -n 80 --no-pager >&2 || true
- if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已回滚二进制；数据库备份保留，迁移未自动回滚。"; fi
+ if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"; fi
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
 printf 'native\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
