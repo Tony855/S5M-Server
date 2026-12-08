@@ -76,6 +76,9 @@ chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 python3 "$ROOT/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
 # Keep the previous systemd environment until the new binary passes health checks.
+CONFIG_BACKUP="$(mktemp)"
+install -o root -g root -m 0600 "$ENV_FILE" "$CONFIG_BACKUP" || die "无法备份现有 config.env。"
+CONFIG_COMMITTED=0
 RUNTIME_BACKUP="$(mktemp)"
 RUNTIME_WAS_PRESENT=0
 if [[ -e "$SYS_ENV" ]]; then
@@ -84,8 +87,15 @@ if [[ -e "$SYS_ENV" ]]; then
 fi
 RUNTIME_COMMITTED=0
 RUNTIME_BACKUP_KEEP=0
+CONFIG_BACKUP_KEEP=0
 cleanup_native_installer() {
   local status=$?
+  if (( status != 0 && CONFIG_COMMITTED == 0 )); then
+    if ! install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE"; then
+      CONFIG_BACKUP_KEEP=1
+      log "警告：自动恢复 config.env 失败，备份保留在 ${CONFIG_BACKUP}。"
+    fi
+  fi
   if (( status != 0 && RUNTIME_COMMITTED == 0 )); then
     if (( RUNTIME_WAS_PRESENT )); then
       if ! install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV"; then RUNTIME_BACKUP_KEEP=1; log "警告：自动恢复旧 runtime.env 失败，备份保留在 ${RUNTIME_BACKUP}。"; fi
@@ -95,6 +105,7 @@ cleanup_native_installer() {
   fi
   [[ -z "${build:-}" ]] || rm -rf "$build"
   (( RUNTIME_BACKUP_KEEP )) || rm -f "$RUNTIME_BACKUP"
+  (( CONFIG_BACKUP_KEEP )) || rm -f "$CONFIG_BACKUP"
   return "$status"
 }
 trap cleanup_native_installer EXIT
@@ -104,6 +115,8 @@ command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=nonint
 . /etc/os-release
 [[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
 
+# Standardize only the historical default port. Explicit operator-selected ports remain unchanged.
+python3 "$ROOT/scripts/lib/migrate-server-port.py" "$ENV_FILE" || die "迁移旧版默认端口失败；配置保持可回滚。"
 python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$ENV_FILE" "$SYS_ENV" "$BACKUP_DIR" || die "生成或同步 systemd 运行环境失败；原运行环境文件保持不变。"
 install -d -o root -g root -m 0750 "$MODE_DIR"
 chown root:root "$SYS_ENV"; chmod 0600 "$SYS_ENV"
@@ -212,6 +225,7 @@ restore_previous_binary() {
   else
     rm -f "$unit" || return 1
   fi
+  install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE" || return 1
   if (( RUNTIME_WAS_PRESENT )); then
     install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || return 1
   else
@@ -249,6 +263,7 @@ if ! printf 'native\n' >"$MODE_FILE" || ! chmod 0644 "$MODE_FILE"; then
   die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
 fi
 RUNTIME_COMMITTED=1
+CONFIG_COMMITTED=1
 # Optional post-health TLS setup must never roll back a healthy Server.
 if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" "$PORT" "$ENV_FILE"; then
   log "警告：域名/HTTPS 配置未完成；Server 本体已健康运行，可修复 TLS 后重试。"
