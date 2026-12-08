@@ -137,6 +137,16 @@ if [[ "$MODE_STATE" != native ]]; then
      bash "$SERVER/postgres/init/10-create-app-db.sh"
  elif [[ "$exists" != 2:1 ]]; then die "原生初始化状态不完整 ($exists)；请人工审计 PostgreSQL 后再继续。"; fi
 fi
+# Keep PostgreSQL role credentials aligned with the authoritative config.env.
+# psql reads secrets from its environment and quotes them as SQL literals.
+runuser -u postgres -- env S5M_APP_ROLE_PASSWORD="$APP_PASS" psql -X -v ON_ERROR_STOP=1 <<'SQL'
+\\getenv app_role_password S5M_APP_ROLE_PASSWORD
+ALTER ROLE s5m_agent_smartdns_app PASSWORD :'app_role_password';
+SQL
+runuser -u postgres -- env S5M_MAINT_ROLE_PASSWORD="$MAINT_PASS" psql -X -v ON_ERROR_STOP=1 <<'SQL'
+\\getenv maint_role_password S5M_MAINT_ROLE_PASSWORD
+ALTER ROLE s5m_agent_smartdns_maintenance PASSWORD :'maint_role_password';
+SQL
 PGPASSWORD="$APP_PASS" psql "$S5M_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$APP_ROLE" >/dev/null || die "PostgreSQL 应用账号连接验证失败。"
 PGPASSWORD="$MAINT_PASS" psql "$S5M_DATABASE_ADMIN_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$MAINT_ROLE" >/dev/null || die "PostgreSQL 维护账号连接验证失败。"
 
