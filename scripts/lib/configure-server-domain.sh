@@ -60,8 +60,11 @@ else
  if [[ -z "$KEY" && -t 0 ]]; then read -r -p "私钥路径: " KEY; fi
  [[ "$CERT" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "certificate path must be absolute and contain no special characters" >&2; exit 1; }
  [[ "$KEY" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "private-key path must be absolute and contain no special characters" >&2; exit 1; }
- [[ -f "$CERT" && ! -L "$CERT" && -r "$CERT" ]] || { echo "invalid certificate file" >&2; exit 1; }
- [[ -f "$KEY" && ! -L "$KEY" && -r "$KEY" ]] || { echo "invalid private key file" >&2; exit 1; }
+ # Certbot and common certificate stores expose symlinked live paths.
+ CERT="$(realpath -e -- "$CERT")" || { echo "certificate path does not resolve" >&2; exit 1; }
+ KEY="$(realpath -e -- "$KEY")" || { echo "private-key path does not resolve" >&2; exit 1; }
+ [[ -f "$CERT" && -r "$CERT" ]] || { echo "invalid certificate file" >&2; exit 1; }
+ [[ -f "$KEY" && -r "$KEY" ]] || { echo "invalid private key file" >&2; exit 1; }
  openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
  openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null
  openssl pkey -in "$KEY" -noout >/dev/null
@@ -75,6 +78,7 @@ if ! command -v nginx >/dev/null 2>&1; then
  DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
 fi
 if [[ "$MODE" == letsencrypt ]] && ! command -v certbot >/dev/null 2>&1; then
+ apt-get update
  DEBIAN_FRONTEND=noninteractive apt-get install -y certbot
 fi
 CONF=/etc/nginx/sites-available/s5m-server.conf
