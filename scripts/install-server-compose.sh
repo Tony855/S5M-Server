@@ -12,7 +12,7 @@ die() { printf '[S5M-Server][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "${EUID}" -eq 0 ]] || die "请使用 root 运行：sudo bash scripts/install-server.sh --mode docker"
 MODE_DIR="${S5M_SERVER_MODE_DIR:-/etc/s5m-server}"
-MODE_FILE="${S5M_SERVER_MODE_FILE:-$MODE_DIR/deployment-mode"}
+MODE_FILE="${S5M_SERVER_MODE_FILE:-$MODE_DIR/deployment-mode}"}
 if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" != "docker" ]]; then
   die "检测到原生部署标记；拒绝切换到 Docker Compose。请先执行明确的迁移流程。"
 fi
