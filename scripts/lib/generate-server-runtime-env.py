@@ -92,6 +92,22 @@ for key, value in runtime.items():
     lines.append(f'{key}="{escaped}"\n')
 payload = "".join(lines)
 
+# Database credentials are coupled to PostgreSQL role state. Never silently
+# rotate them by replacing the systemd DSN; require an explicit credential
+# rotation procedure instead. Other runtime settings remain safely refreshable.
+if os.path.exists(destination):
+    previous = {}
+    with open(destination, encoding="utf-8") as stream:
+        for raw in stream:
+            line = raw.rstrip("\\n")
+            if "=" in line:
+                key, value = line.split("=", 1)
+                previous[key] = value
+    expected = {line.split("=", 1)[0]: line.split("=", 1)[1].rstrip("\\n") for line in lines}
+    for key in ("S5M_DATABASE_URL", "S5M_DATABASE_ADMIN_URL"):
+        if previous.get(key) != expected.get(key):
+            raise SystemExit("database credentials changed in config.env; explicit PostgreSQL credential rotation is required")
+
 fd, temporary = tempfile.mkstemp(prefix=".runtime.env.", dir=parent)
 try:
     if os.geteuid() == 0:
