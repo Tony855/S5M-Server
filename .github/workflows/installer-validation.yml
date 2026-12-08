@@ -24,6 +24,9 @@ on:
       - "scripts/lib/configure-server-domain.sh"
       - "scripts/tests/server-domain-tls-contract.sh"
       - "scripts/lib/migrate-legacy-server-env.py"
+      - "scripts/lib/generate-server-runtime-env.py"
+      - "scripts/lib/configure-server-domain.sh"
+      - "scripts/tests/server-domain-tls-contract.sh"
       - "scripts/tests/installer-secret-generation.sh"
       - "scripts/tests/legacy-server-env-migration.sh"
       - "scripts/tests/native-server-installer-contract.sh"
@@ -194,6 +197,11 @@ jobs:
 
       - name: Compile Server installer credential migration helpers
         run: python3 -m py_compile scripts/lib/ensure-server-secrets.py scripts/lib/migrate-legacy-server-env.py scripts/lib/generate-server-runtime-env.py
+      - name: Run Server installer credential, migration and runtime regression tests
+        run: |
+          bash scripts/tests/installer-secret-generation.sh
+          bash scripts/tests/legacy-server-env-migration.sh
+          bash scripts/tests/native-runtime-env-sync.sh
 
       - name: Verify unified Server installer and Agent deployment boundaries
         run: |
