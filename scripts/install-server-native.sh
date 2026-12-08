@@ -18,11 +18,14 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 [[ -f "$SERVER/go.mod" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码或 systemd 模板缺失。"
-[[ ! -f "$MODE_FILE" || "$(cat "$MODE_FILE")" == native ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
-if [[ ! -f "$MODE_FILE" ]] && command -v docker >/dev/null 2>&1; then
+MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
+[[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
+if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
+  docker info >/dev/null 2>&1 || die "Docker daemon 不可用，无法排除旧 Compose 数据；拒绝继续原生安装。"
   docker compose --project-directory "$SERVER" -f "$SERVER/docker-compose.yml" -p s5m-agent-smartdns ps --services --filter status=running 2>/dev/null | grep -q . && die "检测到运行中的 Compose 主控；必须先做显式迁移。"
   for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
     docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
+    [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
   done
 fi
 if [[ ! -e "$ENV_FILE" ]]; then
@@ -101,15 +104,17 @@ fi
 systemctl enable --now postgresql
 systemctl is-active --quiet postgresql || die "PostgreSQL 未运行。"
 
-if [[ ! -f "$MODE_FILE" ]]; then
+if [[ "$MODE_STATE" != native ]]; then
  exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
- [[ "$exists" == 0:0 ]] || die "发现同名 PostgreSQL 角色或数据库；拒绝覆盖现有数据。"
- runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 --set=app_user="$APP_ROLE" --set=app_password="$APP_PASS" --set=maintenance_user="$MAINT_ROLE" --set=maintenance_password="$MAINT_PASS" --set=app_database="$DB_NAME" <<'SQL'
+ if [[ "$exists" == 0:0 ]]; then
+   printf 'native-initializing\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
+   runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 --set=app_user="$APP_ROLE" --set=app_password="$APP_PASS" --set=maintenance_user="$MAINT_ROLE" --set=maintenance_password="$MAINT_PASS" --set=app_database="$DB_NAME" <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'app_user', :'app_password') \gexec
 SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'maintenance_user', :'maintenance_password') \gexec
 SELECT format('GRANT %I TO %I', :'app_user', :'maintenance_user') \gexec
 SELECT format('CREATE DATABASE %I OWNER %I', :'app_database', :'app_user') \gexec
 SQL
+ elif [[ "$exists" != 2:1 ]]; then die "原生初始化状态不完整 ($exists)；请人工审计 PostgreSQL 后再继续。"; fi
 fi
 PGPASSWORD="$APP_PASS" psql "$S5M_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$APP_ROLE" >/dev/null || die "PostgreSQL 应用账号连接验证失败。"
 PGPASSWORD="$MAINT_PASS" psql "$S5M_DATABASE_ADMIN_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$MAINT_ROLE" >/dev/null || die "PostgreSQL 维护账号连接验证失败。"
