@@ -99,93 +99,7 @@ if [[ ! -e "$CONF" && ! -L "$CONF" && -f "$LEGACY_CONF" && ! -L "$LEGACY_CONF" \
       && -L "$LEGACY_ENABLED" && "$(readlink "$LEGACY_ENABLED")" == "$LEGACY_CONF" ]]; then
  legacy_names="$(grep -Ec '^[[:space:]]*server_name[[:space:]]+' "$LEGACY_CONF" || true)"
  legacy_domain_names="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+$DOMAIN;[[:space:]]*$" "$LEGACY_CONF" || true)"
- legacy_proxy_count="$(grep -Ec '^[[:space:]]*proxy_pass[[:space:]]+http://127\\.0\\.0\\.1:[0-9]{1,5};[[:space:]]*
-if [[ -e "$ENABLED" || -L "$ENABLED" ]]; then
- [[ -L "$ENABLED" && "$(readlink "$ENABLED")" == "$CONF" ]] || { echo "unexpected Nginx enabled path" >&2; exit 1; }
-fi
-if [[ -e "$CONF" && "$LEGACY_ADOPTED" != 1 ]] && ! grep -Fq '# S5M-SERVER-MANAGED-VHOST' "$CONF"; then
- echo "refusing to overwrite an unmanaged Nginx config" >&2; exit 1
-fi
-if [[ -e "$CONF" && "$LEGACY_ADOPTED" != 1 ]] && ! grep -Eq "server_name[[:space:]]+$DOMAIN([[:space:];]|$)" "$CONF"; then
- echo "managed Nginx vhost belongs to another domain; refusing to overwrite" >&2; exit 1
-fi
-AVAILABLE="$(nginx -T 2>&1)"
-domain_count="$(awk -v d="$DOMAIN" '/^[[:space:]]*server_name[[:space:]]/ { line=$0; sub(/;.*/, "", line); n=split(line, a, /[[:space:]]+/); for (i=2; i<=n; i++) if (a[i] == d) count++ } END { print count+0 }' <<<"$AVAILABLE")"
-managed_count=0
-if [[ -f "$CONF" ]]; then managed_count="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+$DOMAIN[[:space:]]*;" "$CONF" || true)"; fi
-if (( domain_count > managed_count )); then
- echo "domain already belongs to another Nginx vhost; refusing to overwrite" >&2; exit 1
-fi
-BACKUP=""; OLD_LINK=""
-if [[ -e "$CONF" ]]; then BACKUP="$(mktemp "$BACKUP_DIR/s5m-server.XXXXXX")"; cp -a "$CONF" "$BACKUP"; fi
-if [[ -L "$ENABLED" ]]; then OLD_LINK="$(readlink "$ENABLED")"; fi
-restore_config() {
- if [[ -n "$BACKUP" ]]; then cp -a "$BACKUP" "$CONF"; else rm -f "$CONF"; fi
- if [[ -n "$OLD_LINK" ]]; then ln -sfn "$OLD_LINK" "$ENABLED"; else rm -f "$ENABLED"; fi
- nginx -t && systemctl reload nginx || true
-}
-write_config() {
- local tmp; tmp="$(mktemp /etc/nginx/sites-available/.s5m-server.XXXXXX)"
- cat >"$tmp"; chown root:root "$tmp"; chmod 0644 "$tmp"; mv -f "$tmp" "$CONF"
-}
-if [[ "$MODE" == letsencrypt ]]; then
- write_config <<EOF
-# S5M-SERVER-MANAGED-VHOST
-server {
- listen 80;
- listen [::]:80;
- server_name $DOMAIN;
- location ^~ /.well-known/acme-challenge/ { root $WEBROOT; }
- location / { return 404; }
-}
-EOF
- ln -sfn "$CONF" "$ENABLED"
- if ! nginx -t || ! systemctl reload nginx; then restore_config; echo "temporary ACME vhost failed" >&2; exit 1; fi
- if ! certbot certonly --webroot -w "$WEBROOT" -d "$DOMAIN" --email "$EMAIL" --agree-tos --non-interactive --keep-until-expiring; then
-  restore_config; echo "certificate issuance failed; prior Nginx config restored" >&2; exit 1
- fi
- CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"; KEY="/etc/letsencrypt/live/$DOMAIN/privkey.pem"
-fi
-write_config <<EOF
-# S5M-SERVER-MANAGED-VHOST
-server {
- listen 80;
- server_name $DOMAIN;
- location ^~ /.well-known/acme-challenge/ { root $WEBROOT; }
- location / { return 301 https://\$host\$request_uri; }
-}
-server {
- listen 443 ssl;
- listen [::]:443 ssl;
- server_name $DOMAIN;
- ssl_certificate $CERT;
- ssl_certificate_key $KEY;
- ssl_protocols TLSv1.2 TLSv1.3;
- location / {
-  proxy_pass http://127.0.0.1:$PORT;
-  proxy_http_version 1.1;
-  proxy_set_header Host \$host;
-  proxy_set_header X-Real-IP \$remote_addr;
-  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-  proxy_set_header X-Forwarded-Proto https;
-  proxy_read_timeout 90s;
- }
-}
-EOF
-ln -sfn "$CONF" "$ENABLED"
-if ! nginx -t || ! systemctl reload nginx; then restore_config; echo "final Nginx config failed; prior config restored" >&2; exit 1; fi
-if [[ "$MODE" == letsencrypt ]]; then
- install -d -o root -g root -m 0755 /etc/letsencrypt/renewal-hooks/deploy
- printf '#!/usr/bin/env sh\nset -eu\nnginx -t\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/deploy/50-s5m-server-nginx-reload
- chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/50-s5m-server-nginx-reload
- systemctl enable --now certbot.timer >/dev/null 2>&1 || echo "warning: certbot.timer unavailable" >&2
-fi
-save_setting S5M_SERVER_DOMAIN "$DOMAIN"
-save_setting S5M_SERVER_TLS_MODE "$MODE"
-[[ "$MODE" != letsencrypt ]] || save_setting S5M_SERVER_CERT_EMAIL "$EMAIL"
-if [[ "$MODE" == custom ]]; then save_setting S5M_SERVER_CERT_FILE "$CERT"; save_setting S5M_SERVER_KEY_FILE "$KEY"; fi
-echo "[S5M-Server][TLS] HTTPS enabled: https://$DOMAIN/ -> 127.0.0.1:$PORT"
- "$LEGACY_CONF" || true)"
+ legacy_proxy_count="$(grep -Ec '^[[:space:]]*proxy_pass[[:space:]]+http://127\.0\.0\.1:[0-9]{1,5};[[:space:]]*$' "$LEGACY_CONF" || true)"
  if [[ "$legacy_names" == 2 && "$legacy_domain_names" == 2 && "$legacy_proxy_count" == 1 ]] \
     && grep -Fq "root $WEBROOT;" "$LEGACY_CONF" \
     && grep -Fq "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" "$LEGACY_CONF" \
@@ -222,7 +136,7 @@ restore_config() {
  nginx -t && systemctl reload nginx || true
 }
 write_config() {
- local tmp; tmp="$(mktemp /etc/nginx/sites-available/.s5m-server.XXXXXX)"
+ local tmp; tmp="$(mktemp "$NGINX_AVAILABLE_DIR/.s5m-server.XXXXXX")"
  cat >"$tmp"; chown root:root "$tmp"; chmod 0644 "$tmp"; mv -f "$tmp" "$CONF"
 }
 if [[ "$MODE" == letsencrypt ]]; then
@@ -270,9 +184,9 @@ EOF
 ln -sfn "$CONF" "$ENABLED"
 if ! nginx -t || ! systemctl reload nginx; then restore_config; echo "final Nginx config failed; prior config restored" >&2; exit 1; fi
 if [[ "$MODE" == letsencrypt ]]; then
- install -d -o root -g root -m 0755 /etc/letsencrypt/renewal-hooks/deploy
- printf '#!/usr/bin/env sh\nset -eu\nnginx -t\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/deploy/50-s5m-server-nginx-reload
- chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/50-s5m-server-nginx-reload
+ install -d -o root -g root -m 0755 "${S5M_CERTBOT_RENEWAL_HOOK_DIR:-/etc/letsencrypt/renewal-hooks/deploy}"
+ printf '#!/usr/bin/env sh\nset -eu\nnginx -t\nsystemctl reload nginx\n' > "${S5M_CERTBOT_RENEWAL_HOOK_DIR:-/etc/letsencrypt/renewal-hooks/deploy}/50-s5m-server-nginx-reload"
+ chmod 0755 "${S5M_CERTBOT_RENEWAL_HOOK_DIR:-/etc/letsencrypt/renewal-hooks/deploy}/50-s5m-server-nginx-reload"
  systemctl enable --now certbot.timer >/dev/null 2>&1 || echo "warning: certbot.timer unavailable" >&2
 fi
 save_setting S5M_SERVER_DOMAIN "$DOMAIN"
