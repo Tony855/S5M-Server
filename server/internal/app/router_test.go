@@ -164,7 +164,6 @@ func TestOperatorCannotAccessAdministrativeRouteMatrix(t *testing.T) {
 		{http.MethodGet, "/api/v1/logs"},
 		{http.MethodPost, "/api/v1/restore"},
 		{http.MethodDelete, "/api/v1/agents"},
-		{http.MethodPost, "/api/v1/mihomo/update"},
 	}
 
 	for _, tc := range cases {
@@ -175,6 +174,30 @@ func TestOperatorCannotAccessAdministrativeRouteMatrix(t *testing.T) {
 			handler.ServeHTTP(response, req)
 			if response.Code != http.StatusForbidden {
 				t.Fatalf("operator request returned HTTP %d, want %d; body=%s", response.Code, http.StatusForbidden, response.Body.String())
+			}
+		})
+	}
+}
+
+
+func TestControllerLocalMihomoEndpointsReturnNotFound(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "removed-controller-mihomo.db"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
+	defer store.db.Close()
+	a := &App{store: store, jwtKey: []byte("test-signing-key")}
+	handler := a.Router(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("test")}})
+	cases := []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/mihomo/status"},
+		{http.MethodPost, "/api/v1/mihomo/update"},
+		{http.MethodGet, "/api/v1/monitor/traffic"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, req)
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("controller-local Mihomo endpoint returned HTTP %d, want 404", response.Code)
 			}
 		})
 	}
