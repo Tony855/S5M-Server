@@ -249,6 +249,10 @@ if ! printf 'native\n' >"$MODE_FILE" || ! chmod 0644 "$MODE_FILE"; then
   die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
 fi
 RUNTIME_COMMITTED=1
+# Optional post-health TLS setup must never roll back a healthy Server.
+if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" "$PORT" "$ENV_FILE"; then
+  log "警告：域名/HTTPS 配置未完成；Server 本体已健康运行，可修复 TLS 后重试。"
+fi
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
 log "运行目录：${INSTALL_DIR}；配置目录：${MODE_DIR}；状态目录：${DATA_DIR}。"
