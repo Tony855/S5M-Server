@@ -19,6 +19,10 @@ log(){ printf '[S5M-Server][native] %s\n' "$*"; }
 die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
+
+[[ -r /etc/os-release ]] || die "无法识别系统。"
+. /etc/os-release
+[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" && ! -L "$BIN_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
@@ -58,7 +62,7 @@ install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" ]]; then
   if [[ -e "$MODE_DIR/server.env" || -L "$MODE_DIR/server.env" ]]; then
     [[ -f "$MODE_DIR/server.env" && ! -L "$MODE_DIR/server.env" ]] || die "旧版 systemd 环境文件不是安全的普通文件；拒绝迁移。"
-    command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
+    command -v python3 >/dev/null 2>&1 || die "安装前置检查需要 Python 3；请先安装 python3 后重新运行。"
     python3 "$ROOT/scripts/lib/migrate-legacy-server-env.py" "$MODE_DIR/server.env" "$ENV_FILE" || die "旧版 systemd 环境文件迁移失败；保留旧文件并停止安装。"
     log "已从旧版 $MODE_DIR/server.env 迁移现有数据库凭据和管理员配置；旧文件保留。"
   elif [[ -f "$SERVER/.env" && ! -L "$SERVER/.env" ]]; then
@@ -113,10 +117,7 @@ cleanup_native_installer() {
 }
 trap cleanup_native_installer EXIT
 
-command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
-[[ -r /etc/os-release ]] || die "无法识别系统。"
-. /etc/os-release
-[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
+command -v python3 >/dev/null 2>&1 || die "安装前置检查需要 Python 3；请先安装 python3 后重新运行。"
 
 # Standardize only the historical default port. Explicit operator-selected ports remain unchanged.
 python3 "$ROOT/scripts/lib/migrate-server-port.py" "$ENV_FILE" || die "迁移旧版默认端口失败；配置保持可回滚。"
