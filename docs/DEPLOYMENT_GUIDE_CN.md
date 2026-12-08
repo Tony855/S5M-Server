@@ -8,4 +8,4 @@
 
 > 不要照搬旧版手工 `docker run` 命令覆盖现有容器。当前推荐使用仓库的 `scripts/deploy-agent.sh`，它会先校验官方镜像身份并固定 Image ID，再进行容器替换和失败恢复。
 
-本页所属仓库：`Tony855/S5M-Agent-SmartDNS`。
+本页所属仓库：`Tony855/S5M-Server`（统一维护 Server 与 Agent 源码）。
