@@ -9,6 +9,7 @@ Requires=postgresql.service
 Type=simple
 User=s5m-server
 Group=s5m-server
+SupplementaryGroups=systemd-journal
 EnvironmentFile=/etc/s5m-server/server.env
 ExecStart=/usr/local/libexec/s5m-server/S5M-Server
 Restart=on-failure
