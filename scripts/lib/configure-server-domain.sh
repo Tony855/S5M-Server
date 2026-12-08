@@ -123,7 +123,7 @@ fi
 AVAILABLE="$(nginx -T 2>&1)"
 domain_count="$(awk -v d="$DOMAIN" '/^[[:space:]]*server_name[[:space:]]/ { line=$0; sub(/;.*/, "", line); n=split(line, a, /[[:space:]]+/); for (i=2; i<=n; i++) if (a[i] == d) count++ } END { print count+0 }' <<<"$AVAILABLE")"
 managed_count=0
-if [[ -f "$CONF" ]]; then managed_count="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+$DOMAIN[[:space:]]*;" "$CONF" || true)"; fi
+if [[ -f "$CONF" ]]; then managed_count="$(grep -Ec "^[[:space:]]*server_name[[:space:]]+${DOMAIN}[[:space:]]*;" "$CONF" || true)"; fi
 if (( domain_count > managed_count )); then
  echo "domain already belongs to another Nginx vhost; refusing to overwrite" >&2; exit 1
 fi
