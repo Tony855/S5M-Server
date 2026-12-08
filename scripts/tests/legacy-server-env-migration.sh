@@ -29,4 +29,13 @@ PY
 if python3 "$ROOT/scripts/lib/migrate-legacy-server-env.py" "$old" "$new" >/dev/null 2>&1; then
   echo "legacy migration overwrote an existing config" >&2; exit 1
 fi
+# New default applies only when the legacy file had no explicit listener.
+sed '/^S5M_ADDR=/d' "$old" >"$tmp/server-no-address.env"
+fallback="$tmp/config-fallback.env"
+python3 "$ROOT/scripts/lib/migrate-legacy-server-env.py" "$tmp/server-no-address.env" "$fallback"
+python3 - "$fallback" <<'PY'
+import sys
+v=dict(line.rstrip("\\n").split("=",1) for line in open(sys.argv[1]) if "=" in line)
+assert v["S5M_SERVER_PORT"] == "18086"
+PY
 echo "Legacy Server environment migration tests passed."

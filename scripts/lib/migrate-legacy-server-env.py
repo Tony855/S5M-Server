@@ -60,7 +60,7 @@ app_password = database_password("S5M_DATABASE_URL", "s5m_agent_smartdns_app", "
 maintenance_password = database_password("S5M_DATABASE_ADMIN_URL", "s5m_agent_smartdns_maintenance", "postgres")
 if app_password == maintenance_password:
     raise SystemExit("legacy application and maintenance database passwords are not independent")
-address = values.get("S5M_ADDR", "127.0.0.1:18082")
+address = values.get("S5M_ADDR", "127.0.0.1:18086")
 match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", address)
 if not match or not 1 <= int(match.group(1)) <= 65535:
     raise SystemExit("legacy Server address is not a safe loopback address")
