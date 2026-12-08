@@ -45,13 +45,13 @@ import os,re,sys,tempfile
 path,key,value=sys.argv[1:]
 if any(c in value for c in "\r\n"): raise SystemExit("invalid setting")
 with open(path,encoding="utf-8") as f: lines=f.readlines()
-pattern=re.compile(r"^\\s*"+re.escape(key)+r"\\s*=")
+pattern=re.compile(r"^\s*"+re.escape(key)+r"\s*=")
 out=[]; found=False
 for line in lines:
  if pattern.match(line):
-  if not found: out.append(key+"="+value+"\\n"); found=True
+  if not found: out.append(key+"="+value+"\n"); found=True
  else: out.append(line)
-if not found: out.append(key+"="+value+"\\n")
+if not found: out.append(key+"="+value+"\n")
 fd,tmp=tempfile.mkstemp(prefix=".config.env.",dir=os.path.dirname(path))
 try:
  os.fchmod(fd,0o600)
@@ -63,11 +63,11 @@ PY
 }
 validate_domain() {
   DOMAIN="${DOMAIN,,}"
-  [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$ ]] || { echo "invalid domain" >&2; return 1; }
+  [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || { echo "invalid domain" >&2; return 1; }
 }
 validate_custom_certificate() {
-  [[ "$CERT" =~ ^\\/[A-Za-z0-9._/-]+$ ]] || { echo "certificate path must be absolute and contain no special characters" >&2; return 1; }
-  [[ "$KEY" =~ ^\\/[A-Za-z0-9._/-]+$ ]] || { echo "private-key path must be absolute and contain no special characters" >&2; return 1; }
+  [[ "$CERT" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "certificate path must be absolute and contain no special characters" >&2; return 1; }
+  [[ "$KEY" =~ ^\/[A-Za-z0-9._/-]+$ ]] || { echo "private-key path must be absolute and contain no special characters" >&2; return 1; }
   CERT="$(realpath -e -- "$CERT")" || { echo "certificate path does not resolve" >&2; return 1; }
   KEY="$(realpath -e -- "$KEY")" || { echo "private-key path does not resolve" >&2; return 1; }
   [[ -f "$CERT" && -r "$CERT" ]] || { echo "invalid certificate file" >&2; return 1; }
@@ -117,7 +117,7 @@ if [[ "$ACTION" == --prepare ]]; then
   [[ "$MODE" == letsencrypt || "$MODE" == custom ]] || { echo "invalid TLS mode" >&2; exit 1; }
   if [[ "$MODE" == letsencrypt ]]; then
     if [[ -z "$EMAIL" && -t 0 ]]; then read -r -p "证书通知邮箱: " EMAIL; fi
-    [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
+    [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
     save_setting S5M_SERVER_CERT_EMAIL "$EMAIL"
   else
     if [[ -z "$CERT" && -t 0 ]]; then read -r -p "证书链路径: " CERT; fi
@@ -141,7 +141,7 @@ fi
 validate_domain
 [[ "$MODE" == letsencrypt || "$MODE" == custom ]] || { echo "TLS settings were not prepared; rerun installer interactively." >&2; exit 1; }
 if [[ "$MODE" == letsencrypt ]]; then
-  [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
+  [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
 else
   validate_custom_certificate
 fi
