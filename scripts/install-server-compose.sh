@@ -38,13 +38,14 @@ chmod 0600 "$ENV_FILE" || die "无法将环境文件权限收紧为 0600：$ENV_
 # Generate missing credentials once; the helper preserves existing configured values.
 python3 "$ROOT_DIR/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
-# Collect and validate domain/TLS choices before Docker checks, image pulls, or container changes.
-bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --prepare "$ENV_FILE" || die "域名/TLS 预配置失败；尚未更改容器或数据卷。"
-
+# Validate required runtime prerequisites before asking for optional domain/TLS choices.
 command -v docker >/dev/null 2>&1 || die "未检测到 Docker。请先安装并启动 Docker。"
 docker compose version >/dev/null 2>&1 || die "未检测到 Docker Compose v2 插件。"
 docker info >/dev/null 2>&1 || die "Docker daemon 未运行或当前用户无权访问。"
 command -v python3 >/dev/null 2>&1 || die "缺少 python3，无法安全验证环境文件。"
+
+# Collect and validate domain/TLS choices before image pulls or container changes.
+bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --prepare "$ENV_FILE" || die "域名/TLS 预配置失败；尚未更改容器或数据卷。"
 
 SERVER_PORT="$(python3 - "$ENV_FILE" <<'PY'
 import re
