@@ -14,14 +14,18 @@
 默认原生部署（Debian 13 Trixie）：
 
 ```bash
-git clone https://github.com/Tony855/S5M-Server.git /opt/S5M-Server
-cd /opt/S5M-Server
-cp server/.env.example server/.env
-# 编辑 server/.env：设置管理员密码、JWT 密钥和两组独立的 PostgreSQL 应用/维护密码；第三组 bootstrap 密钥仅在选择 Docker 模式时需要。
+sudo install -d -o root -g root -m 0755 /usr/local/src
+sudo git clone https://github.com/Tony855/S5M-Server.git /usr/local/src/S5M-Server
+cd /usr/local/src/S5M-Server
+sudo install -d -o root -g root -m 0750 /etc/s5m-server
+sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.env
+# 安装器自动生成 JWT、Agent API 和三组独立 PostgreSQL 密钥，并以 0600 权限保存。
 sudo bash scripts/install-server.sh
 ```
 
-默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
+如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
+
+初始管理员账号为 `admin`，初始密码为 `hcd1008610086`。首次登录会强制修改密码，在修改前管理 API 不开放；修改成功后需要重新登录。安装器只在首次缺少密钥时生成，升级时保留现有密钥。若检测到旧版 `/etc/s5m-server/server.env`，会先迁移其中的现有数据库与管理员凭据，避免新密钥与旧数据库不匹配。不要公开或提交 `/etc/s5m-server/config.env`。
 
 可选 Docker Compose 部署：
 
@@ -31,7 +35,7 @@ sudo bash scripts/install-server.sh --mode docker
 
 Docker 模式仅部署 Server 与 PostgreSQL 17，不包含 Mihomo 或 SmartDNS sidecar。主控只负责管理、生成 Agent 配置和下发命令；代理内核、TUN、DNS 劫持和流量转发由 Agent 节点负责。部署模式会写入 `/etc/s5m-server/deployment-mode`；安装器拒绝直接在 native/docker 模式间切换。现有 Compose 命名卷不会被原生安装器接管。**从旧 Compose 安装迁移到原生模式需要单独的数据迁移步骤，不能直接切换安装命令。**
 
-原生模式将数据库备份保存在 `/var/lib/s5m-agent-smartdns-server/backups`。升级前创建 PostgreSQL custom-format 备份；新版本健康检查失败时恢复旧 Server 二进制和旧 systemd 单元；数据库迁移采用向前兼容策略，不会自动回滚数据库迁移。主控端不安装、不启动或更新 Mihomo。代理内核、TUN、DNS 劫持和流量转发均属于 Agent 节点职责；Server 只管理节点配置、状态与升级命令。Agent 节点自己的 Mihomo 运行不受影响。
+原生模式目录严格分离：源码 `/usr/local/src/S5M-Server`；程序 `/opt/S5M-Server/bin/S5M-Server`；配置 `/etc/s5m-server/config.env`（systemd 使用安装器生成的 `/etc/s5m-server/runtime.env`）；运行状态 `/var/lib/s5m-server`；数据库备份 `/var/backups/s5m-server/database`；旧版程序和 unit 回滚文件 `/var/backups/s5m-server/releases`。PostgreSQL 自身数据仍由系统管理，Debian 13 默认位于 `/var/lib/postgresql/17/main`。升级前创建 PostgreSQL custom-format 备份；新版本健康检查失败时恢复旧 Server 二进制和旧 systemd 单元；数据库迁移采用向前兼容策略，不会自动回滚数据库迁移。主控端不安装、不启动或更新 Mihomo。代理内核、TUN、DNS 劫持和流量转发均属于 Agent 节点职责；Server 只管理节点配置、状态与升级命令。Agent 节点自己的 Mihomo 运行不受影响。
 
 ## 3. Agent 节点部署（Docker）
 

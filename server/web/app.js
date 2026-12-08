@@ -9,6 +9,7 @@ createApp({
     const loggingIn = ref(false);
     const currentUser = ref(localStorage.getItem('s5m_next_user') || '');
     const pwdDialog = ref(false);
+    const pwdForceRequired = ref(false);
     const pwdSaving = ref(false);
     const pwdForm = reactive({ old: '', new: '', confirm: '' });
 
@@ -726,7 +727,7 @@ createApp({
       stopBrowserEvents();
       localStorage.removeItem('s5m_next_token');
       localStorage.removeItem('s5m_next_user');
-      token.value = ''; currentUser.value = ''; loginPass.value = '';
+      token.value = ''; currentUser.value = ''; loginPass.value = ''; pwdForceRequired.value = false; pwdDialog.value = false;
     };
 
     const handleLoginEnter = (event) => {
@@ -742,16 +743,23 @@ createApp({
     };
     const changeAdminPassword = async () => {
       if (!pwdForm.old) return showMsg('请输入当前密码', 'warning');
-      if (pwdForm.new.length < 6) return showMsg('新密码至少 6 位', 'warning');
+      if (pwdForm.new.length < 12) return showMsg('新密码至少 12 位', 'warning');
       if (pwdForm.new !== pwdForm.confirm) return showMsg('两次输入的新密码不一致', 'warning');
       if (pwdForm.old === pwdForm.new) return showMsg('新密码不能与当前密码相同', 'warning');
       pwdSaving.value = true;
       try {
-        const result = await sendBrowserWSControl({ type: 'auth.password.change', old: pwdForm.old, new: pwdForm.new });
-        const data = result.data || result;
-        showMsg(data.message || '管理员密码已更新', 'success');
+        const res = await fetch('/api/v1/auth/password', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token.value },
+          body: JSON.stringify({ old: pwdForm.old, new: pwdForm.new })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '修改密码失败');
+        showMsg(data.message || '管理员密码已更新，请重新登录', 'success');
         pwdDialog.value = false;
+        pwdForceRequired.value = false;
         resetPwdForm();
+        logout();
       } catch (e) { showMsg(e.message || '修改密码失败', 'error'); }
       finally { pwdSaving.value = false; }
     };
@@ -769,7 +777,15 @@ createApp({
           localStorage.setItem('s5m_next_token', data.token);
           localStorage.setItem('s5m_next_user', data.user.username || loginUser.value);
           token.value = data.token; currentUser.value = data.user.username || loginUser.value;
-          loginPass.value = ''; browserEventsStopped = false; switchPage('dashboard'); startStaleStatusTimer(); connectBrowserEvents();
+          const mustChangePassword = data.user.must_change_password === true;
+          pwdForceRequired.value = mustChangePassword;
+          if (mustChangePassword) {
+            resetPwdForm();
+            pwdForm.old = loginPass.value;
+            pwdDialog.value = true;
+            showMsg('首次登录安全要求：请先修改初始管理员密码。', 'warning');
+          }
+          loginPass.value = ''; browserEventsStopped = false; switchPage('dashboard'); startStaleStatusTimer(); if (!mustChangePassword) connectBrowserEvents();
         } else { showMsg(data.error || data.message || '账号或密码错误', 'error'); }
       } catch (e) { showMsg('网络错误', 'error'); }
       loggingIn.value = false;

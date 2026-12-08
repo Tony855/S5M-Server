@@ -4,7 +4,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SERVER_DIR="${ROOT_DIR}/server"
 COMPOSE_FILE="${SERVER_DIR}/docker-compose.yml"
-ENV_FILE="${S5M_SERVER_ENV_FILE:-${SERVER_DIR}/.env}"
+ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/config.env}"
 PROJECT_NAME="${S5M_SERVER_COMPOSE_PROJECT_NAME:-s5m-agent-smartdns}"
 
 log() { printf '[S5M-Server] %s\n' "$*"; }
@@ -16,17 +16,27 @@ MODE_FILE="${S5M_SERVER_MODE_FILE:-$MODE_DIR/deployment-mode}"
 if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" != "docker" ]]; then
   die "检测到原生部署标记；拒绝切换到 Docker Compose。请先执行明确的迁移流程。"
 fi
+[[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" ]] || die "部署状态目录或模式标记不能是符号链接。"
 [[ -f "$COMPOSE_FILE" && ! -L "$COMPOSE_FILE" ]] || die "Server Compose 文件缺失或不安全：$COMPOSE_FILE"
 [[ "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "Compose 项目名称格式无效。"
 
+install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
-  [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
-  install -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
-  die "已创建 ${ENV_FILE}。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
+  if [[ -f "${SERVER_DIR}/.env" && ! -L "${SERVER_DIR}/.env" ]]; then
+    install -o root -g root -m 0600 "${SERVER_DIR}/.env" "$ENV_FILE" || die "无法迁移旧环境文件：$ENV_FILE"
+    log "已将旧源码目录环境文件迁移副本到 $ENV_FILE。"
+  else
+    [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
+    install -o root -g root -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
+    die "已创建 ${ENV_FILE}。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
+  fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件，且不能是符号链接：$ENV_FILE"
 chown root:root "$ENV_FILE" || die "无法将环境文件所有者设置为 root：$ENV_FILE"
 chmod 0600 "$ENV_FILE" || die "无法将环境文件权限收紧为 0600：$ENV_FILE"
+
+# Generate missing credentials once; the helper preserves existing configured values.
+python3 "$ROOT_DIR/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
 command -v docker >/dev/null 2>&1 || die "未检测到 Docker。请先安装并启动 Docker。"
 docker compose version >/dev/null 2>&1 || die "未检测到 Docker Compose v2 插件。"
@@ -55,8 +65,8 @@ for key in required:
     value = values.get(key, "")
     if not value or "REPLACE_WITH" in value:
         raise SystemExit(f"{key} 未设置或仍是模板占位符")
-if len(values["S5M_ADMIN_PASSWORD"]) < 16:
-    raise SystemExit("S5M_ADMIN_PASSWORD 至少需要 16 个字符")
+if len(values["S5M_ADMIN_PASSWORD"]) < 12:
+    raise SystemExit("S5M_ADMIN_PASSWORD 至少需要 12 个字符")
 if len(values["S5M_JWT_SECRET"]) < 64:
     raise SystemExit("S5M_JWT_SECRET 至少需要 64 个字符（建议 openssl rand -hex 32）")
 db_keys = ("S5M_DATABASE_PASSWORD", "S5M_DATABASE_ADMIN_PASSWORD", "S5M_DATABASE_BOOTSTRAP_PASSWORD")
@@ -100,15 +110,15 @@ if [[ -n "$SERVER_IMAGE" ]]; then
   [[ "$SERVER_IMAGE" =~ ^ghcr\.io/tony855/s5m-server:(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "S5M_SERVER_IMAGE 必须使用固定的 MAJOR.MINOR.PATCH 版本标签。"
   log "拉取固定版本 Server 镜像：$SERVER_IMAGE"
   compose pull s5m-server || die "Server 镜像拉取失败；现有容器和数据卷保持不变。"
-  log "使用预构建镜像启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
+  log "使用预构建镜像启动 S5M-Server 与 PostgreSQL 17..."
   compose up -d --no-build || {
-    compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+    compose logs --tail=100 s5m-server postgres >&2 || true
     die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
   }
 else
-  log "从当前源码构建并启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
+  log "从当前源码构建并启动 S5M-Server 与 PostgreSQL 17..."
   compose up -d --build || {
-    compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+    compose logs --tail=100 s5m-server postgres >&2 || true
     die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
   }
 fi
@@ -134,13 +144,13 @@ done
 
 if (( ready == 0 )); then
   compose ps >&2 || true
-  compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+  compose logs --tail=100 s5m-server postgres >&2 || true
   die "Server/数据库健康检查未通过。现有数据卷保持不变，未执行自动清理。"
 fi
 
 log "S5M-Server 已启动并通过数据库健康检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
 log "数据卷保留策略：升级不删除卷；禁止对生产项目执行 down -v。"
-install -d -o root -g root -m 0755 "$MODE_DIR"
+install -d -o root -g root -m 0750 "$MODE_DIR"
 printf '%s\n' docker >"$MODE_FILE"
 chmod 0644 "$MODE_FILE"

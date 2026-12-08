@@ -10,8 +10,8 @@ Type=simple
 User=s5m-server
 Group=s5m-server
 SupplementaryGroups=systemd-journal
-EnvironmentFile=/etc/s5m-server/server.env
-ExecStart=/usr/local/libexec/s5m-server/S5M-Server
+EnvironmentFile=/etc/s5m-server/runtime.env
+ExecStart=/opt/S5M-Server/bin/S5M-Server
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=30s
@@ -27,7 +27,7 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictSUIDSGID=true
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/s5m-agent-smartdns-server
+ReadWritePaths=/var/lib/s5m-server /var/backups/s5m-server
 
 [Install]
 WantedBy=multi-user.target

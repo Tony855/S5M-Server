@@ -61,7 +61,7 @@ func (a *App) ensureAdmin() error {
 	}
 	pass := strings.TrimSpace(a.cfg.AdminPass)
 	if pass == "" {
-		return fmt.Errorf("首次启动必须设置 S5M_ADMIN_PASSWORD；拒绝使用默认管理员密码")
+		return fmt.Errorf("首次启动必须由安装器生成并设置 S5M_ADMIN_PASSWORD")
 	}
 	if strings.TrimSpace(a.cfg.AdminUser) == "" {
 		return fmt.Errorf("首次启动必须设置有效的 S5M_ADMIN_USER")
@@ -70,7 +70,7 @@ func (a *App) ensureAdmin() error {
 	if err != nil {
 		return fmt.Errorf("生成管理员密码哈希失败: %w", err)
 	}
-	return a.store.CreateUser(a.cfg.AdminUser, string(h), "admin")
+	return a.store.CreateUserWithPasswordChange(a.cfg.AdminUser, string(h), "admin", true)
 }
 
 func (a *App) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -137,6 +137,7 @@ func (a *App) Router(static fs.FS) http.Handler {
 	// authenticated account. Mutating and infrastructure-wide endpoints require admin.
 	userScoped := map[string]bool{
 		"GET /api/v1/auth/me": true,
+		"PUT /api/v1/auth/password": true,
 	}
 	for pat, h := range authed {
 		handler := a.auth(h)

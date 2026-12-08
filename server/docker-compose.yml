@@ -34,7 +34,7 @@ services:
       S5M_ADDR: ":8080"
       S5M_DATABASE_URL: postgres://s5m_agent_smartdns_app:${S5M_DATABASE_PASSWORD:?Set S5M_DATABASE_PASSWORD in .env}@postgres:5432/s5m_agent_smartdns?sslmode=disable
       S5M_DATABASE_ADMIN_URL: postgres://s5m_agent_smartdns_maintenance:${S5M_DATABASE_ADMIN_PASSWORD:?Set S5M_DATABASE_ADMIN_PASSWORD in .env}@postgres:5432/postgres?sslmode=disable
-      S5M_BACKUP: /data/s5m-agent-smartdns-server/backups
+      S5M_BACKUP: /data/backups
       S5M_ADMIN_USER: ${S5M_ADMIN_USER:-admin}
       S5M_ADMIN_PASSWORD: ${S5M_ADMIN_PASSWORD:?Set S5M_ADMIN_PASSWORD in .env before starting}
       S5M_JWT_SECRET: ${S5M_JWT_SECRET:?Set S5M_JWT_SECRET in .env before starting}

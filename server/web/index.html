@@ -46,14 +46,14 @@
           </template>
         </el-dropdown>
       </div>
-      <el-dialog v-model="pwdDialog" title="修改管理员密码" width="min(460px, 94vw)" :close-on-click-modal="false" @closed="resetPwdForm">
+      <el-dialog v-model="pwdDialog" title="修改管理员密码" width="min(460px, 94vw)" :close-on-click-modal="!pwdForceRequired" :show-close="!pwdForceRequired" @closed="resetPwdForm">
         <el-form label-position="top" @submit.prevent="changeAdminPassword">
           <el-form-item label="当前密码" required><el-input v-model="pwdForm.old" type="password" autocomplete="current-password" show-password placeholder="请输入当前密码" /></el-form-item>
-          <el-form-item label="新密码" required><el-input v-model="pwdForm.new" type="password" autocomplete="new-password" show-password placeholder="至少 6 位" /></el-form-item>
+          <el-form-item label="新密码" required><el-input v-model="pwdForm.new" type="password" autocomplete="new-password" show-password placeholder="至少 12 位" /></el-form-item>
           <el-form-item label="确认新密码" required><el-input v-model="pwdForm.confirm" type="password" autocomplete="new-password" show-password placeholder="再次输入新密码" /></el-form-item>
-          <p class="password-hint">密码更新成功后，当前登录会话保持有效。请妥善保存新密码。</p>
+          <p class="password-hint">{{ pwdForceRequired ? '首次登录必须修改初始密码后才能使用管理功能。新密码至少 12 个字符。修改后需要重新登录。' : '新密码至少 12 个字符。密码更新后当前登录凭证将被撤销，需要重新登录。' }}</p>
         </el-form>
-        <template #footer><el-button @click="pwdDialog=false">取消</el-button><el-button type="primary" :loading="pwdSaving" @click="changeAdminPassword">保存新密码</el-button></template>
+        <template #footer><el-button v-if="!pwdForceRequired" @click="pwdDialog=false">取消</el-button><el-button type="primary" :loading="pwdSaving" @click="changeAdminPassword">保存新密码</el-button></template>
       </el-dialog>
 
       <el-dialog v-model="kernelUpdateDialog" title="更新节点 Mihomo 内核" width="min(620px, 94vw)" :close-on-click-modal="false">

@@ -35,6 +35,7 @@ type User struct {
 	Role         string `json:"role"`
 	Enabled      bool   `json:"enabled"`
 	AuthVersion  int64  `json:"-"`
+	MustChangePassword bool `json:"must_change_password"`
 }
 
 type Instance struct {
@@ -568,14 +569,18 @@ func (s *Store) CountEnabledAdmins() (int, error) {
 }
 
 func (s *Store) CreateUser(username, hash, role string) error {
-	_, err := s.db.Exec(`INSERT INTO users(username,password_hash,role) VALUES(?,?,?)`, username, hash, role)
+	return s.CreateUserWithPasswordChange(username, hash, role, false)
+}
+
+func (s *Store) CreateUserWithPasswordChange(username, hash, role string, mustChange bool) error {
+	_, err := s.db.Exec(`INSERT INTO users(username,password_hash,role,must_change_password) VALUES(?,?,?,?)`, username, hash, role, mustChange)
 	return err
 }
 
 func (s *Store) UserByUsername(name string) (*User, error) {
 	u := &User{}
 	var en bool
-	err := s.db.QueryRow(`SELECT id,username,password_hash,role,enabled,auth_version FROM users WHERE username=?`, name).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &en, &u.AuthVersion)
+	err := s.db.QueryRow(`SELECT id,username,password_hash,role,enabled,auth_version,must_change_password FROM users WHERE username=?`, name).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &en, &u.AuthVersion, &u.MustChangePassword)
 	if err != nil {
 		return nil, err
 	}
@@ -587,7 +592,7 @@ func (s *Store) UserByUsername(name string) (*User, error) {
 // verified hash is still current, and increments auth_version to revoke every
 // JWT issued before this change.
 func (s *Store) UpdatePassword(id int64, expectedHash, hash string) error {
-	result, err := s.db.Exec(`UPDATE users SET password_hash=?, auth_version=auth_version+1 WHERE id=? AND password_hash=?`, hash, id, expectedHash)
+	result, err := s.db.Exec(`UPDATE users SET password_hash=?, auth_version=auth_version+1, must_change_password=FALSE WHERE id=? AND password_hash=?`, hash, id, expectedHash)
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,9 @@ grep -Fq 'go build' "$native"
 grep -Fq 'pg_dump --format=custom' "$native"
 grep -Fq 'pg_restore --list' "$native"
 grep -Fq 'S5M_DATABASE_ADMIN_URL' "$native"
+grep -Fq 'ensure-server-secrets.py' "$native"
+grep -Fq 'ensure-server-secrets.py' "$compose"
+grep -Fq 'S5M_ADMIN_PASSWORD=hcd1008610086' "$ROOT/server/.env.example"
 grep -Fq 'restore_previous_binary' "$native"
 grep -Fq 'S5M_DATABASE_URL' "$native"
 grep -Fq 'native-initializing' "$native"
@@ -26,14 +29,25 @@ if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$compose"; then ech
 grep -Fq "printf '%s" "$compose"
 grep -Fq "printf 'native" "$native"
 grep -Fq 'User=s5m-server' "$unit"
+grep -Fq 'ExecStart=/opt/S5M-Server/bin/S5M-Server' "$unit"
+grep -Fq 'EnvironmentFile=/etc/s5m-server/runtime.env' "$unit"
+grep -Fq 'ReadWritePaths=/var/lib/s5m-server /var/backups/s5m-server' "$unit"
+grep -Fq 'ENV_FILE="${S5M_SERVER_ENV_FILE:-$MODE_DIR/config.env}"' "$native"
+grep -Fq 'SYS_ENV="$MODE_DIR/runtime.env"' "$native"
+grep -Fq 'DATA_DIR=/var/lib/s5m-server' "$native"
+grep -Fq 'BACKUP_DIR=/var/backups/s5m-server' "$native"
+grep -Fq 'INSTALL_DIR=/opt/S5M-Server' "$native"
+grep -Fq '源码 checkout 占用运行目录' "$native"
 grep -Fq 'ProtectSystem=strict' "$unit"
-grep -Fq 'ReadWritePaths=/var/lib/s5m-agent-smartdns-server' "$unit"
+grep -Fq 'ReadWritePaths=/var/lib/s5m-server /var/backups/s5m-server' "$unit"
 if grep -Eq 'docker compose version|command -v docker.*die' "$native"; then
   echo "Native installer must not require or invoke Docker." >&2
   exit 1
 fi
 # systemd-analyze verify needs the installed binary and service account; those are
 # validated by the real Debian host acceptance, not fabricated in this static test.
+bash "$ROOT/scripts/tests/installer-secret-generation.sh"
+bash "$ROOT/scripts/tests/legacy-server-env-migration.sh"
 echo "Native-default / Docker-opt-in installer contract passed."
 
 # Controller deployments must never provision or depend on a local Mihomo runtime.
@@ -76,5 +90,8 @@ grep -Fq 'Docker daemon 未运行' "$native"
 grep -Fq 'MIHOMO_SECRET' "$native"
 
 # A failed native upgrade restores both the previous binary and systemd unit.
-grep -Fq 'old_unit="$INSTALL_DIR/s5m-server.service.previous"' "$native"
+grep -Fq 'old_unit="$release_backup_dir/s5m-server.service"' "$native"
 grep -Fq 'install -o root -g root -m 0644 "$old_unit" "$unit"' "$native"
+grep -Fq '"S5M_BACKUP":data+"/database"' "$native"
+grep -Fq 'ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/config.env}"' "$compose"
+grep -Fq 'S5M_BACKUP=/data/backups' "$ROOT/server/Dockerfile"

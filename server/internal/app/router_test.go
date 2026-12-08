@@ -45,6 +45,40 @@ func TestEnsureAdminRequiresExplicitPassword(t *testing.T) {
 	}
 }
 
+func TestBootstrapAdminMustChangePasswordBeforeManagementAccess(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "forced-password-change.db"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
+	defer store.db.Close()
+	oldHash, err := bcrypt.GenerateFromPassword([]byte("hcd1008610086"), bcrypt.DefaultCost)
+	if err != nil { t.Fatalf("hash initial password: %v", err) }
+	if err := store.CreateUserWithPasswordChange("admin", string(oldHash), "admin", true); err != nil { t.Fatalf("CreateUserWithPasswordChange: %v", err) }
+	user, err := store.UserByUsername("admin")
+	if err != nil { t.Fatalf("UserByUsername: %v", err) }
+	a := &App{store: store, jwtKey: []byte("test-signing-key")}
+	token, err := a.signToken(user)
+	if err != nil { t.Fatalf("signToken: %v", err) }
+	handler := a.Router(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("test")}})
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusPreconditionRequired { t.Fatalf("management endpoint returned HTTP %d, want 428: %s", response.Code, response.Body.String()) }
+	body := strings.NewReader(`{"old":"hcd1008610086","new":"new-secure-password-2026"}`)
+	request = httptest.NewRequest(http.MethodPut, "/api/v1/auth/password", body)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK { t.Fatalf("initial password change returned HTTP %d: %s", response.Code, response.Body.String()) }
+	user, err = store.UserByUsername("admin")
+	if err != nil { t.Fatalf("UserByUsername after password change: %v", err) }
+	if user.MustChangePassword { t.Fatal("password change did not clear must_change_password") }
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized { t.Fatalf("old token returned HTTP %d after password change, want 401", response.Code) }
+}
+
 func TestHealthChecksDatabaseReadiness(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "health.db"))
 	if err != nil {
