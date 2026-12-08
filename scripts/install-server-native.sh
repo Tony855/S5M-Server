@@ -26,13 +26,24 @@ for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
   [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
 done
 if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
-  docker info >/dev/null 2>&1 || die "Docker daemon 不可用，无法排除旧 Compose 数据；拒绝继续原生安装。"
-  running_services="$(docker compose --project-directory "$SERVER" -f "$SERVER/docker-compose.yml" -p s5m-agent-smartdns ps --services --filter status=running 2>/dev/null)" || die "无法检查现有 Compose 服务；拒绝原生安装。"
-  [[ -z "$running_services" ]] || die "检测到运行中的 Compose 主控；必须先做显式迁移。"
-  for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
-    docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
-    [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 $v；拒绝创建空白原生实例。"
-  done
+  if docker info >/dev/null 2>&1; then
+    running_containers="$(docker ps -a --filter label=com.docker.compose.project=s5m-agent-smartdns --format '{{.ID}}')" || die "无法检查 Docker 中的旧主控容器；拒绝继续原生安装。"
+    [[ -z "$running_containers" ]] || die "检测到旧 Compose 主控容器；必须先做显式迁移。"
+    for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
+      docker volume inspect "$v" >/dev/null 2>&1 && die "检测到现有 Docker 数据卷 $v；拒绝创建空白原生实例。"
+    done
+  else
+    # A stopped Docker daemon is not itself a conflict. Inspect persisted
+    # metadata and known named volumes before allowing native installation.
+    docker_root=/var/lib/docker
+    if [[ -f /etc/docker/daemon.json ]] && command -v python3 >/dev/null 2>&1; then
+      docker_root="$(python3 -c 'import json; print(json.load(open("/etc/docker/daemon.json")).get("data-root", "/var/lib/docker"))' 2>/dev/null)" || die "无法读取 Docker data-root；拒绝跳过旧部署检查。"
+      [[ -n "$docker_root" ]] || die "Docker data-root 为空；拒绝跳过旧部署检查。"
+    fi
+    if [[ -d "$docker_root/containers" ]] && grep -RIlq '"com.docker.compose.project":"s5m-agent-smartdns"' "$docker_root"/containers/*/config.v2.json 2>/dev/null; then
+      die "Docker daemon 未运行，但磁盘元数据表明存在旧 Compose 主控容器；必须先做显式迁移。"
+    fi
+  fi
 fi
 if [[ ! -e "$ENV_FILE" ]]; then
   install -m 0600 "$SERVER/.env.example" "$ENV_FILE"
