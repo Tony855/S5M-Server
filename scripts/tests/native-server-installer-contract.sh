@@ -34,6 +34,7 @@ grep -Fq 'SYS_ENV="$MODE_DIR/runtime.env"' "$native"
 grep -Fq 'DATA_DIR=/var/lib/s5m-server' "$native"
 grep -Fq 'BACKUP_DIR=/var/backups/s5m-server' "$native"
 grep -Fq 'INSTALL_DIR=/opt/S5M-Server' "$native"
+grep -Fq '源码 checkout 占用运行目录' "$native"
 grep -Fq 'ProtectSystem=strict' "$unit"
 grep -Fq 'ReadWritePaths=/var/lib/s5m-server /var/backups/s5m-server' "$unit"
 if grep -Eq 'docker compose version|command -v docker.*die' "$native"; then

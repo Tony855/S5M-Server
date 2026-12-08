@@ -24,7 +24,7 @@ sudoedit /etc/s5m-server/config.env
 sudo bash scripts/install-server.sh
 ```
 
-默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
+如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
 
 可选 Docker Compose 部署：
 

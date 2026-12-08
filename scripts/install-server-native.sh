@@ -22,6 +22,9 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" && ! -L "$BIN_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
+if [[ "$ROOT" == "$INSTALL_DIR" || -d "$INSTALL_DIR/.git" || -f "$INSTALL_DIR/server/go.mod" ]]; then
+  die "检测到源码 checkout 占用运行目录 $INSTALL_DIR；请将源码放到 /usr/local/src/S5M-Server 后重新运行。"
+fi
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
 for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
