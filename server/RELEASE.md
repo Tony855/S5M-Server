@@ -3,7 +3,7 @@
 Official Server images are published independently from the Agent release workflow.
 
 - Registry: `ghcr.io/tony855/s5m-server`
-- Tags are immutable stable versions, for example `1.2.0`.
+- Tags are immutable stable versions, for example `1.2.0`; the release workflow creates the matching `server-v1.2.0` Git tag only after the image manifest is verified.
 - Release workflow: `.github/workflows/server-release.yml`.
 - Releases are manually dispatched from `main`; the workflow rejects non-main sources and duplicate versions.
 - Images target `linux/amd64` and `linux/arm64`, and include OCI source/revision labels, BuildKit provenance, and an SBOM.

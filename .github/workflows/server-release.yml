@@ -1,6 +1,11 @@
 name: S5M-Server Container Release
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/server-release.yml"
+      - "server/Dockerfile"
+      - "server/**"
   workflow_dispatch:
     inputs:
       version:
@@ -29,6 +34,7 @@ jobs:
         shell: bash
         env:
           VERSION_INPUT: ${{ inputs.version }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -Eeuo pipefail
           [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "Server releases must run from main." >&2; exit 1; }
@@ -47,6 +53,7 @@ jobs:
   publish:
     name: Build and publish multi-architecture Server image
     needs: validate
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -84,3 +91,22 @@ jobs:
           grep -Eq 'linux/amd64' manifest.txt
           grep -Eq 'linux/arm64' manifest.txt
 
+
+  create-version-tag:
+    name: Create immutable Server version tag
+    needs: [validate, publish]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Tag the exact published source revision
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -Eeuo pipefail
+          git tag -a "server-v$VERSION" "$GITHUB_SHA" -m "S5M-Server $VERSION"
+          git push origin "refs/tags/server-v$VERSION"
