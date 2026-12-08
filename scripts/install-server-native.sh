@@ -18,6 +18,8 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 [[ -f "$SERVER/go.mod" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码或 systemd 模板缺失。"
+[[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
+[[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
 for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data s5m-agent-smartdns-mihomo-config; do
