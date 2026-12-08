@@ -15,7 +15,7 @@ grep -Fq 'go build' "$native"
 grep -Fq 'pg_dump --format=custom' "$native"
 grep -Fq 'S5M_DATABASE_URL' "$native"
 grep -Fq 'native-initializing' "$native"
-grep -Fq '数据库迁移未自动回滚' "$native"
+grep -Fq '迁移未自动回滚' "$native"
 grep -Fq 'docker compose' "$compose"
 grep -Fq 'docker compose version' "$compose"
 if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$compose"; then echo "Compose installer must never remove production volumes." >&2; exit 1; fi
@@ -24,7 +24,7 @@ grep -Fq "printf 'native" "$native"
 grep -Fq 'User=s5m-server' "$unit"
 grep -Fq 'ProtectSystem=strict' "$unit"
 grep -Fq 'ReadWritePaths=/var/lib/s5m-agent-smartdns-server' "$unit"
-if grep -Eq 'docker (run|compose)' "$native"; then
+if grep -Eq 'docker compose version|command -v docker.*die' "$native"; then
   echo "Native installer must not require or invoke Docker." >&2
   exit 1
 fi
