@@ -89,7 +89,8 @@ lines = []
 for key, value in runtime.items():
     if "\n" in value or "\r" in value:
         raise SystemExit(f"{key} contains a newline")
-    lines.append(f"{key}={shlex.quote(value)}\n")
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    lines.append(f'{key}="{escaped}"\n')
 payload = "".join(lines)
 
 fd, temporary = tempfile.mkstemp(prefix=".runtime.env.", dir=parent)
