@@ -40,7 +40,7 @@ compose_prepare="$(grep -nF 'configure-server-domain.sh" --prepare' "$COMPOSE" |
 compose_docker="$(grep -nF 'docker info' "$COMPOSE" | head -n1 | cut -d: -f1)"
 compose_health="$(grep -nF 'if (( ready == 0 )); then' "$COMPOSE" | cut -d: -f1)"
 compose_apply="$(grep -nF 'configure-server-domain.sh" --apply' "$COMPOSE" | cut -d: -f1)"
-(( compose_prepare < compose_docker && compose_docker < compose_health && compose_health < compose_apply ))
+(( compose_docker < compose_prepare && compose_prepare < compose_health && compose_health < compose_apply ))
 
 bash "$ROOT/scripts/tests/server-domain-tls-preflight.sh"
 echo "Server domain/TLS installer contract checks passed."
