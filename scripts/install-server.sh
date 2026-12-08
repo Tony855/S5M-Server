@@ -77,11 +77,36 @@ compose() {
 log "验证 Server Compose 配置和持久化服务定义..."
 compose config --quiet || die "Docker Compose 配置验证失败；未更改现有服务。"
 
-log "构建并启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
-compose up -d --build || {
-  compose logs --tail=100 s5m-server postgres mihomo >&2 || true
-  die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
-}
+SERVER_IMAGE="$(python3 - "$ENV_FILE" <<'PY'
+import sys
+values = {}
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    key, value = line.split("=", 1)
+    value = value.strip().strip("\\"").strip("'")
+    values[key.strip()] = value
+print(values.get("S5M_SERVER_IMAGE", ""))
+PY
+)" || die "无法读取 S5M_SERVER_IMAGE。"
+
+if [[ -n "$SERVER_IMAGE" ]]; then
+  [[ "$SERVER_IMAGE" =~ ^ghcr\.io/tony855/s5m-server:[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "S5M_SERVER_IMAGE 必须是 ghcr.io/tony855/s5m-server:<固定版本标签>。"
+  log "拉取固定版本 Server 镜像：$SERVER_IMAGE"
+  compose pull s5m-server || die "Server 镜像拉取失败；现有容器和数据卷保持不变。"
+  log "使用预构建镜像启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
+  compose up -d --no-build || {
+    compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+    die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
+  }
+else
+  log "从当前源码构建并启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
+  compose up -d --build || {
+    compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+    die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
+  }
+fi
 
 health_url="http://127.0.0.1:${SERVER_PORT}/api/v1/health"
 log "等待 Server 与 PostgreSQL 健康检查：$health_url"

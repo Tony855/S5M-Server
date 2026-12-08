@@ -15,7 +15,7 @@ case "${1:-}" in
     case "${*: -2}" in
       "config --quiet") exit 0 ;;
     esac
-    if [[ " $* " == *" up -d --build "* ]]; then exit 0; fi
+    if [[ " $* " == *" up -d --build "* || " $* " == *" up -d --no-build "* ]]; then exit 0; fi
     if [[ " $* " == *" logs "* || " $* " == *" ps "* ]]; then exit 0; fi
     exit 0
     ;;
