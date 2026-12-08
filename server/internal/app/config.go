@@ -16,7 +16,6 @@ type Config struct {
 	JWTSecret         string
 	AdminUser         string
 	AdminPass         string
-	MihomoAPI         string
 	MihomoSecret      string
 }
 
