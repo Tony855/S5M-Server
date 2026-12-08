@@ -148,6 +148,10 @@ if (( ready == 0 )); then
   die "Server/数据库健康检查未通过。现有数据卷保持不变，未执行自动清理。"
 fi
 
+# Optional post-health TLS setup must never tear down healthy containers.
+if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" "$SERVER_PORT" "$ENV_FILE"; then
+  log "警告：域名/HTTPS 配置未完成；Server 容器已健康运行，可修复 TLS 后重试。"
+fi
 log "S5M-Server 已启动并通过数据库健康检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
 log "数据卷保留策略：升级不删除卷；禁止对生产项目执行 down -v。"

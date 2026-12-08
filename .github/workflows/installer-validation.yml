@@ -21,6 +21,8 @@ on:
       - "scripts/install-server-compose.sh"
       - "scripts/lib/ensure-server-secrets.py"
       - "scripts/lib/generate-server-runtime-env.py"
+      - "scripts/lib/configure-server-domain.sh"
+      - "scripts/tests/server-domain-tls-contract.sh"
       - "scripts/lib/migrate-legacy-server-env.py"
       - "scripts/tests/installer-secret-generation.sh"
       - "scripts/tests/legacy-server-env-migration.sh"
@@ -186,6 +188,9 @@ jobs:
 
       - name: Verify admin UI stylesheet contract
         run: python3 scripts/tests/admin-ui-style-contract.test.py
+
+      - name: Verify Server domain and TLS installer contract
+        run: bash scripts/tests/server-domain-tls-contract.sh
 
       - name: Compile Server installer credential migration helpers
         run: python3 -m py_compile scripts/lib/ensure-server-secrets.py scripts/lib/migrate-legacy-server-env.py scripts/lib/generate-server-runtime-env.py
