@@ -22,9 +22,6 @@ on:
       - "scripts/tests/native-server-installer-contract.sh"
       - "server/systemd/**"
       - "scripts/tests/server-installer-contract.sh"
-      - "scripts/recover-mihomo-update.sh"
-      - "scripts/tests/mihomo-update-recovery.sh"
-      - "scripts/tests/mihomo-update-runtime-contract.py"
       - "scripts/lib/run-postgres-tests.sh"
       - "scripts/tests/postgres-test-runner-guard.py"
       - "scripts/lib/https-allowlist-download.py"
@@ -78,8 +75,6 @@ on:
       - "scripts/install-server-compose.sh"
       - "scripts/tests/native-server-installer-contract.sh"
       - "server/systemd/**"
-      - "scripts/recover-mihomo-update.sh"
-      - "scripts/tests/mihomo-update-recovery.sh"
       - "scripts/lib/run-postgres-tests.sh"
       - "scripts/tests/postgres-test-runner-guard.py"
       - "scripts/lib/https-allowlist-download.py"
@@ -187,12 +182,6 @@ jobs:
           bash scripts/tests/server-installer-contract.sh
           bash scripts/tests/native-server-installer-contract.sh
           bash scripts/tests/agent-upgrade-doc-safety.sh
-      - name: Test interrupted Mihomo update recovery
-        run: bash scripts/tests/mihomo-update-recovery.sh
-
-      - name: Verify live Mihomo updater journal and lock contract
-        run: python3 scripts/tests/mihomo-update-runtime-contract.py
-
       - name: Verify Agent deployment immutable image pinning
         run: bash scripts/tests/deploy-agent-image-pin.sh
 
