@@ -206,14 +206,22 @@ func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.
 	if err != nil {
 		t.Fatalf("create failure-injection function: %v", err)
 	}
+	// Register cleanup immediately so a trigger-creation failure cannot leak
+	// the function. Drop the dependent trigger before dropping its function.
+	defer func() {
+		if _, cleanupErr := store.db.Exec("DROP TRIGGER IF EXISTS test_fail_agent_ack_result_trigger ON settings"); cleanupErr != nil {
+			t.Errorf("drop failure-injection trigger: %v", cleanupErr)
+		}
+		if _, cleanupErr := store.db.Exec("DROP FUNCTION IF EXISTS test_fail_agent_ack_result()"); cleanupErr != nil {
+			t.Errorf("drop failure-injection function: %v", cleanupErr)
+		}
+	}()
 	_, err = store.db.Exec(`CREATE TRIGGER test_fail_agent_ack_result_trigger
 		BEFORE INSERT OR UPDATE ON settings
 		FOR EACH ROW EXECUTE FUNCTION test_fail_agent_ack_result()`)
 	if err != nil {
 		t.Fatalf("create failure-injection trigger: %v", err)
 	}
-	defer store.db.Exec("DROP TRIGGER IF EXISTS test_fail_agent_ack_result_trigger ON settings")
-	defer store.db.Exec("DROP FUNCTION IF EXISTS test_fail_agent_ack_result()")
 
 	duplicate, matched, err := store.AckAgentCommandWithConfig(
 		machineCode, commandID, "success", "injected failure", "", 456,
