@@ -69,10 +69,12 @@ s5m_export_agent_image s5m-agent "$test_path"
 
 # The shared helper must default to this unified repository even when callers
 # do not export S5M_OFFICIAL_IMAGE_SOURCE (for example, a standalone helper use).
+official_image_source="$S5M_OFFICIAL_IMAGE_SOURCE"
 unset S5M_OFFICIAL_IMAGE_SOURCE
 MOCK_SOURCE="https://github.com/Tony855/S5M-Server"
 s5m_export_agent_image s5m-agent "$tmp/default-source.tar"
 [[ -s "$tmp/default-source.tar" ]]
+S5M_OFFICIAL_IMAGE_SOURCE="$official_image_source"
 export S5M_OFFICIAL_IMAGE_SOURCE
 
 tar -tf "$test_path" | grep -Fx manifest.json >/dev/null
