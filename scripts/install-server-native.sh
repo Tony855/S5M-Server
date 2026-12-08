@@ -72,6 +72,9 @@ if len(v["S5M_ADMIN_PASSWORD"])<16 or len(v["S5M_JWT_SECRET"])<64: raise SystemE
 for k in req[3:]:
  if not re.fullmatch(r"[0-9a-fA-F]{64}",v[k]): raise SystemExit(k+" 必须为64位十六进制")
 if len({v[k] for k in req[3:]})!=2: raise SystemExit("应用和维护数据库密码必须彼此不同")
+mihomo_secret=v.get("MIHOMO_SECRET","")
+if "REPLACE_WITH" in mihomo_secret: mihomo_secret=""
+if mihomo_secret and len(mihomo_secret)<32: raise SystemExit("MIHOMO_SECRET 若设置，至少需要32字符")
 bootstrap=v.get("S5M_DATABASE_BOOTSTRAP_PASSWORD","")
 if bootstrap and "REPLACE_WITH" not in bootstrap:
  if not re.fullmatch(r"[0-9a-fA-F]{64}",bootstrap) or bootstrap in {v[k] for k in req[3:]}: raise SystemExit("Docker 模式 bootstrap 密码必须是独立的64位十六进制密钥")
@@ -80,7 +83,7 @@ if not port.isdigit() or not 1<=int(port)<=65535: raise SystemExit("S5M_SERVER_P
 q=lambda x:urllib.parse.quote(x,safe="")
 app="postgres://s5m_agent_smartdns_app:"+q(v["S5M_DATABASE_PASSWORD"])+"@127.0.0.1:5432/s5m_agent_smartdns?sslmode=disable"
 maint="postgres://s5m_agent_smartdns_maintenance:"+q(v["S5M_DATABASE_ADMIN_PASSWORD"])+"@127.0.0.1:5432/postgres?sslmode=disable"
-out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"]}
+out={"S5M_ADDR":"127.0.0.1:"+port,"S5M_DATABASE_URL":app,"S5M_DATABASE_ADMIN_URL":maint,"S5M_BACKUP":data+"/backups","S5M_ADMIN_USER":v["S5M_ADMIN_USER"],"S5M_ADMIN_PASSWORD":v["S5M_ADMIN_PASSWORD"],"S5M_JWT_SECRET":v["S5M_JWT_SECRET"],"MIHOMO_SECRET":mihomo_secret}
 if not os.path.exists(dst):
  os.makedirs(os.path.dirname(dst),mode=0o750,exist_ok=True)
  with open(dst,"w",encoding="utf-8") as f:
@@ -93,7 +96,7 @@ install -d -o root -g root -m 0750 "$MODE_DIR"
 chown root:root "$SYS_ENV"; chmod 0600 "$SYS_ENV"
 eval "$(python3 - "$SYS_ENV" <<'PY'
 import shlex,sys
-allow={"S5M_ADDR","S5M_DATABASE_URL","S5M_DATABASE_ADMIN_URL","S5M_BACKUP"}
+allow={"S5M_ADDR","S5M_DATABASE_URL","S5M_DATABASE_ADMIN_URL","S5M_BACKUP","MIHOMO_SECRET"}
 for line in open(sys.argv[1]):
  if "=" in line:
   k,v=line.rstrip("\n").split("=",1)
