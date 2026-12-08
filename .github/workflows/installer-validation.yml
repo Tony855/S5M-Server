@@ -118,7 +118,7 @@ permissions:
 
 jobs:
   validate-agent-platform:
-    name: Validate Agent platform, deployment and legacy-shim contracts
+    name: Validate unified Server installer and Agent deployment contracts
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

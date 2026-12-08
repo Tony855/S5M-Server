@@ -16,7 +16,7 @@ cp .env.example .env
 # Edit .env and replace all placeholder secrets. Do not commit .env.
 docker compose config
 docker compose -p s5m-agent-smartdns up -d --build
-docker compose ps
+docker compose -p s5m-agent-smartdns ps
 curl -fsS http://127.0.0.1:18082/api/v1/health
 ```
 

@@ -17,9 +17,10 @@ die() { printf '[S5M-Server][ERROR] %s\n' "$*" >&2; exit 1; }
 if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
   install -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
-  die "已创建 $ENV_FILE。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
+  die "已创建 ${ENV_FILE}。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件，且不能是符号链接：$ENV_FILE"
+chown root:root "$ENV_FILE" || die "无法将环境文件所有者设置为 root：$ENV_FILE"
 chmod 0600 "$ENV_FILE" || die "无法将环境文件权限收紧为 0600：$ENV_FILE"
 
 command -v docker >/dev/null 2>&1 || die "未检测到 Docker。请先安装并启动 Docker。"
