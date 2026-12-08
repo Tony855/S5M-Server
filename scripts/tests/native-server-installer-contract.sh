@@ -59,3 +59,14 @@ fi
 if grep -Eq 'mihomo\.status\.get|mihomo\.update\.start|mihomo\.update\.status\.get|mihomo\.update\.latest\.get|handleMihomoStatus|handleUpdateMihomo' "$ROOT/server/internal/app/agent_websocket.go" "$ROOT/server/internal/app/router.go" "$ROOT/server/web/app.js" "$ROOT/server/web/index.html"; then
   echo "Controller-local Mihomo UI/API controls must be absent." >&2; exit 1
 fi
+
+if grep -Eq 'MihomoInfo\(|mihomoReq\(|handleMihomoStatus|handleUpdateMihomo|MIHOMO_API|MihomoAPI' "$ROOT/server/internal/app/handlers.go" "$ROOT/server/internal/app/config.go"; then
+  echo "Controller handlers/config must not contain a local Mihomo runtime client." >&2; exit 1
+fi
+for obsolete in mihomo.go mihomo_update_task.go; do
+  if [[ -e "$ROOT/server/internal/app/$obsolete" ]]; then
+    echo "Obsolete controller-local Mihomo implementation remains: $obsolete" >&2; exit 1
+  fi
+done
+grep -Fq 'docker ps -a --filter label=com.docker.compose.project=s5m-agent-smartdns' "$native"
+grep -Fq 'Docker daemon 未运行' "$native"
