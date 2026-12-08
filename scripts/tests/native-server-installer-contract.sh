@@ -35,7 +35,7 @@ grep -Fq 'DATA_DIR=/var/lib/s5m-server' "$native"
 grep -Fq 'BACKUP_DIR=/var/backups/s5m-server' "$native"
 grep -Fq 'INSTALL_DIR=/opt/S5M-Server' "$native"
 grep -Fq 'ProtectSystem=strict' "$unit"
-grep -Fq 'ReadWritePaths=/var/lib/s5m-agent-smartdns-server' "$unit"
+grep -Fq 'ReadWritePaths=/var/lib/s5m-server /var/backups/s5m-server' "$unit"
 if grep -Eq 'docker compose version|command -v docker.*die' "$native"; then
   echo "Native installer must not require or invoke Docker." >&2
   exit 1
@@ -84,5 +84,8 @@ grep -Fq 'Docker daemon 未运行' "$native"
 grep -Fq 'MIHOMO_SECRET' "$native"
 
 # A failed native upgrade restores both the previous binary and systemd unit.
-grep -Fq 'old_unit="$INSTALL_DIR/s5m-server.service.previous"' "$native"
+grep -Fq 'old_unit="$release_backup_dir/s5m-server.service"' "$native"
 grep -Fq 'install -o root -g root -m 0644 "$old_unit" "$unit"' "$native"
+grep -Fq 'S5M_BACKUP=data+"/database"' "$native"
+grep -Fq 'ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/server.env}"' "$compose"
+grep -Fq 'S5M_BACKUP=/data/backups' "$ROOT/server/Dockerfile"

@@ -21,9 +21,14 @@ fi
 
 install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
-  [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
-  install -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
-  die "已创建 ${ENV_FILE}。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
+  if [[ -f "${SERVER_DIR}/.env" && ! -L "${SERVER_DIR}/.env" ]]; then
+    install -o root -g root -m 0600 "${SERVER_DIR}/.env" "$ENV_FILE" || die "无法迁移旧环境文件：$ENV_FILE"
+    log "已将旧源码目录环境文件迁移副本到 $ENV_FILE。"
+  else
+    [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
+    install -o root -g root -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
+    die "已创建 ${ENV_FILE}。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
+  fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件，且不能是符号链接：$ENV_FILE"
 chown root:root "$ENV_FILE" || die "无法将环境文件所有者设置为 root：$ENV_FILE"
@@ -107,9 +112,9 @@ if [[ -n "$SERVER_IMAGE" ]]; then
     die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
   }
 else
-  log "从当前源码构建并启动 S5M-Server、PostgreSQL 17 与 Mihomo..."
+  log "从当前源码构建并启动 S5M-Server 与 PostgreSQL 17..."
   compose up -d --build || {
-    compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+    compose logs --tail=100 s5m-server postgres >&2 || true
     die "服务启动失败。未删除任何卷或执行破坏性清理；请检查日志后修复重试。"
   }
 fi
@@ -135,13 +140,13 @@ done
 
 if (( ready == 0 )); then
   compose ps >&2 || true
-  compose logs --tail=100 s5m-server postgres mihomo >&2 || true
+  compose logs --tail=100 s5m-server postgres >&2 || true
   die "Server/数据库健康检查未通过。现有数据卷保持不变，未执行自动清理。"
 fi
 
 log "S5M-Server 已启动并通过数据库健康检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
 log "数据卷保留策略：升级不删除卷；禁止对生产项目执行 down -v。"
-install -d -o root -g root -m 0755 "$MODE_DIR"
+install -d -o root -g root -m 0750 "$MODE_DIR"
 printf '%s\n' docker >"$MODE_FILE"
 chmod 0644 "$MODE_FILE"
