@@ -128,7 +128,7 @@ jobs:
         run: |
           bash -n scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
           bash -n scripts/install.sh scripts/lib/run-postgres-tests.sh
-          bash -n scripts/install-server.sh scripts/tests/server-installer-contract.sh
+          bash -n scripts/install-server.sh scripts/install-server-native.sh scripts/install-server-compose.sh scripts/tests/server-installer-contract.sh scripts/tests/native-server-installer-contract.sh
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/host-egress/docker-dns-capture-lab.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh
@@ -177,6 +177,7 @@ jobs:
       - name: Verify unified Server installer and Agent deployment boundaries
         run: |
           bash scripts/tests/server-installer-contract.sh
+          bash scripts/tests/native-server-installer-contract.sh
           bash scripts/tests/agent-upgrade-doc-safety.sh
       - name: Test interrupted Mihomo update recovery
         run: bash scripts/tests/mihomo-update-recovery.sh
@@ -222,7 +223,7 @@ jobs:
         run: python3 scripts/tests/postgres-test-runner-guard.py
 
       - name: Run ShellCheck errors
-        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh s5m-agent/cont-init.d/18-mmdb-bootstrap scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
+        run: shellcheck --severity=error scripts/install.sh scripts/install-server.sh scripts/install-server-native.sh scripts/install-server-compose.sh scripts/tests/native-server-installer-contract.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/recover-mihomo-update.sh scripts/tests/mihomo-update-recovery.sh s5m-agent/cont-init.d/18-mmdb-bootstrap scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
 
       - name: Verify immutable GitHub Action references
         run: bash scripts/tests/verify-workflow-action-pins.sh
