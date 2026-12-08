@@ -14,15 +14,13 @@ The Server service defaults to `s5m-agent-smartdns-server:local`. Set `S5M_SERVE
 
 ## Start
 
-Set `S5M_DATABASE_PASSWORD`, `S5M_DATABASE_ADMIN_PASSWORD`, and `S5M_DATABASE_BOOTSTRAP_PASSWORD` in `.env` to three independent 64-character hexadecimal secrets (generate each with `openssl rand -hex 32`). Compose uses the bootstrap credential only for PostgreSQL first-time initialization; the management server receives only the non-superuser maintenance credential and its application credential. The Master application is a separate control-plane project. Agent node data is stored independently and must never share this PostgreSQL volume.
+The Docker installer generates independent JWT, Agent API, PostgreSQL application, maintenance and bootstrap secrets once, saves them in `/etc/s5m-server/config.env` with mode 0600, and preserves them during upgrades. Compose uses the bootstrap credential only for PostgreSQL first-time initialization; the management server receives only the non-superuser maintenance credential and its application credential. The Master application is a separate control-plane project. Agent node data is stored independently and must never share this PostgreSQL volume.
 
 ```sh
 sudo install -d -o root -g root -m 0750 /etc/s5m-server
 sudo install -o root -g root -m 0600 .env.example /etc/s5m-server/config.env
-sudoedit /etc/s5m-server/config.env
-# Replace all placeholders with independent secrets. Do not keep production secrets in the source checkout.
-docker compose --env-file /etc/s5m-server/config.env config
-docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns up -d --build
+sudo bash scripts/install-server.sh --mode docker
+# The initial administrator is admin / hcd1008610086. First login must change it before management APIs are enabled.
 docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
 curl -fsS http://127.0.0.1:18082/api/v1/health
 ```
@@ -38,7 +36,7 @@ docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns up -d
 docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns down
 ```
 
-`docker compose -p s5m-agent-smartdns down -v` deletes persistent data volumes and must not be used for routine updates.
+`docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns down -v` deletes persistent data volumes and must not be used for routine updates.
 
 ## Important limitations
 

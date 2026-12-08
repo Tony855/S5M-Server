@@ -19,12 +19,13 @@ sudo git clone https://github.com/Tony855/S5M-Server.git /usr/local/src/S5M-Serv
 cd /usr/local/src/S5M-Server
 sudo install -d -o root -g root -m 0750 /etc/s5m-server
 sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.env
-sudoedit /etc/s5m-server/config.env
-# 设置管理员密码、JWT 密钥和两组独立的 PostgreSQL 应用/维护密码；第三组 bootstrap 密钥仅在选择 Docker 模式时需要。
+# 安装器自动生成 JWT、Agent API 和三组独立 PostgreSQL 密钥，并以 0600 权限保存。
 sudo bash scripts/install-server.sh
 ```
 
 如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。它安装 PostgreSQL 17、PostgreSQL 客户端和 Go，构建原生 Server 二进制，并通过 systemd 的 `s5m-server` 服务运行。管理 API 默认只监听 `127.0.0.1:18082`，生产环境应通过反向代理提供 HTTPS。
+
+初始管理员账号为 `admin`，初始密码为 `hcd1008610086`。首次登录会强制修改密码，在修改前管理 API 不开放；修改成功后需要重新登录。安装器只在首次缺少密钥时生成，升级时保留现有密钥。不要公开或提交 `/etc/s5m-server/config.env`。
 
 可选 Docker Compose 部署：
 
