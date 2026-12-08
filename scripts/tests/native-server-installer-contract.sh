@@ -6,7 +6,7 @@ native="$ROOT/scripts/install-server-native.sh"
 compose="$ROOT/scripts/install-server-compose.sh"
 unit="$ROOT/server/systemd/s5m-server.service"
 
-bash -n "$entry" "$native" "$compose"
+for script in "$entry" "$native" "$compose"; do bash -n "$script"; done
 grep -Fq 'MODE="native"' "$entry"
 grep -Fq 'install-server-native.sh' "$entry"
 grep -Fq 'install-server-compose.sh' "$entry"
