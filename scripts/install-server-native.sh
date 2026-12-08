@@ -56,7 +56,11 @@ if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
 fi
 install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" ]]; then
-  if [[ -f "$SERVER/.env" && ! -L "$SERVER/.env" ]]; then
+  if [[ -f "$MODE_DIR/server.env" && ! -L "$MODE_DIR/server.env" ]]; then
+    command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
+    python3 "$ROOT/scripts/lib/migrate-legacy-server-env.py" "$MODE_DIR/server.env" "$ENV_FILE" || die "旧版 systemd 环境文件迁移失败；保留旧文件并停止安装。"
+    log "已从旧版 $MODE_DIR/server.env 迁移现有数据库凭据和管理员配置；旧文件保留。"
+  elif [[ -f "$SERVER/.env" && ! -L "$SERVER/.env" ]]; then
     install -o root -g root -m 0600 "$SERVER/.env" "$ENV_FILE"
     log "已将旧源码目录环境文件迁移副本到 $ENV_FILE。"
   else
