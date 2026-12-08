@@ -137,6 +137,7 @@ func (a *App) Router(static fs.FS) http.Handler {
 	// authenticated account. Mutating and infrastructure-wide endpoints require admin.
 	userScoped := map[string]bool{
 		"GET /api/v1/auth/me": true,
+		"PUT /api/v1/auth/password": true,
 	}
 	for pat, h := range authed {
 		handler := a.auth(h)

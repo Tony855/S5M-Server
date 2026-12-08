@@ -65,6 +65,10 @@ func (a *App) auth(next http.HandlerFunc) http.HandlerFunc {
 			writeErr(w, http.StatusUnauthorized, "登录凭证已撤销，请重新登录")
 			return
 		}
+		if u.MustChangePassword && !(r.Method == http.MethodPut && r.URL.Path == "/api/v1/auth/password") && !(r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/me") {
+			writeErr(w, http.StatusPreconditionRequired, "首次登录必须先修改初始管理员密码")
+			return
+		}
 
 		ctx := context.WithValue(r.Context(), userKey, u)
 		next(w, r.WithContext(ctx))
