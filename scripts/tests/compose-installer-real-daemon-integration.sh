@@ -74,7 +74,7 @@ volumes:
 YAML
 }
 
-write_compose "mkdir -p /www/api/v1; printf '{\\"status\\":\\"ok\\",\\"database\\":\\"ok\\"}' >/www/api/v1/health; exec busybox httpd -f -p 8080 -h /www"
+write_compose "mkdir -p /www/api/v1; printf eyJzdGF0dXMiOiJvayIsImRhdGFiYXNlIjoib2sifQ== | base64 -d >/www/api/v1/health; exec busybox httpd -f -p 8080 -h /www"
 cat >"$fixture/scripts/lib/configure-server-domain.sh" <<'SH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
