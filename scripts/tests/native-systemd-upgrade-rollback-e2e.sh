@@ -24,7 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cat >"$tmp/Dockerfile" <<'DOCKER"
+cat >"$tmp/Dockerfile" <<'DOCKER'
 FROM debian:trixie
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus bash coreutils sed grep && rm -rf /var/lib/apt/lists/*
