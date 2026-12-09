@@ -172,7 +172,6 @@ bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${SERVE
 # Compose services and local UI are healthy; commit installer-generated config now.
 # Optional TLS application below is intentionally a separate post-health operation.
 s5m_config_transaction_commit
-s5m_config_transaction_finish 0
 
 # Optional post-health TLS setup must never tear down healthy containers.
 if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"; then
