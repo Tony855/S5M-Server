@@ -3,6 +3,7 @@
 # Never connects to, reads from, or modifies a production database.
 set -Eeuo pipefail
 umask 077
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
 command -v docker >/dev/null 2>&1 || { echo "Docker is required" >&2; exit 1; }
 docker info >/dev/null
