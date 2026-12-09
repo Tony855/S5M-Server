@@ -8,6 +8,7 @@ s5m_config_transaction_begin() {
   local lock_dir="$2"
   local lock_file
   local lock_fd_path
+  local lock_fd_type
 
   [[ -n "$config_file" && -n "$lock_dir" ]] || return 2
   [[ ! -L "$lock_dir" && -d "$lock_dir" ]] || {
@@ -45,9 +46,10 @@ s5m_config_transaction_begin() {
   umask 077
   exec {S5M_CONFIG_TXN_LOCK_FD}>>"$lock_file" || return 1
   lock_fd_path="/proc/$BASHPID/fd/$S5M_CONFIG_TXN_LOCK_FD"
-  # Bash's -f test can misclassify procfs descriptor links on some hosted
-  # runners; ask stat to follow the descriptor and verify the opened inode type.
-  if [[ -L "$lock_file" || "$(stat -Lc '%F' "$lock_fd_path" 2>/dev/null)" != "regular file" ]]; then
+  # stat reports "regular empty file" for an empty lock file; accept only
+  # regular-file variants and reject directories, FIFOs, sockets and devices.
+  lock_fd_type="$(stat -Lc '%F' "$lock_fd_path" 2>/dev/null)" || lock_fd_type=""
+  if [[ -L "$lock_file" || "$lock_fd_type" != regular* ]]; then
     eval "exec ${S5M_CONFIG_TXN_LOCK_FD}>&-"
     S5M_CONFIG_TXN_LOCK_FD=""
     echo "configuration transaction lock changed or is not a regular file" >&2
