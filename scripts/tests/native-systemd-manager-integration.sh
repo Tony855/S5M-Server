@@ -49,11 +49,14 @@ S5M_DATABASE_ADMIN_PASSWORD=2222222222222222222222222222222222222222222222222222
 CONFIG
 chmod 0600 "$tmp/config.env"
 python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$tmp/config.env" "$tmp/runtime.env" "$tmp/backups"
-printf 'S5M_TEST_COUNTER="%s"\nS5M_TEST_RECOVERED="%s"\n' "$counter" "$recovered" >>"$tmp/runtime.env"
+printf 'S5M_TEST_COUNTER="%s"\nS5M_TEST_RECOVERED="%s"\nS5M_TEST_ENV_MISMATCH="%s"\n' "$counter" "$recovered" "$tmp/env-mismatch" >>"$tmp/runtime.env"
 cat >"$helper" <<'HELPER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-[[ "$S5M_ADMIN_PASSWORD" == 'systemd test "quoted" value and backslash \\ marker' ]]
+if [[ "$S5M_ADMIN_PASSWORD" != 'systemd test "quoted" value and backslash \\ marker' ]]; then
+  printf '%q\n' "$S5M_ADMIN_PASSWORD" >"$S5M_TEST_ENV_MISMATCH"
+  exit 99
+fi
 count_file="$S5M_TEST_COUNTER"
 count=0
 [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"
@@ -87,11 +90,13 @@ systemctl start "$unit_name"
 deadline=$((SECONDS + 20))
 while (( SECONDS < deadline )); do
   if [[ -f "$recovered" ]]; then break; fi
-  state="$(systemctl show "$unit_name" --property=ActiveState --value 2>/dev/null || true)"
-  [[ "$state" == failed ]] && { echo "systemd did not restart failed test service" >&2; exit 1; }
   sleep 1
 done
-[[ -f "$recovered" ]] || { echo "systemd Restart=on-failure recovery timed out" >&2; exit 1; }
+if [[ -f "$tmp/env-mismatch" ]]; then
+  echo "systemd EnvironmentFile parsed generated credentials unexpectedly: $(cat "$tmp/env-mismatch")" >&2
+  exit 1
+fi
+[[ -f "$recovered" ]] || { systemctl status "$unit_name" --no-pager >&2 || true; echo "systemd Restart=on-failure recovery timed out" >&2; exit 1; }
 [[ "$(cat "$counter")" -ge 2 ]] || { echo "service was not restarted by systemd" >&2; exit 1; }
 systemctl stop "$unit_name"
 [[ "$(systemctl show "$unit_name" --property=ActiveState --value)" == inactive ]]
