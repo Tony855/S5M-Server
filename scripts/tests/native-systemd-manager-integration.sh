@@ -53,7 +53,7 @@ printf 'S5M_TEST_COUNTER="%s"\nS5M_TEST_RECOVERED="%s"\nS5M_TEST_ENV_MISMATCH="%
 cat >"$helper" <<'HELPER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-if [[ "$S5M_ADMIN_PASSWORD" != 'systemd test "quoted" value and backslash \\ marker' ]]; then
+if [[ "$S5M_ADMIN_PASSWORD" != 'systemd test "quoted" value and backslash \ marker' ]]; then
   printf '%q\n' "$S5M_ADMIN_PASSWORD" >"$S5M_TEST_ENV_MISMATCH"
   exit 99
 fi
