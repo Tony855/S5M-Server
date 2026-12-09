@@ -1,0 +1,37 @@
+name: Migration Config Mapping Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-config-map.py"
+      - "scripts/tests/migration-config-map.sh"
+      - ".github/workflows/migration-config-mapping-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-config-map.py"
+      - "scripts/tests/migration-config-map.sh"
+      - ".github/workflows/migration-config-mapping-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  config-mapping:
+    name: Root-only Native to Compose config mapping contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate Python and shell syntax
+        run: |
+          python3 -m py_compile scripts/s5m-migration-config-map.py
+          bash -n scripts/tests/migration-config-map.sh
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: ShellCheck
+        run: shellcheck --severity=error scripts/tests/migration-config-map.sh
+      - name: Run root-only mapping contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-config-map.sh
