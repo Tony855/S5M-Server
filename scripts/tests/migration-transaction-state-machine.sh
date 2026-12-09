@@ -124,7 +124,7 @@ for name, (value, filename, _) in cases.items():
     folder = root / name
     folder.mkdir(mode=0o700)
     record = folder / filename
-    record.write_text(json.dumps(value) + "\\n", encoding="utf-8")
+    record.write_text(json.dumps(value) + "\n", encoding="utf-8")
     record.chmod(0o600)
 PY
 while IFS='|' read -r case_name expected; do
