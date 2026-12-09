@@ -98,7 +98,16 @@ pgpass="$tmp/target.pgpass"
 printf '127.0.0.1:%s:postgres:%s:%s\n' "$target_port" "$target_user" "$target_password" >"$pgpass"
 chmod 0600 "$pgpass"
 export PGPASSFILE="$pgpass" PGHOST=127.0.0.1 PGPORT="$target_port" PGUSER="$target_user"
-bash "$ROOT/scripts/s5m-migration-postgres-restore.sh" --artifact-dir "$artifact_dir" --database "$database"
+if ! bash "$ROOT/scripts/s5m-migration-postgres-restore.sh" --artifact-dir "$artifact_dir" --database "$database"; then
+  # This test uses synthetic fixture rows only; surface the isolated restore
+  # error so CI failures are actionable. Production executor logs remain 0700.
+  for log_dir in /var/tmp/s5m-postgres-restore.*; do
+    [[ -d "$log_dir" && -f "$log_dir/restore.log" ]] || continue
+    echo "[Migration PostgreSQL E2E] Isolated pg_restore diagnostic:"
+    tail -n 40 "$log_dir/restore.log"
+  done
+  exit 1
+fi
 
 count="$(docker exec "$target_name" psql -At -U "$target_user" -d "$database" -c 'SELECT count(*) FROM public.migration_fixture')"
 [[ "$count" == 3 ]]
