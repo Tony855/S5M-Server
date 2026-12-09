@@ -20,7 +20,8 @@ s.close()
 PY
 )"
 fixture="$tmp/source"
-mkdir -p "$fixture/scripts/lib" "$fixture/server"
+mkdir -p "$fixture/scripts/lib" "$fixture/server/health-root/api/v1"
+printf '{"status":"ok","database":"ok"}' >"$fixture/server/health-root/api/v1/health"
 cleanup() {
   docker compose -p "$project" -f "$fixture/server/docker-compose.yml" --env-file "$tmp/config.env" down --remove-orphans >/dev/null 2>&1 || true
   docker volume rm "${volume_prefix}-postgres-data" "${volume_prefix}-server-data" >/dev/null 2>&1 || true
@@ -50,20 +51,16 @@ services:
     volumes:
       - postgres-data:/persistent
   s5m-server:
-    image: alpine:3.20
+    image: nginx:alpine
     command: ["sh", "-c", "$server_command"]
     ports:
-      - "127.0.0.1:${port}:8080"
+      - "127.0.0.1:${port}:80"
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
+      - ./health-root:/usr/share/nginx/html:ro
       - server-data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/v1/health"]
-      interval: 2s
-      timeout: 1s
-      retries: 5
 YAML
   cat >>"$fixture/server/docker-compose.yml" <<YAML
 volumes:
@@ -74,7 +71,7 @@ volumes:
 YAML
 }
 
-write_compose "mkdir -p /www/api/v1; printf eyJzdGF0dXMiOiJvayIsImRhdGFiYXNlIjoib2sifQ== | base64 -d >/www/api/v1/health; exec busybox httpd -f -p 8080 -h /www"
+write_compose "nginx -g 'daemon off;'"
 cat >"$fixture/scripts/lib/configure-server-domain.sh" <<'SH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
