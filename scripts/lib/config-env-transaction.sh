@@ -80,9 +80,11 @@ s5m_config_transaction_finish() {
   fi
   if [[ -n "${S5M_CONFIG_TXN_BACKUP:-}" ]]; then
     rm -f -- "$S5M_CONFIG_TXN_BACKUP"
+    S5M_CONFIG_TXN_BACKUP=""
   fi
   if [[ -n "${S5M_CONFIG_TXN_LOCK_FD:-}" ]]; then
-    eval "exec ${S5M_CONFIG_TXN_LOCK_FD}>&-"
+    exec {S5M_CONFIG_TXN_LOCK_FD}>&-
+    S5M_CONFIG_TXN_LOCK_FD=""
   fi
   return 0
 }
