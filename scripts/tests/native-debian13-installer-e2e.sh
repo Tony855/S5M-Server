@@ -39,7 +39,7 @@ docker run -d --privileged --cgroupns=host --name "$name" \
 
 booted=0
 for _ in $(seq 1 45); do
-  if docker exec "$name" test "$(docker exec "$name" cat /proc/1/comm)" = systemd 2>/dev/null; then
+  if [[ "$(docker exec "$name" cat /proc/1/comm 2>/dev/null)" == systemd ]]; then
     booted=1
     break
   fi
