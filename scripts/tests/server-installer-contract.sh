@@ -98,8 +98,8 @@ sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_MODE_DIR="$tmp/mode" S5M_SERVER_ENV_FI
 printf 'S5M_SERVER_IMAGE=ghcr.io/tony855/s5m-server:1.2.0\n' | sudo tee -a "$tmp/server.env" >/dev/null
 sudo env PATH="$tmp/bin:$PATH" S5M_SERVER_MODE_DIR="$tmp/mode" S5M_SERVER_ENV_FILE="$tmp/server.env" DOCKER_CALL_LOG="$tmp/docker.calls" \
   bash "$ROOT/scripts/install-server-compose.sh"
-grep -Eq 'pull s5m-server' "$tmp/docker.calls"
-grep -Eq 'up -d --no-build' "$tmp/docker.calls"
+sudo grep -Eq 'pull s5m-server' "$tmp/docker.calls"
+sudo grep -Eq 'up -d --no-build' "$tmp/docker.calls"
 
 grep -Fq 'install-server.sh' "$ROOT/scripts/install.sh"
 grep -Fq 'docker compose' "$ROOT/scripts/install-server-compose.sh"
