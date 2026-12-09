@@ -39,6 +39,7 @@ echo "Compose installer refuses native-mode transition before config or Docker c
 
 # A symlink that resolves to a valid docker marker must still be rejected.
 printf 'docker\n' >"$tmp/docker-mode-target"
+rm -f "$tmp/state/deployment-mode"
 ln -s "$tmp/docker-mode-target" "$tmp/state/deployment-mode"
 status=0
 (
