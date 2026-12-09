@@ -13,7 +13,7 @@ done
 [[ "$EUID" -eq 0 ]] || { echo "systemd integration test must run as root" >&2; exit 1; }
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-tmp="$(mktemp -d /run/s5m-systemd-integration.XXXXXX)"
+tmp="$(mktemp -d /tmp/s5m-systemd-integration.XXXXXX)"
 unit_name="s5m-systemd-integration-${GITHUB_RUN_ID:-local}-$$.service"
 unit_path="/run/systemd/system/$unit_name"
 counter="$tmp/start-count"
