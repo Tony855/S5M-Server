@@ -29,7 +29,12 @@ jobs:
         run: |
           bash -n scripts/tests/migration-postgres17-restore-e2e.sh
           sudo apt-get update
-          sudo apt-get install -y shellcheck postgresql-client
+          sudo apt-get install -y shellcheck ca-certificates curl
+          sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
           shellcheck --severity=error scripts/tests/migration-postgres17-restore-e2e.sh scripts/s5m-migration-postgres-restore.sh
       - name: Run isolated PostgreSQL 17 backup and restore rehearsal
         run: sudo bash scripts/tests/migration-postgres17-restore-e2e.sh
