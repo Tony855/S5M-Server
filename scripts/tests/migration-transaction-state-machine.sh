@@ -97,4 +97,47 @@ if python3 "$tool" status >"$tmp/corrupt.log" 2>&1; then
 fi
 grep -Fq 'unreadable or corrupt' "$tmp/corrupt.log"
 
+
+# Persisted JSON must have a known schema, valid enum values and a canonical
+# UUID that matches the filename. Each malformed record fails closed.
+export S5M_MIGRATION_STATE_DIR="$tmp/persisted-contracts"
+mkdir -m 0700 "$S5M_MIGRATION_STATE_DIR"
+python3 - "$S5M_MIGRATION_STATE_DIR" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+base = {
+    "schema": 1,
+    "id": "11111111-1111-4111-8111-111111111111",
+    "direction": "native-to-compose",
+    "state": "created",
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "updated_at": "2026-01-01T00:00:00+00:00",
+}
+cases = {
+    "unknown-schema": ({**base, "schema": 2}, "11111111-1111-4111-8111-111111111111.json", "unknown transaction state schema"),
+    "unknown-state": ({**base, "state": "surprise"}, "22222222-2222-4222-8222-222222222222.json", "unsupported values"),
+    "unknown-direction": ({**base, "direction": "unknown"}, "33333333-3333-4333-8333-333333333333.json", "unsupported values"),
+    "invalid-uuid": ({**base, "id": "not-a-uuid"}, "44444444-4444-4444-8444-444444444444.json", "not a valid UUID"),
+    "filename-mismatch": ({**base, "id": "55555555-5555-4555-8555-555555555555"}, "66666666-6666-4666-8666-666666666666.json", "does not match its filename"),
+}
+for name, (value, filename, _) in cases.items():
+    folder = root / name
+    folder.mkdir(mode=0o700)
+    (folder / filename).write_text(json.dumps(value) + "\n", encoding="utf-8")
+PY
+while IFS='|' read -r case_name expected; do
+  export S5M_MIGRATION_STATE_DIR="$tmp/persisted-contracts/$case_name"
+  if python3 "$tool" status >"$tmp/$case_name.log" 2>&1; then
+    echo "malformed persisted state unexpectedly passed: $case_name" >&2
+    exit 1
+  fi
+  grep -Fq "$expected" "$tmp/$case_name.log"
+done <<'CASES'
+unknown-schema|unknown transaction state schema
+unknown-state|unsupported values
+unknown-direction|unsupported values
+invalid-uuid|not a valid UUID
+filename-mismatch|does not match its filename
+CASES
+
 echo "Migration transaction state-machine contract tests passed."
