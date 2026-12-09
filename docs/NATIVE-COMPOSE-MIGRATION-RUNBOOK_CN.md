@@ -99,10 +99,14 @@ Compose config 和 docker inspect 输出可能包含敏感环境变量；仅在�
 | Native 首次安装、升级和二进制/unit 回滚 | 已有安装器逻辑、Debian 13 首装 E2E 和真实 systemd 升级回滚 E2E；CI 已覆盖 |
 | Native/Compose 直接互斥保护 | 已有标记和冲突检测；CI 覆盖 |
 | 备份文件与权限验证 | 已有只读归档/快照验证器，拒绝符号链接并检查 root-only 权限 |
-| PostgreSQL 17 角色与 custom-format 备份恢复 | 已在隔离 PostgreSQL 17 实例完成真实恢复演练 |
+| PostgreSQL 17 备份采集 | 已有 root-only `scripts/s5m-migration-postgres-capture.sh`：生成 custom-format 归档、全局角色导出和脱敏清单；拒绝不安全 PGPASSFILE/输出路径 |
+| PostgreSQL 17 角色与 custom-format 恢复 | 已有隔离 PostgreSQL 17 Docker E2E；正在补充 `--globals-only`、角色成员关系、数据库所有权、ACL、扩展与 UTF-8 数据的完整性验收 |
+| Native → Compose 配置映射 | 已有 `scripts/s5m-migration-config-map.py`：仅按白名单从 config.env 创建新的 root-only Compose `.env`；不读取 runtime.env、不覆盖目标文件 |
 | S5M Server 应用连接恢复后的数据库 | 正在增加真实 Server + PostgreSQL 17 恢复后启动与健康检查 E2E；通过前不得视为完成 |
-| Native ↔ Compose 自动迁移工具 | **未实现** |
-| 自动同步增量数据、原子切换标记、自动回退 | **未实现** |
+| 迁移事务状态账本 | 已有 root-only 状态机与单活动事务锁；仅记录迁移阶段，不执行实际切换 |
+| Native ↔ Compose 自动迁移协调器 | **未实现**；当前备份和配置 helper 是独立准备步骤，不得串联成生产自动切换 |
+| 自动同步增量数据、停写屏障、原子切换标记 | **未实现** |
+| 接受目标端写入后的反向同步与数据安全回滚 | **未实现**；必须进入人工恢复流程，不得直接切回旧端 |
 | 生产自动切换/自动回滚 | **不支持** |
 
 在自动迁移工具及端到端迁移验收完成前，正确行为是拒绝跨模式安装，而不是“尽力启动”一个空数据库实例。
