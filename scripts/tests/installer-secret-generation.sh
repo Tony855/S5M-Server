@@ -43,7 +43,7 @@ if python3 "$helper" "$tmp/duplicate.env" >/dev/null 2>&1; then
   echo "secret helper accepted a duplicate managed key" >&2; exit 1
 fi
 cp "$config" "$tmp/duplicate.env"
-printf '\\nCUSTOM_RUNTIME_FLAG=one\\nCUSTOM_RUNTIME_FLAG=two\\n' >>"$tmp/duplicate.env"
+printf '\nCUSTOM_RUNTIME_FLAG=one\nCUSTOM_RUNTIME_FLAG=two\n' >>"$tmp/duplicate.env"
 if python3 "$helper" "$tmp/duplicate.env" >/dev/null 2>&1; then
   echo "secret helper accepted a duplicate non-secret key" >&2; exit 1
 fi
