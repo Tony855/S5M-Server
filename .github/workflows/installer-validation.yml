@@ -21,6 +21,7 @@ on:
       - "scripts/install-server-native.sh"
       - "scripts/lib/check-server-readiness.sh"
       - "scripts/tests/server-readiness-smoke.sh"
+      - "scripts/tests/web-ui-browser-smoke.cjs"
       - "scripts/install-server-compose.sh"
       - "scripts/lib/ensure-server-secrets.py"
       - "scripts/lib/generate-server-runtime-env.py"
@@ -92,6 +93,7 @@ on:
       - "scripts/install-server-native.sh"
       - "scripts/lib/check-server-readiness.sh"
       - "scripts/tests/server-readiness-smoke.sh"
+      - "scripts/tests/web-ui-browser-smoke.cjs"
       - "scripts/install-server-compose.sh"
       - "scripts/lib/ensure-server-secrets.py"
       - "scripts/lib/migrate-legacy-server-env.py"
@@ -211,6 +213,12 @@ jobs:
 
       - name: Verify Server frontend and backend readiness smoke checks
         run: bash scripts/tests/server-readiness-smoke.sh
+
+      - name: Verify the Vue application mounts in a real browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/s5m-browser-smoke" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/s5m-browser-smoke/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/s5m-browser-smoke/node_modules" node scripts/tests/web-ui-browser-smoke.cjs
 
       - name: Verify Server domain and TLS installer contract
         run: bash scripts/tests/server-domain-tls-contract.sh
@@ -338,6 +346,7 @@ jobs:
       - name: Check embedded web JavaScript syntax
         run: |
           node --check server/web/app.js
+          node --check scripts/tests/web-ui-browser-smoke.cjs
           node --check server/web/vendor/vue.global.prod.js
           node --check server/web/vendor/element-plus.full.js
           node scripts/tests/proxy-import-parser.test.js
