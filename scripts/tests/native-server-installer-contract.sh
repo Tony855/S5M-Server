@@ -73,6 +73,7 @@ fi
 bash "$ROOT/scripts/tests/installer-secret-generation.sh"
 bash "$ROOT/scripts/tests/native-runtime-env-sync.sh"
 bash "$ROOT/scripts/tests/native-server-port-migration.sh"
+bash "$ROOT/scripts/tests/native-postgres-partial-init-recovery.sh"
 bash "$ROOT/scripts/tests/legacy-server-env-migration.sh"
 echo "Native-default / Docker-opt-in installer contract passed."
 

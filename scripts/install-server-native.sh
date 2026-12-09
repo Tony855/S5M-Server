@@ -195,7 +195,25 @@ if [[ "$MODE_STATE" != native ]]; then
      S5M_APP_USER="$APP_ROLE" S5M_DATABASE_PASSWORD="$APP_PASS" S5M_APP_DATABASE="$DB_NAME" \
      S5M_MAINTENANCE_USER="$MAINT_ROLE" S5M_MAINTENANCE_PASSWORD="$MAINT_PASS" \
      bash "$SERVER/postgres/init/10-create-app-db.sh"
- elif [[ "$exists" != 2:1 ]]; then die "原生初始化状态不完整 ($exists)；请人工审计 PostgreSQL 后再继续。"; fi
+ elif [[ "$exists" == 2:0 ]]; then
+   # Recover only the known interrupted state where both dedicated roles exist
+   # but the application database was not created. Never rotate role passwords.
+   log "检测到中断的 PostgreSQL 初始化 (2:0)；先验证现有角色凭据，再补建缺失数据库。"
+   if ! PGPASSWORD="$APP_PASS" psql -h 127.0.0.1 -p 5432 -U "$APP_ROLE" -d postgres -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fxq "$APP_ROLE"; then
+     die "PostgreSQL 应用角色凭据验证失败；未修改角色、数据库或数据。请人工核对 config.env 与 PostgreSQL。"
+   fi
+   if ! PGPASSWORD="$MAINT_PASS" psql -h 127.0.0.1 -p 5432 -U "$MAINT_ROLE" -d postgres -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fxq "$MAINT_ROLE"; then
+     die "PostgreSQL 维护角色凭据验证失败；未修改角色、数据库或数据。请人工核对 config.env 与 PostgreSQL。"
+   fi
+   runuser -u postgres -- env POSTGRES_USER=postgres POSTGRES_DB=postgres \
+     S5M_APP_USER="$APP_ROLE" S5M_DATABASE_PASSWORD="$APP_PASS" S5M_APP_DATABASE="$DB_NAME" \
+     S5M_MAINTENANCE_USER="$MAINT_ROLE" S5M_MAINTENANCE_PASSWORD="$MAINT_PASS" \
+     bash "$SERVER/postgres/init/10-create-app-db.sh"
+   exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
+   [[ "$exists" == 2:1 ]] || die "PostgreSQL 中断初始化恢复后状态仍不完整 ($exists)；未删除任何现有对象。"
+ elif [[ "$exists" != 2:1 ]]; then
+   die "原生初始化状态不完整 ($exists)；未自动修改 PostgreSQL。请人工审计 PostgreSQL 后再继续。"
+ fi
 fi
 PGPASSWORD="$APP_PASS" psql "$S5M_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$APP_ROLE" >/dev/null || die "PostgreSQL 应用账号连接验证失败。"
 PGPASSWORD="$MAINT_PASS" psql "$S5M_DATABASE_ADMIN_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fx "$MAINT_ROLE" >/dev/null || die "PostgreSQL 维护账号连接验证失败。"
