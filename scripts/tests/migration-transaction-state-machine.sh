@@ -54,4 +54,47 @@ fi
 grep -Fq 'state path contains a symlink directory component' "$tmp/ancestor.log"
 [[ ! -e "$tmp/real-state-root/nested" ]]
 
+# Concurrent init requests must serialize under the root-only lock: exactly one
+# request may create an active transaction.
+export S5M_MIGRATION_STATE_DIR="$tmp/concurrent-state"
+mkdir -p "$S5M_MIGRATION_STATE_DIR"
+chmod 0700 "$S5M_MIGRATION_STATE_DIR"
+if python3 "$tool" init --direction native-to-compose >"$tmp/concurrent-a.json" 2>"$tmp/concurrent-a.err" &
+then pid_a=$!; else echo "could not start first concurrent init" >&2; exit 1; fi
+if python3 "$tool" init --direction compose-to-native >"$tmp/concurrent-b.json" 2>"$tmp/concurrent-b.err" &
+then pid_b=$!; else echo "could not start second concurrent init" >&2; exit 1; fi
+set +e
+wait "$pid_a"; rc_a=$?
+wait "$pid_b"; rc_b=$?
+set -e
+successes=0
+[[ "$rc_a" -eq 0 ]] && successes=$((successes + 1))
+[[ "$rc_b" -eq 0 ]] && successes=$((successes + 1))
+[[ "$successes" -eq 1 ]] || { echo "concurrent init must have exactly one winner" >&2; exit 1; }
+python3 "$tool" status | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["transactions"]) == 1'
+
+# A symlinked lock must not be followed or modify its target.
+export S5M_MIGRATION_STATE_DIR="$tmp/lock-symlink-state"
+mkdir -m 0700 "$S5M_MIGRATION_STATE_DIR"
+printf 'do-not-touch\n' >"$tmp/lock-target"
+chmod 0600 "$tmp/lock-target"
+ln -s "$tmp/lock-target" "$S5M_MIGRATION_STATE_DIR/.lock"
+if python3 "$tool" init --direction native-to-compose >"$tmp/lock-link.log" 2>&1; then
+  echo "symlink lock unexpectedly succeeded" >&2
+  exit 1
+fi
+grep -Fq 'cannot acquire transaction lock' "$tmp/lock-link.log"
+[[ "$(cat "$tmp/lock-target")" == "do-not-touch" ]]
+
+# A corrupt persisted transaction must never be silently skipped.
+export S5M_MIGRATION_STATE_DIR="$tmp/corrupt-state"
+mkdir -m 0700 "$S5M_MIGRATION_STATE_DIR"
+printf '{not-json\n' >"$S5M_MIGRATION_STATE_DIR/00000000-0000-4000-8000-000000000000.json"
+chmod 0600 "$S5M_MIGRATION_STATE_DIR/00000000-0000-4000-8000-000000000000.json"
+if python3 "$tool" status >"$tmp/corrupt.log" 2>&1; then
+  echo "corrupt transaction state unexpectedly passed" >&2
+  exit 1
+fi
+grep -Fq 'unreadable or corrupt' "$tmp/corrupt.log"
+
 echo "Migration transaction state-machine contract tests passed."
