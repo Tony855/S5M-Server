@@ -27,7 +27,7 @@ trap cleanup EXIT
 cat >"$tmp/Dockerfile" <<'DOCKER'
 FROM debian:trixie
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus bash coreutils sed grep && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus bash coreutils procps sed grep && rm -rf /var/lib/apt/lists/*
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKER
