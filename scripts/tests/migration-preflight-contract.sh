@@ -55,7 +55,9 @@ fi
 grep -Fq 'directory or marker is a symlink' "$tmp/symlink.log"
 ! grep -Fq 'never-print-this-value' "$tmp/symlink.log"
 
-
+# Restore a regular marker before testing the Compose source path.
+rm -f "$tmp/state/deployment-mode"
+printf 'docker\\n' >"$tmp/state/deployment-mode"
 
 # Compose preflight must require both real services to be healthy, not merely
 # accept a successful "docker compose ps" invocation.
