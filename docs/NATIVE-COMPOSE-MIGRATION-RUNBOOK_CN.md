@@ -102,9 +102,9 @@ Compose config 和 docker inspect 输出可能包含敏感环境变量；仅在�
 | PostgreSQL 17 备份采集 | 已有 root-only `scripts/s5m-migration-postgres-capture.sh`：生成 custom-format 归档、全局角色导出和脱敏清单；拒绝不安全 PGPASSFILE/输出路径 |
 | PostgreSQL 17 角色与 custom-format 恢复 | 已有 root-only 恢复执行器；角色导入、custom-format `pg_restore --create`、数据库 owner/连接验收通过真实 PostgreSQL 17 隔离 E2E；失败保留诊断日志且不自动删除数据库/角色 |
 | Native ↔ Compose 双向配置映射 | 已有 `scripts/s5m-migration-config-map.py` 与 `scripts/s5m-migration-compose-config-map.py`：双向使用共享白名单创建新文件，拒绝覆盖、未知键和不安全密钥；不读取 runtime.env |
-| S5M Server 应用连接恢复后的数据库 | 正在增加真实 Server + PostgreSQL 17 恢复后启动与健康检查 E2E；通过前不得视为完成 |
-| 迁移事务状态账本 | 已有 root-only 状态机、单活动事务锁、原子状态文件更新与非法跳转拒绝；仅记录迁移阶段，不执行实际切换 |
-| Native ↔ Compose 自动迁移协调器 | **未实现**；当前备份和配置 helper 是独立准备步骤，不得串联成生产自动切换 |
+| S5M Server 应用连接恢复后的数据库 | 已有真实 Server + PostgreSQL 17 恢复后启动与健康检查 E2E；CI 已通过 |
+| 迁移事务状态账本 | 已有 root-only 状态机、单活动事务锁、原子状态文件更新、并发初始化/锁符号链接/损坏状态及非法跳转回归测试；仅记录迁移阶段，不执行实际切换 |
+| Native/Compose 目标运行态验收 | 已有只读 `scripts/s5m-migration-target-validate.sh`；验证 PostgreSQL、Server 运行态和 API 健康，固定回环端口 18086；不执行切换 |\n| Native ↔ Compose 自动迁移协调器 | **未实现**；当前备份和配置 helper 是独立准备步骤，不得串联成生产自动切换 |
 | 自动同步增量数据、停写屏障、原子切换标记 | **未实现** |
 | 接受目标端写入后的反向同步与数据安全回滚 | **未实现**；必须进入人工恢复流程，不得直接切回旧端 |
 | 生产自动切换/自动回滚 | **不支持** |
