@@ -18,6 +18,7 @@ DB_NAME=s5m_agent_smartdns
 log(){ printf '[S5M-Server][native] %s\n' "$*"; }
 die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 source "$ROOT/scripts/lib/config-env-transaction.sh"
+source "$ROOT/scripts/lib/deployment-mode.sh"
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
@@ -188,7 +189,7 @@ cluster_port="$(pg_lsclusters --no-header | awk '$1 == 17 && $2 == "main" { prin
 if [[ "$MODE_STATE" != native ]]; then
  exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
  if [[ "$exists" == 0:0 ]]; then
-   printf 'native-initializing\n' >"$MODE_FILE"; chmod 0644 "$MODE_FILE"
+   s5m_write_deployment_mode "$MODE_FILE" native-initializing || die "无法原子写入原生部署初始化标记。"
    runuser -u postgres -- env POSTGRES_USER=postgres POSTGRES_DB=postgres \
      S5M_APP_USER="$APP_ROLE" S5M_DATABASE_PASSWORD="$APP_PASS" S5M_APP_DATABASE="$DB_NAME" \
      S5M_MAINTENANCE_USER="$MAINT_ROLE" S5M_MAINTENANCE_PASSWORD="$MAINT_PASS" \
@@ -283,7 +284,7 @@ if ! bash "$ROOT/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${PORT
   restore_previous_binary || true
   die "前端/后端安装验收失败；已尝试恢复旧版 Server，数据库与备份保持不变。"
 fi
-if ! printf 'native\n' >"$MODE_FILE" || ! chmod 0644 "$MODE_FILE"; then
+if ! s5m_write_deployment_mode "$MODE_FILE" native; then
   restore_previous_binary || true
   die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
 fi
