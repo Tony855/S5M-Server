@@ -51,19 +51,13 @@ docker exec "$name" systemctl show -p Version >/dev/null
 echo "[Native E2E] Copy the actual repository into the isolated Debian 13 container."
 docker exec "$name" install -d -o root -g root -m 0755 /usr/local/src
 docker cp "$ROOT" "$name:/usr/local/src/"
-docker exec "$name" bash -Eeuo pipefail -c '
-  cd /usr/local/src/S5M-Server
-  install -d -o root -g root -m 0750 /etc/s5m-server
-  install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.env
-  # Disable only external DNS/TLS provisioning. PostgreSQL, Go, systemd,
-  # binary build, application startup and real readiness checks remain real.
-  cat > scripts/lib/configure-server-domain.sh <<\x27SH\x27
+cat >"$tmp/configure-server-domain.sh" <<'SH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 exit 0
 SH
-  chmod 0755 scripts/lib/configure-server-domain.sh
-'
+docker cp "$tmp/configure-server-domain.sh" "$name:/usr/local/src/S5M-Server/scripts/lib/configure-server-domain.sh"
+docker exec "$name" chmod 0755 /usr/local/src/S5M-Server/scripts/lib/configure-server-domain.sh
 
 echo "[Native E2E] Run the actual Native installer on Debian 13."
 docker exec "$name" bash -Eeuo pipefail -c 'cd /usr/local/src/S5M-Server && bash scripts/install-server.sh'
@@ -79,8 +73,8 @@ docker exec "$name" bash -Eeuo pipefail -c '
   ! command -v docker >/dev/null 2>&1
   ss -ltnH | grep -Fq "127.0.0.1:18086"
   curl -fsS --max-time 10 http://127.0.0.1:18086/api/v1/health | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get(\"status\")==\"ok\" and d.get(\"database\")==\"ok\""
-  runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_roles WHERE rolname IN (\x27s5m_agent_smartdns_app\x27,\x27s5m_agent_smartdns_maintenance\x27)" | grep -Fx 2
-  runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_database WHERE datname=\x27s5m_agent_smartdns\x27" | grep -Fx 1
+  runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_roles WHERE rolname IN ($s5m_agent_smartdns_app$,$s5m_agent_smartdns_maintenance$)" | grep -Fx 2
+  runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_database WHERE datname=$s5m_agent_smartdns$" | grep -Fx 1
 '
 
 echo "[Native E2E] Restart the real systemd unit and verify application/database recovery."
