@@ -52,6 +52,19 @@ def secure_state_dir() -> Path:
     path = Path(raw) if raw else DEFAULT_STATE_DIR
     if not path.is_absolute():
         fail("state directory must be an absolute path", 2)
+    # Refuse symlinks in every existing path component before mkdir(parents=True)
+    # can follow one and create privileged transaction state elsewhere.
+    for component in (path, *path.parents):
+        try:
+            component_info = component.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            fail(f"cannot inspect state path component ({exc.__class__.__name__})")
+        if stat.S_ISLNK(component_info.st_mode):
+            fail("state path contains a symlink directory component")
+        if component != path and not stat.S_ISDIR(component_info.st_mode):
+            fail("state path ancestor is not a directory")
     try:
         try:
             existing = path.lstat()
