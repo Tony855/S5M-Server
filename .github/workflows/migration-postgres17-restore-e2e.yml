@@ -1,0 +1,33 @@
+name: PostgreSQL 17 Migration Restore E2E
+
+on:
+  pull_request:
+    paths:
+      - "scripts/tests/migration-postgres17-restore-e2e.sh"
+      - ".github/workflows/migration-postgres17-restore-e2e.yml"
+      - "server/postgres/init/**"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/tests/migration-postgres17-restore-e2e.sh"
+      - ".github/workflows/migration-postgres17-restore-e2e.yml"
+      - "server/postgres/init/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres17-restore:
+    name: Real PostgreSQL 17 custom archive and roles restore
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate shell syntax and lint
+        run: |
+          bash -n scripts/tests/migration-postgres17-restore-e2e.sh
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck --severity=error scripts/tests/migration-postgres17-restore-e2e.sh
+      - name: Run isolated PostgreSQL 17 backup and restore rehearsal
+        run: sudo bash scripts/tests/migration-postgres17-restore-e2e.sh
