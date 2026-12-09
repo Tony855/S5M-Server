@@ -16,7 +16,10 @@ fail() { printf '[S5M-Server][CHECK][FAIL] %s (%s)\n' "$1" "$LABEL" >&2; exit 1;
 
 fetch_asset() {
   local path="$1" expected_type="$2" body="$TMP/body"
-  if ! python3 - "$BASE_URL$path" "$expected_type" "$body" <<'PY'
+  local attempt
+  local probe_error="$TMP/probe-error"
+  for attempt in 1 2 3 4 5; do
+    if python3 - "$BASE_URL$path" "$expected_type" "$body" 2>"$probe_error" <<'PY'
 import sys
 import urllib.error
 import urllib.request
@@ -42,12 +45,15 @@ if not payload:
     raise SystemExit("响应内容为空")
 with open(output, "wb") as file:
     file.write(payload)
-print(f"{status}\t{content_type}\t{len(payload)}")
 PY
-  then
-    fail "$path 请求/状态/MIME/内容检查失败"
-  fi
-  pass "$path HTTP 200 / $expected_type / 非空内容"
+    then
+      pass "$path HTTP 200 / $expected_type / 非空内容"
+      return 0
+    fi
+    if (( attempt < 5 )); then sleep 2; fi
+  done
+  cat "$probe_error" >&2 || true
+  fail "$path 请求/状态/MIME/内容检查失败（已重试 5 次）"
 }
 
 fetch_asset "/api/v1/health" "application/json"
