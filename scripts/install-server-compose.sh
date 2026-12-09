@@ -111,6 +111,10 @@ compose() {
 log "验证 Server Compose 配置和持久化服务定义..."
 compose config --quiet || die "Docker Compose 配置验证失败；未更改现有服务。"
 
+# Record the selected Compose mode before any image pull or container mutation.
+# A failed deployment remains fail-closed and can be safely resumed in Compose mode.
+s5m_write_deployment_mode "$MODE_FILE" docker || die "无法原子写入 Docker 部署状态标记；尚未更改容器或数据卷。"
+
 SERVER_IMAGE="$(python3 - "$ENV_FILE" <<'PY'
 import sys
 values = {}
@@ -170,9 +174,7 @@ fi
 # Verify the complete public UI payload before declaring the deployment ready.
 bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${SERVER_PORT}" "compose-local" || die "前端/后端安装验收失败；容器和数据卷保持运行且未删除，请检查日志后修复。"
 
-# The healthy Compose deployment must be marked before committing installer config.
-# Atomic replacement prevents an empty/partial marker from allowing an unsafe mode switch.
-s5m_write_deployment_mode "$MODE_FILE" docker || die "无法原子写入 Docker 部署状态标记；容器和数据卷保持运行。"
+# Commit installer-generated config only after Compose mode is durably recorded and services are healthy.
 s5m_config_transaction_commit
 
 # Optional post-health TLS setup must never tear down healthy containers.
