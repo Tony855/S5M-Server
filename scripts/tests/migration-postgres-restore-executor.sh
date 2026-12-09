@@ -20,23 +20,31 @@ MOCK
 cat >"$TMP/bin/psql" <<'MOCK'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-if [[ " $* " == *" -f "* ]]; then
+args=" $* "
+if [[ "$args" == *" -f "* ]]; then
   [[ "${MOCK_ROLE_FAIL:-0}" != 1 ]]
   role_file=""
-  for arg in "$@"; do [[ "$arg" != -f ]] || true; done
-  for ((i=1;i<=$#;i++)); do
-    if [[ "${!i}" == -f ]]; then j=$((i+1)); role_file="${!j}"; fi
+  previous=""
+  for arg in "$@"; do
+    if [[ "$previous" == "-f" ]]; then role_file="$arg"; fi
+    previous="$arg"
   done
   [[ -n "$role_file" ]]
   ! grep -Fxq 'CREATE ROLE postgres;' "$role_file"
   grep -Fxq 'CREATE ROLE app_role;' "$role_file"
-  exit
+  exit 0
 fi
-if [[ " $* " == *" -c SELECT\ 1\ FROM\ pg_database "* ]]; then
+query=""
+previous=""
+for arg in "$@"; do
+  if [[ "$previous" == "-c" ]]; then query="$arg"; break; fi
+  previous="$arg"
+done
+if [[ "$query" == *"FROM pg_database"* ]]; then
   printf '1\n'
-  exit
+  exit 0
 fi
-if [[ " $* " == *" -c SELECT\ 1 "* ]]; then
+if [[ "$query" == "SELECT 1" ]]; then
   exit 0
 fi
 exit 0
