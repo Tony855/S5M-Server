@@ -1,0 +1,45 @@
+name: Native systemd Manager Integration
+
+on:
+  pull_request:
+    paths:
+      - "server/systemd/s5m-server.service"
+      - "scripts/tests/native-systemd-manager-integration.sh"
+      - ".github/workflows/native-systemd-manager-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/systemd/s5m-server.service"
+      - "scripts/tests/native-systemd-manager-integration.sh"
+      - ".github/workflows/native-systemd-manager-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-systemd-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  systemd-manager-integration:
+    name: Native systemd manager integration
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify real systemd manager
+        run: |
+          test "$(ps -p 1 -o comm= | tr -d ' ')" = systemd
+          sudo systemctl show --property=Version
+
+      - name: Check syntax and lint
+        run: |
+          bash -n scripts/tests/native-systemd-manager-integration.sh
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck --severity=error scripts/tests/native-systemd-manager-integration.sh
+
+      - name: Run isolated systemd manager integration
+        run: sudo bash scripts/tests/native-systemd-manager-integration.sh
