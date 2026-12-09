@@ -1,0 +1,37 @@
+name: PostgreSQL Restore Target Preflight Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-postgres-restore-preflight.py"
+      - "scripts/tests/migration-postgres-restore-preflight.sh"
+      - ".github/workflows/migration-postgres-restore-preflight.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-postgres-restore-preflight.py"
+      - "scripts/tests/migration-postgres-restore-preflight.sh"
+      - ".github/workflows/migration-postgres-restore-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-target-preflight:
+    name: Root-only read-only PostgreSQL restore target preflight
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate Python and shell syntax
+        run: |
+          python3 -m py_compile scripts/s5m-migration-postgres-restore-preflight.py
+          bash -n scripts/tests/migration-postgres-restore-preflight.sh
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: ShellCheck
+        run: shellcheck --severity=error scripts/tests/migration-postgres-restore-preflight.sh
+      - name: Run root-only preflight contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-postgres-restore-preflight.sh
