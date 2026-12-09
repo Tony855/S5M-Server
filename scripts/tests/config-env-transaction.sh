@@ -19,6 +19,30 @@ s5m_config_transaction_finish 1
 [[ "$(sha256sum "$config" | cut -d' ' -f1)" == "$before" ]]
 [[ "$(stat -c '%a' "$config")" == "$mode_before" ]]
 
+# An early installer failure (before the full installer trap exists) must restore config.env.
+early_before="$(sha256sum "$config" | cut -d' ' -f1)"
+if (
+  source "$ROOT/scripts/lib/config-env-transaction.sh"
+  s5m_config_transaction_begin "$config" "$config_dir"
+  trap 's5m_config_transaction_finish "$?"' EXIT
+  printf 'early-partial=yes\n' >"$config"
+  exit 17
+); then
+  echo "early-failure simulation unexpectedly succeeded" >&2
+  exit 1
+else
+  early_status=$?
+  [[ "$early_status" == 17 ]]
+fi
+[[ "$(sha256sum "$config" | cut -d' ' -f1)" == "$early_before" ]]
+
+# A committed transaction keeps the new content on successful completion.
+s5m_config_transaction_begin "$config" "$config_dir"
+printf 'committed=yes\n' >"$config"
+s5m_config_transaction_commit
+s5m_config_transaction_finish 0
+grep -Fxq 'committed=yes' "$config"
+
 # A failed first-time install must not leave a partially generated config.
 new_config="$config_dir/new.env"
 s5m_config_transaction_begin "$new_config" "$config_dir"

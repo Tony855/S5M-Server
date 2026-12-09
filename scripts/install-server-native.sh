@@ -80,6 +80,18 @@ fi
 s5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR" || die "无法建立 config.env 事务或检测到另一个安装进程。"
 CONFIG_BACKUP="$S5M_CONFIG_TXN_BACKUP"
 CONFIG_COMMITTED=0
+# Install a rollback trap immediately: secret generation and interactive TLS
+# preparation can fail before the full native cleanup handler is initialized.
+cleanup_native_config_transaction_early() {
+  local status=$?
+  if (( CONFIG_COMMITTED == 0 )); then
+    if ! s5m_config_transaction_finish "${status:-1}"; then
+      log "警告：早期 config.env 回滚失败，快照保留在 ${CONFIG_BACKUP:-unknown}。"
+    fi
+  fi
+  return "$status"
+}
+trap cleanup_native_config_transaction_early EXIT
 chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 
 # Generate missing credentials once; the helper preserves existing configured values.
