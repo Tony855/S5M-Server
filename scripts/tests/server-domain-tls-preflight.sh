@@ -74,6 +74,6 @@ bash "$TLS" --prepare "$tmp/duplicate.env"
 [[ "$(grep -c '^S5M_SERVER_TLS_MODE=' "$tmp/duplicate.env")" == 1 ]]
 grep -Fxq '# preserve this comment' "$tmp/duplicate.env"
 grep -Fxq 'KEEP_THIS=value' "$tmp/duplicate.env"
-grep -Fxq 'S5M_SERVER_DOMAIN=old.example.com' "$tmp/duplicate.env"
+grep -Fxq 'S5M_SERVER_DOMAIN=duplicate.example.com' "$tmp/duplicate.env"
 
 echo "Server domain/TLS preflight tests passed."
