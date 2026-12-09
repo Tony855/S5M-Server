@@ -152,11 +152,29 @@ if (( ready == 0 )); then
   die "Server/数据库健康检查未通过。现有数据卷保持不变，未执行自动清理。"
 fi
 
+# Verify the complete public UI payload before declaring the deployment ready.
+bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${SERVER_PORT}" "compose-local" || die "前端/后端安装验收失败；容器和数据卷保持运行且未删除，请检查日志后修复。"
+
 # Optional post-health TLS setup must never tear down healthy containers.
 if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"; then
   log "警告：域名/HTTPS 配置未完成；Server 容器已健康运行，可修复 TLS 后重试。"
 fi
-log "S5M-Server 已启动并通过数据库健康检查。"
+DOMAIN="$(python3 - "$ENV_FILE" <<'PY'
+import sys
+values = {}
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    key, value = line.split("=", 1)
+    values[key.strip()] = value.strip().strip('"').strip("'")
+print(values.get("S5M_SERVER_DOMAIN", ""))
+PY
+)"
+if [[ -n "$DOMAIN" ]]; then
+  bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "https://$DOMAIN" "public-https" || die "公网 HTTPS 前端验收失败；容器与数据库保持运行，数据卷未删除，请修复入口后重试。"
+fi
+log "S5M-Server 已启动并通过后端、数据库和前端静态资源检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
 log "数据卷保留策略：升级不删除卷；禁止对生产项目执行 down -v。"
 install -d -o root -g root -m 0750 "$MODE_DIR"
