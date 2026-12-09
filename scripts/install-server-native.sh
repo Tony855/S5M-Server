@@ -27,15 +27,6 @@ source "$ROOT/scripts/lib/native-first-install-rollback.sh"
 [[ -r /etc/os-release ]] || die "无法识别系统。"
 . /etc/os-release
 [[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
-# Python 3 is an installer bootstrap dependency: secret/config helpers run before
-# the full runtime package set is installed. Minimal Debian images may omit it.
-if ! command -v python3 >/dev/null 2>&1; then
-  command -v apt-get >/dev/null 2>&1 || die "缺少 apt-get，无法安装 Python 3 安装器引导依赖。"
-  log "安装 Python 3 安装器引导依赖（仅在系统缺失时执行）。"
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y python3
-fi
-command -v python3 >/dev/null 2>&1 || die "Python 3 安装器引导依赖安装失败。"
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" && ! -L "$BIN_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
@@ -71,6 +62,16 @@ if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
     fi
   fi
 fi
+# Python 3 is an installer bootstrap dependency: secret/config helpers run before
+# the full runtime package set is installed. Minimal Debian images may omit it.
+if ! command -v python3 >/dev/null 2>&1; then
+  command -v apt-get >/dev/null 2>&1 || die "缺少 apt-get，无法安装 Python 3 安装器引导依赖。"
+  log "安装 Python 3 安装器引导依赖（仅在系统缺失时执行）。"
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y python3
+fi
+command -v python3 >/dev/null 2>&1 || die "Python 3 安装器引导依赖安装失败。"
+
 install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" ]]; then
   if [[ -e "$MODE_DIR/server.env" || -L "$MODE_DIR/server.env" ]]; then
