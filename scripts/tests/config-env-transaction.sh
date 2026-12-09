@@ -50,6 +50,11 @@ printf 'partial=1\n' >"$new_config"
 s5m_config_transaction_finish 1
 [[ ! -e "$new_config" ]]
 
+# The transaction helper intentionally leaves its advisory lock inode in place.
+# Remove it only after all prior transactions have finished so the symlink and
+# FIFO cases can install their own hostile lock-path fixtures.
+rm -f -- "$config_dir/.config.env.lock"
+
 # A symlinked lock path must be rejected without changing its target.
 printf 'external-sensitive-content\n' >"$tmp/external-target"
 chmod 0640 "$tmp/external-target"
