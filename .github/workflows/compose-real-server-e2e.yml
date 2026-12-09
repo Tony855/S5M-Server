@@ -1,0 +1,47 @@
+name: Compose Real S5M Server E2E
+
+on:
+  pull_request:
+    paths:
+      - "server/**"
+      - "scripts/install-server-compose.sh"
+      - "scripts/lib/config-env-transaction.sh"
+      - "scripts/lib/deployment-mode.sh"
+      - "scripts/lib/ensure-server-secrets.py"
+      - "scripts/lib/check-server-readiness.sh"
+      - "scripts/tests/compose-real-server-postgres-e2e.sh"
+      - ".github/workflows/compose-real-server-e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "scripts/install-server-compose.sh"
+      - "scripts/lib/config-env-transaction.sh"
+      - "scripts/lib/deployment-mode.sh"
+      - "scripts/lib/ensure-server-secrets.py"
+      - "scripts/lib/check-server-readiness.sh"
+      - "scripts/tests/compose-real-server-postgres-e2e.sh"
+      - ".github/workflows/compose-real-server-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-real-server-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  real-server-postgres-e2e:
+    name: Real S5M Server + PostgreSQL 17 Compose E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify test syntax
+        run: bash -n scripts/tests/compose-real-server-postgres-e2e.sh
+
+      - name: Run actual installer, Server image, PostgreSQL and readiness checks
+        run: sudo bash scripts/tests/compose-real-server-postgres-e2e.sh
