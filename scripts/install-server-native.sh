@@ -253,11 +253,15 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 release_backup_dir="$BACKUP_DIR/releases/$stamp"
 old="$release_backup_dir/S5M-Server"
 old_unit="$release_backup_dir/s5m-server.service"
+binary_was_present=0
 unit_was_present=0
 if [[ -x "$BIN_DIR/S5M-Server" || -e "$unit" || -L "$unit" ]]; then
   install -d -o root -g root -m 0700 "$release_backup_dir"
 fi
-[[ ! -x "$BIN_DIR/S5M-Server" ]] || install -o root -g root -m 0755 "$BIN_DIR/S5M-Server" "$old"
+if [[ -x "$BIN_DIR/S5M-Server" ]]; then
+  install -o root -g root -m 0755 "$BIN_DIR/S5M-Server" "$old"
+  binary_was_present=1
+fi
 if [[ -e "$unit" || -L "$unit" ]]; then
   [[ -f "$unit" && ! -L "$unit" ]] || die "现有 systemd 单元不是普通文件；拒绝覆盖。"
   install -o root -g root -m 0644 "$unit" "$old_unit"
@@ -265,8 +269,13 @@ if [[ -e "$unit" || -L "$unit" ]]; then
 fi
 restore_previous_binary() {
   local rollback_failed=0
-  if [[ -f "$old" ]]; then
-    install -o root -g root -m 0755 "$old" "$BIN_DIR/S5M-Server" || rollback_failed=1
+  if (( binary_was_present )); then
+    if [[ -f "$old" ]]; then
+      install -o root -g root -m 0755 "$old" "$BIN_DIR/S5M-Server" || rollback_failed=1
+    else
+      log "ERROR: previous Server binary backup is missing: $old"
+      rollback_failed=1
+    fi
   else
     rm -f "$BIN_DIR/S5M-Server" || rollback_failed=1
   fi
