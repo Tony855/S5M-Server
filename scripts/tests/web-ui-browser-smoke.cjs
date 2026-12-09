@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+'use strict';
+
+const assert = require('node:assert/strict');
+const net = require('node:net');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright');
+
+async function freePort() {
+  return await new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(error => error ? reject(error) : resolve(address.port));
+    });
+  });
+}
+
+(async () => {
+  const webRoot = path.resolve(__dirname, '../../server/web');
+  const port = await freePort();
+  const server = spawn('python3', [
+    '-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', webRoot
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let serverError = '';
+  server.stderr.on('data', chunk => { serverError += chunk.toString(); });
+
+  let browser;
+  try {
+    const baseURL = `http://127.0.0.1:${port}`;
+    let listening = false;
+    for (let i = 0; i < 50; i++) {
+      if (server.exitCode !== null) throw new Error(`Static web server exited: ${serverError}`);
+      try {
+        const response = await fetch(baseURL);
+        if (response.ok) { listening = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(listening, `Static web server did not start: ${serverError}`);
+
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
+    const response = await page.goto(baseURL, { waitUntil: 'networkidle', timeout: 30000 });
+    assert.equal(response.status(), 200, 'Homepage must return HTTP 200');
+
+    await page.waitForFunction(() => {
+      const root = document.querySelector('#app');
+      return root && !root.hasAttribute('v-cloak') && root.children.length > 0;
+    }, { timeout: 15000 });
+
+    await page.locator('.login-wrap').waitFor({ state: 'visible', timeout: 10000 });
+    assert.match(await page.locator('#app').innerText(), /欢迎登录/, 'Login screen must render');
+    assert.deepEqual(pageErrors, [], `Browser JavaScript runtime errors: ${pageErrors.join('; ')}`);
+
+    console.log('Browser UI smoke test passed: Vue mounted, v-cloak removed, login screen visible, no page errors.');
+  } finally {
+    if (browser) await browser.close();
+    server.kill('SIGTERM');
+    await new Promise(resolve => server.once('exit', resolve));
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
