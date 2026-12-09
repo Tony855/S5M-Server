@@ -48,6 +48,7 @@ done
 
 [[ "$EUID" -eq 0 ]] || fail "run as root to protect migration artifacts"
 [[ -n "$DATABASE" && -n "$OUTPUT_DIR" ]] || { usage >&2; exit 2; }
+[[ "$DATABASE" =~ ^[A-Za-z_][A-Za-z0-9_$-]{0,62}$ ]] || fail "database must be a plain PostgreSQL database identifier; connection strings are not accepted"
 [[ "$OUTPUT_DIR" == /* && "$OUTPUT_DIR" != / ]] || fail "output directory must be an absolute non-root path"
 [[ "$PGPORT" =~ ^[0-9]{1,5}$ ]] && ((10#$PGPORT >= 1 && 10#$PGPORT <= 65535)) || fail "PGPORT is invalid"
 [[ "$PGUSER" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,62}$ ]] || fail "PGUSER contains unsupported characters"
@@ -68,6 +69,22 @@ export PGHOST PGPORT PGUSER
 parent="$(dirname -- "$OUTPUT_DIR")"
 base="$(basename -- "$OUTPUT_DIR")"
 [[ -d "$parent" && ! -L "$parent" ]] || fail "output parent must be an existing real directory"
+read -r parent_owner parent_group parent_mode < <(stat -c '%U %G %a' "$parent")
+[[ "$parent_owner" == root && "$parent_group" == root && "$parent_mode" == 700 ]] || fail "output parent must be root:root mode 0700"
+if ! python3 - "$parent" <<'PY'
+import os
+import stat
+import sys
+from pathlib import Path
+path = Path(os.path.abspath(sys.argv[1]))
+for item in reversed((path, *path.parents)):
+    info = item.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        raise SystemExit(1)
+PY
+then
+  fail "output path contains a symlink component"
+fi
 [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$ ]] || fail "output directory name is invalid"
 [[ ! -e "$OUTPUT_DIR" && ! -L "$OUTPUT_DIR" ]] || fail "output directory already exists; refusing to overwrite"
 
