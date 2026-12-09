@@ -58,7 +58,7 @@ set -Eeuo pipefail
 MOCK
 chmod 0700 "$TMP/bin/"*
 printf 'archive\n' >"$TMP/artifacts/database.dump"
-printf 'CREATE ROLE postgres;\nCREATE ROLE app_role;\nALTER ROLE postgres WITH SUPERUSER;\n' >"$TMP/artifacts/roles.sql"
+printf 'CREATE ROLE postgres;\nCREATE ROLE app_role;\nALTER ROLE postgres WITH SUPERUSER;\nALTER ROLE "postgres" WITH LOGIN;\n' >"$TMP/artifacts/roles.sql"
 cat >"$TMP/artifacts/inventory.json" <<'JSON'
 {"schema":1,"server_version_num":170005,"database":"restore_test","database_owner":"app_role","roles":[{"name":"postgres"},{"name":"app_role"}]}
 JSON
