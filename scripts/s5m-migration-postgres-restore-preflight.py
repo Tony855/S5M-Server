@@ -78,19 +78,18 @@ def protected_artifacts(directory: Path, database: str) -> dict:
 
 
 def target_inventory(host: str, port: int, user: str) -> dict:
-    query = """SELECT json_build_object(
+    database = os.environ["S5M_PREFLIGHT_DATABASE"]
+    # database was restricted to a conservative identifier alphabet by argparse.
+    query = f"""SELECT json_build_object(
       'server_version_num', current_setting('server_version_num')::integer,
       'is_superuser', COALESCE((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false),
-      'database_exists', EXISTS (SELECT 1 FROM pg_database WHERE datname = :'target_database'),
+      'database_exists', EXISTS (SELECT 1 FROM pg_database WHERE datname = '{database}'),
       'roles', (SELECT COALESCE(json_agg(rolname), '[]'::json) FROM pg_roles
-                WHERE rolname <> 'postgres' AND rolname NOT LIKE 'pg\\_%' ESCAPE '\\')
+                WHERE rolname <> 'postgres' AND rolname !~ '^pg_')
     )::text;"""
-    # Pass the database name as a psql variable, not by interpolating SQL.
-    database = os.environ["S5M_PREFLIGHT_DATABASE"]
     try:
         result = subprocess.run(
-            ["psql", "--no-password", "-w", "-X", "-v", "ON_ERROR_STOP=1",
-             "-v", f"target_database={database}", "-A", "-t",
+            ["psql", "--no-password", "-w", "-X", "-v", "ON_ERROR_STOP=1", "-A", "-t",
              "-h", host, "-p", str(port), "-U", user, "-d", "postgres", "-c", query],
             check=True, capture_output=True, text=True, timeout=30,
         )
