@@ -10,6 +10,7 @@ PROJECT_NAME="${S5M_SERVER_COMPOSE_PROJECT_NAME:-s5m-agent-smartdns}"
 log() { printf '[S5M-Server] %s\n' "$*"; }
 die() { printf '[S5M-Server][ERROR] %s\n' "$*" >&2; exit 1; }
 source "$ROOT_DIR/scripts/lib/config-env-transaction.sh"
+source "$ROOT_DIR/scripts/lib/deployment-mode.sh"
 
 [[ "${EUID}" -eq 0 ]] || die "请使用 root 运行：sudo bash scripts/install-server.sh --mode docker"
 MODE_DIR="${S5M_SERVER_MODE_DIR:-/etc/s5m-server}"
@@ -169,8 +170,9 @@ fi
 # Verify the complete public UI payload before declaring the deployment ready.
 bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${SERVER_PORT}" "compose-local" || die "前端/后端安装验收失败；容器和数据卷保持运行且未删除，请检查日志后修复。"
 
-# Compose services and local UI are healthy; commit installer-generated config now.
-# Optional TLS application below is intentionally a separate post-health operation.
+# The healthy Compose deployment must be marked before committing installer config.
+# Atomic replacement prevents an empty/partial marker from allowing an unsafe mode switch.
+s5m_write_deployment_mode "$MODE_FILE" docker || die "无法原子写入 Docker 部署状态标记；容器和数据卷保持运行。"
 s5m_config_transaction_commit
 
 # Optional post-health TLS setup must never tear down healthy containers.
@@ -195,6 +197,3 @@ fi
 log "S5M-Server 已启动并通过后端、数据库和前端静态资源检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
 log "数据卷保留策略：升级不删除卷；禁止对生产项目执行 down -v。"
-install -d -o root -g root -m 0750 "$MODE_DIR"
-printf '%s\n' docker >"$MODE_FILE"
-chmod 0644 "$MODE_FILE"
