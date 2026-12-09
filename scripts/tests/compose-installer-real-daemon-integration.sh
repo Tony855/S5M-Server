@@ -90,8 +90,6 @@ export S5M_SERVER_ENV_FILE="$tmp/config.env"
 export S5M_SERVER_MODE_DIR="$tmp/state"
 export S5M_SERVER_MODE_FILE="$tmp/state/deployment-mode"
 export S5M_SERVER_COMPOSE_PROJECT_NAME="$project"
-export S5M_TEST_VOLUME_PREFIX="$volume_prefix"
-export TEST_VOLUME_PREFIX="$volume_prefix"
 
 bash "$fixture/scripts/install-server-compose.sh"
 
