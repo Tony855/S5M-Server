@@ -44,8 +44,10 @@ s5m_config_transaction_begin() {
   fi
   umask 077
   exec {S5M_CONFIG_TXN_LOCK_FD}>>"$lock_file" || return 1
-  lock_fd_path="/proc/$$/fd/$S5M_CONFIG_TXN_LOCK_FD"
-  if [[ -L "$lock_file" || ! -f "$lock_fd_path" ]]; then
+  lock_fd_path="/proc/$BASHPID/fd/$S5M_CONFIG_TXN_LOCK_FD"
+  # Bash's -f test can misclassify procfs descriptor links on some hosted
+  # runners; ask stat to follow the descriptor and verify the opened inode type.
+  if [[ -L "$lock_file" || "$(stat -Lc '%F' "$lock_fd_path" 2>/dev/null)" != "regular file" ]]; then
     eval "exec ${S5M_CONFIG_TXN_LOCK_FD}>&-"
     S5M_CONFIG_TXN_LOCK_FD=""
     echo "configuration transaction lock changed or is not a regular file" >&2
