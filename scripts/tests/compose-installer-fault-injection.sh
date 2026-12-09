@@ -13,7 +13,7 @@ fixture="$tmp/source"
 bin="$tmp/bin"
 mkdir -p "$fixture/scripts/lib" "$fixture/server" "$bin"
 cp "$ROOT/scripts/install-server-compose.sh" "$fixture/scripts/"
-cp "$ROOT/scripts/lib/config-env-transaction.sh" "$ROOT/scripts/lib/deployment-mode.sh" "$fixture/scripts/lib/"
+cp "$ROOT/scripts/lib/config-env-transaction.sh" "$ROOT/scripts/lib/deployment-mode.sh" "$ROOT/scripts/lib/ensure-server-secrets.py" "$fixture/scripts/lib/"
 cp "$ROOT/server/docker-compose.yml" "$fixture/server/"
 cp "$ROOT/server/.env.example" "$tmp/config.env"
 
@@ -27,7 +27,7 @@ SH
 cat >"$fixture/scripts/lib/check-server-readiness.sh" <<'SH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-[[ "\${READINESS_FAIL:-0}" != 1 ]]
+[[ "${READINESS_FAIL:-0}" != 1 ]]
 SH
 cat >"$bin/docker" <<'SH'
 #!/usr/bin/env bash
@@ -36,8 +36,8 @@ printf '%s\n' "$*" >>"$DOCKER_LOG"
 if [[ "$*" == "compose version" || "$1" == "info" ]]; then exit 0; fi
 case " $* " in
   *" config --quiet "*) exit 0 ;;
-  *" pull "*) [[ "\${DOCKER_FAIL:-}" != pull ]] || exit 41 ;;
-  *" up "*) [[ "\${DOCKER_FAIL:-}" != up ]] || exit 42 ;;
+  *" pull "*) [[ "${DOCKER_FAIL:-}" != pull ]] || exit 41 ;;
+  *" up "*) [[ "${DOCKER_FAIL:-}" != up ]] || exit 42 ;;
   *" logs "*) exit 0 ;;
   *" ps "*) exit 0 ;;
 esac
@@ -45,7 +45,7 @@ exit 0
 SH
 cat >"$bin/curl" <<'SH'
 #!/usr/bin/env bash
-[[ "\${HEALTH_FAIL:-0}" != 1 ]] || exit 7
+[[ "${HEALTH_FAIL:-0}" != 1 ]] || exit 7
 printf '{"status":"ok","database":"ok"}\n'
 SH
 cat >"$bin/sleep" <<'SH'
@@ -108,7 +108,7 @@ run_case() {
 }
 
 run_case pull-failure pull 0 0 1
-run_case startup-failure up 0 0 0
+run_case startup-failure up 0 0 1
 run_case health-failure "" 1 0 0
 run_case readiness-failure "" 0 1 0
 
