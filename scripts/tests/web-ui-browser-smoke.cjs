@@ -118,6 +118,10 @@ async function freePort() {
     await forcedPage.goto(baseURL, { waitUntil: 'networkidle', timeout: 30000 });
     try {
       await forcedPage.getByText('首次登录必须修改初始密码后才能使用管理功能').waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal(await forcedPage.locator('.el-dialog__headerbtn').count(), 0,
+        'Forced-password dialog must not expose a close button');
+      assert.equal(await forcedPage.getByRole('button', { name: '取消' }).count(), 0,
+        'Forced-password dialog must not expose a cancel action');
     } catch (error) {
       const diagnostics = await forcedPage.evaluate(() => ({
         appText: document.querySelector('#app')?.innerText?.slice(0, 1200) || '',
