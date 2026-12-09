@@ -52,7 +52,7 @@ if len(arguments) == 0 or len(arguments) % 2:
     raise SystemExit("settings must be supplied as KEY VALUE pairs")
 updates = {}
 for key, value in zip(arguments[0::2], arguments[1::2]):
-    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or any(c in value for c in "\\r\\n"):
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or any(c in value for c in "\r\n"):
         raise SystemExit("invalid setting")
     updates[key] = value
 
@@ -64,18 +64,18 @@ with open(path, encoding="utf-8") as stream:
 
 out = []
 written = set()
-pattern = re.compile(r"^\\s*([A-Z][A-Z0-9_]*)\\s*=")
+pattern = re.compile(r"^\s*([A-Z][A-Z0-9_]*)\s*=")
 for line in lines:
     match = pattern.match(line)
     key = match.group(1) if match else None
     if key not in updates:
-        out.append(line if line.endswith("\\n") else line + "\\n")
+        out.append(line if line.endswith("\n") else line + "\n")
     elif key not in written:
-        out.append(key + "=" + updates[key] + "\\n")
+        out.append(key + "=" + updates[key] + "\n")
         written.add(key)
 for key, value in updates.items():
     if key not in written:
-        out.append(key + "=" + value + "\\n")
+        out.append(key + "=" + value + "\n")
 
 fd, temporary = tempfile.mkstemp(prefix=".config.env.", dir=os.path.dirname(path))
 try:
