@@ -42,4 +42,16 @@ if python3 "$tool" status --id "$id" >"$tmp/symlink.log" 2>&1; then
 fi
 grep -Fq 'must be a regular file' "$tmp/symlink.log"
 
+# Refuse a state directory whose ancestor is a symlink, even if the final
+# directory does not exist yet and would otherwise be created via that link.
+mkdir -m 0700 "$tmp/real-state-root"
+ln -s "$tmp/real-state-root" "$tmp/state-ancestor-link"
+export S5M_MIGRATION_STATE_DIR="$tmp/state-ancestor-link/nested"
+if python3 "$tool" init --direction native-to-compose >"$tmp/ancestor.log" 2>&1; then
+  echo "symlink ancestor for transaction state unexpectedly succeeded" >&2
+  exit 1
+fi
+grep -Fq 'state path contains a symlink directory component' "$tmp/ancestor.log"
+[[ ! -e "$tmp/real-state-root/nested" ]]
+
 echo "Migration transaction state-machine contract tests passed."
