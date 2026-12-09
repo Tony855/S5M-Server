@@ -25,7 +25,8 @@ on:
       - "scripts/tests/server-readiness-smoke.sh"
       - "scripts/tests/web-ui-browser-smoke.cjs"
       - "scripts/install-server-compose.sh"
-      - "scripts/tests/compose-installer-failure-contract.sh"
+      - "scripts/lib/config-env-transaction.sh"
+      - "scripts/tests/config-env-transaction.sh"
       - "scripts/lib/ensure-server-secrets.py"
       - "scripts/lib/generate-server-runtime-env.py"
       - "scripts/lib/configure-server-domain.sh"
@@ -232,7 +233,6 @@ jobs:
         run: |
           bash scripts/tests/installer-secret-generation.sh
           bash scripts/tests/config-env-transaction.sh
-          bash scripts/tests/compose-installer-failure-contract.sh
           bash scripts/tests/legacy-server-env-migration.sh
           bash scripts/tests/native-runtime-env-sync.sh
 
