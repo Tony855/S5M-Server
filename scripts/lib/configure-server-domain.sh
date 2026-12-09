@@ -245,6 +245,19 @@ server {
  ssl_certificate $CERT;
  ssl_certificate_key $KEY;
  ssl_protocols TLSv1.2 TLSv1.3;
+ # Preserve authenticated Agent and browser event WebSocket upgrades through HTTPS.
+ location ~ ^/api/v1/(agent|events)/ws$ {
+  proxy_pass http://127.0.0.1:$PORT;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade \\$http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_set_header Host \\$host;
+  proxy_set_header X-Real-IP \\$remote_addr;
+  proxy_set_header X-Forwarded-For \\$proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_read_timeout 3600s;
+  proxy_buffering off;
+ }
  location / {
   proxy_pass http://127.0.0.1:$PORT;
   proxy_http_version 1.1;
