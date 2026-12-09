@@ -14,7 +14,7 @@ target_name="s5m-pg17-target-$suffix"
 source_password="$(openssl rand -hex 24)"
 target_password="$(openssl rand -hex 24)"
 source_user=postgres
-target_user=s5m_restore_admin
+target_user=postgres
 database=s5m_agent_smartdns
 app_role=s5m_agent_smartdns_app
 cleanup() {
@@ -43,7 +43,7 @@ wait_pg() {
 
 echo "[Migration PostgreSQL E2E] Start isolated source and target PostgreSQL 17 instances."
 docker run -d --name "$source_name" -e POSTGRES_PASSWORD="$source_password" postgres:17 >/dev/null
-docker run -d --name "$target_name" -e POSTGRES_USER="$target_user" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
+docker run -d --name "$target_name" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
 wait_pg "$source_name" "$source_user"
 wait_pg "$target_name" "$target_user"
 
