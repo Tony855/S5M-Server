@@ -43,6 +43,7 @@ async function freePort() {
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage();
+    await page.route('**/favicon.ico', route => route.fulfill({ status: 204, body: '' }));
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     page.on('console', message => {
