@@ -101,6 +101,7 @@ on:
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/install-server-native.sh"
+      - "scripts/tests/native-debian13-installer-e2e.sh"
       - "scripts/tests/native-postgres-partial-init-recovery.sh"
       - "scripts/lib/check-server-readiness.sh"
       - "scripts/tests/server-readiness-smoke.sh"
