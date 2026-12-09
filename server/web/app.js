@@ -2022,6 +2022,10 @@ createApp({
         }
         pwdForceRequired.value = false;
         pwdDialog.value = false;
+        // Preserve the normal authenticated startup sequence after the
+        // authoritative session check succeeds.
+        switchPage('dashboard');
+        loadAgentsData();
         browserEventsStopped = false;
         connectBrowserEvents();
         startStaleStatusTimer();
