@@ -19,6 +19,7 @@ on:
       - "scripts/install-server.sh"
       - "scripts/tests/installer-final-result-summary.sh"
       - "scripts/install-server-native.sh"
+      - "scripts/tests/native-postgres-partial-init-recovery.sh"
       - "scripts/lib/native-first-install-rollback.sh"
       - "scripts/tests/native-first-install-rollback.sh"
       - "scripts/lib/check-server-readiness.sh"
@@ -166,7 +167,7 @@ jobs:
         run: |
           bash -n scripts/install.sh scripts/lib/run-postgres-tests.sh
           bash -n scripts/tests/installer-final-result-summary.sh scripts/lib/check-server-readiness.sh scripts/tests/server-readiness-smoke.sh
-          for script in scripts/install-server.sh scripts/install-server-native.sh scripts/install-server-compose.sh scripts/lib/config-env-transaction.sh scripts/lib/deployment-mode.sh scripts/lib/native-first-install-rollback.sh scripts/lib/configure-server-domain.sh scripts/tests/server-installer-contract.sh scripts/tests/native-server-installer-contract.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-runtime-env-sync.sh scripts/tests/native-server-port-migration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh; do bash -n "$script"; done
+          for script in scripts/install-server.sh scripts/install-server-native.sh scripts/tests/native-postgres-partial-init-recovery.sh scripts/install-server-compose.sh scripts/lib/config-env-transaction.sh scripts/lib/deployment-mode.sh scripts/lib/native-first-install-rollback.sh scripts/lib/configure-server-domain.sh scripts/tests/server-installer-contract.sh scripts/tests/native-server-installer-contract.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-runtime-env-sync.sh scripts/tests/native-server-port-migration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
           bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/host-egress/docker-dns-capture-lab.sh
@@ -235,6 +236,9 @@ jobs:
           bash scripts/tests/config-env-transaction.sh
           bash scripts/tests/legacy-server-env-migration.sh
           bash scripts/tests/native-runtime-env-sync.sh
+
+      - name: Verify PostgreSQL interrupted bootstrap recovery contract
+        run: bash scripts/tests/native-postgres-partial-init-recovery.sh
 
       - name: Verify unified Server installer and Agent deployment boundaries
         run: |
