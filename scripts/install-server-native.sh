@@ -195,15 +195,26 @@ if [[ "$MODE_STATE" != native ]]; then
      S5M_APP_USER="$APP_ROLE" S5M_DATABASE_PASSWORD="$APP_PASS" S5M_APP_DATABASE="$DB_NAME" \
      S5M_MAINTENANCE_USER="$MAINT_ROLE" S5M_MAINTENANCE_PASSWORD="$MAINT_PASS" \
      bash "$SERVER/postgres/init/10-create-app-db.sh"
- elif [[ "$exists" == 2:0 ]]; then
-   # Recover only the known interrupted state where both dedicated roles exist
-   # but the application database was not created. Never rotate role passwords.
-   log "检测到中断的 PostgreSQL 初始化 (2:0)；先验证现有角色凭据，再补建缺失数据库。"
-   if ! PGPASSWORD="$APP_PASS" psql -h 127.0.0.1 -p 5432 -U "$APP_ROLE" -d postgres -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fxq "$APP_ROLE"; then
-     die "PostgreSQL 应用角色凭据验证失败；未修改角色、数据库或数据。请人工核对 config.env 与 PostgreSQL。"
+ elif [[ "$exists" == 1:0 || "$exists" == 2:0 ]]; then
+   # The bootstrap creates the application role first, then the maintenance
+   # role, and only then the database. Therefore 1:0 is recoverable only when
+   # the one existing role is the application role; any other partial catalog
+   # shape is out-of-band and must be reviewed manually.
+   app_role_exists="$(runuser -u postgres -- psql -X -Atqc "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$APP_ROLE')")"
+   maintenance_role_exists="$(runuser -u postgres -- psql -X -Atqc "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$MAINT_ROLE')")"
+   if [[ "$exists" == 1:0 && "$app_role_exists" != t ]]; then
+     die "PostgreSQL 1:0 状态不符合安装器创建顺序；未修改任何对象，请人工审计。"
    fi
-   if ! PGPASSWORD="$MAINT_PASS" psql -h 127.0.0.1 -p 5432 -U "$MAINT_ROLE" -d postgres -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fxq "$MAINT_ROLE"; then
-     die "PostgreSQL 维护角色凭据验证失败；未修改角色、数据库或数据。请人工核对 config.env 与 PostgreSQL。"
+   log "检测到中断的 PostgreSQL 初始化 ($exists)；验证现有角色凭据后补建缺失对象。"
+   if [[ "$app_role_exists" == t ]]; then
+     if ! PGPASSWORD="$APP_PASS" psql -h 127.0.0.1 -p 5432 -U "$APP_ROLE" -d postgres -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fxq "$APP_ROLE"; then
+       die "PostgreSQL 应用角色凭据验证失败；未修改角色、数据库或数据。请人工核对 config.env 与 PostgreSQL。"
+     fi
+   fi
+   if [[ "$maintenance_role_exists" == t ]]; then
+     if ! PGPASSWORD="$MAINT_PASS" psql -h 127.0.0.1 -p 5432 -U "$MAINT_ROLE" -d postgres -X -v ON_ERROR_STOP=1 -Atqc "SELECT current_user" | grep -Fxq "$MAINT_ROLE"; then
+       die "PostgreSQL 维护角色凭据验证失败；未修改角色、数据库或数据。请人工核对 config.env 与 PostgreSQL。"
+     fi
    fi
    runuser -u postgres -- env POSTGRES_USER=postgres POSTGRES_DB=postgres \
      S5M_APP_USER="$APP_ROLE" S5M_DATABASE_PASSWORD="$APP_PASS" S5M_APP_DATABASE="$DB_NAME" \
