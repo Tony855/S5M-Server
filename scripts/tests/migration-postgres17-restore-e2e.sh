@@ -43,7 +43,7 @@ wait_pg() {
 
 echo "[Migration PostgreSQL E2E] Start isolated source and target PostgreSQL 17 instances."
 docker run -d --name "$source_name" -e POSTGRES_PASSWORD="$source_password" postgres:17 >/dev/null
-docker run -d --name "$target_name" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
+docker run -d --name "$target_name" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
 wait_pg "$source_name" "$source_user"
 wait_pg "$target_name" "$target_user"
 
@@ -79,13 +79,25 @@ sed -i '/^CREATE ROLE postgres;$/d' "$tmp/roles.sql"
 [[ -s "$tmp/database.dump" && -s "$tmp/roles.sql" ]]
 chmod 0600 "$tmp/database.dump" "$tmp/roles.sql"
 
-docker cp "$tmp/database.dump" "$target_name:/tmp/database.dump"
-docker cp "$tmp/roles.sql" "$target_name:/tmp/roles.sql"
-docker exec "$target_name" pg_restore --list /tmp/database.dump >/dev/null
+echo "[Migration PostgreSQL E2E] Build protected artifact directory and invoke the production restore executor."
+artifact_dir="$tmp/artifacts"
+mkdir -m 0700 "$artifact_dir"
+cp "$tmp/database.dump" "$artifact_dir/database.dump"
+cp "$tmp/roles.sql" "$artifact_dir/roles.sql"
+source_version="$(docker exec "$source_name" psql -At -U "$source_user" -d postgres -c 'SHOW server_version_num')"
+cat >"$artifact_dir/inventory.json" <<JSON
+{"schema":1,"server_version_num":$source_version,"database":"$database","database_owner":"$app_role","roles":[{"name":"postgres"},{"name":"$app_role"},{"name":"s5m_agent_smartdns_maintenance"},{"name":"s5m_agent_smartdns_readonly"}]}
+JSON
+chown root:root "$artifact_dir" "$artifact_dir/"*
+chmod 0700 "$artifact_dir"
+chmod 0600 "$artifact_dir/"*
 
-echo "[Migration PostgreSQL E2E] Restore roles first, then restore database with ownership."
-docker exec "$target_name" psql -v ON_ERROR_STOP=1 -U "$target_user" -d postgres -f /tmp/roles.sql
-docker exec "$target_name" pg_restore --exit-on-error --create -U "$target_user" -d postgres /tmp/database.dump
+target_port="$(docker port "$target_name" 5432/tcp | sed 's/.*://')"
+pgpass="$tmp/target.pgpass"
+printf '127.0.0.1:%s:postgres:%s:%s\n' "$target_port" "$target_user" "$target_password" >"$pgpass"
+chmod 0600 "$pgpass"
+export PGPASSFILE="$pgpass" PGHOST=127.0.0.1 PGPORT="$target_port" PGUSER="$target_user"
+bash "$ROOT/scripts/s5m-migration-postgres-restore.sh" --artifact-dir "$artifact_dir" --database "$database"
 
 count="$(docker exec "$target_name" psql -At -U "$target_user" -d "$database" -c 'SELECT count(*) FROM public.migration_fixture')"
 [[ "$count" == 3 ]]
