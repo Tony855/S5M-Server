@@ -44,6 +44,10 @@ grep -Fq 'docker compose' "$compose"
 grep -Fq 'docker compose version' "$compose"
 if grep -Eq 'docker[[:space:]]+compose.*down[[:space:]]+-v' "$compose"; then echo "Compose installer must never remove production volumes." >&2; exit 1; fi
 grep -Fq 's5m_write_deployment_mode "$MODE_FILE" docker' "$compose"
+compose_marker_line="$(grep -nF 's5m_write_deployment_mode "$MODE_FILE" docker' "$compose" | cut -d: -f1)"
+compose_pull_line="$(grep -nF 'compose pull s5m-server' "$compose" | cut -d: -f1)"
+compose_up_line="$(grep -nF 'compose up -d' "$compose" | head -n1 | cut -d: -f1)"
+(( compose_marker_line < compose_pull_line && compose_marker_line < compose_up_line ))
 grep -Fq 's5m_write_deployment_mode "$MODE_FILE" native' "$native"
 grep -Fq 'User=s5m-server' "$unit"
 grep -Fq 'ExecStart=/opt/S5M-Server/bin/S5M-Server' "$unit"
