@@ -14,7 +14,7 @@ target_name="s5m-pg17-target-$suffix"
 source_password="$(openssl rand -hex 24)"
 target_password="$(openssl rand -hex 24)"
 source_user=postgres
-target_user=postgres
+target_user=s5m_restore_bootstrap
 database=s5m_agent_smartdns
 app_role=s5m_agent_smartdns_app
 cleanup() {
