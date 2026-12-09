@@ -60,4 +60,20 @@ if bash "$TLS" --prepare "$tmp/invalid.env" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Updating multiple settings must deduplicate existing keys and preserve unrelated lines.
+cat >"$tmp/duplicate.env" <<'EOF'
+# preserve this comment
+S5M_SERVER_DOMAIN=old.example.com
+KEEP_THIS=value
+S5M_SERVER_TLS_MODE=disabled
+S5M_SERVER_DOMAIN=duplicate.example.com
+EOF
+chmod 0600 "$tmp/duplicate.env"
+bash "$TLS" --prepare "$tmp/duplicate.env"
+[[ "$(grep -c '^S5M_SERVER_DOMAIN=' "$tmp/duplicate.env")" == 1 ]]
+[[ "$(grep -c '^S5M_SERVER_TLS_MODE=' "$tmp/duplicate.env")" == 1 ]]
+grep -Fxq '# preserve this comment' "$tmp/duplicate.env"
+grep -Fxq 'KEEP_THIS=value' "$tmp/duplicate.env"
+grep -Fxq 'S5M_SERVER_DOMAIN=duplicate.example.com' "$tmp/duplicate.env"
+
 echo "Server domain/TLS preflight tests passed."
