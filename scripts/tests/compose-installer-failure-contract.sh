@@ -45,7 +45,7 @@ grep -Fq '现有数据卷保持不变，未执行自动清理' <<<"$health_block
 ! grep -Eq 'compose[[:space:]]+(down|rm|stop)|docker[[:space:]]+volume[[:space:]]+rm' <<<"$health_block"
 
 readiness_line="$(line 'compose-local')"
-commit_line="$(line 's5m_config_transaction_commit')"
+commit_line="$(grep -nF 's5m_config_transaction_commit' "$installer" | tail -n1 | cut -d: -f1)"
 (( readiness_line < commit_line ))
 
 # Assert stable named persistent volumes and service mounts remain wired.
