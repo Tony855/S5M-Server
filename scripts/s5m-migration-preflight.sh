@@ -86,6 +86,16 @@ case "${MODE:-unknown}" in
     else
       fail "pg_lsclusters is unavailable"
     fi
+    if command -v runuser >/dev/null 2>&1 && command -v psql >/dev/null 2>&1; then
+      db_inventory="$(runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -Atqc "SELECT (SELECT count(*) FROM pg_database WHERE datname = 's5m_agent_smartdns') || '|' || (SELECT count(*) FROM pg_roles WHERE rolname IN ('s5m_agent_smartdns_app','s5m_agent_smartdns_maintenance'))" 2>/dev/null || true)"
+      if [[ "$db_inventory" == "1|2" ]]; then
+        pass "PostgreSQL application database and both application roles are present"
+      else
+        fail "PostgreSQL application database or required roles are missing/unavailable"
+      fi
+    else
+      fail "runuser or psql is unavailable for a read-only database inventory"
+    fi
     if command -v ss >/dev/null 2>&1 && ss -ltnH | awk '$4 == "127.0.0.1:18086" { found=1 } END { exit !found }'; then
       pass "S5M-Server loopback listener 127.0.0.1:18086 is present"
     else
@@ -101,10 +111,32 @@ case "${MODE:-unknown}" in
       fail "Docker CLI or daemon is unavailable"
     elif ! docker compose version >/dev/null 2>&1; then
       fail "Docker Compose v2 is unavailable"
-    elif docker compose --project-directory "$(dirname "$COMPOSE_FILE")" -f "$COMPOSE_FILE" -p "$PROJECT_NAME" ps --format json >/dev/null 2>&1; then
-      pass "Compose project can be queried without printing container environment"
     else
-      fail "Compose project inventory query failed"
+      compose_inventory="$(docker compose --project-directory "$(dirname "$COMPOSE_FILE")" -f "$COMPOSE_FILE" -p "$PROJECT_NAME" ps --format json 2>/dev/null)" || compose_inventory=""
+      if [[ -z "$compose_inventory" ]]; then
+        fail "Compose project inventory query failed or no containers are running"
+      elif printf '%s\n' "$compose_inventory" | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError:
+    data = [json.loads(line) for line in raw.splitlines() if line.strip()]
+if isinstance(data, dict):
+    data = [data]
+services = {item.get("Service"): item for item in data if isinstance(item, dict)}
+required = ("postgres", "s5m-server")
+for service in required:
+    item = services.get(service)
+    if not item or str(item.get("State", "")).lower() != "running":
+        raise SystemExit(1)
+    if str(item.get("Health", "")).lower() != "healthy":
+        raise SystemExit(1)
+' >/dev/null 2>&1; then
+        pass "Compose PostgreSQL and S5M Server containers are running and healthy"
+      else
+        fail "Compose PostgreSQL and S5M Server must both be running and healthy"
+      fi
     fi
     ;;
   *)
