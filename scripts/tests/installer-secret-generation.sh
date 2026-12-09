@@ -36,6 +36,13 @@ python3 "$helper" "$config"
 after="$(sha256sum "$config" | cut -d' ' -f1)"
 [[ "$before" == "$after" ]] || { echo "secrets changed on rerun" >&2; exit 1; }
 [[ "$(stat -c '%a:%u:%g' "$config")" == "600:$(id -u):$(id -g)" ]]
+# Duplicate managed keys are ambiguous: reject rather than silently rewriting
+# multiple entries with the last value and preserving duplicate definitions.
+cp "$config" "$tmp/duplicate.env"
+printf '\\nS5M_ADMIN_PASSWORD=another-value\\n' >>"$tmp/duplicate.env"
+if python3 "$helper" "$tmp/duplicate.env" >/dev/null 2>&1; then
+  echo "secret helper accepted a duplicate managed key" >&2; exit 1
+fi
 # Refuse symlinked configuration files.
 ln -s "$config" "$tmp/symlink.env"
 if python3 "$helper" "$tmp/symlink.env" >/dev/null 2>&1; then
