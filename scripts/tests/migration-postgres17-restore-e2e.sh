@@ -95,7 +95,9 @@ chmod 0600 "$artifact_dir/"*
 
 target_port="$(docker port "$target_name" 5432/tcp | sed 's/.*://')"
 pgpass="$tmp/target.pgpass"
-printf '127.0.0.1:%s:postgres:%s:%s\n' "$target_port" "$target_user" "$target_password" >"$pgpass"
+# The executor connects to both the maintenance database and the restored
+# application database; wildcard the database field while keeping host/user exact.
+printf '127.0.0.1:%s:*:%s:%s\n' "$target_port" "$target_user" "$target_password" >"$pgpass"
 chmod 0600 "$pgpass"
 export PGPASSFILE="$pgpass" PGHOST=127.0.0.1 PGPORT="$target_port" PGUSER="$target_user"
 if ! bash "$ROOT/scripts/s5m-migration-postgres-restore.sh" --artifact-dir "$artifact_dir" --database "$database"; then
