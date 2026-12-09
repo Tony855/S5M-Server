@@ -50,6 +50,33 @@ printf 'partial=1\n' >"$new_config"
 s5m_config_transaction_finish 1
 [[ ! -e "$new_config" ]]
 
+# The transaction helper intentionally leaves its advisory lock inode in place.
+# Remove it only after all prior transactions have finished so the symlink and
+# FIFO cases can install their own hostile lock-path fixtures.
+rm -f -- "$config_dir/.config.env.lock"
+
+# A symlinked lock path must be rejected without changing its target.
+printf 'external-sensitive-content\n' >"$tmp/external-target"
+chmod 0640 "$tmp/external-target"
+external_before="$(sha256sum "$tmp/external-target" | cut -d' ' -f1)"
+external_mode="$(stat -c '%a' "$tmp/external-target")"
+ln -s "$tmp/external-target" "$config_dir/.config.env.lock"
+if s5m_config_transaction_begin "$config" "$config_dir" >/dev/null 2>&1; then
+  echo "configuration transaction accepted a symlinked lock" >&2
+  exit 1
+fi
+[[ "$(sha256sum "$tmp/external-target" | cut -d' ' -f1)" == "$external_before" ]]
+[[ "$(stat -c '%a' "$tmp/external-target")" == "$external_mode" ]]
+rm "$config_dir/.config.env.lock"
+
+# Special files are also rejected before opening the lock.
+mkfifo "$config_dir/.config.env.lock"
+if s5m_config_transaction_begin "$config" "$config_dir" >/dev/null 2>&1; then
+  echo "configuration transaction accepted a FIFO lock" >&2
+  exit 1
+fi
+rm "$config_dir/.config.env.lock"
+
 # Concurrent installers must fail closed while the first transaction holds the lock.
 s5m_config_transaction_begin "$config" "$config_dir"
 if (
