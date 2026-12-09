@@ -1,0 +1,36 @@
+name: Migration Backup Artifact Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-backup-verify.sh"
+      - "scripts/tests/migration-backup-verify-contract.sh"
+      - ".github/workflows/migration-backup-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-backup-verify.sh"
+      - "scripts/tests/migration-backup-verify-contract.sh"
+      - ".github/workflows/migration-backup-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-artifact-validation:
+    name: Verify protected migration backup artifacts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install ShellCheck and PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck postgresql-client
+      - name: Syntax and lint
+        run: |
+          bash -n scripts/s5m-migration-backup-verify.sh
+          bash -n scripts/tests/migration-backup-verify-contract.sh
+          shellcheck --severity=error scripts/s5m-migration-backup-verify.sh scripts/tests/migration-backup-verify-contract.sh
+      - name: Run backup artifact contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-backup-verify-contract.sh
