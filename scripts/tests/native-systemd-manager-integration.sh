@@ -39,10 +39,21 @@ sed \
   -e "s#^ExecStart=.*#ExecStart=$helper#" \
   -e "s#^ReadWritePaths=.*#ReadWritePaths=$tmp#" \
   "$ROOT/server/systemd/s5m-server.service" >"$tmp/s5m-server-verified.service"
-printf 'S5M_TEST_FIXTURE=1\n' >"$tmp/runtime.env"
+cat >"$tmp/config.env" <<'CONFIG'
+S5M_SERVER_PORT=18086
+S5M_ADMIN_USER=admin
+S5M_ADMIN_PASSWORD="systemd test \\"quoted\\" value and backslash \\\\ marker"
+S5M_JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+S5M_DATABASE_PASSWORD=1111111111111111111111111111111111111111111111111111111111111111
+S5M_DATABASE_ADMIN_PASSWORD=2222222222222222222222222222222222222222222222222222222222222222
+CONFIG
+chmod 0600 "$tmp/config.env"
+python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$tmp/config.env" "$tmp/runtime.env" "$tmp/backups"
+printf 'S5M_TEST_COUNTER="%s"\\nS5M_TEST_RECOVERED="%s"\\n' "$counter" "$recovered" >>"$tmp/runtime.env"
 cat >"$helper" <<'HELPER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+[[ "$S5M_ADMIN_PASSWORD" == 'systemd test "quoted" value and backslash \\ marker' ]]
 count_file="$S5M_TEST_COUNTER"
 count=0
 [[ ! -f "$count_file" ]] || count="$(cat "$count_file")"
@@ -66,8 +77,7 @@ Description=S5M isolated systemd integration test
 [Service]
 Type=simple
 ExecStart=$helper
-Environment=S5M_TEST_COUNTER=$counter
-Environment=S5M_TEST_RECOVERED=$recovered
+EnvironmentFile=$tmp/runtime.env
 Restart=on-failure
 RestartSec=1s
 TimeoutStopSec=5s
