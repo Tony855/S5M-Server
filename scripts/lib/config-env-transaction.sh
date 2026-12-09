@@ -6,6 +6,8 @@
 s5m_config_transaction_begin() {
   local config_file="$1"
   local lock_dir="$2"
+  local lock_file
+  local lock_fd_path
 
   [[ -n "$config_file" && -n "$lock_dir" ]] || return 2
   [[ ! -L "$lock_dir" && -d "$lock_dir" ]] || {
@@ -27,9 +29,31 @@ s5m_config_transaction_begin() {
   S5M_CONFIG_TXN_COMMITTED=0
   S5M_CONFIG_TXN_LOCK_FD=""
 
-  exec {S5M_CONFIG_TXN_LOCK_FD}>"$lock_dir/.config.env.lock" || return 1
-  chmod 0600 "$lock_dir/.config.env.lock" || return 1
+  # Never follow a pre-existing symlink or special file for the advisory lock.
+  # Verify the opened descriptor as well, closing the check/open race. The lock
+  # file is only flocked (never chmodded or written), so a replaced pathname
+  # cannot redirect an installer mutation to the referenced target.
+  lock_file="$lock_dir/.config.env.lock"
+  [[ ! -L "$lock_file" ]] || {
+    echo "configuration transaction lock refuses a symlink" >&2
+    return 1
+  }
+  if [[ -e "$lock_file" && ! -f "$lock_file" ]]; then
+    echo "configuration transaction lock must be a regular file" >&2
+    return 1
+  fi
+  umask 077
+  exec {S5M_CONFIG_TXN_LOCK_FD}>>"$lock_file" || return 1
+  lock_fd_path="/proc/$$/fd/$S5M_CONFIG_TXN_LOCK_FD"
+  if [[ -L "$lock_file" || ! -f "$lock_fd_path" ]]; then
+    eval "exec ${S5M_CONFIG_TXN_LOCK_FD}>&-"
+    S5M_CONFIG_TXN_LOCK_FD=""
+    echo "configuration transaction lock changed or is not a regular file" >&2
+    return 1
+  fi
   if ! flock -n "$S5M_CONFIG_TXN_LOCK_FD"; then
+    eval "exec ${S5M_CONFIG_TXN_LOCK_FD}>&-"
+    S5M_CONFIG_TXN_LOCK_FD=""
     echo "another S5M-Server installer is already modifying config.env" >&2
     return 1
   fi
