@@ -43,7 +43,7 @@ wait_pg() {
 
 echo "[Migration PostgreSQL E2E] Start isolated source and target PostgreSQL 17 instances."
 docker run -d --name "$source_name" -e POSTGRES_PASSWORD="$source_password" postgres:17 >/dev/null
-docker run -d --name "$target_name" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
+docker run -d --name "$target_name" -e POSTGRES_USER="$target_user" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
 wait_pg "$source_name" "$source_user"
 wait_pg "$target_name" "$target_user"
 
