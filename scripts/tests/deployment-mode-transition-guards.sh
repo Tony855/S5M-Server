@@ -83,17 +83,21 @@ python3 - "$ROOT/scripts/install-server-native.sh" "$ROOT/scripts/install-server
 from pathlib import Path
 import sys
 native, compose = (Path(p).read_text() for p in sys.argv[1:])
-native_guard = '[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"'
-compose_guard = '[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"'
+native_type_guard = '[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"'
+compose_type_guard = '[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"'
+native_mode_guard = '[[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"'
+compose_mode_guard = 'if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" != "docker" ]]; then'
 for name, source, guard, mutations in (
-    ("native", native, native_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
-    ("compose", compose, compose_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
+    ("native marker type", native, native_type_guard, ('MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"', 'install -d -o root -g root -m 0750 "$MODE_DIR"')),
+    ("compose marker type", compose, compose_type_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
+    ("native opposite-mode", native, native_mode_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
+    ("compose opposite-mode", compose, compose_mode_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
 ):
     position = source.find(guard)
-    assert position >= 0, f"{name} installer is missing its opposite-mode guard"
+    assert position >= 0, f"{name} guard is missing"
     for mutation in mutations:
         target = source.find(mutation)
-        assert target >= 0 and position < target, f"{name} mode guard must precede {mutation}"
+        assert target >= 0 and position < target, f"{name} guard must precede {mutation}"
 print("Native and Compose opposite-mode guards precede config mutations.")
 PY
 
