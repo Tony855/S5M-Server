@@ -123,7 +123,9 @@ cases = {
 for name, (value, filename, _) in cases.items():
     folder = root / name
     folder.mkdir(mode=0o700)
-    (folder / filename).write_text(json.dumps(value) + "\n", encoding="utf-8")
+    record = folder / filename
+    record.write_text(json.dumps(value) + "\\n", encoding="utf-8")
+    record.chmod(0o600)
 PY
 while IFS='|' read -r case_name expected; do
   export S5M_MIGRATION_STATE_DIR="$tmp/persisted-contracts/$case_name"
