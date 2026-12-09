@@ -264,39 +264,62 @@ if [[ -e "$unit" || -L "$unit" ]]; then
   unit_was_present=1
 fi
 restore_previous_binary() {
+  local rollback_failed=0
   if [[ -f "$old" ]]; then
-    install -o root -g root -m 0755 "$old" "$BIN_DIR/S5M-Server" || return 1
+    install -o root -g root -m 0755 "$old" "$BIN_DIR/S5M-Server" || rollback_failed=1
   else
-    rm -f "$BIN_DIR/S5M-Server" || return 1
+    rm -f "$BIN_DIR/S5M-Server" || rollback_failed=1
   fi
   if (( unit_was_present )); then
-    [[ -f "$old_unit" ]] || return 1
-    install -o root -g root -m 0644 "$old_unit" "$unit" || return 1
+    if [[ -f "$old_unit" ]]; then
+      install -o root -g root -m 0644 "$old_unit" "$unit" || rollback_failed=1
+    else
+      log "ERROR: previous systemd unit backup is missing: $old_unit"
+      rollback_failed=1
+    fi
   else
-    rm -f "$unit" || return 1
+    rm -f "$unit" || rollback_failed=1
   fi
-  install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE" || return 1
+  install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE" || rollback_failed=1
   if (( RUNTIME_WAS_PRESENT )); then
-    install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || return 1
+    if [[ -f "$RUNTIME_BACKUP" ]]; then
+      install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || rollback_failed=1
+    else
+      log "ERROR: previous runtime.env backup is missing: $RUNTIME_BACKUP"
+      rollback_failed=1
+    fi
   else
-    rm -f "$SYS_ENV" || return 1
+    rm -f "$SYS_ENV" || rollback_failed=1
   fi
-  systemctl daemon-reload || return 1
+  if ! systemctl daemon-reload; then
+    log "ERROR: systemd daemon-reload failed during rollback."
+    rollback_failed=1
+  fi
   if [[ -x "$BIN_DIR/S5M-Server" ]]; then
-    systemctl restart s5m-server || return 1
+    if ! systemctl restart s5m-server; then
+      log "ERROR: previous s5m-server service could not be restarted."
+      rollback_failed=1
+    fi
   else
-    systemctl disable s5m-server || true
-    systemctl stop s5m-server || true
+    if ! systemctl stop s5m-server; then
+      log "ERROR: failed to stop incomplete first-install service."
+      rollback_failed=1
+    fi
+    if ! systemctl disable s5m-server; then
+      log "ERROR: failed to disable incomplete first-install service."
+      rollback_failed=1
+    fi
   fi
+  (( rollback_failed == 0 ))
 }
 install -o root -g root -m 0755 "$build/S5M-Server" "$BIN_DIR/S5M-Server.new"
 mv -f "$BIN_DIR/S5M-Server.new" "$BIN_DIR/S5M-Server"
 if ! install -o root -g root -m 0644 "$ROOT/server/systemd/s5m-server.service" "$unit"; then
-  restore_previous_binary || true
+  if ! restore_previous_binary; then log "ERROR: rollback incomplete; preserve backups and perform manual recovery."; fi
   die "安装 systemd 服务定义失败；已尝试恢复旧版 Server。"
 fi
 if ! systemctl daemon-reload || ! systemctl enable s5m-server || ! systemctl restart s5m-server; then
-  restore_previous_binary || true
+  if ! restore_previous_binary; then log "ERROR: rollback incomplete; preserve backups and perform manual recovery."; fi
   die "systemd 部署/重启失败；已尝试恢复旧版 Server。"
 fi
 ready=0
@@ -307,7 +330,7 @@ done
 if (( ready == 0 )); then
  journalctl -u s5m-server -n 80 --no-pager >&2 || true
  if [[ -f "$old" ]]; then
-   restore_previous_binary || true
+   if ! restore_previous_binary; then log "ERROR: rollback incomplete; preserve backups and perform manual recovery."; fi
    die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"
  fi
  if ! s5m_rollback_failed_first_install "$BIN_DIR/S5M-Server" "$unit" "$BACKUP_DIR/releases"; then
@@ -316,11 +339,11 @@ if (( ready == 0 )); then
  die "首次启动健康检查失败；失败二进制和 unit 已尝试归档，活动服务已尝试停止并禁用；数据库保留供排查。"
 fi
 if ! bash "$ROOT/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${PORT}" "native-local"; then
-  restore_previous_binary || true
+  if ! restore_previous_binary; then log "ERROR: rollback incomplete; preserve backups and perform manual recovery."; fi
   die "前端/后端安装验收失败；已尝试恢复旧版 Server，数据库与备份保持不变。"
 fi
 if ! s5m_write_deployment_mode "$MODE_FILE" native; then
-  restore_previous_binary || true
+  if ! restore_previous_binary; then log "ERROR: rollback incomplete; preserve backups and perform manual recovery."; fi
   die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
 fi
 RUNTIME_COMMITTED=1
