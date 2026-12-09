@@ -14,7 +14,7 @@ target_name="s5m-pg17-target-$suffix"
 source_password="$(openssl rand -hex 24)"
 target_password="$(openssl rand -hex 24)"
 source_user=postgres
-target_user=s5m_restore_bootstrap
+target_user=postgres
 database=s5m_agent_smartdns
 app_role=s5m_agent_smartdns_app
 cleanup() {
@@ -43,7 +43,7 @@ wait_pg() {
 
 echo "[Migration PostgreSQL E2E] Start isolated source and target PostgreSQL 17 instances."
 docker run -d --name "$source_name" -e POSTGRES_PASSWORD="$source_password" postgres:17 >/dev/null
-docker run -d --name "$target_name" -e POSTGRES_USER="$target_user" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
+docker run -d --name "$target_name" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
 wait_pg "$source_name" "$source_user"
 wait_pg "$target_name" "$target_user"
 
@@ -73,6 +73,9 @@ docker exec -i "$source_name" psql -v ON_ERROR_STOP=1 -U "$source_user" -d postg
 echo "[Migration PostgreSQL E2E] Create custom-format DB archive and role export."
 docker exec "$source_name" pg_dump -U "$source_user" -Fc -d "$database" >"$tmp/database.dump"
 docker exec "$source_name" pg_dumpall -U "$source_user" --globals-only >"$tmp/roles.sql"
+# The target cluster already has its built-in postgres bootstrap superuser.
+# Keep its ALTER/ownership statements, but avoid replaying CREATE ROLE postgres.
+sed -i '/^CREATE ROLE postgres;$/d' "$tmp/roles.sql"
 [[ -s "$tmp/database.dump" && -s "$tmp/roles.sql" ]]
 chmod 0600 "$tmp/database.dump" "$tmp/roles.sql"
 
