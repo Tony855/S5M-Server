@@ -79,10 +79,11 @@ ROLE_SQL="$LOG_DIR/roles.filtered.sql"
 : >"$ROLE_SQL"
 chmod 0600 "$ROLE_SQL"
 
-# pg_dumpall includes the bootstrap postgres role. The target already owns this
-# role; skip only its duplicate CREATE statement and preserve all other role
-# attributes, grants, memberships, and password verifiers.
-if ! awk '$0 != "CREATE ROLE postgres;" { print }' "$ARTIFACT_DIR/roles.sql" >"$ROLE_SQL"; then
+# pg_dumpall includes the bootstrap postgres role. The target already owns
+# this account; skip its CREATE/ALTER statements (quoted or unquoted) so source
+# password/attribute changes cannot invalidate the active target credentials.
+# All non-bootstrap roles, memberships, grants, and password verifiers remain.
+if ! awk '$0 !~ /^CREATE ROLE "?postgres"?;/ && $0 !~ /^ALTER ROLE "?postgres"?([[:space:]]|;)/ { print }' "$ARTIFACT_DIR/roles.sql" >"$ROLE_SQL"; then
   fail "could not prepare protected role import; no target changes were attempted"
 fi
 chown root:root "$ROLE_SQL"
