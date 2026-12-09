@@ -27,7 +27,7 @@ cat >"$BIN/pg_dumpall" <<'MOCK'
 set -Eeuo pipefail
 [[ " $* " == *" --globals-only "* ]]
 [[ " $* " == *" --no-password "* ]]
-printf "CREATE ROLE migration_test LOGIN PASSWORD 'SCRAM-SHA-256$test-verifier';\n"
+printf '%s\n' "CREATE ROLE migration_test LOGIN PASSWORD 'SCRAM-SHA-256\$test-verifier';"
 MOCK
 cat >"$BIN/pg_restore" <<'MOCK'
 #!/usr/bin/env bash
