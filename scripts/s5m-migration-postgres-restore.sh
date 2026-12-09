@@ -136,7 +136,7 @@ if ! psql --no-password -w -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" \
   exit 1
 fi
 
-printf '[ OK ] Global roles imported; duplicate bootstrap CREATE ROLE postgres was skipped.\n'
+printf '[ OK ] Global roles imported; bootstrap postgres CREATE/ALTER statements were skipped; target credentials remain intact.\n'
 printf '[ OK ] PostgreSQL custom archive restored with ownership and ACL metadata.\n'
 printf '[ OK ] Restored database owner and database connectivity verified.\n'
 printf '[RESULT] PostgreSQL restore completed. Protected logs: %s\n' "$LOG_DIR"
