@@ -59,7 +59,7 @@ complex="$tmp/complex.env"
 cat >"$complex" <<'EOF'
 S5M_SERVER_PORT=18086
 S5M_ADMIN_USER=admin
-S5M_ADMIN_PASSWORD="quoted password with spaces, \\"quotes\\", and \\\\ backslash"
+S5M_ADMIN_PASSWORD="quoted password with spaces, \"quotes\", and \\ backslash"
 S5M_JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 S5M_DATABASE_PASSWORD=1111111111111111111111111111111111111111111111111111111111111111
 S5M_DATABASE_ADMIN_PASSWORD=2222222222222222222222222222222222222222222222222222222222222222
