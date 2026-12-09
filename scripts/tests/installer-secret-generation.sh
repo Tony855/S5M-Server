@@ -39,7 +39,7 @@ after="$(sha256sum "$config" | cut -d' ' -f1)"
 # Duplicate managed keys are ambiguous: reject rather than silently rewriting
 # multiple entries with the last value and preserving duplicate definitions.
 cp "$config" "$tmp/duplicate.env"
-printf '\\nS5M_ADMIN_PASSWORD=another-value\\n' >>"$tmp/duplicate.env"
+printf '\nS5M_ADMIN_PASSWORD=another-value\n' >>"$tmp/duplicate.env"
 if python3 "$helper" "$tmp/duplicate.env" >/dev/null 2>&1; then
   echo "secret helper accepted a duplicate managed key" >&2; exit 1
 fi
