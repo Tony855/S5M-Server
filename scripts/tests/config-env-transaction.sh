@@ -77,6 +77,31 @@ if s5m_config_transaction_begin "$config" "$config_dir" >/dev/null 2>&1; then
 fi
 rm "$config_dir/.config.env.lock"
 
+# A failed atomic restore must retain the original snapshot for manual recovery.
+failure_config="$config_dir/rollback-failure.env"
+printf 'rollback-original=preserve\n' >"$failure_config"
+chmod 0600 "$failure_config"
+(
+  source "$ROOT/scripts/lib/config-env-transaction.sh"
+  s5m_config_transaction_begin "$failure_config" "$config_dir"
+  retained_backup="$S5M_CONFIG_TXN_BACKUP"
+  printf 'rollback-mutated=yes\n' >"$failure_config"
+  mv() {
+    local destination="${!#}"
+    if [[ "$destination" == "$failure_config" ]]; then
+      return 1
+    fi
+    command mv "$@"
+  }
+  if s5m_config_transaction_finish 1; then
+    echo "transaction reported success despite injected restore failure" >&2
+    exit 1
+  fi
+  [[ -f "$retained_backup" ]] || { echo "rollback snapshot was deleted after restore failure" >&2; exit 1; }
+  grep -Fxq 'rollback-original=preserve' "$retained_backup"
+  grep -Fxq 'rollback-mutated=yes' "$failure_config"
+)
+
 # Concurrent installers must fail closed while the first transaction holds the lock.
 s5m_config_transaction_begin "$config" "$config_dir"
 if (
