@@ -52,4 +52,43 @@ ln -s "$config" "$tmp/symlink.env"
 if python3 "$helper" "$tmp/symlink.env" >/dev/null 2>&1; then
   echo "secret helper accepted a symlink" >&2; exit 1
 fi
+
+# Existing quoted values must survive secret generation byte-for-byte so the
+# native renderer and Docker Compose see the same single logical value.
+complex="$tmp/complex.env"
+cat >"$complex" <<'EOF'
+S5M_SERVER_PORT=18086
+S5M_ADMIN_USER=admin
+S5M_ADMIN_PASSWORD="quoted password with spaces, \"quotes\", and \\ backslash"
+S5M_JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+S5M_DATABASE_PASSWORD=1111111111111111111111111111111111111111111111111111111111111111
+S5M_DATABASE_ADMIN_PASSWORD=2222222222222222222222222222222222222222222222222222222222222222
+EOF
+chmod 0600 "$complex"
+complex_line="$(grep '^S5M_ADMIN_PASSWORD=' "$complex")"
+python3 "$helper" "$complex"
+[[ "$(grep '^S5M_ADMIN_PASSWORD=' "$complex")" == "$complex_line" ]]
+mkdir -p "$tmp/backups"
+python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$complex" "$tmp/complex-runtime.env" "$tmp/backups"
+python3 - "$tmp/complex-runtime.env" <<'PY'
+import shlex,sys
+values={}
+for line in open(sys.argv[1], encoding="utf-8"):
+    key,value=line.rstrip("\n").split("=",1)
+    parsed=shlex.split(value)
+    assert len(parsed)==1
+    values[key]=parsed[0]
+assert values["S5M_ADMIN_PASSWORD"] == 'quoted password with spaces, "quotes", and \\ backslash'
+PY
+
+# Unquoted whitespace is ambiguous and must be rejected without rewriting the file.
+cp "$complex" "$tmp/invalid.env"
+sed -i 's/^S5M_ADMIN_PASSWORD=.*/S5M_ADMIN_PASSWORD=unquoted password value/' "$tmp/invalid.env"
+before="$(sha256sum "$tmp/invalid.env" | cut -d' ' -f1)"
+if python3 "$helper" "$tmp/invalid.env" >/dev/null 2>&1; then
+  echo "secret helper accepted unquoted whitespace in a config value" >&2; exit 1
+fi
+after="$(sha256sum "$tmp/invalid.env" | cut -d' ' -f1)"
+[[ "$before" == "$after" ]] || { echo "config changed after invalid quoted-value rejection" >&2; exit 1; }
+
 echo "Installer secret generation tests passed."
