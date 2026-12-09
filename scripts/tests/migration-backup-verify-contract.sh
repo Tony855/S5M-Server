@@ -19,12 +19,12 @@ args=(--database-archive "$tmp/secure/database.dump"
       --roles-file "$tmp/secure/roles.sql"
       --config-file "$tmp/secure/config.env"
       --runtime-file "$tmp/secure/runtime.env")
-output="$("$ROOT/scripts/s5m-migration-backup-verify.sh" "${args[@]}")"
+output="$(bash "$ROOT/scripts/s5m-migration-backup-verify.sh" "${args[@]}")"
 grep -Fq 'Backup artifact checks passed' <<<"$output"
 
 # Insecure mode must fail, and the file contents must not be disclosed.
 chmod 0644 "$tmp/secure/config.env"
-if "$ROOT/scripts/s5m-migration-backup-verify.sh" "${args[@]}" >"$tmp/insecure.log" 2>&1; then
+if bash "$ROOT/scripts/s5m-migration-backup-verify.sh" "${args[@]}" >"$tmp/insecure.log" 2>&1; then
   echo "insecure config snapshot unexpectedly passed" >&2
   exit 1
 fi
