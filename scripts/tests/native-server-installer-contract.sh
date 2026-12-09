@@ -88,6 +88,7 @@ if grep -Fq 'restore_previous_binary || true' "$native"; then
   echo "Native installer must surface rollback failures at every call site." >&2
   exit 1
 fi
+bash "$ROOT/scripts/tests/native-upgrade-rollback-fault-injection.sh"
 echo "Native-default / Docker-opt-in installer contract passed."
 
 # Controller deployments must never provision or depend on a local Mihomo runtime.
