@@ -9,9 +9,13 @@ bash -n "$init"
 
 # The interrupted 2:0 state is recoverable only after both existing role
 # passwords authenticate; the installer must not silently reset credentials.
-grep -Fq '[[ "$exists" == 2:0 ]]' "$native"
+grep -Fq '[[ "$exists" =~ ^(1:0|2:0|0:1|1:1)$ ]]' "$native"
+grep -Fq 'app_role_exists=' "$native"
+grep -Fq 'maintenance_role_exists=' "$native"
 grep -Fq 'PGPASSWORD="$APP_PASS" psql -h 127.0.0.1 -p 5432 -U "$APP_ROLE" -d postgres' "$native"
+grep -Fq 'if [[ "$app_role_exists" == t ]]' "$native"
 grep -Fq 'PGPASSWORD="$MAINT_PASS" psql -h 127.0.0.1 -p 5432 -U "$MAINT_ROLE" -d postgres' "$native"
+grep -Fq 'if [[ "$maintenance_role_exists" == t ]]' "$native"
 grep -Fq 'PostgreSQL 应用角色凭据验证失败' "$native"
 grep -Fq 'PostgreSQL 维护角色凭据验证失败' "$native"
 grep -Fq 'exists="$(runuser -u postgres -- psql' "$native"
