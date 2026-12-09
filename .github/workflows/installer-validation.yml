@@ -19,6 +19,7 @@ on:
       - "scripts/install-server.sh"
       - "scripts/tests/installer-final-result-summary.sh"
       - "scripts/install-server-native.sh"
+      - "scripts/tests/native-debian13-installer-e2e.sh"
       - "scripts/tests/native-postgres-partial-init-recovery.sh"
       - "scripts/lib/native-first-install-rollback.sh"
       - "scripts/tests/native-first-install-rollback.sh"
@@ -436,3 +437,17 @@ jobs:
         run: |
           env -u S5M_INSTALL_TEST_USE_EXTERNAL_DATABASE \
             bash scripts/lib/run-postgres-tests.sh "$GITHUB_WORKSPACE/server" 1 1 50
+
+  native-debian13-installer-e2e:
+    name: Real Debian 13 Native installer + systemd + PostgreSQL 17
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify Native E2E test syntax
+        run: bash -n scripts/tests/native-debian13-installer-e2e.sh
+
+      - name: Run isolated Debian 13 systemd container acceptance
+        run: sudo bash scripts/tests/native-debian13-installer-e2e.sh
