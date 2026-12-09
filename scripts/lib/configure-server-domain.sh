@@ -39,27 +39,67 @@ for k,v in values.items(): print("export "+k+"="+shlex.quote(v))
 PY
 )"
 }
-save_setting() {
-  python3 - "$ENV_FILE" "$1" "$2" <<'PY'
-import os,re,sys,tempfile
-path,key,value=sys.argv[1:]
-if any(c in value for c in "\r\n"): raise SystemExit("invalid setting")
-with open(path,encoding="utf-8") as f: lines=f.readlines()
-pattern=re.compile(r"^\s*"+re.escape(key)+r"\s*=")
-out=[]; found=False
+save_settings() {
+  python3 - "$ENV_FILE" "$@" <<'PY'
+import os
+import re
+import stat
+import sys
+import tempfile
+
+path, *arguments = sys.argv[1:]
+if len(arguments) == 0 or len(arguments) % 2:
+    raise SystemExit("settings must be supplied as KEY VALUE pairs")
+updates = {}
+for key, value in zip(arguments[0::2], arguments[1::2]):
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or any(c in value for c in "\\r\\n"):
+        raise SystemExit("invalid setting")
+    updates[key] = value
+
+st = os.stat(path, follow_symlinks=False)
+if not stat.S_ISREG(st.st_mode):
+    raise SystemExit("config file must be regular")
+with open(path, encoding="utf-8") as stream:
+    lines = stream.readlines()
+
+out = []
+written = set()
+pattern = re.compile(r"^\\s*([A-Z][A-Z0-9_]*)\\s*=")
 for line in lines:
- if pattern.match(line):
-  if not found: out.append(key+"="+value+"\n"); found=True
- else: out.append(line)
-if not found: out.append(key+"="+value+"\n")
-fd,tmp=tempfile.mkstemp(prefix=".config.env.",dir=os.path.dirname(path))
+    match = pattern.match(line)
+    key = match.group(1) if match else None
+    if key not in updates:
+        out.append(line if line.endswith("\\n") else line + "\\n")
+    elif key not in written:
+        out.append(key + "=" + updates[key] + "\\n")
+        written.add(key)
+for key, value in updates.items():
+    if key not in written:
+        out.append(key + "=" + value + "\\n")
+
+fd, temporary = tempfile.mkstemp(prefix=".config.env.", dir=os.path.dirname(path))
 try:
- os.fchmod(fd,0o600)
- with os.fdopen(fd,"w",encoding="utf-8") as f: f.writelines(out); f.flush(); os.fsync(f.fileno())
- os.replace(tmp,path); os.chmod(path,0o600)
+    if os.geteuid() == 0:
+        os.fchown(fd, st.st_uid, st.st_gid)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.writelines(out)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+    directory_fd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
 finally:
- if os.path.exists(tmp): os.unlink(tmp)
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+
 PY
+}
+save_setting() {
+  save_settings "$1" "$2"
 }
 validate_domain() {
   DOMAIN="${DOMAIN,,}"
@@ -109,8 +149,7 @@ if [[ "$ACTION" == --prepare ]]; then
     fi
   fi
   if [[ "$MODE" == disabled ]]; then
-    save_setting S5M_SERVER_DOMAIN "$DOMAIN"
-    save_setting S5M_SERVER_TLS_MODE disabled
+    save_settings S5M_SERVER_DOMAIN "$DOMAIN" S5M_SERVER_TLS_MODE disabled
     echo "[S5M-Server][TLS] HTTPS disabled by configuration."
     exit 0
   fi
@@ -118,16 +157,18 @@ if [[ "$ACTION" == --prepare ]]; then
   if [[ "$MODE" == letsencrypt ]]; then
     if [[ -z "$EMAIL" && -t 0 ]]; then read -r -p "证书通知邮箱: " EMAIL; fi
     [[ "$EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "valid certificate email required" >&2; exit 1; }
-    save_setting S5M_SERVER_CERT_EMAIL "$EMAIL"
+    : # Persist all TLS settings together after validation.
   else
     if [[ -z "$CERT" && -t 0 ]]; then read -r -p "证书链路径: " CERT; fi
     if [[ -z "$KEY" && -t 0 ]]; then read -r -p "私钥路径: " KEY; fi
     validate_custom_certificate
-    save_setting S5M_SERVER_CERT_FILE "$CERT"
-    save_setting S5M_SERVER_KEY_FILE "$KEY"
+    : # Persist all TLS settings together after validation.
   fi
-  save_setting S5M_SERVER_DOMAIN "$DOMAIN"
-  save_setting S5M_SERVER_TLS_MODE "$MODE"
+  if [[ "$MODE" == letsencrypt ]]; then
+    save_settings S5M_SERVER_DOMAIN "$DOMAIN" S5M_SERVER_TLS_MODE "$MODE" S5M_SERVER_CERT_EMAIL "$EMAIL"
+  else
+    save_settings S5M_SERVER_DOMAIN "$DOMAIN" S5M_SERVER_TLS_MODE "$MODE" S5M_SERVER_CERT_FILE "$CERT" S5M_SERVER_KEY_FILE "$KEY"
+  fi
   echo "[S5M-Server][TLS] Configuration collected and validated; Nginx will be applied after Server health checks."
   exit 0
 fi
@@ -277,8 +318,11 @@ if [[ "$MODE" == letsencrypt ]]; then
  chmod 0755 "${S5M_CERTBOT_RENEWAL_HOOK_DIR:-/etc/letsencrypt/renewal-hooks/deploy}/50-s5m-server-nginx-reload"
  systemctl enable --now certbot.timer >/dev/null 2>&1 || echo "warning: certbot.timer unavailable" >&2
 fi
-save_setting S5M_SERVER_DOMAIN "$DOMAIN"
-save_setting S5M_SERVER_TLS_MODE "$MODE"
-[[ "$MODE" != letsencrypt ]] || save_setting S5M_SERVER_CERT_EMAIL "$EMAIL"
-if [[ "$MODE" == custom ]]; then save_setting S5M_SERVER_CERT_FILE "$CERT"; save_setting S5M_SERVER_KEY_FILE "$KEY"; fi
+if [[ "$MODE" == letsencrypt ]]; then
+  save_settings S5M_SERVER_DOMAIN "$DOMAIN" S5M_SERVER_TLS_MODE "$MODE" S5M_SERVER_CERT_EMAIL "$EMAIL"
+elif [[ "$MODE" == custom ]]; then
+  save_settings S5M_SERVER_DOMAIN "$DOMAIN" S5M_SERVER_TLS_MODE "$MODE" S5M_SERVER_CERT_FILE "$CERT" S5M_SERVER_KEY_FILE "$KEY"
+else
+  save_settings S5M_SERVER_DOMAIN "$DOMAIN" S5M_SERVER_TLS_MODE "$MODE"
+fi
 echo "[S5M-Server][TLS] HTTPS enabled: https://$DOMAIN/ -> 127.0.0.1:$PORT"
