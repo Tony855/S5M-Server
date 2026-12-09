@@ -42,7 +42,16 @@ ln -s "$tmp/source.json" "$tmp/source-link.json"
 if python3 "$tool" --source "$tmp/source-link.json" --target "$tmp/target.json" >"$tmp/symlink.log" 2>&1; then
  echo "symlink inventory unexpectedly passed" >&2; exit 1
 fi
-grep -Fq "regular non-symlink" "$tmp/symlink.log"
+grep -Fq "symlink component" "$tmp/symlink.log"
+mkdir -m 0700 "$tmp/real-parent"
+cp "$tmp/source.json" "$tmp/real-parent/source.json"
+chown root:root "$tmp/real-parent/source.json"
+chmod 0600 "$tmp/real-parent/source.json"
+ln -s "$tmp/real-parent" "$tmp/parent-link"
+if python3 "$tool" --source "$tmp/parent-link/source.json" --target "$tmp/target.json" >"$tmp/parent-link.log" 2>&1; then
+ echo "symlink ancestor inventory unexpectedly passed" >&2; exit 1
+fi
+grep -Fq "symlink component" "$tmp/parent-link.log"
 chmod 0644 "$tmp/target.json"
 if python3 "$tool" --source "$tmp/source.json" --target "$tmp/target.json" >"$tmp/mode.log" 2>&1; then
  echo "insecure inventory permissions unexpectedly passed" >&2; exit 1
