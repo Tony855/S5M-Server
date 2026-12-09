@@ -33,7 +33,7 @@ sudo bash scripts/install-server.sh
 sudo bash scripts/install-server.sh --mode docker
 ```
 
-Docker 模式仅部署 Server 与 PostgreSQL 17，不包含 Mihomo 或 SmartDNS sidecar。主控只负责管理、生成 Agent 配置和下发命令；代理内核、TUN、DNS 劫持和流量转发由 Agent 节点负责。部署模式会写入 `/etc/s5m-server/deployment-mode`；安装器拒绝直接在 native/docker 模式间切换。现有 Compose 命名卷不会被原生安装器接管。**从旧 Compose 安装迁移到原生模式需要单独的数据迁移步骤，不能直接切换安装命令。**
+Docker 模式仅部署 Server 与 PostgreSQL 17，不包含 Mihomo 或 SmartDNS sidecar。主控只负责管理、生成 Agent 配置和下发命令；代理内核、TUN、DNS 劫持和流量转发由 Agent 节点负责。部署模式会写入 `/etc/s5m-server/deployment-mode`；安装器拒绝直接在 native/docker 模式间切换。现有 Compose 命名卷不会被原生安装器接管。**从旧 Compose 安装迁移到原生模式需要单独的数据迁移步骤，不能直接切换安装命令。** 详细的只读盘点、备份门槛、迁移顺序和回滚边界见 [Native / Compose 部署模式迁移手册](NATIVE-COMPOSE-MIGRATION-RUNBOOK_CN.md)。
 
 原生模式目录严格分离：源码 `/usr/local/src/S5M-Server`；程序 `/opt/S5M-Server/bin/S5M-Server`；配置 `/etc/s5m-server/config.env`（systemd 使用安装器生成的 `/etc/s5m-server/runtime.env`）；运行状态 `/var/lib/s5m-server`；数据库备份 `/var/backups/s5m-server/database`；旧版程序和 unit 回滚文件 `/var/backups/s5m-server/releases`。PostgreSQL 自身数据仍由系统管理，Debian 13 默认位于 `/var/lib/postgresql/17/main`。升级前创建 PostgreSQL custom-format 备份；新版本健康检查失败时恢复旧 Server 二进制和旧 systemd 单元；数据库迁移采用向前兼容策略，不会自动回滚数据库迁移。主控端不安装、不启动或更新 Mihomo。代理内核、TUN、DNS 劫持和流量转发均属于 Agent 节点职责；Server 只管理节点配置、状态与升级命令。Agent 节点自己的 Mihomo 运行不受影响。
 
