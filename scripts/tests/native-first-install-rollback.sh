@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/../.." && pwd -P)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source "$ROOT/scripts/lib/native-first-install-rollback.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -12,7 +12,7 @@ printf '[Service]\nExecStart=/usr/local/bin/S5M-Server\n' >"$unit"
 cat >"$tmp/stubs/systemctl" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SYSTEMCTL_LOG"
-if [[ "\${FAIL_SYSTEMCTL:-}" == "$1" ]]; then exit 1; fi
+if [[ "${FAIL_SYSTEMCTL:-}" == "$1" ]]; then exit 1; fi
 SH
 chmod +x "$tmp/stubs/systemctl"
 export SYSTEMCTL_LOG="$tmp/systemctl.log"
