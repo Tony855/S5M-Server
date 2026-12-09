@@ -74,8 +74,8 @@ docker exec "$name" bash -Eeuo pipefail -c '
   ! command -v docker >/dev/null 2>&1
   ss -ltnH | grep -Fq "127.0.0.1:18086"
   curl -fsS --max-time 10 http://127.0.0.1:18086/api/v1/health | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get(\"status\")==\"ok\" and d.get(\"database\")==\"ok\""
-  runuser -u postgres -- psql -X -Atq -v app_role=s5m_agent_smartdns_app -v maintenance_role=s5m_agent_smartdns_maintenance -c "SELECT count(*) FROM pg_roles WHERE rolname IN (:'app_role', :'maintenance_role')" | grep -Fx 2
-  runuser -u postgres -- psql -X -Atq -v app_database=s5m_agent_smartdns -c "SELECT count(*) FROM pg_database WHERE datname=:'app_database'" | grep -Fx 1
+  runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_roles WHERE rolname IN (\$\$s5m_agent_smartdns_app\$\$, \$\$s5m_agent_smartdns_maintenance\$\$)" | grep -Fx 2
+  runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_database WHERE datname=\$\$s5m_agent_smartdns\$\$" | grep -Fx 1
 '
 
 echo "[Native E2E] Restart the real systemd unit and verify application/database recovery."
