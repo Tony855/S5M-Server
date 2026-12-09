@@ -106,3 +106,10 @@ grep -Fq 'install -o root -g root -m 0644 "$old_unit" "$unit"' "$native"
 grep -Fq '"S5M_BACKUP": backup_dir + "/database"' "$ROOT/scripts/lib/generate-server-runtime-env.py"
 grep -Fq 'ENV_FILE="${S5M_SERVER_ENV_FILE:-/etc/s5m-server/config.env}"' "$compose"
 grep -Fq 'S5M_BACKUP=/data/backups' "$ROOT/server/Dockerfile"
+
+# Compose management API must stay on loopback behind the HTTPS reverse proxy.
+grep -Fq '"127.0.0.1:${S5M_SERVER_PORT:-18086}:8080"' "$ROOT/server/docker-compose.yml"
+if grep -Eq '^[[:space:]]+-[[:space:]]+"\$\{S5M_SERVER_PORT:-18086\}:8080"' "$ROOT/server/docker-compose.yml"; then
+  echo "Server Compose must not publish the management API on every host interface." >&2
+  exit 1
+fi

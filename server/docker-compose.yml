@@ -29,7 +29,7 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      - "${S5M_SERVER_PORT:-18086}:8080"
+      - "127.0.0.1:${S5M_SERVER_PORT:-18086}:8080"
     environment:
       S5M_ADDR: ":8080"
       S5M_DATABASE_URL: postgres://s5m_agent_smartdns_app:${S5M_DATABASE_PASSWORD:?Set S5M_DATABASE_PASSWORD in .env}@postgres:5432/s5m_agent_smartdns?sslmode=disable
