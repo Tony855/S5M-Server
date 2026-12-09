@@ -14,7 +14,7 @@ target_name="s5m-pg17-target-$suffix"
 source_password="$(openssl rand -hex 24)"
 target_password="$(openssl rand -hex 24)"
 source_user=postgres
-target_user=s5m_restore_admin
+target_user=postgres
 database=s5m_agent_smartdns
 app_role=s5m_agent_smartdns_app
 cleanup() {
@@ -43,21 +43,25 @@ wait_pg() {
 
 echo "[Migration PostgreSQL E2E] Start isolated source and target PostgreSQL 17 instances."
 docker run -d --name "$source_name" -e POSTGRES_PASSWORD="$source_password" postgres:17 >/dev/null
-docker run -d --name "$target_name" -e POSTGRES_USER="$target_user" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
+docker run -d --name "$target_name" -e POSTGRES_PASSWORD="$target_password" postgres:17 >/dev/null
 wait_pg "$source_name" "$source_user"
 wait_pg "$target_name" "$target_user"
 
 cat >"$tmp/source.sql" <<SQL
 CREATE ROLE $app_role LOGIN;
 CREATE ROLE s5m_agent_smartdns_maintenance LOGIN;
+CREATE ROLE s5m_agent_smartdns_readonly NOLOGIN;
+GRANT s5m_agent_smartdns_readonly TO s5m_agent_smartdns_maintenance;
 CREATE DATABASE $database OWNER $app_role;
 \connect $database
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE public.migration_fixture (
   id bigint PRIMARY KEY,
   payload text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.migration_fixture OWNER TO $app_role;
+GRANT SELECT ON public.migration_fixture TO s5m_agent_smartdns_readonly;
 INSERT INTO public.migration_fixture (id, payload) VALUES
   (1, 'native-to-compose-migration'),
   (2, 'preserve-utf8-数据'),
@@ -68,7 +72,10 @@ docker exec -i "$source_name" psql -v ON_ERROR_STOP=1 -U "$source_user" -d postg
 
 echo "[Migration PostgreSQL E2E] Create custom-format DB archive and role export."
 docker exec "$source_name" pg_dump -U "$source_user" -Fc -d "$database" >"$tmp/database.dump"
-docker exec "$source_name" pg_dumpall -U "$source_user" --roles-only >"$tmp/roles.sql"
+docker exec "$source_name" pg_dumpall -U "$source_user" --globals-only >"$tmp/roles.sql"
+# The target cluster already has its built-in postgres bootstrap superuser.
+# Keep its ALTER/ownership statements, but avoid replaying CREATE ROLE postgres.
+sed -i '/^CREATE ROLE postgres;$/d' "$tmp/roles.sql"
 [[ -s "$tmp/database.dump" && -s "$tmp/roles.sql" ]]
 chmod 0600 "$tmp/database.dump" "$tmp/roles.sql"
 
@@ -88,5 +95,13 @@ owner="$(docker exec "$target_name" psql -At -U "$target_user" -d postgres -c "S
 [[ "$owner" == "$app_role" ]]
 roles="$(docker exec "$target_name" psql -At -U "$target_user" -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('$app_role','s5m_agent_smartdns_maintenance') AND rolcanlogin")"
 [[ "$roles" == 2 ]]
+readonly_role="$(docker exec "$target_name" psql -At -U "$target_user" -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname = 's5m_agent_smartdns_readonly' AND NOT rolcanlogin")"
+[[ "$readonly_role" == 1 ]]
+membership="$(docker exec "$target_name" psql -At -U "$target_user" -d postgres -c "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles u ON u.oid=m.member WHERE r.rolname='s5m_agent_smartdns_readonly' AND u.rolname='s5m_agent_smartdns_maintenance'")"
+[[ "$membership" == 1 ]]
+extension="$(docker exec "$target_name" psql -At -U "$target_user" -d "$database" -c "SELECT count(*) FROM pg_extension WHERE extname='pgcrypto'")"
+[[ "$extension" == 1 ]]
+acl="$(docker exec "$target_name" psql -At -U "$target_user" -d "$database" -c "SELECT has_table_privilege('s5m_agent_smartdns_maintenance','public.migration_fixture','SELECT')")"
+[[ "$acl" == t ]]
 
-echo "PostgreSQL 17 custom archive + role export restore rehearsal passed."
+echo "PostgreSQL 17 globals, role membership, ownership, ACL, extension, UTF-8 data restore rehearsal passed."
