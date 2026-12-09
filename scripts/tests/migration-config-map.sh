@@ -62,4 +62,15 @@ if python3 "$SCRIPT" --config-file "$DUP" --output-file "$TMP/dup-out/.env" >/de
 fi
 [[ ! -e "$TMP/dup-out/.env" ]]
 
+# Reject an output path whose final parent is safe but an earlier component
+# is a symlink that redirects into another directory tree.
+mkdir -m 0700 "$TMP/real-root"
+mkdir -m 0700 "$TMP/real-root/out"
+ln -s "$TMP/real-root" "$TMP/ancestor-link"
+if python3 "$SCRIPT" --config-file "$CONFIG" --output-file "$TMP/ancestor-link/out/.env" >/dev/null 2>&1; then
+  echo "expected symlink ancestor in output path to be rejected" >&2
+  exit 1
+fi
+[[ ! -e "$TMP/real-root/out/.env" ]]
+
 echo "Native-to-Compose config mapping contract tests passed"
