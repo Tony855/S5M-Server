@@ -37,4 +37,15 @@ if FAIL_SYSTEMCTL=stop s5m_rollback_failed_first_install "$binary" "$unit" "$tmp
 fi
 [[ -f "$binary" && -f "$unit" ]]
 grep -Fxq 'second-binary' "$binary"
+
+# If disabling fails after a successful stop, active artifacts also remain.
+: >"$SYSTEMCTL_LOG"
+if FAIL_SYSTEMCTL=disable s5m_rollback_failed_first_install "$binary" "$unit" "$tmp/backup"; then
+  echo "rollback unexpectedly succeeded when systemctl disable failed" >&2
+  exit 1
+fi
+[[ -f "$binary" && -f "$unit" ]]
+grep -Fxq 'stop s5m-server' "$SYSTEMCTL_LOG"
+grep -Fxq 'disable s5m-server' "$SYSTEMCTL_LOG"
+
 echo "Native failed first-install rollback tests passed."
