@@ -9,6 +9,7 @@ PROJECT_NAME="${S5M_SERVER_COMPOSE_PROJECT_NAME:-s5m-agent-smartdns}"
 
 log() { printf '[S5M-Server] %s\n' "$*"; }
 die() { printf '[S5M-Server][ERROR] %s\n' "$*" >&2; exit 1; }
+source "$ROOT_DIR/scripts/lib/config-env-transaction.sh"
 
 [[ "${EUID}" -eq 0 ]] || die "请使用 root 运行：sudo bash scripts/install-server.sh --mode docker"
 MODE_DIR="${S5M_SERVER_MODE_DIR:-/etc/s5m-server}"
@@ -32,6 +33,19 @@ if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件，且不能是符号链接：$ENV_FILE"
+# Lock and snapshot before changing ownership, permissions, secrets or TLS settings.
+s5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR" || die "无法建立 config.env 事务或检测到另一个安装进程。"
+compose_config_cleanup() {
+  local status=$?
+  if (( status != 0 )); then
+    s5m_config_transaction_finish "$status" || log "警告：config.env 自动恢复失败，备份保留在 ${S5M_CONFIG_TXN_BACKUP:-unknown}。"
+  else
+    s5m_config_transaction_commit
+    s5m_config_transaction_finish 0
+  fi
+  return "$status"
+}
+trap compose_config_cleanup EXIT
 chown root:root "$ENV_FILE" || die "无法将环境文件所有者设置为 root：$ENV_FILE"
 chmod 0600 "$ENV_FILE" || die "无法将环境文件权限收紧为 0600：$ENV_FILE"
 
@@ -154,6 +168,11 @@ fi
 
 # Verify the complete public UI payload before declaring the deployment ready.
 bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${SERVER_PORT}" "compose-local" || die "前端/后端安装验收失败；容器和数据卷保持运行且未删除，请检查日志后修复。"
+
+# Compose services and local UI are healthy; commit installer-generated config now.
+# Optional TLS application below is intentionally a separate post-health operation.
+s5m_config_transaction_commit
+s5m_config_transaction_finish 0
 
 # Optional post-health TLS setup must never tear down healthy containers.
 if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"; then

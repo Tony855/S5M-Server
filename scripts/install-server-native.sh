@@ -17,6 +17,7 @@ MAINT_ROLE=s5m_agent_smartdns_maintenance
 DB_NAME=s5m_agent_smartdns
 log(){ printf '[S5M-Server][native] %s\n' "$*"; }
 die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
+source "$ROOT/scripts/lib/config-env-transaction.sh"
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
@@ -74,6 +75,11 @@ if [[ ! -e "$ENV_FILE" ]]; then
   fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件。"
+# Snapshot and lock config.env before any installer-owned mutation (secrets, chmod,
+# port migration, or interactive domain/TLS preconfiguration).
+s5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR" || die "无法建立 config.env 事务或检测到另一个安装进程。"
+CONFIG_BACKUP="$S5M_CONFIG_TXN_BACKUP"
+CONFIG_COMMITTED=0
 chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 
 # Generate missing credentials once; the helper preserves existing configured values.
@@ -83,9 +89,6 @@ python3 "$ROOT/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动�
 bash "$ROOT/scripts/lib/configure-server-domain.sh" --prepare "$ENV_FILE" || die "域名/TLS 预配置失败；尚未修改服务或数据库。"
 
 # Keep the previous systemd environment until the new binary passes health checks.
-CONFIG_BACKUP="$(mktemp)"
-install -o root -g root -m 0600 "$ENV_FILE" "$CONFIG_BACKUP" || die "无法备份现有 config.env。"
-CONFIG_COMMITTED=0
 RUNTIME_BACKUP="$(mktemp)"
 RUNTIME_WAS_PRESENT=0
 if [[ -e "$SYS_ENV" ]]; then
@@ -98,10 +101,13 @@ CONFIG_BACKUP_KEEP=0
 cleanup_native_installer() {
   local status=$?
   if (( status != 0 && CONFIG_COMMITTED == 0 )); then
-    if ! install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE"; then
+    if ! s5m_config_transaction_finish "$status"; then
       CONFIG_BACKUP_KEEP=1
       log "警告：自动恢复 config.env 失败，备份保留在 ${CONFIG_BACKUP}。"
     fi
+  else
+    s5m_config_transaction_commit
+    s5m_config_transaction_finish 0
   fi
   if (( status != 0 && RUNTIME_COMMITTED == 0 )); then
     if (( RUNTIME_WAS_PRESENT )); then
@@ -112,7 +118,6 @@ cleanup_native_installer() {
   fi
   [[ -z "${build:-}" ]] || rm -rf "$build"
   (( RUNTIME_BACKUP_KEEP )) || rm -f "$RUNTIME_BACKUP"
-  (( CONFIG_BACKUP_KEEP )) || rm -f "$CONFIG_BACKUP"
   return "$status"
 }
 trap cleanup_native_installer EXIT
