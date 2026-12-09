@@ -2,6 +2,7 @@
 """Atomically render the native systemd runtime environment from config.env."""
 import os
 import re
+import shlex
 import stat
 import sys
 import tempfile
@@ -42,9 +43,13 @@ with open(source, encoding="utf-8") as stream:
             raise SystemExit(f"invalid configuration key on line {number}")
         if key in values:
             raise SystemExit(f"duplicate configuration key {key} on line {number}")
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        values[key] = value
+        try:
+            parsed = shlex.split(value, comments=False, posix=True)
+        except ValueError as exc:
+            raise SystemExit(f"invalid quoted configuration value for {key} on line {number}: {exc}") from exc
+        if len(parsed) > 1:
+            raise SystemExit(f"configuration value for {key} on line {number} must be quoted when it contains whitespace")
+        values[key] = parsed[0] if parsed else ""
 
 required = ("S5M_ADMIN_USER", "S5M_ADMIN_PASSWORD", "S5M_JWT_SECRET",
             "S5M_DATABASE_PASSWORD", "S5M_DATABASE_ADMIN_PASSWORD")
