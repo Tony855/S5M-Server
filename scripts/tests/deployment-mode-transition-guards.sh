@@ -73,7 +73,7 @@ status=0
 ) >"$tmp/fifo-marker.log" 2>&1 || status=$?
 [[ "$status" -ne 0 && "$status" -ne 124 ]]
 grep -Fq "部署模式标记必须是普通文件" "$tmp/fifo-marker.log"
-[[ "$(sha256sum "$tmp/config.env" | cut -d\x27 \x27 -f1)" == "$before" ]]
+[[ "$(sha256sum "$tmp/config.env" | cut -d' ' -f1)" == "$before" ]]
 [[ ! -s "$tmp/docker.log" ]]
 echo "Compose installer rejects FIFO deployment markers without blocking or mutating config."
 
@@ -83,8 +83,8 @@ python3 - "$ROOT/scripts/install-server-native.sh" "$ROOT/scripts/install-server
 from pathlib import Path
 import sys
 native, compose = (Path(p).read_text() for p in sys.argv[1:])
-native_guard = '[[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"'
-compose_guard = 'if [[ -f "$MODE_FILE" ]] && [[ "$(cat "$MODE_FILE")" != "docker" ]]; then'
+native_guard = '[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"'
+compose_guard = '[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"'
 for name, source, guard, mutations in (
     ("native", native, native_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
     ("compose", compose, compose_guard, ('install -d -o root -g root -m 0750 "$MODE_DIR"', 's5m_config_transaction_begin "$ENV_FILE" "$MODE_DIR"')),
