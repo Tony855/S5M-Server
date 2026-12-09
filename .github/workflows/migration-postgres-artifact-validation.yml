@@ -1,0 +1,34 @@
+name: Migration PostgreSQL Artifact Capture Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-postgres-capture.sh"
+      - "scripts/tests/migration-postgres-artifact-capture.sh"
+      - ".github/workflows/migration-postgres-artifact-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-postgres-capture.sh"
+      - "scripts/tests/migration-postgres-artifact-capture.sh"
+      - ".github/workflows/migration-postgres-artifact-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-artifact-capture:
+    name: Root-only PostgreSQL artifact capture contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate shell syntax and lint
+        run: |
+          bash -n scripts/s5m-migration-postgres-capture.sh
+          bash -n scripts/tests/migration-postgres-artifact-capture.sh
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck --severity=error scripts/s5m-migration-postgres-capture.sh scripts/tests/migration-postgres-artifact-capture.sh
+      - name: Run root-only capture contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-postgres-artifact-capture.sh
