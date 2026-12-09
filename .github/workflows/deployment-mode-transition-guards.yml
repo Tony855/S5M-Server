@@ -1,0 +1,37 @@
+name: Deployment Mode Transition Guard Tests
+
+on:
+  pull_request:
+    paths:
+      - "scripts/tests/deployment-mode-transition-guards.sh"
+      - ".github/workflows/deployment-mode-transition-guards.yml"
+      - "scripts/install-server-native.sh"
+      - "scripts/install-server-compose.sh"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/tests/deployment-mode-transition-guards.sh"
+      - ".github/workflows/deployment-mode-transition-guards.yml"
+      - "scripts/install-server-native.sh"
+      - "scripts/install-server-compose.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  transition-guards:
+    name: Verify native and Compose mode transition guards
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: Check syntax and lint
+        run: |
+          bash -n scripts/tests/deployment-mode-transition-guards.sh
+          shellcheck --severity=error scripts/tests/deployment-mode-transition-guards.sh
+      - name: Run fail-closed transition tests
+        run: sudo --preserve-env=PATH bash scripts/tests/deployment-mode-transition-guards.sh
