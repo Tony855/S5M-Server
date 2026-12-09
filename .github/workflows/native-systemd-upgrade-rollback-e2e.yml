@@ -1,0 +1,40 @@
+name: Native Upgrade Rollback E2E
+
+on:
+  pull_request:
+    paths:
+      - "scripts/install-server-native.sh"
+      - "scripts/tests/native-systemd-upgrade-rollback-e2e.sh"
+      - ".github/workflows/native-systemd-upgrade-rollback-e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/install-server-native.sh"
+      - "scripts/tests/native-systemd-upgrade-rollback-e2e.sh"
+      - ".github/workflows/native-systemd-upgrade-rollback-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-systemd-rollback-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-systemd-upgrade-rollback:
+    name: Debian 13 real systemd upgrade rollback
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check syntax and lint
+        run: |
+          bash -n scripts/tests/native-systemd-upgrade-rollback-e2e.sh
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck --severity=error scripts/tests/native-systemd-upgrade-rollback-e2e.sh
+
+      - name: Run production rollback function under real Debian 13 systemd
+        run: sudo bash scripts/tests/native-systemd-upgrade-rollback-e2e.sh
