@@ -35,7 +35,7 @@ grep -Fq 'config snapshot must be non-empty root:root mode 0600' "$tmp/insecure.
 chmod 0600 "$tmp/secure/config.env"
 mv "$tmp/secure/runtime.env" "$tmp/secure/runtime-target"
 ln -s "$tmp/secure/runtime-target" "$tmp/secure/runtime.env"
-if "$ROOT/scripts/s5m-migration-backup-verify.sh" "${args[@]}" >"$tmp/symlink.log" 2>&1; then
+if bash "$ROOT/scripts/s5m-migration-backup-verify.sh" "${args[@]}" >"$tmp/symlink.log" 2>&1; then
   echo "symlink runtime snapshot unexpectedly passed" >&2
   exit 1
 fi
