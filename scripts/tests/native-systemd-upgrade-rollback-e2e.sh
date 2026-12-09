@@ -147,8 +147,6 @@ done
 systemctl show s5m-server --property=ExecStart --value | grep -Fq "$BIN_DIR/S5M-Server"
 echo "Real systemd Native upgrade rollback E2E passed."
 INNER
-docker cp "$tmp/rollback-inner.sh" "$name:/tmp/rollback-inner.sh"
-docker exec "$name" chmod 0700 /tmp/rollback-inner.sh
 echo "[Native rollback E2E] Execute production rollback function under real systemd."
-docker exec "$name" bash -Eeuo pipefail /tmp/rollback-inner.sh
+docker exec -i "$name" bash -Eeuo pipefail < "$tmp/rollback-inner.sh"
 echo "Debian 13 real systemd upgrade rollback E2E passed."
