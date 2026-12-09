@@ -42,14 +42,14 @@ sed \
 cat >"$tmp/config.env" <<'CONFIG'
 S5M_SERVER_PORT=18086
 S5M_ADMIN_USER=admin
-S5M_ADMIN_PASSWORD="systemd test \\"quoted\\" value and backslash \\\\ marker"
+S5M_ADMIN_PASSWORD="systemd test \"quoted\" value and backslash \\ marker"
 S5M_JWT_SECRET=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 S5M_DATABASE_PASSWORD=1111111111111111111111111111111111111111111111111111111111111111
 S5M_DATABASE_ADMIN_PASSWORD=2222222222222222222222222222222222222222222222222222222222222222
 CONFIG
 chmod 0600 "$tmp/config.env"
 python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$tmp/config.env" "$tmp/runtime.env" "$tmp/backups"
-printf 'S5M_TEST_COUNTER="%s"\\nS5M_TEST_RECOVERED="%s"\\n' "$counter" "$recovered" >>"$tmp/runtime.env"
+printf 'S5M_TEST_COUNTER="%s"\nS5M_TEST_RECOVERED="%s"\n' "$counter" "$recovered" >>"$tmp/runtime.env"
 cat >"$helper" <<'HELPER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
