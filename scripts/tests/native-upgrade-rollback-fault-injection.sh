@@ -28,10 +28,20 @@ systemctl() {
 }
 install() {
   local destination="${!#}"
+  local -a args=()
   if [[ -n "${FAIL_INSTALL_DEST:-}" && "$destination" == "$FAIL_INSTALL_DEST" ]]; then
     return 1
   fi
-  command install "$@"
+  # GitHub-hosted runners are non-root. Keep real install/copy/mode semantics,
+  # but omit ownership changes that require root; production installer remains
+  # unchanged and its root ownership contract is covered by static assertions.
+  while (($#)); do
+    case "$1" in
+      -o|-g) shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  command install "${args[@]}"
 }
 
 setup_upgrade() {
