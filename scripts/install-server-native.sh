@@ -19,6 +19,7 @@ log(){ printf '[S5M-Server][native] %s\n' "$*"; }
 die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 source "$ROOT/scripts/lib/config-env-transaction.sh"
 source "$ROOT/scripts/lib/deployment-mode.sh"
+source "$ROOT/scripts/lib/native-first-install-rollback.sh"
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
@@ -257,6 +258,7 @@ restore_previous_binary() {
   if [[ -x "$BIN_DIR/S5M-Server" ]]; then
     systemctl restart s5m-server || return 1
   else
+    systemctl disable s5m-server || true
     systemctl stop s5m-server || true
   fi
 }
@@ -277,8 +279,14 @@ for _ in $(seq 1 45); do
 done
 if (( ready == 0 )); then
  journalctl -u s5m-server -n 80 --no-pager >&2 || true
- if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"; fi
- die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
+ if [[ -f "$old" ]]; then
+   restore_previous_binary || true
+   die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"
+ fi
+ if ! s5m_rollback_failed_first_install "$BIN_DIR/S5M-Server" "$unit" "$BACKUP_DIR/releases"; then
+   log "警告：首次安装失败后的服务清理未完整完成；活动文件保留以便人工排查。"
+ fi
+ die "首次启动健康检查失败；失败二进制和 unit 已尝试归档，活动服务已尝试停止并禁用；数据库保留供排查。"
 fi
 if ! bash "$ROOT/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${PORT}" "native-local"; then
   restore_previous_binary || true
