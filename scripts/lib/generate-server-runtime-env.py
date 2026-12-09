@@ -40,6 +40,8 @@ with open(source, encoding="utf-8") as stream:
         key, value = key.strip(), value.strip()
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise SystemExit(f"invalid configuration key on line {number}")
+        if key in values:
+            raise SystemExit(f"duplicate configuration key {key} on line {number}")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         values[key] = value
