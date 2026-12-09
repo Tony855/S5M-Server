@@ -57,6 +57,26 @@ grep -Fq "部署状态目录或模式标记不能是符号链接" "$tmp/symlink-
 [[ ! -s "$tmp/docker.log" ]]
 echo "Compose installer refuses symlink deployment markers before config or Docker changes."
 
+# A FIFO marker must be rejected immediately; reading it could otherwise hang
+# the native installer and the Compose installer could mutate config first.
+rm -f "$tmp/state/deployment-mode"
+mkfifo "$tmp/state/deployment-mode"
+status=0
+(
+  export PATH="$tmp/bin:$PATH"
+  export DOCKER_LOG="$tmp/docker.log"
+  export S5M_SERVER_ENV_FILE="$tmp/config.env"
+  export S5M_SERVER_MODE_DIR="$tmp/state"
+  export S5M_SERVER_MODE_FILE="$tmp/state/deployment-mode"
+  export S5M_SERVER_COMPOSE_PROJECT_NAME="transition-guard-test"
+  timeout 5 bash "$fixture/scripts/install-server-compose.sh"
+) >"$tmp/fifo-marker.log" 2>&1 || status=$?
+[[ "$status" -ne 0 && "$status" -ne 124 ]]
+grep -Fq "部署模式标记必须是普通文件" "$tmp/fifo-marker.log"
+[[ "$(sha256sum "$tmp/config.env" | cut -d\x27 \x27 -f1)" == "$before" ]]
+[[ ! -s "$tmp/docker.log" ]]
+echo "Compose installer rejects FIFO deployment markers without blocking or mutating config."
+
 # Native installer runs only on Debian 13, so verify its early fail-closed
 # guard structurally on every CI runner rather than bypassing its OS preflight.
 python3 - "$ROOT/scripts/install-server-native.sh" "$ROOT/scripts/install-server-compose.sh" <<'PY'
