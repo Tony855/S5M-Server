@@ -52,9 +52,13 @@ def secure_state_dir() -> Path:
     path = Path(raw) if raw else DEFAULT_STATE_DIR
     if not path.is_absolute():
         fail("state directory must be an absolute path", 2)
-    if path.exists() and path.is_symlink():
-        fail("state directory must not be a symlink")
     try:
+        try:
+            existing = path.lstat()
+        except FileNotFoundError:
+            existing = None
+        if existing is not None and not stat.S_ISDIR(existing.st_mode):
+            fail("state directory must be a real directory, not a symlink or special file")
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         st = path.lstat()
     except OSError as exc:
@@ -98,7 +102,12 @@ def load_state(path: Path) -> dict:
     if st.st_uid != 0 or stat.S_IMODE(st.st_mode) != 0o600:
         fail("transaction state must be root-owned mode 0600")
     try:
-        with path.open("r", encoding="utf-8") as stream:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0 or stat.S_IMODE(opened.st_mode) != 0o600:
+            os.close(fd)
+            fail("transaction state changed during open or has insecure metadata")
+        with os.fdopen(fd, "r", encoding="utf-8") as stream:
             value = json.load(stream)
     except (OSError, UnicodeError, json.JSONDecodeError):
         fail("transaction state is unreadable or corrupt")
@@ -106,7 +115,11 @@ def load_state(path: Path) -> dict:
         fail("unknown transaction state schema")
     if value.get("state") not in TRANSITIONS or value.get("direction") not in DIRECTIONS:
         fail("transaction state contains unsupported values")
-    if path.name != f"{value.get('id')}.json":
+    try:
+        canonical_id = str(uuid.UUID(str(value.get("id"))))
+    except (ValueError, AttributeError, TypeError):
+        fail("transaction identity is not a valid UUID")
+    if canonical_id != value.get("id") or path.name != f"{canonical_id}.json":
         fail("transaction identity does not match its filename")
     return value
 
@@ -117,9 +130,8 @@ def locked(directory: Path):
     try:
         fd = os.open(lock_path, flags, 0o600)
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != 0:
-            fail("lock file must be a root-owned regular file")
-        os.fchmod(fd, 0o600)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or stat.S_IMODE(st.st_mode) != 0o600:
+            fail("lock file must be root-owned mode 0600")
         fcntl.flock(fd, fcntl.LOCK_EX)
         return fd
     except OSError as exc:
@@ -153,7 +165,13 @@ def command_init(args: argparse.Namespace, directory: Path) -> None:
 
 def command_status(args: argparse.Namespace, directory: Path) -> None:
     if args.id:
-        emit(load_state(directory / f"{args.id}.json"))
+        try:
+            transaction_id = str(uuid.UUID(args.id))
+        except ValueError:
+            fail("--id must be a canonical transaction UUID", 2)
+        if transaction_id != args.id:
+            fail("--id must be a canonical transaction UUID", 2)
+        emit(load_state(directory / f"{transaction_id}.json"))
         return
     states = [load_state(path) for path in sorted(directory.glob("*.json"))]
     emit({"transactions": states})
@@ -162,7 +180,13 @@ def command_status(args: argparse.Namespace, directory: Path) -> None:
 def command_advance(args: argparse.Namespace, directory: Path) -> None:
     if not args.id:
         fail("--id is required for advance", 2)
-    path = directory / f"{args.id}.json"
+    try:
+        transaction_id = str(uuid.UUID(args.id))
+    except ValueError:
+        fail("--id must be a canonical transaction UUID", 2)
+    if transaction_id != args.id:
+        fail("--id must be a canonical transaction UUID", 2)
+    path = directory / f"{transaction_id}.json"
     value = load_state(path)
     current = value["state"]
     if args.to not in TRANSITIONS[current]:
