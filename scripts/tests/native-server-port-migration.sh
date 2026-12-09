@@ -62,7 +62,8 @@ fi
 # Native installer must back up and restore config.env with runtime.env.
 grep -Fq 'migrate-server-port.py' "$ROOT/scripts/install-server-native.sh"
 grep -Fq 'CONFIG_BACKUP' "$ROOT/scripts/install-server-native.sh"
-grep -Fq 'install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE" || return 1' "$ROOT/scripts/install-server-native.sh"
+# Rollback reports restore failures instead of returning early and hiding them.
+grep -Fq 'install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE" || rollback_failed=1' "$ROOT/scripts/install-server-native.sh"
 grep -Fq 'CONFIG_COMMITTED=1' "$ROOT/scripts/install-server-native.sh"
 
 echo "Native Server port migration tests passed."

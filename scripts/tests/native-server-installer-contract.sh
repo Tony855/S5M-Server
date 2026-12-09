@@ -75,6 +75,19 @@ bash "$ROOT/scripts/tests/native-runtime-env-sync.sh"
 bash "$ROOT/scripts/tests/native-server-port-migration.sh"
 bash "$ROOT/scripts/tests/native-postgres-partial-init-recovery.sh"
 bash "$ROOT/scripts/tests/legacy-server-env-migration.sh"
+rollback_body="$(sed -n '/^restore_previous_binary() {/,/^}/p' "$native")"
+[[ -n "$rollback_body" ]]
+if grep -Fq '|| true' <<<"$rollback_body"; then
+  echo "Native rollback must not suppress systemd or file restoration failures." >&2
+  exit 1
+fi
+grep -Fq 'previous s5m-server service could not be restarted' <<<"$rollback_body"
+grep -Fq 'failed to stop incomplete first-install service' <<<"$rollback_body"
+grep -Fq 'failed to disable incomplete first-install service' <<<"$rollback_body"
+if grep -Fq 'restore_previous_binary || true' "$native"; then
+  echo "Native installer must surface rollback failures at every call site." >&2
+  exit 1
+fi
 echo "Native-default / Docker-opt-in installer contract passed."
 
 # Controller deployments must never provision or depend on a local Mihomo runtime.
