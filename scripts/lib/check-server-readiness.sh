@@ -6,7 +6,6 @@ LABEL="${2:-local}"
 [[ -n "$BASE_URL" ]] || { echo "用法：$0 <base-url> [label]" >&2; exit 2; }
 [[ "$BASE_URL" =~ ^https?://[^/]+/?$ ]] || { echo "[readiness][FAIL] URL 必须是无路径的 HTTP(S) 地址。" >&2; exit 2; }
 BASE_URL="${BASE_URL%/}"
-command -v curl >/dev/null 2>&1 || { echo "[readiness][FAIL] 缺少 curl。" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "[readiness][FAIL] 缺少 Python 3。" >&2; exit 2; }
 
 TMP="$(mktemp -d)"
@@ -16,19 +15,38 @@ pass() { printf '[S5M-Server][CHECK][PASS] %s (%s)\n' "$1" "$LABEL"; }
 fail() { printf '[S5M-Server][CHECK][FAIL] %s (%s)\n' "$1" "$LABEL" >&2; exit 1; }
 
 fetch_asset() {
-  local path="$1" expected_type="$2" status content_type size
-  local meta="$TMP/meta" body="$TMP/body"
-  if ! curl -sS --connect-timeout 3 --max-time 15 -o "$body" -w '%{http_code}\n%{content_type}\n%{size_download}\n' "$BASE_URL$path" >"$meta"; then
-    fail "请求失败：$path"
+  local path="$1" expected_type="$2" body="$TMP/body"
+  if ! python3 - "$BASE_URL$path" "$expected_type" "$body" <<'PY'
+import sys
+import urllib.error
+import urllib.request
+
+url, expected_type, output = sys.argv[1:]
+try:
+    request = urllib.request.Request(url, headers={"User-Agent": "S5M-Server-Readiness/1.0"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        status = response.status
+        content_type = response.headers.get("Content-Type", "")
+        payload = response.read()
+except urllib.error.HTTPError as error:
+    raise SystemExit(f"HTTP 状态为 {error.code}（预期 200）")
+except (urllib.error.URLError, TimeoutError, OSError) as error:
+    raise SystemExit(f"请求失败：{error}")
+
+if status != 200:
+    raise SystemExit(f"HTTP 状态为 {status}（预期 200）")
+if not content_type.lower().startswith(expected_type.lower()):
+    raise SystemExit(f"Content-Type 为 '{content_type}'（预期 {expected_type}）")
+if not payload:
+    raise SystemExit("响应内容为空")
+with open(output, "wb") as file:
+    file.write(payload)
+print(f"{status}\t{content_type}\t{len(payload)}")
+PY
+  then
+    fail "$path 请求/状态/MIME/内容检查失败"
   fi
-  mapfile -t fields <"$meta"
-  status="${fields[0]:-000}"
-  content_type="${fields[1]:-}"
-  size="${fields[2]:-0}"
-  [[ "$status" == 200 ]] || fail "$path HTTP 状态为 $status（预期 200）"
-  [[ "$content_type" == "$expected_type"* ]] || fail "$path Content-Type 为 '$content_type'（预期 $expected_type）"
-  [[ "$size" =~ ^[0-9]+$ ]] && (( size > 0 )) || fail "$path 内容为空"
-  pass "$path HTTP 200 / $content_type / $size bytes"
+  pass "$path HTTP 200 / $expected_type / 非空内容"
 }
 
 fetch_asset "/api/v1/health" "application/json"
