@@ -21,6 +21,7 @@ source "$ROOT/scripts/lib/config-env-transaction.sh"
 source "$ROOT/scripts/lib/deployment-mode.sh"
 source "$ROOT/scripts/lib/native-first-install-rollback.sh"
 
+# CI also exercises this installer end-to-end in an isolated Debian 13 systemd container.
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
 [[ -r /etc/os-release ]] || die "无法识别系统。"
@@ -62,6 +63,16 @@ if [[ -z "$MODE_STATE" ]] && command -v docker >/dev/null 2>&1; then
     fi
   fi
 fi
+# Python 3 is an installer bootstrap dependency: secret/config helpers run before
+# the full runtime package set is installed. Minimal Debian images may omit it.
+if ! command -v python3 >/dev/null 2>&1; then
+  command -v apt-get >/dev/null 2>&1 || die "缺少 apt-get，无法安装 Python 3 安装器引导依赖。"
+  log "安装 Python 3 安装器引导依赖（仅在系统缺失时执行）。"
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y python3
+fi
+command -v python3 >/dev/null 2>&1 || die "Python 3 安装器引导依赖安装失败。"
+
 install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" ]]; then
   if [[ -e "$MODE_DIR/server.env" || -L "$MODE_DIR/server.env" ]]; then
