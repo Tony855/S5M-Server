@@ -1,0 +1,50 @@
+name: Compose Installer Real Docker Daemon Integration
+
+on:
+  pull_request:
+    paths:
+      - "scripts/tests/compose-installer-real-daemon-integration.sh"
+      - ".github/workflows/compose-installer-real-daemon-integration.yml"
+      - "scripts/install-server-compose.sh"
+      - "scripts/lib/config-env-transaction.sh"
+      - "scripts/lib/deployment-mode.sh"
+      - "scripts/lib/ensure-server-secrets.py"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/tests/compose-installer-real-daemon-integration.sh"
+      - ".github/workflows/compose-installer-real-daemon-integration.yml"
+      - "scripts/install-server-compose.sh"
+      - "scripts/lib/config-env-transaction.sh"
+      - "scripts/lib/deployment-mode.sh"
+      - "scripts/lib/ensure-server-secrets.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-installer-real-daemon-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compose-installer-real-daemon:
+    name: Compose installer real Docker daemon integration
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify Docker daemon and Compose v2
+        run: |
+          docker info
+          docker compose version
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: Check shell syntax and lint
+        run: |
+          bash -n scripts/tests/compose-installer-real-daemon-integration.sh
+          shellcheck --severity=error scripts/tests/compose-installer-real-daemon-integration.sh
+      - name: Run actual Compose installer against isolated real daemon
+        run: sudo --preserve-env=PATH bash scripts/tests/compose-installer-real-daemon-integration.sh
