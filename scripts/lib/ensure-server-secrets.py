@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate missing S5M-Server credentials once, without rotating configured secrets."""
 import os
+import re
 import secrets
 import stat
 import sys
@@ -28,12 +29,18 @@ managed_keys = {
     "S5M_DATABASE_BOOTSTRAP_PASSWORD", "MIHOMO_SECRET",
 }
 seen_managed = set()
+seen_keys = set()
 for number, raw in enumerate(original, 1):
     line = raw.strip()
     if not line or line.startswith("#") or "=" not in line:
         continue
     key, value = line.split("=", 1)
     key = key.strip()
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+        raise SystemExit(f"invalid configuration key on line {number}")
+    if key in seen_keys:
+        raise SystemExit(f"duplicate configuration key {key} on line {number}")
+    seen_keys.add(key)
     if key in managed_keys:
         if key in seen_managed:
             raise SystemExit(f"duplicate managed configuration key {key} on line {number}")
