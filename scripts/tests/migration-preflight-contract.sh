@@ -21,6 +21,10 @@ cat >"$tmp/bin/ss" <<'SH'
 #!/usr/bin/env bash
 printf 'LISTEN 0 4096 127.0.0.1:18086 0.0.0.0:*\n'
 SH
+cat >"$tmp/bin/runuser" <<'SH'
+#!/usr/bin/env bash
+printf '1|2\n'
+SH
 chmod +x "$tmp/bin/"*
 
 export PATH="$tmp/bin:/usr/bin:/bin"
@@ -50,5 +54,36 @@ if bash "$ROOT/scripts/s5m-migration-preflight.sh" >"$tmp/symlink.log" 2>&1; the
 fi
 grep -Fq 'directory or marker is a symlink' "$tmp/symlink.log"
 ! grep -Fq 'never-print-this-value' "$tmp/symlink.log"
+
+
+
+# Compose preflight must require both real services to be healthy, not merely
+# accept a successful "docker compose ps" invocation.
+printf 'docker\n' >"$tmp/state/deployment-mode"
+: >"$tmp/state/compose.yml"
+cat >"$tmp/bin/docker" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  info|compose\ version) exit 0 ;;
+  *"ps --format json"*)
+    health="\${FAKE_COMPOSE_HEALTH:-healthy}"
+    printf '[{"Service":"postgres","State":"running","Health":"%s"},{"Service":"s5m-server","State":"running","Health":"%s"}]\n' "$health" "$health"
+    ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/docker"
+export S5M_SERVER_COMPOSE_FILE="$tmp/state/compose.yml"
+export S5M_SERVER_COMPOSE_PROJECT_NAME="migration-preflight-test"
+export FAKE_COMPOSE_HEALTH=healthy
+output="$(bash "$ROOT/scripts/s5m-migration-preflight.sh" --source docker)"
+grep -Fq 'PostgreSQL and S5M Server containers are running and healthy' <<<"$output"
+
+export FAKE_COMPOSE_HEALTH=unhealthy
+if bash "$ROOT/scripts/s5m-migration-preflight.sh" --source docker >"$tmp/unhealthy.log" 2>&1; then
+  echo "unhealthy Compose services unexpectedly passed preflight" >&2
+  exit 1
+fi
+grep -Fq 'must both be running and healthy' "$tmp/unhealthy.log"
 
 echo "Read-only migration preflight tests passed."
