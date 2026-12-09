@@ -1,0 +1,47 @@
+name: Compose Real Docker Daemon Failure Injection
+
+on:
+  pull_request:
+    paths:
+      - "scripts/tests/compose-daemon-failure-injection.sh"
+      - ".github/workflows/compose-daemon-failure-injection.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/tests/compose-daemon-failure-injection.sh"
+      - ".github/workflows/compose-daemon-failure-injection.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-daemon-fault-injection-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compose-daemon-failure-injection:
+    name: Compose real Docker daemon failure injection
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify Docker daemon and Compose v2
+        run: |
+          docker info
+          docker compose version
+
+      - name: Check test harness syntax
+        run: bash -n scripts/tests/compose-daemon-failure-injection.sh
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Lint test harness
+        run: shellcheck --severity=error scripts/tests/compose-daemon-failure-injection.sh
+
+      - name: Run real Docker daemon failure-injection scenarios
+        run: bash scripts/tests/compose-daemon-failure-injection.sh
