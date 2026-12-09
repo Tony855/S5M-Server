@@ -28,6 +28,7 @@ source "$ROOT/scripts/lib/native-first-install-rollback.sh"
 [[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
+[[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" && ! -L "$BIN_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
 if [[ "$ROOT" == "$INSTALL_DIR" || -d "$INSTALL_DIR/.git" || -f "$INSTALL_DIR/server/go.mod" ]]; then
   die "检测到源码 checkout 占用运行目录 ${INSTALL_DIR}；请将源码放到 /usr/local/src/S5M-Server 后重新运行。"
