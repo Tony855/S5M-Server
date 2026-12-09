@@ -107,9 +107,9 @@ set -a
 # shellcheck disable=SC1091
 source "$tmp/config.env"
 set +a
-restore_name="\${project}-restore-postgres"
-restore_volume="\${volume_prefix}-restore-postgres-data"
-network="\${project}_s5m-internal"
+restore_name="${project}-restore-postgres"
+restore_volume="${volume_prefix}-restore-postgres-data"
+network="${project}_s5m-internal"
 docker volume create "$restore_volume" >/dev/null
 docker run -d --name "$restore_name" \
   --network "$network" --network-alias restore-postgres \
