@@ -1,0 +1,33 @@
+name: Migration Transaction State Machine Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-transaction.py"
+      - "scripts/tests/migration-transaction-state-machine.sh"
+      - ".github/workflows/migration-transaction-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-transaction.py"
+      - "scripts/tests/migration-transaction-state-machine.sh"
+      - ".github/workflows/migration-transaction-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  transaction-state-machine:
+    name: Root-only transaction ledger contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Python syntax validation
+        run: python3 -m py_compile scripts/s5m-migration-transaction.py
+      - name: Shell syntax and lint
+        run: |
+          bash -n scripts/tests/migration-transaction-state-machine.sh
+          shellcheck --severity=error scripts/tests/migration-transaction-state-machine.sh
+      - name: Run state-machine contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-transaction-state-machine.sh
