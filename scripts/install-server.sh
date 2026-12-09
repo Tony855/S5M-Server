@@ -47,7 +47,7 @@ printf '[S5M-Server][RESULT] 部署模式：%s\n' "$MODE"
 printf '[S5M-Server][RESULT] 退出代码：%s\n' "$STATUS"
 printf '[S5M-Server][RESULT] 总耗时：%s 秒\n' "$ELAPSED"
 if (( STATUS == 0 )); then
-  printf '[S5M-Server][RESULT] 安装阶段已自动检查后端、数据库、首页和前端静态资源；已配置域名时同时检查公网 HTTPS。\\n'
+  printf '[S5M-Server][RESULT] 安装阶段已自动检查后端、数据库、首页和前端静态资源；已配置域名时同时检查公网 HTTPS。\n'
 else
   printf '[S5M-Server][RESULT] 请根据上方 [ERROR] 日志排查；不要删除数据库、数据卷或备份后盲目重装。\n' >&2
 fi
