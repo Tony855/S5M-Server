@@ -17,7 +17,7 @@
 
 先确认当前真实部署形态，不要先停止服务或修改标记。
 
-仓库提供只读预检脚本：`sudo bash scripts/s5m-migration-preflight.sh --source native` 或 `--source docker`。脚本只检查部署标记、配置文件权限和当前服务/Compose 运行状态，不会输出配置内容、读取密钥值、停止服务、拉取镜像或修改数据。预检通过仅表示基础盘点可继续，不代表允许切换部署模式。
+仓库提供只读预检脚本：`sudo bash scripts/s5m-migration-preflight.sh --source native` 或 `--source docker`。Native 模式会检查 systemd、PostgreSQL 集群、应用数据库和必需角色以及 127.0.0.1:18086 监听；Compose 模式要求 PostgreSQL 与 S5M Server 容器均处于 running/healthy。脚本不会输出配置内容或密钥值，不会停止服务、拉取镜像或修改数据。预检通过仅表示基础盘点可继续，不代表允许切换部署模式。
 
 ### Native 主控
 
@@ -96,9 +96,11 @@ Compose config 和 docker inspect 输出可能包含敏感环境变量；仅在�
 
 | 项目 | 当前状态 |
 |---|---|
-| Native 首次安装、升级和二进制/unit 回滚 | 已有安装器逻辑与 CI 覆盖；真实 systemd 回滚 E2E 正在补齐 |
+| Native 首次安装、升级和二进制/unit 回滚 | 已有安装器逻辑、Debian 13 首装 E2E 和真实 systemd 升级回滚 E2E；CI 已覆盖 |
 | Native/Compose 直接互斥保护 | 已有标记和冲突检测；CI 覆盖 |
-| PostgreSQL 17 备份/恢复演练 | 需要按实际迁移路径在隔离环境完成 |
+| 备份文件与权限验证 | 已有只读归档/快照验证器，拒绝符号链接并检查 root-only 权限 |
+| PostgreSQL 17 角色与 custom-format 备份恢复 | 已在隔离 PostgreSQL 17 实例完成真实恢复演练 |
+| S5M Server 应用连接恢复后的数据库 | 正在增加真实 Server + PostgreSQL 17 恢复后启动与健康检查 E2E；通过前不得视为完成 |
 | Native ↔ Compose 自动迁移工具 | **未实现** |
 | 自动同步增量数据、原子切换标记、自动回退 | **未实现** |
 | 生产自动切换/自动回滚 | **不支持** |
