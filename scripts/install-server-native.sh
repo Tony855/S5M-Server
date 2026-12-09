@@ -262,6 +262,10 @@ if (( ready == 0 )); then
  if [[ -f "$old" ]]; then restore_previous_binary || true; die "健康检查失败，已尝试恢复旧版二进制与 systemd 单元；数据库备份保留，迁移未自动回滚。"; fi
  die "首次启动健康检查失败；保留数据库、配置和二进制供排查。"
 fi
+if ! bash "$ROOT/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${PORT}" "native-local"; then
+  restore_previous_binary || true
+  die "前端/后端安装验收失败；已尝试恢复旧版 Server，数据库与备份保持不变。"
+fi
 if ! printf 'native\n' >"$MODE_FILE" || ! chmod 0644 "$MODE_FILE"; then
   restore_previous_binary || true
   die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
@@ -271,6 +275,21 @@ CONFIG_COMMITTED=1
 # Optional post-health TLS setup must never roll back a healthy Server.
 if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" --apply "$PORT" "$ENV_FILE"; then
   log "警告：域名/HTTPS 配置未完成；Server 本体已健康运行，可修复 TLS 后重试。"
+fi
+DOMAIN="$(python3 - "$ENV_FILE" <<'PY'
+import sys
+values = {}
+for raw in open(sys.argv[1], encoding="utf-8"):
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    key, value = line.split("=", 1)
+    values[key.strip()] = value.strip().strip('"').strip("'")
+print(values.get("S5M_SERVER_DOMAIN", ""))
+PY
+)"
+if [[ -n "$DOMAIN" ]]; then
+  bash "$ROOT/scripts/lib/check-server-readiness.sh" "https://$DOMAIN" "public-https" || die "公网 HTTPS 前端验收失败；Server 与数据库保持运行，配置和备份均已保留，请修复入口后重试。"
 fi
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
