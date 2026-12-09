@@ -45,6 +45,9 @@ async function freePort() {
     const page = await browser.newPage();
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') pageErrors.push(message.text());
+    });
 
     const response = await page.goto(baseURL, { waitUntil: 'networkidle', timeout: 30000 });
     assert.equal(response.status(), 200, 'Homepage must return HTTP 200');
@@ -52,7 +55,7 @@ async function freePort() {
     await page.waitForFunction(() => {
       const root = document.querySelector('#app');
       return root && !root.hasAttribute('v-cloak') && root.children.length > 0;
-    }, { timeout: 15000 });
+    }, undefined, { timeout: 15000 });
 
     await page.locator('.login-wrap').waitFor({ state: 'visible', timeout: 10000 });
     assert.match(await page.locator('#app').innerText(), /欢迎登录/, 'Login screen must render');
