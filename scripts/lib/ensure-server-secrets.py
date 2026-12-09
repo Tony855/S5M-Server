@@ -22,12 +22,23 @@ with open(path, encoding="utf-8") as stream:
     original = stream.readlines()
 
 values = {}
-for raw in original:
+managed_keys = {
+    "S5M_ADMIN_USER", "S5M_ADMIN_PASSWORD", "S5M_JWT_SECRET",
+    "S5M_DATABASE_PASSWORD", "S5M_DATABASE_ADMIN_PASSWORD",
+    "S5M_DATABASE_BOOTSTRAP_PASSWORD", "MIHOMO_SECRET",
+}
+seen_managed = set()
+for number, raw in enumerate(original, 1):
     line = raw.strip()
     if not line or line.startswith("#") or "=" not in line:
         continue
     key, value = line.split("=", 1)
-    values[key.strip()] = value.strip().strip('"').strip("'")
+    key = key.strip()
+    if key in managed_keys:
+        if key in seen_managed:
+            raise SystemExit(f"duplicate managed configuration key {key} on line {number}")
+        seen_managed.add(key)
+    values[key] = value.strip().strip('"').strip("'")
 
 defaults = {
     "S5M_ADMIN_USER": "admin",
