@@ -23,7 +23,7 @@ python3 "$helper" "$config" "$runtime" "$backup"
 [[ "$(stat -c '%a' "$runtime")" == 600 ]]
 # Duplicate keys must be rejected before any runtime file replacement.
 cp "$config" "$tmp/duplicate.env"
-printf '\\nS5M_SERVER_PORT=19091\\n' >>"$tmp/duplicate.env"
+printf '\nS5M_SERVER_PORT=19091\n' >>"$tmp/duplicate.env"
 before="$(sha256sum "$runtime" | cut -d' ' -f1)"
 if python3 "$helper" "$tmp/duplicate.env" "$runtime" "$backup" >/dev/null 2>&1; then
   echo "runtime renderer accepted duplicate configuration keys" >&2; exit 1
