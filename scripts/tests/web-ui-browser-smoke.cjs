@@ -45,18 +45,50 @@ async function freePort() {
     const page = await browser.newPage();
     await page.route('**/favicon.ico', route => route.fulfill({ status: 204, body: '' }));
     const pageErrors = [];
-    page.on('pageerror', error => pageErrors.push(error.message));
+    const failedRequests = [];
+    page.on('pageerror', error => pageErrors.push(error.stack || error.message));
     page.on('console', message => {
       if (message.type() === 'error') pageErrors.push(message.text());
+    });
+    page.on('requestfailed', request => {
+      failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText || 'request failed'}`);
+    });
+    page.on('response', response => {
+      if (response.status() >= 400) {
+        failedRequests.push(`${response.status()} ${response.request().method()} ${response.url()}`);
+      }
     });
 
     const response = await page.goto(baseURL, { waitUntil: 'networkidle', timeout: 30000 });
     assert.equal(response.status(), 200, 'Homepage must return HTTP 200');
 
-    await page.waitForFunction(() => {
-      const root = document.querySelector('#app');
-      return root && !root.hasAttribute('v-cloak') && root.children.length > 0;
-    }, undefined, { timeout: 15000 });
+    try {
+      await page.waitForFunction(() => {
+        const root = document.querySelector('#app');
+        return root && !root.hasAttribute('v-cloak') && root.children.length > 0;
+      }, undefined, { timeout: 15000 });
+    } catch (error) {
+      const diagnostics = await page.evaluate(() => {
+        const root = document.querySelector('#app');
+        return {
+          readyState: document.readyState,
+          rootExists: Boolean(root),
+          cloakPresent: root?.hasAttribute('v-cloak') ?? null,
+          rootChildren: root?.children.length ?? null,
+          rootText: root?.innerText?.slice(0, 500) ?? null,
+          vueGlobal: typeof window.Vue,
+          elementPlusGlobal: typeof window.ElementPlus,
+          rootDisplay: root ? getComputedStyle(root).display : null,
+          rootVisibility: root ? getComputedStyle(root).visibility : null,
+        };
+      });
+      throw new Error([
+        `Vue did not mount: ${error.message}`,
+        `DOM diagnostics: ${JSON.stringify(diagnostics)}`,
+        `Page errors: ${pageErrors.join(' | ') || '(none)' }`,
+        `Failed requests: ${failedRequests.join(' | ') || '(none)' }`,
+      ].join('\\n'));
+    }
 
     await page.locator('.login-wrap').waitFor({ state: 'visible', timeout: 10000 });
     assert.match(await page.locator('#app').innerText(), /欢迎登录/, 'Login screen must render');
