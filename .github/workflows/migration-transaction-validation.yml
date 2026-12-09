@@ -25,6 +25,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Python syntax validation
         run: python3 -m py_compile scripts/s5m-migration-transaction.py
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
       - name: Shell syntax and lint
         run: |
           bash -n scripts/tests/migration-transaction-state-machine.sh
