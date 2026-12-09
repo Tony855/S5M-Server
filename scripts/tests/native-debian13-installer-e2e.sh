@@ -51,6 +51,7 @@ docker exec "$name" systemctl show -p Version >/dev/null
 echo "[Native E2E] Copy the actual repository into the isolated Debian 13 container."
 docker exec "$name" install -d -o root -g root -m 0755 /usr/local/src
 docker cp "$ROOT" "$name:/usr/local/src/"
+docker exec "$name" bash -Eeuo pipefail -c 'cd /usr/local/src/S5M-Server && install -d -o root -g root -m 0750 /etc/s5m-server && install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.env'
 cat >"$tmp/configure-server-domain.sh" <<'SH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
