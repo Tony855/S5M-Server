@@ -785,7 +785,13 @@ createApp({
             pwdDialog.value = true;
             showMsg('首次登录安全要求：请先修改初始管理员密码。', 'warning');
           }
-          loginPass.value = ''; browserEventsStopped = false; switchPage('dashboard'); startStaleStatusTimer(); if (!mustChangePassword) connectBrowserEvents();
+          loginPass.value = '';
+          browserEventsStopped = false;
+          page.value = 'dashboard';
+          if (!mustChangePassword) {
+            startStaleStatusTimer();
+            connectBrowserEvents();
+          }
         } else { showMsg(data.error || data.message || '账号或密码错误', 'error'); }
       } catch (e) { showMsg('网络错误', 'error'); }
       loggingIn.value = false;
@@ -1986,14 +1992,49 @@ createApp({
       }
     };
 
-    onMounted(() => {
-      if (token.value) {
-        fetch('/api/v1/auth/me', { headers: authHeaders() }).then(r => { if (r.status === 401) logout(); }).catch(() => {});
+    onMounted(async () => {
+      if (!token.value) return;
+      try {
+        // Restore the authoritative account state before opening protected pages
+        // or requesting a browser-event ticket. In particular, the forced
+        // password-change gate must survive a full page refresh.
+        const response = await fetch('/api/v1/auth/me', { headers: authHeaders() });
+        if (response.status === 401) {
+          logout();
+          return;
+        }
+        if (!response.ok) {
+          throw new Error('验证登录状态失败：HTTP ' + response.status);
+        }
+        const user = await response.json();
+        if (!user || typeof user.username !== 'string' || !user.username.trim()) {
+          logout();
+          return;
+        }
+        currentUser.value = user.username;
+        page.value = 'dashboard';
+        if (user.must_change_password === true) {
+          pwdForceRequired.value = true;
+          resetPwdForm();
+          pwdDialog.value = true;
+          browserEventsStopped = true;
+          return;
+        }
+        pwdForceRequired.value = false;
+        pwdDialog.value = false;
+        // Preserve the normal authenticated startup sequence after the
+        // authoritative session check succeeds.
         switchPage('dashboard');
-        loadAgentsData(); // 预加载一次 Agent 列表，以便下拉框有数据
+        loadAgentsData();
         browserEventsStopped = false;
         connectBrowserEvents();
         startStaleStatusTimer();
+      } catch (error) {
+        // Do not discard a possibly valid token on transient server/network
+        // failures, but do not start authenticated data channels until /me
+        // has successfully established the current account state.
+        console.error('恢复登录状态失败', error);
+        showMsg(error.message || '无法验证登录状态，请检查主控服务连接', 'error');
       }
     });
 
@@ -2007,7 +2048,7 @@ createApp({
 
     return {
       page, token, loginUser, loginPass, loggingIn, currentUser,
-      pwdDialog, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
+      pwdDialog, pwdForceRequired, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
