@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source "$ROOT/scripts/lib/deployment-mode.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 marker="$tmp/deployment-mode"
-printf 'native-initializing\\n' >"$marker"
+printf 'native-initializing\n' >"$marker"
 s5m_write_deployment_mode "$marker" docker
 [[ "$(cat "$marker")" == docker ]]
 [[ "$(stat -c '%a' "$marker")" == 644 ]]
