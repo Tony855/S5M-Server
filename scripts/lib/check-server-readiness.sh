@@ -24,7 +24,8 @@ import urllib.request
 url, expected_type, output = sys.argv[1:]
 try:
     request = urllib.request.Request(url, headers={"User-Agent": "S5M-Server-Readiness/1.0"})
-    with urllib.request.urlopen(request, timeout=15) as response:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=15) as response:
         status = response.status
         content_type = response.headers.get("Content-Type", "")
         payload = response.read()
