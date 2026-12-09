@@ -94,7 +94,54 @@ async function freePort() {
     assert.match(await page.locator('#app').innerText(), /欢迎登录/, 'Login screen must render');
     assert.deepEqual(pageErrors, [], `Browser JavaScript runtime errors: ${pageErrors.join('; ')}`);
 
-    console.log('Browser UI smoke test passed: Vue mounted, v-cloak removed, login screen visible, no page errors.');
+    // A valid session requiring an initial password change must restore the
+    // mandatory dialog after refresh and must not open the privileged WS ticket.
+    const forcedPage = await browser.newPage();
+    await forcedPage.addInitScript(() => {
+      localStorage.setItem('s5m_next_token', 'forced-password-token');
+      localStorage.setItem('s5m_next_user', 'admin');
+    });
+    let forcedTicketRequests = 0;
+    await forcedPage.route('**/api/v1/auth/me', route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ username: 'admin', must_change_password: true })
+    }));
+    await forcedPage.route('**/api/v1/events/ticket', route => {
+      forcedTicketRequests++;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ticket: 'unexpected' }) });
+    });
+    await forcedPage.goto(baseURL, { waitUntil: 'networkidle', timeout: 30000 });
+    await forcedPage.locator('.el-dialog').filter({
+      hasText: '首次登录必须修改初始密码后才能使用管理功能'
+    }).waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(forcedTicketRequests, 0, 'Forced-password sessions must not request a privileged WebSocket ticket');
+    await forcedPage.close();
+
+    // Expired sessions are cleared before any authenticated data channel starts.
+    const expiredPage = await browser.newPage();
+    await expiredPage.addInitScript(() => {
+      localStorage.setItem('s5m_next_token', 'expired-token');
+      localStorage.setItem('s5m_next_user', 'admin');
+    });
+    let expiredTicketRequests = 0;
+    await expiredPage.route('**/api/v1/auth/me', route => route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: '登录已失效' })
+    }));
+    await expiredPage.route('**/api/v1/events/ticket', route => {
+      expiredTicketRequests++;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ticket: 'unexpected' }) });
+    });
+    await expiredPage.goto(baseURL, { waitUntil: 'networkidle', timeout: 30000 });
+    await expiredPage.locator('.login-wrap').waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(await expiredPage.evaluate(() => localStorage.getItem('s5m_next_token')), null,
+      'Expired sessions must remove the stored token');
+    assert.equal(expiredTicketRequests, 0, 'Expired sessions must not request a privileged WebSocket ticket');
+    await expiredPage.close();
+
+    console.log('Browser UI smoke test passed: Vue mounts; login, forced-password refresh, and expired-session flows behave correctly.');
   } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');
