@@ -3,6 +3,7 @@
 import os
 import re
 import secrets
+import shlex
 import stat
 import sys
 import tempfile
@@ -28,7 +29,6 @@ managed_keys = {
     "S5M_DATABASE_PASSWORD", "S5M_DATABASE_ADMIN_PASSWORD",
     "S5M_DATABASE_BOOTSTRAP_PASSWORD", "MIHOMO_SECRET",
 }
-seen_managed = set()
 seen_keys = set()
 for number, raw in enumerate(original, 1):
     line = raw.strip()
@@ -41,11 +41,13 @@ for number, raw in enumerate(original, 1):
     if key in seen_keys:
         raise SystemExit(f"duplicate configuration key {key} on line {number}")
     seen_keys.add(key)
-    if key in managed_keys:
-        if key in seen_managed:
-            raise SystemExit(f"duplicate managed configuration key {key} on line {number}")
-        seen_managed.add(key)
-    values[key] = value.strip().strip('"').strip("'")
+    try:
+        parsed = shlex.split(value.strip(), comments=False, posix=True)
+    except ValueError as exc:
+        raise SystemExit(f"invalid quoted configuration value for {key} on line {number}: {exc}") from exc
+    if len(parsed) > 1:
+        raise SystemExit(f"configuration value for {key} on line {number} must be quoted when it contains whitespace")
+    values[key] = parsed[0] if parsed else ""
 
 defaults = {
     "S5M_ADMIN_USER": "admin",
@@ -56,14 +58,17 @@ defaults = {
     "S5M_DATABASE_BOOTSTRAP_PASSWORD": secrets.token_hex(32),
     "MIHOMO_SECRET": secrets.token_hex(32),
 }
+generated_keys = set()
 for key, generated in defaults.items():
     current = values.get(key, "")
     if not current or "REPLACE_WITH" in current:
         values[key] = generated
+        generated_keys.add(key)
 
-
-
-managed = set(defaults) | {"MIHOMO_SECRET"}
+# Preserve existing raw assignments exactly. Re-serializing a quoted password
+# without its quoting would turn one value containing spaces into several
+# tokens before the native systemd renderer or Compose reads it.
+managed = set(defaults)
 seen = set()
 output = []
 for line in original:
@@ -71,7 +76,10 @@ for line in original:
     if stripped and not stripped.startswith("#") and "=" in stripped:
         key = stripped.split("=", 1)[0].strip()
         if key in managed:
-            output.append(f"{key}={values.get(key, '')}\n")
+            if key in generated_keys:
+                output.append(f"{key}={values.get(key, '')}\n")
+            else:
+                output.append(line if line.endswith("\n") else line + "\n")
             seen.add(key)
             continue
     output.append(line if line.endswith("\n") else line + "\n")
