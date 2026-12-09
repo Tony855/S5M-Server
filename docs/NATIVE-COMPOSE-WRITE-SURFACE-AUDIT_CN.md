@@ -107,3 +107,15 @@
 - 行级数据、WAL/LSN、业务不变量和序列状态已完成最终同步验证。
 
 因此本文件只定义覆盖面与下一步工程边界，不代表写入屏障已实现，也不构成生产迁移批准。
+
+
+### 5.5 当前 DB wrapper 本身还不能作为屏障边界
+
+对 `postgres_db.go` 的进一步检查发现：
+
+- `postgresDB` 通过匿名嵌入暴露 `*sql.DB`；因此调用方可以访问 `db.DB.Exec/Begin/Prepare`，绕过 `postgresDB.Exec/Beginx` 等包装方法。
+- `postgresTx` 匿名嵌入 `*sql.Tx`，`Commit` 当前是提升的方法；没有自定义提交校验钩子。
+- `postgresDB.Prepare` 返回原生 `*sql.Stmt`，后续 `Stmt.Exec` 不经过当前 wrapper。
+- `OpenStore` 中迁移初始化直接使用 `conn.ExecContext`、`conn.BeginTx`；这些是启动迁移专用路径，但必须有独立的启动互斥/维护协议。
+
+因此，不能简单地在现有 `postgresDB.Exec` 中加一个 barrier 检查就认为覆盖完成。实现前应先收紧底层类型封装：不再匿名暴露原生 DB/Tx/Stmt；统一受控 transaction 类型并实现显式 `Commit`；对 prepare、connection、raw SQL 和迁移/恢复特权入口建立清晰的能力边界。提交时的 generation 校验必须与冻结操作在 PostgreSQL 内形成可证明的串行化顺序。
