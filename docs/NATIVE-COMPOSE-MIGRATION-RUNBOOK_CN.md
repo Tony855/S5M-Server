@@ -17,6 +17,8 @@
 
 先确认当前真实部署形态，不要先停止服务或修改标记。
 
+仓库提供只读预检脚本：`sudo bash scripts/s5m-migration-preflight.sh --source native` 或 `--source docker`。脚本只检查部署标记、配置文件权限和当前服务/Compose 运行状态，不会输出配置内容、读取密钥值、停止服务、拉取镜像或修改数据。预检通过仅表示基础盘点可继续，不代表允许切换部署模式。
+
 ### Native 主控
 
 ```bash
