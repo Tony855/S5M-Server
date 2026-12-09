@@ -12,6 +12,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 tmp="$(mktemp -d)"
 project="s5m-real-app-e2e-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"
 volume_prefix="$project"
+restore_name="${project}-restore-postgres"
+restore_volume="${volume_prefix}-restore-postgres-data"
 port="$(python3 - <<'PY'
 import socket
 s = socket.socket()
@@ -24,8 +26,9 @@ fixture="$tmp/source"
 mkdir -p "$fixture/scripts/lib" "$fixture/server/postgres/init"
 
 cleanup() {
+  docker rm -f "$restore_name" >/dev/null 2>&1 || true
   docker compose -p "$project" -f "$fixture/server/docker-compose.yml" --env-file "$tmp/config.env" down --remove-orphans >/dev/null 2>&1 || true
-  docker volume rm "${volume_prefix}-postgres-data" "${volume_prefix}-s5m-data" >/dev/null 2>&1 || true
+  docker volume rm "${volume_prefix}-postgres-data" "${volume_prefix}-s5m-data" "$restore_volume" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
