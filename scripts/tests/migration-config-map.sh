@@ -51,6 +51,18 @@ if python3 "$SCRIPT" --config-file "$BAD" --output-file "$TMP/bad-out/.env" >/de
 fi
 [[ ! -e "$TMP/bad-out/.env" ]]
 
+# A protected final file must not be reachable through a symlinked parent.
+mkdir -m 0700 "$TMP/input-real"
+cp "$CONFIG" "$TMP/input-real/config.env"
+chmod 0600 "$TMP/input-real/config.env"
+ln -s "$TMP/input-real" "$TMP/input-link"
+mkdir -m 0700 "$TMP/input-link-out"
+if python3 "$SCRIPT" --config-file "$TMP/input-link/config.env" --output-file "$TMP/input-link-out/.env" >/dev/null 2>&1; then
+  echo "expected symlink ancestor in config input path to be rejected" >&2
+  exit 1
+fi
+[[ ! -e "$TMP/input-link-out/.env" ]]
+
 DUP="$TMP/duplicate.env"
 cat "$CONFIG" >"$DUP"
 printf 'S5M_ADMIN_USER=duplicate\n' >>"$DUP"
