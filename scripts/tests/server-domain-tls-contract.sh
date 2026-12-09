@@ -49,7 +49,7 @@ echo "Server domain/TLS installer contract checks passed."
 
 # Public HTTPS reverse proxy must preserve both authenticated WebSocket upgrade routes.
 grep -Fq 'location ~ ^/api/v1/(agent|events)/ws$ {' "$TLS"
-grep -Fq 'proxy_set_header Upgrade \\$http_upgrade;' "$TLS"
+grep -Fq 'proxy_set_header Upgrade \$http_upgrade;' "$TLS"
 grep -Fq 'proxy_set_header Connection "upgrade";' "$TLS"
 grep -Fq 'proxy_read_timeout 3600s;' "$TLS"
 grep -Fq 'proxy_buffering off;' "$TLS"
