@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "scripts/tests/migration-postgres17-restore-e2e.sh"
+      - "scripts/s5m-migration-postgres-restore.sh"
+      - "scripts/s5m-migration-postgres-restore-preflight.py"
       - ".github/workflows/migration-postgres17-restore-e2e.yml"
       - "server/postgres/init/**"
   push:
@@ -27,7 +29,7 @@ jobs:
         run: |
           bash -n scripts/tests/migration-postgres17-restore-e2e.sh
           sudo apt-get update
-          sudo apt-get install -y shellcheck
-          shellcheck --severity=error scripts/tests/migration-postgres17-restore-e2e.sh
+          sudo apt-get install -y shellcheck postgresql-client
+          shellcheck --severity=error scripts/tests/migration-postgres17-restore-e2e.sh scripts/s5m-migration-postgres-restore.sh
       - name: Run isolated PostgreSQL 17 backup and restore rehearsal
         run: sudo bash scripts/tests/migration-postgres17-restore-e2e.sh
