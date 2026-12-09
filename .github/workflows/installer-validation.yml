@@ -25,6 +25,8 @@ on:
       - "scripts/tests/server-readiness-smoke.sh"
       - "scripts/tests/web-ui-browser-smoke.cjs"
       - "scripts/install-server-compose.sh"
+      - "scripts/lib/config-env-transaction.sh"
+      - "scripts/tests/config-env-transaction.sh"
       - "scripts/lib/ensure-server-secrets.py"
       - "scripts/lib/generate-server-runtime-env.py"
       - "scripts/lib/configure-server-domain.sh"
