@@ -44,8 +44,9 @@ for _ in $(seq 1 45); do
 done
 [[ "$booted" == 1 ]] || { echo "Debian 13 systemd PID 1 did not become ready" >&2; exit 1; }
 docker exec "$name" systemctl show -p Version >/dev/null
-docker cp "$ROOT/scripts/install-server-native.sh" "$name:/tmp/install-server-native.sh"
 
+sed -n '/^restore_previous_binary() {/,/^}/p' "$ROOT/scripts/install-server-native.sh" >"$tmp/rollback-function.sh"
+[[ -s "$tmp/rollback-function.sh" ]]
 cat >"$tmp/rollback-inner.sh" <<'INNER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -66,12 +67,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-native=/tmp/install-server-native.sh
-rollback_source="$tmp/rollback-function.sh"
-sed -n '/^restore_previous_binary() {/,/^}/p' "$native" >"$rollback_source"
-[[ -s "$rollback_source" ]]
-# shellcheck disable=SC1090
-source "$rollback_source"
+INNER
+cat "$tmp/rollback-function.sh" >>"$tmp/rollback-inner.sh"
+cat >>"$tmp/rollback-inner.sh" <<'INNER'
 log() { printf '[rollback-e2e] %s\n' "$*" >&2; }
 
 BIN_DIR="$tmp/bin"
