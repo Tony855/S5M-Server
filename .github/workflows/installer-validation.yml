@@ -1,5 +1,5 @@
 name: Installer Validation
-# Final MMDB readiness matrix: exercise all seven PR validation workflows on this candidate.
+# Installer validation includes real systemd manager and generated EnvironmentFile integration coverage.
 
 concurrency:
   group: installer-validation-ci-${{ github.event.pull_request.number || github.ref }}
