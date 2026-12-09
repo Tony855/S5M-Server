@@ -136,7 +136,7 @@ def main() -> None:
             fail("PGPASSFILE must be an absolute regular non-symlink file")
         if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
             fail("PGPASSFILE must be root:root mode 0600")
-    artifacts = protected_artifacts(args.artifact_dir.absolute(), args.database)
+    artifacts = protected_artifacts(args.artifact_dir, args.database)
     try:
         subprocess.run(["pg_restore", "--list", str(artifacts["files"]["database.dump"])],
                        check=True, capture_output=True, text=True, timeout=30)
