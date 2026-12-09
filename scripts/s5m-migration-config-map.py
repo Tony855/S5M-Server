@@ -43,11 +43,19 @@ def fail(message: str, code: int = 1) -> None:
 
 
 def secure_regular_file(path: Path, label: str) -> os.stat_result:
-    try:
-        info = path.lstat()
-    except OSError:
-        fail(f"{label} file is missing or inaccessible")
-    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+    # lstat every path component: checking only the final file still permits
+    # an attacker-controlled symlinked parent to redirect the protected input.
+    for component in (path, *path.parents):
+        try:
+            component_info = component.lstat()
+        except OSError:
+            fail(f"{label} path contains a missing or inaccessible component")
+        if stat.S_ISLNK(component_info.st_mode):
+            fail(f"{label} path contains a symlink component")
+        if component != path and not stat.S_ISDIR(component_info.st_mode):
+            fail(f"{label} path ancestor is not a directory")
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
         fail(f"{label} must be a regular non-symlink file")
     if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
         fail(f"{label} must be root:root mode 0600")
