@@ -296,6 +296,10 @@ restore_previous_binary() {
     rollback_failed=1
   fi
   if [[ -x "$BIN_DIR/S5M-Server" ]]; then
+    if (( rollback_failed != 0 )); then
+      log "ERROR: previous release files were not fully restored; refusing to restart with mixed-version artifacts."
+      return 1
+    fi
     if ! systemctl restart s5m-server; then
       log "ERROR: previous s5m-server service could not be restarted."
       rollback_failed=1
