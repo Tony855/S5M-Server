@@ -53,7 +53,7 @@ done
 [[ "$PGUSER" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,62}$ ]] || fail "PGUSER contains unsupported characters"
 [[ "$PGHOST" != *$'\n'* && "$PGHOST" != *$'\r'* ]] || fail "PGHOST contains a line break"
 
-for tool in pg_dump pg_dumpall pg_restore psql stat; do
+for tool in pg_dump pg_dumpall pg_restore psql stat python3; do
   command -v "$tool" >/dev/null 2>&1 || fail "required PostgreSQL utility is unavailable: $tool"
 done
 
