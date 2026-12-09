@@ -1,0 +1,36 @@
+name: Migration Preflight Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-preflight.sh"
+      - "scripts/tests/migration-preflight-contract.sh"
+      - ".github/workflows/migration-preflight-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-preflight.sh"
+      - "scripts/tests/migration-preflight-contract.sh"
+      - ".github/workflows/migration-preflight-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-preflight:
+    name: Read-only migration preflight contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: Syntax and lint
+        run: |
+          bash -n scripts/s5m-migration-preflight.sh
+          bash -n scripts/tests/migration-preflight-contract.sh
+          shellcheck --severity=error scripts/s5m-migration-preflight.sh scripts/tests/migration-preflight-contract.sh
+      - name: Run read-only contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-preflight-contract.sh
