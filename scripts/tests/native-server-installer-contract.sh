@@ -19,6 +19,9 @@ grep -Fq 'pg_restore --list' "$native"
 grep -Fq 'S5M_DATABASE_ADMIN_URL' "$native"
 grep -Fq 'ensure-server-secrets.py' "$native"
 grep -Fq 'generate-server-runtime-env.py' "$native"
+grep -Fq 'migrate-server-port.py' "$native"
+grep -Fq 'CONFIG_BACKUP' "$native"
+grep -Fq 'CONFIG_COMMITTED=1' "$native"
 grep -Fq 'database credentials changed in config.env' "$ROOT/scripts/lib/generate-server-runtime-env.py"
 grep -Fq 'ensure-server-secrets.py' "$compose"
 grep -Fq 'S5M_ADMIN_PASSWORD=hcd1008610086' "$ROOT/server/.env.example"
@@ -54,6 +57,7 @@ fi
 # validated by the real Debian host acceptance, not fabricated in this static test.
 bash "$ROOT/scripts/tests/installer-secret-generation.sh"
 bash "$ROOT/scripts/tests/native-runtime-env-sync.sh"
+bash "$ROOT/scripts/tests/native-server-port-migration.sh"
 bash "$ROOT/scripts/tests/legacy-server-env-migration.sh"
 echo "Native-default / Docker-opt-in installer contract passed."
 

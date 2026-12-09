@@ -19,6 +19,10 @@ log(){ printf '[S5M-Server][native] %s\n' "$*"; }
 die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
+
+[[ -r /etc/os-release ]] || die "无法识别系统。"
+. /etc/os-release
+[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -L "$DATA_DIR" && ! -L "$INSTALL_DIR" && ! -L "$BIN_DIR" ]] || die "Server 数据目录或二进制安装目录不能是符号链接。"
@@ -58,7 +62,7 @@ install -d -o root -g root -m 0750 "$MODE_DIR"
 if [[ ! -e "$ENV_FILE" ]]; then
   if [[ -e "$MODE_DIR/server.env" || -L "$MODE_DIR/server.env" ]]; then
     [[ -f "$MODE_DIR/server.env" && ! -L "$MODE_DIR/server.env" ]] || die "旧版 systemd 环境文件不是安全的普通文件；拒绝迁移。"
-    command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
+    command -v python3 >/dev/null 2>&1 || die "安装前置检查需要 Python 3；请先安装 python3 后重新运行。"
     python3 "$ROOT/scripts/lib/migrate-legacy-server-env.py" "$MODE_DIR/server.env" "$ENV_FILE" || die "旧版 systemd 环境文件迁移失败；保留旧文件并停止安装。"
     log "已从旧版 $MODE_DIR/server.env 迁移现有数据库凭据和管理员配置；旧文件保留。"
   elif [[ -f "$SERVER/.env" && ! -L "$SERVER/.env" ]]; then
@@ -75,7 +79,13 @@ chown root:root "$ENV_FILE"; chmod 0600 "$ENV_FILE"
 # Generate missing credentials once; the helper preserves existing configured values.
 python3 "$ROOT/scripts/lib/ensure-server-secrets.py" "$ENV_FILE" || die "自动生成或保存密钥失败。"
 
+# Collect and validate all interactive domain/TLS choices before touching packages or PostgreSQL.
+bash "$ROOT/scripts/lib/configure-server-domain.sh" --prepare "$ENV_FILE" || die "域名/TLS 预配置失败；尚未修改服务或数据库。"
+
 # Keep the previous systemd environment until the new binary passes health checks.
+CONFIG_BACKUP="$(mktemp)"
+install -o root -g root -m 0600 "$ENV_FILE" "$CONFIG_BACKUP" || die "无法备份现有 config.env。"
+CONFIG_COMMITTED=0
 RUNTIME_BACKUP="$(mktemp)"
 RUNTIME_WAS_PRESENT=0
 if [[ -e "$SYS_ENV" ]]; then
@@ -84,8 +94,15 @@ if [[ -e "$SYS_ENV" ]]; then
 fi
 RUNTIME_COMMITTED=0
 RUNTIME_BACKUP_KEEP=0
+CONFIG_BACKUP_KEEP=0
 cleanup_native_installer() {
   local status=$?
+  if (( status != 0 && CONFIG_COMMITTED == 0 )); then
+    if ! install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE"; then
+      CONFIG_BACKUP_KEEP=1
+      log "警告：自动恢复 config.env 失败，备份保留在 ${CONFIG_BACKUP}。"
+    fi
+  fi
   if (( status != 0 && RUNTIME_COMMITTED == 0 )); then
     if (( RUNTIME_WAS_PRESENT )); then
       if ! install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV"; then RUNTIME_BACKUP_KEEP=1; log "警告：自动恢复旧 runtime.env 失败，备份保留在 ${RUNTIME_BACKUP}。"; fi
@@ -95,15 +112,15 @@ cleanup_native_installer() {
   fi
   [[ -z "${build:-}" ]] || rm -rf "$build"
   (( RUNTIME_BACKUP_KEEP )) || rm -f "$RUNTIME_BACKUP"
+  (( CONFIG_BACKUP_KEEP )) || rm -f "$CONFIG_BACKUP"
   return "$status"
 }
 trap cleanup_native_installer EXIT
 
-command -v python3 >/dev/null 2>&1 || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3; }
-[[ -r /etc/os-release ]] || die "无法识别系统。"
-. /etc/os-release
-[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
+command -v python3 >/dev/null 2>&1 || die "安装前置检查需要 Python 3；请先安装 python3 后重新运行。"
 
+# Standardize only the historical default port. Explicit operator-selected ports remain unchanged.
+python3 "$ROOT/scripts/lib/migrate-server-port.py" "$ENV_FILE" || die "迁移旧版默认端口失败；配置保持可回滚。"
 python3 "$ROOT/scripts/lib/generate-server-runtime-env.py" "$ENV_FILE" "$SYS_ENV" "$BACKUP_DIR" || die "生成或同步 systemd 运行环境失败；原运行环境文件保持不变。"
 install -d -o root -g root -m 0750 "$MODE_DIR"
 chown root:root "$SYS_ENV"; chmod 0600 "$SYS_ENV"
@@ -212,6 +229,7 @@ restore_previous_binary() {
   else
     rm -f "$unit" || return 1
   fi
+  install -o root -g root -m 0600 "$CONFIG_BACKUP" "$ENV_FILE" || return 1
   if (( RUNTIME_WAS_PRESENT )); then
     install -o root -g root -m 0600 "$RUNTIME_BACKUP" "$SYS_ENV" || return 1
   else
@@ -249,8 +267,9 @@ if ! printf 'native\n' >"$MODE_FILE" || ! chmod 0644 "$MODE_FILE"; then
   die "部署状态标记写入失败；已尝试恢复旧版 Server 与 runtime.env。"
 fi
 RUNTIME_COMMITTED=1
+CONFIG_COMMITTED=1
 # Optional post-health TLS setup must never roll back a healthy Server.
-if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" "$PORT" "$ENV_FILE"; then
+if ! bash "$ROOT/scripts/lib/configure-server-domain.sh" --apply "$PORT" "$ENV_FILE"; then
   log "警告：域名/HTTPS 配置未完成；Server 本体已健康运行，可修复 TLS 后重试。"
 fi
 log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
