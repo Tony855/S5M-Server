@@ -21,6 +21,7 @@ source "$ROOT/scripts/lib/config-env-transaction.sh"
 source "$ROOT/scripts/lib/deployment-mode.sh"
 source "$ROOT/scripts/lib/native-first-install-rollback.sh"
 
+# CI also exercises this installer end-to-end in an isolated Debian 13 systemd container.
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
 [[ -r /etc/os-release ]] || die "无法识别系统。"
