@@ -27,13 +27,13 @@ export PATH="$tmp/bin:/usr/bin:/bin"
 export S5M_SERVER_MODE_DIR="$tmp/state"
 export S5M_SERVER_MODE_FILE="$tmp/state/deployment-mode"
 export S5M_SERVER_ENV_FILE="$tmp/state/config.env"
-output="$("$ROOT/scripts/s5m-migration-preflight.sh" --source native)"
+output="$(bash "$ROOT/scripts/s5m-migration-preflight.sh" --source native)"
 grep -Fq 'Preflight inventory passed for source mode: native' <<<"$output"
 ! grep -Fq 'never-print-this-value' <<<"$output"
 
 # A wrong source selection must fail without changing marker or config.
 before="$(sha256sum "$tmp/state/deployment-mode" "$tmp/state/config.env")"
-if "$ROOT/scripts/s5m-migration-preflight.sh" --source docker >"$tmp/mismatch.log" 2>&1; then
+if bash "$ROOT/scripts/s5m-migration-preflight.sh" --source docker >"$tmp/mismatch.log" 2>&1; then
   echo "mismatched source unexpectedly passed" >&2
   exit 1
 fi
@@ -44,7 +44,7 @@ after="$(sha256sum "$tmp/state/deployment-mode" "$tmp/state/config.env")"
 # Symlinked marker must fail closed and must not be followed.
 mv "$tmp/state/deployment-mode" "$tmp/state/mode-target"
 ln -s "$tmp/state/mode-target" "$tmp/state/deployment-mode"
-if "$ROOT/scripts/s5m-migration-preflight.sh" >"$tmp/symlink.log" 2>&1; then
+if bash "$ROOT/scripts/s5m-migration-preflight.sh" >"$tmp/symlink.log" 2>&1; then
   echo "symlink marker unexpectedly passed" >&2
   exit 1
 fi
