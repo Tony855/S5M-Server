@@ -19,11 +19,20 @@ def fail(message: str, code: int = 1) -> "NoReturn":
 def load_inventory(path: Path, label: str) -> dict:
     if not path.is_absolute():
         fail(f"{label} inventory path must be absolute", 2)
+    for component in (path, *path.parents):
+        try:
+            info = component.lstat()
+        except OSError:
+            fail(f"{label} inventory path has a missing or inaccessible component")
+        if stat.S_ISLNK(info.st_mode):
+            fail(f"{label} inventory path contains a symlink component")
+        if component != path and not stat.S_ISDIR(info.st_mode):
+            fail(f"{label} inventory path ancestor is not a directory")
     try:
         info = path.lstat()
     except OSError:
         fail(f"{label} inventory is missing or inaccessible")
-    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+    if not stat.S_ISREG(info.st_mode):
         fail(f"{label} inventory must be a regular non-symlink file")
     if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size == 0:
         fail(f"{label} inventory must be non-empty root:root mode 0600")
