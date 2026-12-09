@@ -133,6 +133,20 @@ def write_new_file(output: Path, payload: str) -> None:
         fail("output directory does not exist")
     if not stat.S_ISDIR(parent_info.st_mode) or stat.S_ISLNK(parent_info.st_mode):
         fail("output parent must be a real directory")
+    # Check every ancestor, not only the final parent component. A symlink in
+    # an earlier component could redirect publication outside the protected
+    # root-owned directory tree.
+    current = parent
+    while True:
+        try:
+            ancestor_info = current.lstat()
+        except OSError:
+            fail("output path contains an inaccessible directory component")
+        if stat.S_ISLNK(ancestor_info.st_mode):
+            fail("output path contains a symlink directory component")
+        if current == current.parent:
+            break
+        current = current.parent
     if parent_info.st_uid != 0 or stat.S_IMODE(parent_info.st_mode) != 0o700:
         fail("output parent must be root:root mode 0700")
     if output.exists() or output.is_symlink():
