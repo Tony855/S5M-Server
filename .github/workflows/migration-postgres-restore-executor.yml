@@ -1,0 +1,38 @@
+name: PostgreSQL Restore Executor Validation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/s5m-migration-postgres-restore.sh"
+      - "scripts/tests/migration-postgres-restore-executor.sh"
+      - ".github/workflows/migration-postgres-restore-executor.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/s5m-migration-postgres-restore.sh"
+      - "scripts/tests/migration-postgres-restore-executor.sh"
+      - ".github/workflows/migration-postgres-restore-executor.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-executor:
+    name: Root-only PostgreSQL restore executor contract
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate shell and Python syntax
+        run: |
+          bash -n scripts/s5m-migration-postgres-restore.sh
+          bash -n scripts/tests/migration-postgres-restore-executor.sh
+          python3 -m py_compile scripts/s5m-migration-postgres-restore-preflight.py
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: ShellCheck
+        run: shellcheck --severity=error scripts/s5m-migration-postgres-restore.sh scripts/tests/migration-postgres-restore-executor.sh
+      - name: Run root-only executor contract tests
+        run: sudo --preserve-env=PATH bash scripts/tests/migration-postgres-restore-executor.sh
