@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -Eeuxo pipefail
+set -Eeuo pipefail
 
 if [[ "$EUID" -ne 0 ]]; then
   command -v sudo >/dev/null 2>&1 || { echo "root or sudo is required" >&2; exit 1; }
@@ -109,7 +109,7 @@ run_case() {
 
 run_case pull-failure pull 0 0 1
 run_case startup-failure up 0 0 1
-run_case health-failure "" 1 0 0
-run_case readiness-failure "" 0 1 0
+run_case health-failure "" 1 0 ""
+run_case readiness-failure "" 0 1 ""
 
 echo "Compose installer Docker-command fault-injection tests passed."
