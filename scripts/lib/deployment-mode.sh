@@ -41,7 +41,7 @@ try:
             os.fchown(fd, 0, 0)
         os.fchmod(fd, 0o644)
         with os.fdopen(fd, "w", encoding="ascii") as stream:
-            stream.write(mode + "\\n")
+            stream.write(mode + "\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
