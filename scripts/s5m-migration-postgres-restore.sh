@@ -88,8 +88,6 @@ fi
 chown root:root "$ROLE_SQL"
 chmod 0600 "$ROLE_SQL"
 
-stage="global role import"
-mutation_started=1
 if ! psql --no-password -w -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" \
     -U "$PGUSER" -d postgres -f "$ROLE_SQL" >"$LOG_DIR/roles.log" 2>&1; then
   printf '[FAIL] Global role import failed. Some roles may already have been created.\n' >&2
@@ -97,7 +95,6 @@ if ! psql --no-password -w -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" \
   exit 1
 fi
 
-stage="database archive restore"
 if ! pg_restore --no-password --exit-on-error --create -h "$PGHOST" -p "$PGPORT" \
     -U "$PGUSER" -d postgres "$ARTIFACT_DIR/database.dump" >"$LOG_DIR/restore.log" 2>&1; then
   printf '[FAIL] Database restore failed after global role import. Target may contain partial restore state.\n' >&2
@@ -107,19 +104,21 @@ fi
 
 # Read-only post-restore verification: database exists, expected owner matches
 # inventory, and a connection to the restored database succeeds.
-expected_owner="$(python3 - "$ARTIFACT_DIR/inventory.json" <<'PY'
+expected_owner_sql="$(python3 - "$ARTIFACT_DIR/inventory.json" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     value = json.load(stream)
 owner = value.get("database_owner")
-if not isinstance(owner, str) or not owner:
+if not isinstance(owner, str) or not owner or "\\x00" in owner:
     raise SystemExit(1)
-print(owner)
+# Emit a SQL string literal with apostrophes doubled; do not interpolate
+# untrusted inventory text directly into a query.
+print("'" + owner.replace("'", "''") + "'")
 PY
 )" || fail "source inventory database owner is invalid; restore completed but verification is incomplete"
 
 if ! psql --no-password -w -X -v ON_ERROR_STOP=1 -A -t -h "$PGHOST" -p "$PGPORT" \
-    -U "$PGUSER" -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$DATABASE' AND pg_get_userbyid(datdba) = '$expected_owner'" \
+    -U "$PGUSER" -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$DATABASE' AND pg_get_userbyid(datdba) = $expected_owner_sql" \
     >"$LOG_DIR/post-restore-check.log" 2>&1; then
   printf '[FAIL] Restore commands completed but post-restore database-owner verification failed.\n' >&2
   printf '[RECOVERY] Database and roles were not removed. Protected logs: %s\n' "$LOG_DIR" >&2
