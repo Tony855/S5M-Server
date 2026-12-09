@@ -66,7 +66,7 @@ cat >"$tmp/bin/docker" <<'SH'
 case "$*" in
   info|compose\ version) exit 0 ;;
   *"ps --format json"*)
-    health="\${FAKE_COMPOSE_HEALTH:-healthy}"
+    health="${FAKE_COMPOSE_HEALTH:-healthy}"
     printf '[{"Service":"postgres","State":"running","Health":"%s"},{"Service":"s5m-server","State":"running","Health":"%s"}]\n' "$health" "$health"
     ;;
   *) exit 1 ;;
