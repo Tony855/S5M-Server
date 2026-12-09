@@ -1,5 +1,5 @@
 name: Installer Validation
-# Installer validation includes real systemd manager and generated EnvironmentFile integration coverage.
+# Installer validation includes isolated real systemd manager and generated EnvironmentFile regression coverage.
 
 concurrency:
   group: installer-validation-ci-${{ github.event.pull_request.number || github.ref }}
