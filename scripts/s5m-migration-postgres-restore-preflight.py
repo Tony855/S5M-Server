@@ -77,8 +77,7 @@ def protected_artifacts(directory: Path, database: str) -> dict:
     return {"files": files, "inventory": inventory}
 
 
-def target_inventory(host: str, port: int, user: str) -> dict:
-    database = os.environ["S5M_PREFLIGHT_DATABASE"]
+def target_inventory(host: str, port: int, user: str, database: str) -> dict:
     # database was restricted to a conservative identifier alphabet by argparse.
     query = f"""SELECT json_build_object(
       'server_version_num', current_setting('server_version_num')::integer,
@@ -143,8 +142,7 @@ def main() -> None:
                        check=True, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         fail("PostgreSQL custom archive failed pg_restore catalog validation")
-    os.environ["S5M_PREFLIGHT_DATABASE"] = args.database
-    target = target_inventory(args.host, args.port, args.user)
+    target = target_inventory(args.host, args.port, args.user, args.database)
     source_major = artifacts["inventory"]["server_version_num"] // 10000
     target_major = target["server_version_num"] // 10000
     if source_major != target_major:
