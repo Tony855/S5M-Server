@@ -16,8 +16,8 @@ import (
 func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 	allowedEmbedded := map[string]int{}
 	allowedNamedHandles := map[string]int{
-		"postgres_db.go:postgresDB.db:sql.DB": 1,
-		"postgres_db.go:postgresTx.tx:sql.Tx": 1,
+		"postgres_db.go:postgresDB.db:sql.DB":       1,
+		"postgres_db.go:postgresTx.tx:sql.Tx":       1,
 		"postgres_db.go:postgresStmt.stmt:sql.Stmt": 1,
 	}
 	allowedRawStatements := map[string]int{}
