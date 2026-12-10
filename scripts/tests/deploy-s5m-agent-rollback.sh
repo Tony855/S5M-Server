@@ -293,9 +293,9 @@ mkdir -p "$TMP/current-registration-pending-data"
 cat > "$TMP/current-registration-pending.conf" <<EOF
 DATA_DIR="$TMP/current-registration-pending-data"
 EOF
-printf 's5m-agent|running\\n' > "$TMP/state"
+printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
-if ! run_deploy CONFIG_FILE="$TMP/current-registration-pending.conf" VERIFY_HEALTH=unhealthy \\
+if ! run_deploy CONFIG_FILE="$TMP/current-registration-pending.conf" VERIFY_HEALTH=unhealthy \
   VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: Agent is not bound; DNS is NOT ready until Master configuration arrives'; then
   echo "current clean-unbound healthcheck message must be accepted" >&2
   exit 1
@@ -308,9 +308,9 @@ mkdir -p "$TMP/no-egress-data"
 cat > "$TMP/no-egress.conf" <<EOF
 DATA_DIR="$TMP/no-egress-data"
 EOF
-printf 's5m-agent|running\\n' > "$TMP/state"
+printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
-if run_deploy CONFIG_FILE="$TMP/no-egress.conf" VERIFY_HEALTH=unhealthy \\
+if run_deploy CONFIG_FILE="$TMP/no-egress.conf" VERIFY_HEALTH=unhealthy \
   VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready'; then
   echo "bound Agent without usable proxy egress must not be accepted as registration pending" >&2
   exit 1
