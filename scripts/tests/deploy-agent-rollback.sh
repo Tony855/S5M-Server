@@ -312,12 +312,13 @@ test_bound_agent_requires_full_dns_healthcheck() (
   IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
-  healthcheck_calls=0
+  healthcheck_log="$ingress_tmp/bound-dns-healthcheck.log"
+  : >"$healthcheck_log"
   docker() {
     case "$3" in
       wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}' ;;
       /app/s5m-agent) return 0 ;;
-      /healthcheck.sh) healthcheck_calls=$((healthcheck_calls + 1)); echo "SmartDNS healthcheck failed: primary UDP A command failed: timeout"; return 1 ;;
+      /healthcheck.sh) printf '%s\n' called >>"$healthcheck_log"; echo "SmartDNS healthcheck failed: primary UDP A command failed: timeout"; return 1 ;;
       *) return 92 ;;
     esac
   }
@@ -327,7 +328,7 @@ test_bound_agent_requires_full_dns_healthcheck() (
   else
     assert_eq "$?" 3 "DNS healthcheck failure is a degraded readiness state"
   fi
-  assert_eq "$healthcheck_calls" 1 "full DNS healthcheck was executed"
+  assert_eq "$(wc -l <"$healthcheck_log")" 1 "full DNS healthcheck was executed"
 )
 
 test_bound_readiness_degradation_keeps_candidate() (
@@ -347,17 +348,18 @@ test_bound_agent_passes_only_after_dns_healthcheck() (
   IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
-  healthcheck_calls=0
+  healthcheck_log="$ingress_tmp/bound-dns-healthcheck-success.log"
+  : >"$healthcheck_log"
   docker() {
     case "$3" in
       wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}' ;;
       /app/s5m-agent) return 0 ;;
-      /healthcheck.sh) healthcheck_calls=$((healthcheck_calls + 1)); return 0 ;;
+      /healthcheck.sh) printf '%s\n' called >>"$healthcheck_log"; return 0 ;;
       *) return 92 ;;
     esac
   }
   agent_business_readiness
-  assert_eq "$healthcheck_calls" 1 "full DNS healthcheck passed before readiness"
+  assert_eq "$(wc -l <"$healthcheck_log")" 1 "full DNS healthcheck passed before readiness"
 )
 
 test_explicit_smartdns_disable_uses_mihomo_healthcheck() (
