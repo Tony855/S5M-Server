@@ -473,17 +473,17 @@ jobs:
       - name: Validate GHCR credentials
         env:
           GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets.S5M-GHCR }}
+          GHCR_TOKEN: ${{ secrets['S5M-GHCR'] }}
         run: |
           set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing repository secret GHCR_USERNAME." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository secret GHCR_TOKEN." >&2; exit 1; }
+          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
+          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5M-GHCR." >&2; exit 1; }
       - name: Log in to GHCR with dedicated package token
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.S5M-GHCR }}
+          password: ${{ secrets['S5M-GHCR'] }}
       - name: Build and push immutable version tags
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -522,17 +522,17 @@ jobs:
       - name: Validate GHCR credentials
         env:
           GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets.S5M-GHCR }}
+          GHCR_TOKEN: ${{ secrets['S5M-GHCR'] }}
         run: |
           set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing repository secret GHCR_USERNAME." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository secret GHCR_TOKEN." >&2; exit 1; }
+          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
+          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5M-GHCR." >&2; exit 1; }
       - name: Log in to GHCR with dedicated package token
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.S5M-GHCR }}
+          password: ${{ secrets['S5M-GHCR'] }}
       - name: Build and push versioned no-SmartDNS image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -569,18 +569,18 @@ jobs:
         if: needs.prepare.outputs.prerelease != 'true'
         env:
           GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets.S5M-GHCR }}
+          GHCR_TOKEN: ${{ secrets['S5M-GHCR'] }}
         run: |
           set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing repository secret GHCR_USERNAME." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository secret GHCR_TOKEN." >&2; exit 1; }
+          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
+          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5M-GHCR." >&2; exit 1; }
       - name: Log in to GHCR with dedicated package token
         if: needs.prepare.outputs.prerelease != 'true'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.S5M-GHCR }}
+          password: ${{ secrets['S5M-GHCR'] }}
       - name: Promote both image variants together
         if: needs.prepare.outputs.prerelease != 'true'
         env:
@@ -623,7 +623,7 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets.S5M-GHCR }}
+          GHCR_TOKEN: ${{ secrets['S5M-GHCR'] }}
         shell: bash
         run: |
           set -euo pipefail
