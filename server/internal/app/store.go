@@ -222,7 +222,7 @@ func (s *Store) migrate() error {
 		}
 	}
 	// Schema changes are maintenance writes too. If the durable business
-	// barrier is frozen, refuse to apply any newly introduced migration rather
+	// barrier is not open, refuse to apply any newly introduced migration rather
 	// than letting an app restart mutate the source during a cutover window.
 	barrierExists := false
 	if err := conn.QueryRowContext(ctx, "SELECT to_regclass('migration_write_barrier') IS NOT NULL").Scan(&barrierExists); err != nil {
@@ -233,7 +233,7 @@ func (s *Store) migrate() error {
 		if err := conn.QueryRowContext(ctx, "SELECT state FROM migration_write_barrier WHERE singleton=TRUE").Scan(&barrierState); err != nil {
 			return fmt.Errorf("读取 PostgreSQL 迁移写屏障状态失败，拒绝执行 Schema 迁移: %w", err)
 		}
-		if barrierState != migrationWriteBarrierOpen && barrierState != migrationWriteBarrierFrozen {
+		if barrierState != migrationWriteBarrierOpen && barrierState != migrationWriteBarrierFrozen && barrierState != migrationWriteBarrierMaintenance {
 			return fmt.Errorf("PostgreSQL 迁移写屏障状态无效，拒绝执行 Schema 迁移")
 		}
 	}
@@ -258,7 +258,7 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("检查 PostgreSQL 迁移版本 %d 失败: %w", version, err)
 		}
 		if barrierExists && barrierState != migrationWriteBarrierOpen {
-			return fmt.Errorf("PostgreSQL 迁移写屏障已冻结，拒绝应用待执行 Schema 迁移 %d", version)
+			return fmt.Errorf("PostgreSQL 迁移写屏障未开放，拒绝应用待执行 Schema 迁移 %d", version)
 		}
 		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
