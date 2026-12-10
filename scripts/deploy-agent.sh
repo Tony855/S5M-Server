@@ -372,6 +372,8 @@ NEW_STARTED=0
 DEPLOY_OK=0
 ROLLBACK_ARMED=0
 REGISTRATION_PENDING=0
+DEPLOYMENT_READINESS_DEGRADED=0
+DEPLOYMENT_DEGRADED_REASON=""
 # Runtime data is preserved for normal deployments. An explicit full reset
 # moves DATA_DIR aside on the same filesystem and keeps it until readiness passes.
 BACKUP_DATA_DIR="${DATA_DIR}.rollback.${BASHPID}"
@@ -487,24 +489,45 @@ agent_mmdb_readiness() {
   '
 }
 
+run_agent_healthcheck() {
+  local output status
+  if output="$(docker exec "$CONTAINER_NAME" /healthcheck.sh 2>&1)"; then
+    return 0
+  else
+    status=$?
+  fi
+  if printf '%s' "$output" | grep -Eqi 'healthcheck failed:.*(UDP|TCP|DNS|returned no valid|command failed)'; then
+    printf '%s\n' "$output" >&2
+    return 3
+  fi
+  printf '%s\n' "$output" >&2
+  return "$status"
+}
+
 agent_business_readiness() {
-  local config_json
+  local config_json route_status
   agent_mmdb_readiness || return 1
   config_json="$(docker exec "$CONTAINER_NAME" wget -q -T 3 -O - http://127.0.0.1:80/api/config)" || return 1
   if printf '%s' "$config_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("config_exists") is False and d.get("config_readable") is True and d.get("config_valid") is True and d.get("has_token") is False else 1)' >/dev/null 2>&1; then
     return 2
   fi
   if [[ "$IMAGE" == *no-smartdns* ]]; then
-    docker exec "$CONTAINER_NAME" /healthcheck.sh >/dev/null 2>&1 || return 1
-    return 0
+    run_agent_healthcheck
+    return $?
   fi
   if docker exec "$CONTAINER_NAME" test -f /data/smartdns.disabled >/dev/null 2>&1; then
-    docker exec "$CONTAINER_NAME" /healthcheck.sh >/dev/null 2>&1 || return 1
-    return 0
+    run_agent_healthcheck
+    return $?
   fi
-  docker exec "$CONTAINER_NAME" /app/s5m-agent --validate-smartdns-upstream-for-deployment >/dev/null 2>&1 || return 1
-  docker exec "$CONTAINER_NAME" /healthcheck.sh >/dev/null 2>&1 || return 1
-  return 0
+  if docker exec "$CONTAINER_NAME" /app/s5m-agent --validate-smartdns-upstream-for-deployment >/dev/null 2>&1; then
+    :
+  else
+    route_status=$?
+    [[ "$route_status" == "2" ]] && return 3
+    return 1
+  fi
+  run_agent_healthcheck
+  return $?
 }
 
 # An unbound first install or explicit clean reinstall keeps the registration UI.
@@ -518,6 +541,13 @@ handle_agent_business_readiness() {
     readiness_status=$?
   fi
 
+  if [[ "$readiness_status" == "3" ]]; then
+    DEPLOYMENT_READINESS_DEGRADED=1
+    DEPLOYMENT_DEGRADED_REASON="proxy egress or DNS readiness failed"
+    log "Agent 已绑定 Master，但代理出口或 DNS readiness 检查未通过。"
+    log "保留当前容器，不执行自动回滚；请检查代理节点、代理组、SmartDNS 与 DNS 上游。"
+    return 0
+  fi
   if [[ "$readiness_status" == "2" && ( "$HAD_OLD" == "0" || "$DATA_RESET" == "1" ) ]]; then
     REGISTRATION_PENDING=1
     log "等待绑定主控：注册页面已启动并保留；绑定后 Docker 健康检查将重新执行代理路由、SmartDNS 配置与完整 DNS 健康检查。DNS 保持 fail-closed，当前尚未生产就绪。"
@@ -550,6 +580,12 @@ wait_for_agent_container_startup() {
           return 0
         else
           readiness_status=$?
+        fi
+        if [[ "$readiness_status" == "3" ]]; then
+          DEPLOYMENT_READINESS_DEGRADED=1
+          DEPLOYMENT_DEGRADED_REASON="proxy egress or DNS readiness failed"
+          log "Agent 容器已运行，但代理出口或 DNS readiness 未通过；保留容器，不执行自动回滚。"
+          return 0
         fi
         if [[ "$readiness_status" == "2" && ( "$HAD_OLD" == "0" || "$DATA_RESET" == "1" ) ]]; then
           log "容器进程已启动但 Agent 尚未绑定主控；保留注册页面，Docker 健康状态保持 unhealthy，直到绑定后代理路由和 DNS 完整验收通过。"
@@ -644,6 +680,9 @@ if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
 fi
 if (( REGISTRATION_PENDING )); then
   log "Agent 注册模式运行中：等待绑定主控；代理路由、SmartDNS 与 DNS 完整验收尚未通过，DNS 保持 fail-closed。"
+elif (( DEPLOYMENT_READINESS_DEGRADED )); then
+  log "Deployment Status: DEPLOYED_WITH_WARNINGS"
+  log "Container Status: RUNNING；业务 readiness 尚未通过（${DEPLOYMENT_DEGRADED_REASON}）。"
 else
   log "Agent 生产就绪：代理路由、SmartDNS 配置与 DNS 健康检查全部通过。"
 fi
