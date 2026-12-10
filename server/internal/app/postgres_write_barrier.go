@@ -219,7 +219,7 @@ func (db *postgresDB) ExecBusiness(ctx context.Context, query string, args ...an
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.Exec(query, args...)
+	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		_ = tx.Rollback()
 		return nil, err
