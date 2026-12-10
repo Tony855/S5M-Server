@@ -80,6 +80,17 @@ func TestBuildSmartDNSRoutingPlanRejectsPrivilegedListenerPorts(t *testing.T) {
 	}
 }
 
+func TestBuildSmartDNSRoutingPlanRejectsSmartDNSServicePorts(t *testing.T) {
+	for _, port := range []int{6053, 6054} {
+		t.Run(fmt.Sprintf("port-%d", port), func(t *testing.T) {
+			cfg := SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{{ClientCIDR: "192.168.1.10/32", ProxyName: "node-a", ListenPort: port}}}
+			if _, err := BuildSmartDNSRoutingPlan(cfg, []SmartDNSProxyRef{{Name: "node-a", Enabled: true}}); err == nil {
+				t.Fatalf("SmartDNS service port %d must not be allocated to a Mihomo SOCKS listener", port)
+			}
+		})
+	}
+}
+
 func TestBuildSmartDNSRoutingPlanAcceptsMinimumUnprivilegedListenerPort(t *testing.T) {
 	cfg := SmartDNSRoutingConfig{
 		Mode: SmartDNSProxyModePerClient,
