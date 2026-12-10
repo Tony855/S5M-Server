@@ -68,6 +68,10 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Fatalf("initial barrier = %#v, want open generation 1", initial)
 	}
 
+	if _, err := store.db.ExecBusiness(ctx, `UPDATE settings SET value='' WHERE key='agent_token'`); err != nil {
+		t.Fatalf("clear test Agent token before freeze: %v", err)
+	}
+
 	writer, generation, err := store.db.BeginBusinessWrite(ctx, nil)
 	if err != nil {
 		t.Fatalf("begin admitted writer: %v", err)
@@ -116,6 +120,17 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 
 	if _, _, err := store.db.BeginBusinessWrite(ctx, nil); !errors.Is(err, ErrMigrationWritesFrozen) {
 		t.Fatalf("begin while frozen error = %v, want ErrMigrationWritesFrozen", err)
+	}
+
+	if err := store.initializeSettings(); err != nil {
+		t.Fatalf("initializeSettings should not mutate while frozen: %v", err)
+	}
+	var frozenToken string
+	if err := store.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='agent_token'`).Scan(&frozenToken); err != nil {
+		t.Fatal(err)
+	}
+	if frozenToken != "" {
+		t.Fatalf("startup initialization changed security settings while frozen: %q", frozenToken)
 	}
 	if _, err := store.db.FreezeMigrationWrites(ctx, generation, "stale freeze"); !errors.Is(err, ErrMigrationWriteBarrierGenerationConflict) {
 		t.Fatalf("stale freeze error = %v, want generation conflict", err)
