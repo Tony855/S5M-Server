@@ -302,6 +302,18 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseRestoreLock()
+	// Recheck under the cluster-wide shared maintenance lease. The freeze
+	// transition takes the conflicting exclusive advisory lock, closing the
+	// race between the early HTTP preflight and the database-level restore.
+	barrier, err = a.store.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "无法在维护租约内确认迁移写屏障状态；已拒绝数据库恢复")
+		return
+	}
+	if barrier.State != migrationWriteBarrierOpen || barrier.TargetWritesStarted {
+		writeErr(w, http.StatusConflict, "迁移写屏障未开放或目标端已获准写入；当前禁止数据库恢复")
+		return
+	}
 
 	reopenStore := func() error {
 		store, err := OpenStore(a.cfg.DatabaseURL)
