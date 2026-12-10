@@ -47,5 +47,4 @@ jobs:
       - name: Verify Go formatting
         run: test -z "$(gofmt -l internal/app/postgres_boundary_escape_test.go internal/app/postgres_mutation_inventory_test.go)"
       - name: Compile package and verify allowlisted raw-handle inventory
-        run: go test ./internal/app -run '^TestPostgres(RawHandleEscapeHatchesAreExplicitlyAllowlisted|MutationCallsitesAreExplicitlyInventoried)
- -count=1
+        run: go test ./internal/app -run '^TestPostgres(RawHandleEscapeHatchesAreExplicitlyAllowlisted|MutationCallsitesAreExplicitlyInventoried)$' -count=1
