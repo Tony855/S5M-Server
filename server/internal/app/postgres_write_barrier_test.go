@@ -21,10 +21,6 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Skip("PostgreSQL write barrier test requires S5M_TEST_DATABASE_URL and S5M_TEST_APP_DATABASE_URL")
 	}
 
-	adminURL, err := url.Parse(adminURLRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
 	appURL, err := url.Parse(appURLRaw)
 	if err != nil || appURL.User == nil {
 		t.Fatalf("invalid S5M_TEST_APP_DATABASE_URL: %v", err)
