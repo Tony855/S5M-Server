@@ -20,6 +20,8 @@
 
 ## 2. 架构、接口与数据库
 
+| [完整架构审计与精简重构方案](ARCHITECTURE-REFACTORING-PLAN_CN.md) | **后续架构精简、代码整理和功能裁剪的统一执行基线** |
+
 | 文档 | 用途 / 状态 |
 |---|---|
 | [Agent API 契约](AGENT_API_CONTRACT.md) | **当前控制器/Agent API 与能力行为的权威接口说明** |
