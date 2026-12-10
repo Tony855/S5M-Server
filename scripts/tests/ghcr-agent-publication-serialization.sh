@@ -39,4 +39,12 @@ check_job_group .github/workflows/release.yml publish
 check_job_group .github/workflows/release.yml publish-no-smartdns
 check_job_group .github/workflows/release.yml promote-stable-tags
 
+# Keep the independently published package identities explicit and non-overlapping.
+grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-agent-smartdns' .github/workflows/s5m-agent-smartdns.yml
+grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns' .github/workflows/s5m-agent.yml
+grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-agent-smartdns' .github/workflows/release.yml
+grep -Fqx '  NO_SMARTDNS_IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns' .github/workflows/release.yml
+grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-smartdns' .github/workflows/smartdns-image.yml
+
 echo "PASS: all Agent GHCR writers and stable-tag promotion share one lock"
+echo "PASS: Agent variants and standalone SmartDNS retain their canonical package names"
