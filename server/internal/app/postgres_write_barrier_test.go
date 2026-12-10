@@ -269,4 +269,20 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 	if finalState.State != migrationWriteBarrierFrozen || !finalState.TargetWritesStarted || finalState.Generation != targetGeneration {
 		t.Fatalf("source barrier after target authorization = %#v", finalState)
 	}
+
+	// Simulate a newly introduced schema version while the source is frozen.
+	// Startup must refuse to apply it instead of mutating the source during cutover.
+	if _, err := store.db.Exec("DELETE FROM schema_migrations WHERE version=4"); err != nil {
+		t.Fatalf("prepare pending migration simulation: %v", err)
+	}
+	if err := store.migrate(); err == nil {
+		t.Fatal("schema migration unexpectedly ran while the source barrier was frozen")
+	}
+	var unapplied int
+	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version=4").Scan(&unapplied); err != nil {
+		t.Fatal(err)
+	}
+	if unapplied != 0 {
+		t.Fatalf("frozen source recorded %d newly applied migrations", unapplied)
+	}
 }
