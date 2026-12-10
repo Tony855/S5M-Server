@@ -2725,3 +2725,57 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 	}
 }
 
+
+func TestAgentWebSocketOmitsManagedSmartDNSForUnsupportedImage(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	configYAML := "allow-lan: true\\nmixed-port: 7890\\nsecret: test-secret\\ntun:\\n  enable: true\\ndns:\\n  enable: true\\n"
+	if err := app.store.SaveNodeConfig(code, configYAML); err != nil {
+		t.Fatalf("save node config: %v", err)
+	}
+	status, err := json.Marshal(map[string]any{"smartdns_available": false, "smartdns_control_supported": false, "smartdns_enabled": false})
+	if err != nil {
+		t.Fatalf("marshal Agent capability: %v", err)
+	}
+	if err := app.store.UpdateSettings(map[string]string{
+		"agent_status_" + code: string(status),
+		"smartdns_enabled_" + code: "true",
+		"smartdns_config_" + code: "bind :6053\\ncache-size 4096\\n",
+	}); err != nil {
+		t.Fatalf("save unsupported image status and stale SmartDNS config: %v", err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+	if err != nil {
+		t.Fatalf("dial authenticated WebSocket: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" {
+		t.Fatalf("read welcome: %#v, err=%v", welcome, err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "config.request", "id": "no-smartdns-image", "config_sha256": "", "smartdns_config_sha256": ""}); err != nil {
+		t.Fatalf("request config: %v", err)
+	}
+	var response map[string]any
+	if err := conn.ReadJSON(&response); err != nil {
+		t.Fatalf("read config response: %v", err)
+	}
+	if response["type"] != "config.sync" {
+		t.Fatalf("expected normal Mihomo config sync, got %#v", response)
+	}
+	if _, exists := response["smartdns_yaml"]; exists {
+		t.Fatalf("unsupported image received SmartDNS YAML: %#v", response["smartdns_yaml"])
+	}
+	if _, exists := response["smartdns_sha256"]; exists {
+		t.Fatalf("unsupported image received SmartDNS hash: %#v", response["smartdns_sha256"])
+	}
+	yamlText, ok := response["yaml"].(string)
+	if !ok || strings.Contains(yamlText, "127.0.0.1:6053") || strings.Contains(yamlText, "127.0.0.1:6054") || strings.Contains(yamlText, "PROCESS-NAME,smartdns") {
+		t.Fatalf("unsupported image received SmartDNS-dependent Mihomo config: %q", yamlText)
+	}
+}
