@@ -51,7 +51,7 @@ for number, raw in enumerate(original, 1):
 
 defaults = {
     "S5M_ADMIN_USER": "admin",
-    "S5M_ADMIN_PASSWORD": "hcd1008610086",
+    "S5M_ADMIN_PASSWORD": secrets.token_hex(32),
     "S5M_JWT_SECRET": secrets.token_hex(32),
     "S5M_DATABASE_PASSWORD": secrets.token_hex(32),
     "S5M_DATABASE_ADMIN_PASSWORD": secrets.token_hex(32),
