@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+expected='s5m-agent-ghcr-publish-${{ github.repository }}'
+
+check_job_group() {
+  local file="$1" job="$2"
+  python3 - "$repo_root/$file" "$job" "$expected" <<'PY'
+import pathlib
+import re
+import sys
+
+path, job, expected = sys.argv[1:]
+text = pathlib.Path(path).read_text()
+match = re.search(rf"(?m)^  {re.escape(job)}:\s*\n", text)
+if not match:
+    raise SystemExit(f"FAIL: {path}: missing job {job}")
+start = match.end()
+next_job = re.search(r"(?m)^  [A-Za-z0-9_-]+:\s*$", text[start:])
+end = start + next_job.start() if next_job else len(text)
+block = text[start:end]
+group = re.search(r"(?m)^    concurrency:\s*\n      group:\s*(.*?)\s*$", block)
+if not group:
+    raise SystemExit(f"FAIL: {path}: job {job} has no job-level concurrency group")
+if group.group(1) != expected:
+    raise SystemExit(
+        f"FAIL: {path}: job {job} uses {group.group(1)!r}, expected {expected!r}"
+    )
+print(f"PASS: {path} job {job} shares {expected}")
+PY
+}
+
+# These five jobs can mutate one of the two Agent image packages or move its
+# floating tags. They must use one repository-wide lock to prevent cross-run races.
+check_job_group .github/workflows/s5m-agent-smartdns.yml publish
+check_job_group .github/workflows/s5m-agent.yml publish
+check_job_group .github/workflows/release.yml publish
+check_job_group .github/workflows/release.yml publish-no-smartdns
+check_job_group .github/workflows/release.yml promote-stable-tags
+
+echo "PASS: all Agent GHCR writers and stable-tag promotion share one lock"
