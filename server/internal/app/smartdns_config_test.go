@@ -59,6 +59,8 @@ func TestBuildSmartDNSPerClientConfigRejectsUnsafeMappings(t *testing.T) {
 	}{
 		{name: "non-loopback listener", edit: func(m *SmartDNSClientRuntimeMapping) { m.ListenerAddress = "0.0.0.0" }},
 		{name: "privileged port", edit: func(m *SmartDNSClientRuntimeMapping) { m.ListenerPort = 53 }},
+		{name: "SmartDNS DNS port 6053", edit: func(m *SmartDNSClientRuntimeMapping) { m.ListenerPort = 6053 }},
+		{name: "SmartDNS DNS port 6054", edit: func(m *SmartDNSClientRuntimeMapping) { m.ListenerPort = 6054 }},
 		{name: "invalid CIDR", edit: func(m *SmartDNSClientRuntimeMapping) { m.ClientCIDR = "not-a-cidr" }},
 		{name: "missing proxy", edit: func(m *SmartDNSClientRuntimeMapping) { m.ProxyName = "" }},
 		{name: "missing listener name", edit: func(m *SmartDNSClientRuntimeMapping) { m.ListenerName = "" }},
