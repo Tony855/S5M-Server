@@ -280,11 +280,6 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/mihomo/template/apply", strings.NewReader(string(body)))
 			req.Header.Set("Content-Type", "application/json")
 			a.runBrowserHTTPHandler(client, message.RequestID, a.handleApplyMihomoTemplate, req)
-		case "mihomo.template.rollback":
-			body, _ := json.Marshal(map[string]any{"machine_code": message.MachineCode, "confirm": message.Confirm})
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/mihomo/template/rollback", strings.NewReader(string(body)))
-			req.Header.Set("Content-Type", "application/json")
-			a.runBrowserHTTPHandler(client, message.RequestID, a.handleRollbackNodeTemplate, req)
 		case "proxy.save":
 			idText := strings.TrimSpace(message.ProxyID)
 			method, path := http.MethodPost, "/api/v1/proxies"
