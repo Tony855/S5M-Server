@@ -16,12 +16,13 @@ import (
 // write barrier and does not classify SQL passed through Query or external tools.
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed := map[string]int{
-		"handlers.go:Exec":               1,
+		"handlers.go:ExecBusiness":        1,
 		"postgres_backup.go:ExecContext": 6,
 		"postgres_db.go:Exec":            2,
 		"postgres_db.go:ExecContext":     2,
 		"postgres_db.go:Prepare":         2,
 		"postgres_write_barrier.go:BeginTxx": 2,
+		"postgres_write_barrier.go:BeginBusinessWrite": 1,
 		"postgres_write_barrier.go:Rollback": 4,
 		"postgres_write_barrier.go:ExecContext": 1,
 		"postgres_write_barrier.go:Exec": 1,
@@ -34,12 +35,15 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"store.go:Rollback":              14,
 		"store.go:Commit":                13,
 		"store.go:Beginx":                1,
+		"store.go:BeginBusinessWrite":     11,
+		"store.go:ExecBusiness":           11,
 		"store.go:Prepare":               2,
-		"template.go:Beginx":             3,
+		"template.go:Beginx":             0,
+		"template.go:BeginBusinessWrite":  4,
 		"template.go:Rollback":           4,
 		"template.go:Exec":               10,
 		"template.go:Commit":             4,
-		"template.go:BeginTxx":           1,
+		"template.go:BeginTxx":           0,
 		"template.go:ExecContext":        2,
 	}
 	found := make(map[string]int)
@@ -50,7 +54,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	tracked := map[string]bool{
-		"Exec": true, "ExecContext": true,
+		"Exec": true, "ExecContext": true, "ExecBusiness": true, "BeginBusinessWrite": true,
 		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true,
 		"Prepare": true, "Commit": true, "Rollback": true,
 	}
