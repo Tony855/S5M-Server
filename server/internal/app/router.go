@@ -108,7 +108,6 @@ func (a *App) Router(static fs.FS) http.Handler {
 		"DELETE /api/v1/mihomo/template/{version}": a.handleDeleteMihomoTemplateVersion,
 		"GET /api/v1/mihomo/template/nodes":        a.handleGetNodeTemplateStatus,
 		"POST /api/v1/mihomo/template/apply":       a.handleApplyMihomoTemplate,
-		"POST /api/v1/mihomo/template/rollback":    a.handleRollbackNodeTemplate,
 		"PUT /api/v1/settings":                     a.handleUpdateSettings,
 		"GET /api/v1/nodes/proxy-modes":           a.handleListMachineProxyModes,
 		"GET /api/v1/nodes/{code}/proxy-mode":        a.handleGetMachineProxyMode,
