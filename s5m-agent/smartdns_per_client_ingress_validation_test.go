@@ -332,6 +332,8 @@ func TestValidateSmartDNSConfigWithIngressRequiresExactContractListenerMapping(t
 		{name: "missing mapping", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings = nil }},
 		{name: "wrong CIDR", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ClientCIDR = "192.168.50.11/32" }},
 		{name: "wrong port", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerPort = 16001 }},
+		{name: "SmartDNS service port 6053", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerPort = 6053; c.Mappings[0].ListenerName = "s5m-smartdns-6053" }},
+		{name: "SmartDNS service port 6054", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerPort = 6054; c.Mappings[0].ListenerName = "s5m-smartdns-6054" }},
 		{name: "non-loopback listener", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerAddress = "0.0.0.0" }},
 	}
 	for _, tt := range tests {
