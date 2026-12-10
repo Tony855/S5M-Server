@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS migration_write_barrier (
     state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'frozen')),
     generation BIGINT NOT NULL DEFAULT 1 CHECK (generation > 0),
     reason TEXT NOT NULL DEFAULT '',
+    target_writes_started BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
