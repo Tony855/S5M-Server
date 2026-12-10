@@ -3261,3 +3261,20 @@ rules:
 		t.Fatalf("failed validation left a candidate file: stat err=%v", statErr)
 	}
 }
+
+
+func TestValidateMihomoRouteConfigStopsHungValidator(t *testing.T) {
+	home := t.TempDir()
+	binary := filepath.Join(home, "mihomo")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexec sleep 5\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	_, err := validateMihomoRouteConfig(binary, home, filepath.Join(home, "config.yaml"), 50*time.Millisecond)
+	if err == nil {
+		t.Fatal("hung Mihomo validator unexpectedly succeeded")
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("hung validator was not stopped promptly: %s", elapsed)
+	}
+}

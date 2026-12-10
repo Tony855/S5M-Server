@@ -740,6 +740,17 @@ func commitRouteConfig(path string, candidate []byte, write func(string, []byte,
 	return true, nil
 }
 
+// validateMihomoRouteConfig bounds the external validation process so a
+// wedged binary cannot keep an obsolete WebSocket session's route worker alive.
+func validateMihomoRouteConfig(binary, home, configPath string, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = 20 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return exec.CommandContext(ctx, binary, "-t", "-d", home, "-f", configPath).CombinedOutput()
+}
+
 func refreshCentralRouteExclusions(centralURL string) (bool, error) {
 	path := mihomoConfigPath()
 	data, err := os.ReadFile(path)
@@ -775,11 +786,11 @@ func refreshCentralRouteExclusions(centralURL string) (bool, error) {
 	if err := validationFile.Close(); err != nil {
 		return false, err
 	}
-	validationOutput, validationErr := exec.Command(
-		mihomoBinaryPath(), "-t", "-d", mihomoHome(), "-f", validationPath,
-	).CombinedOutput()
+	validationOutput, validationErr := validateMihomoRouteConfig(
+		mihomoBinaryPath(), mihomoHome(), validationPath, 20*time.Second,
+	)
 	if validationErr != nil {
-		return false, fmt.Errorf("主控直连排除配置未通过 Mihomo 校验: %s", safeMihomoValidationDiagnostic(validationOutput))
+		return false, fmt.Errorf("主控直连排除配置未通过 Mihomo 校验 (%v): %s", validationErr, safeMihomoValidationDiagnostic(validationOutput))
 	}
 	tmp, err := os.CreateTemp(mihomoHome(), ".mihomo-route-*")
 	if err != nil {
@@ -2674,8 +2685,18 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	// telemetry write has returned. Otherwise a reconnect teardown could
 	// delete the lock while a writer is waiting on it, allowing a second
 	// mutex to be created for the same live connection.
-	defer stopAndWaitAgentTelemetryPublisher(stopTelemetry, telemetryDone)
-	go runAgentRouteRefreshLoop(telemetryCtx, cfg.CentralURL, heartbeatInterval)
+	routeRefreshDone := make(chan struct{})
+	go func() {
+		defer close(routeRefreshDone)
+		runAgentRouteRefreshLoop(telemetryCtx, cfg.CentralURL, heartbeatInterval)
+	}()
+	// Join both per-session workers before the socket is torn down or a new
+	// session starts. Route refresh can no longer outlive its binding session.
+	defer func() {
+		stopTelemetry()
+		<-telemetryDone
+		<-routeRefreshDone
+	}()
 
 	for {
 		// 1. Status/heartbeat is WebSocket-only.
