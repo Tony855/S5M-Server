@@ -37,6 +37,20 @@ python3 "$helper" "$config"
 after="$(sha256sum "$config" | cut -d' ' -f1)"
 [[ "$before" == "$after" ]] || { echo "secrets changed on rerun" >&2; exit 1; }
 [[ "$(stat -c '%a:%u:%g' "$config")" == "600:$(id -u):$(id -g)" ]]
+
+# A separate first-install config must receive a different random administrator password.
+second="$tmp/second-config.env"
+printf 'S5M_ADMIN_USER=admin\\nS5M_ADMIN_PASSWORD=REPLACE_WITH_PASSWORD\\n' >"$second"
+chmod 0600 "$second"
+python3 "$helper" "$second"
+python3 - "$config" "$second" <<'PY'
+import sys
+def read(path):
+    return dict(line.rstrip("\\n").split("=",1) for line in open(path) if "=" in line)
+first, second = map(read, sys.argv[1:])
+assert first["S5M_ADMIN_PASSWORD"] != second["S5M_ADMIN_PASSWORD"], "separate installs reused an administrator password"
+assert len(second["S5M_ADMIN_PASSWORD"]) == 64
+PY
 # Duplicate keys are ambiguous for every consumer (including Compose).
 cp "$config" "$tmp/duplicate.env"
 printf '\nS5M_ADMIN_PASSWORD=another-value\n' >>"$tmp/duplicate.env"
