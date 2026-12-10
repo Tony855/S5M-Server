@@ -146,4 +146,24 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 	if reopened.State != migrationWriteBarrierOpen || reopened.Generation != reopenedGeneration {
 		t.Fatalf("reopened barrier = %#v", reopened)
 	}
+
+	// After target writes are authorized, the source must never be reopened.
+	frozenAgain, err := store.db.FreezeMigrationWrites(ctx, reopenedGeneration, "second freeze before target")
+	if err != nil {
+		t.Fatalf("freeze before target authorization: %v", err)
+	}
+	targetGeneration, err := store.db.MarkMigrationTargetWritesEnabled(ctx, frozenAgain, "target accepted writes")
+	if err != nil {
+		t.Fatalf("mark target writes enabled: %v", err)
+	}
+	if _, err := store.db.ReopenMigrationWrites(ctx, targetGeneration, "unsafe source rollback"); !errors.Is(err, ErrMigrationTargetWritesAlreadyEnabled) {
+		t.Fatalf("reopen after target writes error = %v, want ErrMigrationTargetWritesAlreadyEnabled", err)
+	}
+	finalState, err := store.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finalState.State != migrationWriteBarrierFrozen || !finalState.TargetWritesStarted || finalState.Generation != targetGeneration {
+		t.Fatalf("source barrier after target authorization = %#v", finalState)
+	}
 }
