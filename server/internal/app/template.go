@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -97,7 +96,7 @@ type mihomoTemplateVersion struct {
 
 // normalizeTemplateHistorySource canonicalizes provenance when writing a new
 // history row. Empty values retain the historical independent meaning; unknown
-// non-empty values remain unknown so rollback cannot silently upgrade trust.
+// non-empty values remain unknown so history cannot silently upgrade trust.
 func normalizeTemplateHistorySource(source string) string {
 	source = strings.ToLower(strings.TrimSpace(source))
 	if source == "" {
@@ -344,7 +343,7 @@ func (a *App) handleSaveMihomoTemplateDraft(w http.ResponseWriter, r *http.Reque
 }
 
 func (a *App) handlePublishMihomoTemplate(w http.ResponseWriter, r *http.Request) {
-	// Serialize template lifecycle mutations to prevent publish/delete/apply/rollback races.
+	// Serialize template lifecycle mutations to prevent publish/delete/apply races.
 	a.configPublishMu.Lock()
 	defer a.configPublishMu.Unlock()
 	var in struct {
@@ -395,7 +394,7 @@ func (a *App) handlePublishMihomoTemplate(w http.ResponseWriter, r *http.Request
 
 // handleDeleteMihomoTemplateVersion removes only an unused historical template version.
 func (a *App) handleDeleteMihomoTemplateVersion(w http.ResponseWriter, r *http.Request) {
-	// Serialize template lifecycle mutations to prevent publish/delete/apply/rollback races.
+	// Serialize template lifecycle mutations to prevent publish/delete/apply races.
 	a.configPublishMu.Lock()
 	defer a.configPublishMu.Unlock()
 	version, err := strconv.Atoi(strings.TrimSpace(r.PathValue("version")))
@@ -612,7 +611,7 @@ func (a *App) handleGetNodeTemplateStatus(w http.ResponseWriter, r *http.Request
 }
 
 func (a *App) handleApplyMihomoTemplate(w http.ResponseWriter, r *http.Request) {
-	// Serialize template lifecycle mutations to prevent publish/delete/apply/rollback races.
+	// Serialize template lifecycle mutations to prevent publish/delete/apply races.
 	a.configPublishMu.Lock()
 	defer a.configPublishMu.Unlock()
 	var in struct {
@@ -723,124 +722,6 @@ func (a *App) handleApplyMihomoTemplate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, 200, map[string]any{"message": "模板已应用到所选节点；原配置已备份，Agent 将在下一次拉取时获取配置", "machine_code": code, "template_version": in.Version})
-}
-
-// Ensure the file's JSON contract stays explicit for future API evolution.
-var _ = json.Valid
-
-func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request) {
-	// Serialize template lifecycle mutations to prevent publish/delete/apply/rollback races.
-	a.configPublishMu.Lock()
-	defer a.configPublishMu.Unlock()
-	var in struct {
-		MachineCode string `json:"machine_code"`
-		Confirm     bool   `json:"confirm"`
-	}
-	if err := decodeLimited(r, 16<<10, "16 KiB", &in); err != nil {
-		writeErr(w, 400, "请求 JSON 无效")
-		return
-	}
-	code := strings.TrimSpace(in.MachineCode)
-	if code == "" || !in.Confirm {
-		writeErr(w, 400, "必须选择节点并明确确认恢复")
-		return
-	}
-	settings, err := a.store.GetSettings()
-	if err != nil {
-		writeErr(w, 500, "读取节点授权状态失败")
-		return
-	}
-	mt := settings["agent_machine_"+code]
-	if mt == "" || mt == settings["agent_token"] {
-		writeErr(w, 404, "节点未授权")
-		return
-	}
-	tx, _, err := a.store.db.BeginBusinessWrite(r.Context(), nil)
-	if err != nil {
-		writeErr(w, 500, "开始恢复事务失败")
-		return
-	}
-	defer tx.Rollback()
-
-	var historyID int64
-	var previousYAML, previousSource string
-	var previousVersion int
-	err = tx.QueryRow("SELECT id, previous_yaml, previous_template_version, previous_source FROM node_template_history WHERE machine_code=? ORDER BY id DESC LIMIT 1", code).Scan(&historyID, &previousYAML, &previousVersion, &previousSource)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			writeErr(w, 404, "该节点没有可恢复的配置备份")
-		} else {
-			writeErr(w, 500, "读取节点配置备份失败")
-		}
-		return
-	}
-	previousSource = strings.ToLower(strings.TrimSpace(previousSource))
-	switch previousSource {
-	case "template":
-		if err := validateMihomoTemplate(previousYAML); err != nil {
-			writeErr(w, http.StatusConflict, "历史模板安全校验失败，拒绝恢复: "+err.Error())
-			return
-		}
-	case "independent":
-		if err := validateMihomoProxyGraph(previousYAML, false); err != nil {
-			writeErr(w, http.StatusConflict, "历史独立配置代理图校验失败，拒绝恢复: "+err.Error())
-			return
-		}
-	default:
-		writeErr(w, http.StatusConflict, "历史配置来源未知，拒绝恢复")
-		return
-	}
-	var currentYAML string
-	if err := tx.QueryRow("SELECT yaml_text FROM node_configs WHERE machine_code=?", code).Scan(&currentYAML); err != nil {
-		if err == sql.ErrNoRows {
-			writeErr(w, 404, "节点当前配置不存在，无法安全恢复")
-		} else {
-			writeErr(w, 500, "读取节点当前配置失败")
-		}
-		return
-	}
-	var currentVersion int
-	var currentSource string
-	err = tx.QueryRow("SELECT template_version, source FROM node_template_bindings WHERE machine_code=?", code).Scan(&currentVersion, &currentSource)
-	if err != nil && err != sql.ErrNoRows {
-		writeErr(w, 500, "读取节点模板版本信息失败")
-		return
-	}
-	currentSource = normalizeTemplateHistorySource(currentSource)
-	now := time.Now().UTC().Format(time.RFC3339)
-	if strings.TrimSpace(currentYAML) != "" {
-		if _, err := tx.Exec("INSERT INTO node_template_history(machine_code,previous_yaml,previous_template_version,previous_source,created_at) VALUES(?,?,?,?,?)", code, currentYAML, currentVersion, currentSource, now); err != nil {
-			writeErr(w, 500, "备份当前节点配置失败")
-			return
-		}
-		if _, err := tx.Exec("DELETE FROM node_template_history WHERE machine_code=? AND id NOT IN (SELECT id FROM node_template_history WHERE machine_code=? ORDER BY id DESC LIMIT 20)", code, code); err != nil {
-			writeErr(w, 500, "清理旧节点配置备份失败")
-			return
-		}
-	}
-	result, err := tx.Exec("UPDATE node_configs SET yaml_text=?, updated_at=? WHERE machine_code=?", previousYAML, now, code)
-	if err != nil {
-		writeErr(w, 500, "恢复节点配置失败")
-		return
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		writeErr(w, 500, "确认节点配置恢复结果失败")
-		return
-	}
-	if updated != 1 {
-		writeErr(w, 409, "节点当前配置已变化，无法安全恢复")
-		return
-	}
-	if _, err := tx.Exec("INSERT INTO node_template_bindings(machine_code,template_version,config_sha256,source,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(machine_code) DO UPDATE SET template_version=excluded.template_version,config_sha256=excluded.config_sha256,source=excluded.source,updated_at=excluded.updated_at", code, previousVersion, hashConfig(previousYAML), previousSource, now); err != nil {
-		writeErr(w, 500, "恢复节点模板版本信息失败")
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		writeErr(w, 500, "提交节点配置恢复失败")
-		return
-	}
-	writeJSON(w, 200, map[string]any{"message": "已恢复节点最近一次配置备份；恢复前配置也已备份，可再次恢复", "machine_code": code, "template_version": previousVersion, "history_id": historyID})
 }
 
 // handleValidateMihomoTemplate validates YAML structure first, then asks the
