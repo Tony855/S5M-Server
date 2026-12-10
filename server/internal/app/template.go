@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -366,7 +365,7 @@ func (a *App) handlePublishMihomoTemplate(w http.ResponseWriter, r *http.Request
 		writeErr(w, 400, err.Error())
 		return
 	}
-	tx, _, err := a.store.db.BeginBusinessWrite(context.Background(), nil)
+	tx, _, err := a.store.db.BeginBusinessWrite(r.Context(), nil)
 	if err != nil {
 		writeErr(w, 500, "创建模板版本失败")
 		return
@@ -644,7 +643,7 @@ func (a *App) handleApplyMihomoTemplate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 404, "节点未授权")
 		return
 	}
-	tx, _, err := a.store.db.BeginBusinessWrite(context.Background(), nil)
+	tx, _, err := a.store.db.BeginBusinessWrite(r.Context(), nil)
 	if err != nil {
 		writeErr(w, 500, "开始应用模板事务失败")
 		return
@@ -756,7 +755,7 @@ func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 404, "节点未授权")
 		return
 	}
-	tx, _, err := a.store.db.BeginBusinessWrite(context.Background(), nil)
+	tx, _, err := a.store.db.BeginBusinessWrite(r.Context(), nil)
 	if err != nil {
 		writeErr(w, 500, "开始恢复事务失败")
 		return
