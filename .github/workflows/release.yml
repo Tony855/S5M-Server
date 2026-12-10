@@ -140,6 +140,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate self-contained deployment bundle inputs
+        run: bash scripts/tests/release-deployment-bundle.sh
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: s5m-agent/go.mod
@@ -591,8 +593,9 @@ jobs:
         run: |
           set -euo pipefail
           package="s5m-agent-${VERSION}-deployment"
-          mkdir -p "dist/${package}/scripts" "dist/${package}/s5m-agent" "dist/${package}/docs"
+          mkdir -p "dist/${package}/scripts/lib" "dist/${package}/s5m-agent" "dist/${package}/docs"
           install -m 0755 scripts/deploy-s5m-agent.sh "dist/${package}/scripts/deploy-s5m-agent.sh"
+          install -m 0644 scripts/lib/agent-image-export.sh "dist/${package}/scripts/lib/agent-image-export.sh"
           install -m 0644 s5m-agent/docker-compose.yml "dist/${package}/s5m-agent/docker-compose.yml"
           install -m 0644 s5m-agent/docker-compose.tun.yml "dist/${package}/s5m-agent/docker-compose.tun.yml"
           install -m 0644 docs/AGENT-DEPLOYMENT.md "dist/${package}/docs/AGENT-DEPLOYMENT.md"
@@ -646,6 +649,7 @@ jobs:
           for required in \
             "dist/${package}.tar.gz" \
             "dist/${package}.zip" \
+            "dist/${package}/scripts/lib/agent-image-export.sh" \
             "dist/s5m-agent-${VERSION}-smartdns-linux-amd64.docker.tar.gz" \
             "dist/s5m-agent-${VERSION}-smartdns-linux-arm64.docker.tar.gz" \
             "dist/s5m-agent-${VERSION}-no-smartdns-linux-amd64.docker.tar.gz" \
