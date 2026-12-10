@@ -15,11 +15,16 @@ import (
 // while the write-barrier refactor removes these legacy escapes.
 func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 	allowedEmbedded := map[string]int{}
+	allowedNamedHandles := map[string]int{
+		"postgres_db.go:postgresDB.db:sql.DB": 1,
+		"postgres_db.go:postgresTx.tx:sql.Tx": 1,
+	}
 	allowedRawStatements := map[string]int{
 		"postgres_db.go:postgresDB.Prepare": 1,
 		"postgres_db.go:postgresTx.Prepare": 1,
 	}
 	foundEmbedded := make(map[string]int)
+	foundNamedHandles := make(map[string]int)
 	foundRawStatements := make(map[string]int)
 
 	entries, err := os.ReadDir(".")
@@ -49,9 +54,6 @@ func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 						continue
 					}
 					for _, field := range structType.Fields.List {
-						if len(field.Names) != 0 {
-							continue
-						}
 						star, ok := field.Type.(*ast.StarExpr)
 						if !ok {
 							continue
@@ -65,8 +67,15 @@ func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 							continue
 						}
 						if selector.Sel.Name == "DB" || selector.Sel.Name == "Tx" {
-							key := name + ":sql." + selector.Sel.Name
-							foundEmbedded[key]++
+							if len(field.Names) == 0 {
+								key := name + ":sql." + selector.Sel.Name
+								foundEmbedded[key]++
+							} else {
+								for _, fieldName := range field.Names {
+									key := name + ":" + typeSpec.Name.Name + "." + fieldName.Name + ":sql." + selector.Sel.Name
+									foundNamedHandles[key]++
+								}
+							}
 						}
 					}
 				}
@@ -117,5 +126,6 @@ func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 		}
 	}
 	assertExactInventory("embedded raw handle", foundEmbedded, allowedEmbedded)
+	assertExactInventory("named raw handle", foundNamedHandles, allowedNamedHandles)
 	assertExactInventory("raw statement return", foundRawStatements, allowedRawStatements)
 }
