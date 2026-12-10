@@ -23,8 +23,9 @@ v={}
 for line in open(sys.argv[1]):
  if "=" in line and not line.lstrip().startswith("#"):
   k,x=line.rstrip("\n").split("=",1);v[k]=x
-assert v["S5M_ADMIN_PASSWORD"] == "hcd1008610086"
+assert len(v["S5M_ADMIN_PASSWORD"]) == 64 and re.fullmatch(r"[0-9a-f]{64}",v["S5M_ADMIN_PASSWORD"])
 assert v["S5M_ADMIN_USER"] == "admin"
+assert v["S5M_ADMIN_PASSWORD"] != "REPLACE_WITH_PASSWORD"
 assert len(v["S5M_JWT_SECRET"]) == 64 and re.fullmatch(r"[0-9a-f]{64}",v["S5M_JWT_SECRET"])
 db=[v[k] for k in ("S5M_DATABASE_PASSWORD","S5M_DATABASE_ADMIN_PASSWORD","S5M_DATABASE_BOOTSTRAP_PASSWORD")]
 assert all(re.fullmatch(r"[0-9a-f]{64}",x) for x in db) and len(set(db)) == 3
