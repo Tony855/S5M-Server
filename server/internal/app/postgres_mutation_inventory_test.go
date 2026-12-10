@@ -32,12 +32,12 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"store.go:Commit":                11,
 		"store.go:Beginx":                10,
 		"store.go:Prepare":               2,
-		"template.go:Beginx":              3,
-		"template.go:Rollback":            4,
-		"template.go:Exec":                10,
-		"template.go:Commit":              4,
-		"template.go:BeginTxx":            1,
-		"template.go:ExecContext":         2,
+		"template.go:Beginx":             3,
+		"template.go:Rollback":           4,
+		"template.go:Exec":               10,
+		"template.go:Commit":             4,
+		"template.go:BeginTxx":           1,
+		"template.go:ExecContext":        2,
 	}
 	found := make(map[string]int)
 
