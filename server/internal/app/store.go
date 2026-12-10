@@ -257,7 +257,7 @@ func (s *Store) migrate() error {
 		if err != sql.ErrNoRows {
 			return fmt.Errorf("检查 PostgreSQL 迁移版本 %d 失败: %w", version, err)
 		}
-		if barrierExists && barrierState == migrationWriteBarrierFrozen {
+		if barrierExists && barrierState != migrationWriteBarrierOpen {
 			return fmt.Errorf("PostgreSQL 迁移写屏障已冻结，拒绝应用待执行 Schema 迁移 %d", version)
 		}
 		tx, err := conn.BeginTx(ctx, nil)
@@ -287,7 +287,7 @@ func (s *Store) initializeSettings() error {
 	if err != nil {
 		return fmt.Errorf("读取迁移写屏障状态失败，拒绝初始化设置: %w", err)
 	}
-	if barrier.State == migrationWriteBarrierFrozen {
+	if barrier.State != migrationWriteBarrierOpen {
 		return nil
 	}
 	buf := make([]byte, 16)
