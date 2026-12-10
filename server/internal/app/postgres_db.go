@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // bindPostgres converts database/sql-style '?' parameters to PostgreSQL
@@ -152,66 +153,99 @@ func splitPostgresStatements(script string) []string {
 
 // postgresDB centralizes PostgreSQL parameter rebinding for the store and
 // management handlers. It uses only database/sql and the pgx stdlib driver.
-type postgresDB struct{ *sql.DB }
+type postgresDB struct{ db *sql.DB }
+
+func (db *postgresDB) Close() error { return db.db.Close() }
+func (db *postgresDB) Ping() error { return db.db.Ping() }
+func (db *postgresDB) Stats() sql.DBStats { return db.db.Stats() }
+func (db *postgresDB) Begin() (*postgresTx, error) {
+	tx, err := db.db.Begin()
+	if err != nil { return nil, err }
+	return &postgresTx{tx: tx}, nil
+}
+func (db *postgresDB) PingContext(ctx context.Context) error { return db.db.PingContext(ctx) }
+func (db *postgresDB) SetMaxOpenConns(n int) { db.db.SetMaxOpenConns(n) }
+func (db *postgresDB) SetMaxIdleConns(n int) { db.db.SetMaxIdleConns(n) }
+func (db *postgresDB) SetConnMaxLifetime(d time.Duration) { db.db.SetConnMaxLifetime(d) }
+func (db *postgresDB) SetConnMaxIdleTime(d time.Duration) { db.db.SetConnMaxIdleTime(d) }
+func (db *postgresDB) Conn(ctx context.Context) (*sql.Conn, error) { return db.db.Conn(ctx) }
 
 func (db *postgresDB) Exec(query string, args ...any) (sql.Result, error) {
-	return db.DB.Exec(bindPostgres(query), args...)
+	return db.db.Exec(bindPostgres(query), args...)
 }
 func (db *postgresDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return db.DB.ExecContext(ctx, bindPostgres(query), args...)
+	return db.db.ExecContext(ctx, bindPostgres(query), args...)
 }
 func (db *postgresDB) Query(query string, args ...any) (*sql.Rows, error) {
-	return db.DB.Query(bindPostgres(query), args...)
+	return db.db.Query(bindPostgres(query), args...)
 }
 func (db *postgresDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return db.DB.QueryContext(ctx, bindPostgres(query), args...)
+	return db.db.QueryContext(ctx, bindPostgres(query), args...)
 }
 func (db *postgresDB) QueryRow(query string, args ...any) *sql.Row {
-	return db.DB.QueryRow(bindPostgres(query), args...)
-}
-
-// QueryRowReturning explicitly classifies INSERT/UPDATE/DELETE ... RETURNING writes.
-func (db *postgresDB) QueryRowReturning(query string, args ...any) *sql.Row {
-	return db.DB.QueryRow(bindPostgres(query), args...)
+	return db.db.QueryRow(bindPostgres(query), args...)
 }
 func (db *postgresDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return db.DB.QueryRowContext(ctx, bindPostgres(query), args...)
+	return db.db.QueryRowContext(ctx, bindPostgres(query), args...)
 }
-func (db *postgresDB) Prepare(query string) (*sql.Stmt, error) {
-	return db.DB.Prepare(bindPostgres(query))
+
+// QueryRowReturning is the explicit API for INSERT/UPDATE/DELETE ... RETURNING.
+// Mutation SQL must not pass through the generic read-query methods.
+func (db *postgresDB) QueryRowReturning(query string, args ...any) *sql.Row {
+	return db.QueryRow(query, args...)
+}
+func (db *postgresDB) Prepare(query string) (*postgresStmt, error) {
+	stmt, err := db.db.Prepare(bindPostgres(query))
+	if err != nil { return nil, err }
+	return &postgresStmt{stmt: stmt}, nil
 }
 func (db *postgresDB) Beginx() (*postgresTx, error) {
-	tx, err := db.DB.Begin()
+	tx, err := db.db.Begin()
 	if err != nil { return nil, err }
-	return &postgresTx{Tx: tx}, nil
+	return &postgresTx{tx: tx}, nil
 }
 func (db *postgresDB) BeginTxx(ctx context.Context, opts *sql.TxOptions) (*postgresTx, error) {
-	tx, err := db.DB.BeginTx(ctx, opts)
+	tx, err := db.db.BeginTx(ctx, opts)
 	if err != nil { return nil, err }
-	return &postgresTx{Tx: tx}, nil
+	return &postgresTx{tx: tx}, nil
 }
 
 // postgresTx applies identical parameter rebinding inside transactions.
-type postgresTx struct{ *sql.Tx }
+type postgresTx struct{ tx *sql.Tx }
+
+func (tx *postgresTx) Commit() error { return tx.tx.Commit() }
+func (tx *postgresTx) Rollback() error { return tx.tx.Rollback() }
 
 func (tx *postgresTx) Exec(query string, args ...any) (sql.Result, error) {
-	return tx.Tx.Exec(bindPostgres(query), args...)
+	return tx.tx.Exec(bindPostgres(query), args...)
 }
 func (tx *postgresTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return tx.Tx.ExecContext(ctx, bindPostgres(query), args...)
+	return tx.tx.ExecContext(ctx, bindPostgres(query), args...)
 }
 func (tx *postgresTx) Query(query string, args ...any) (*sql.Rows, error) {
-	return tx.Tx.Query(bindPostgres(query), args...)
+	return tx.tx.Query(bindPostgres(query), args...)
 }
 func (tx *postgresTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return tx.Tx.QueryContext(ctx, bindPostgres(query), args...)
+	return tx.tx.QueryContext(ctx, bindPostgres(query), args...)
 }
 func (tx *postgresTx) QueryRow(query string, args ...any) *sql.Row {
-	return tx.Tx.QueryRow(bindPostgres(query), args...)
+	return tx.tx.QueryRow(bindPostgres(query), args...)
 }
 func (tx *postgresTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return tx.Tx.QueryRowContext(ctx, bindPostgres(query), args...)
+	return tx.tx.QueryRowContext(ctx, bindPostgres(query), args...)
 }
-func (tx *postgresTx) Prepare(query string) (*sql.Stmt, error) {
-	return tx.Tx.Prepare(bindPostgres(query))
+func (tx *postgresTx) Prepare(query string) (*postgresStmt, error) {
+	stmt, err := tx.tx.Prepare(bindPostgres(query))
+	if err != nil { return nil, err }
+	return &postgresStmt{stmt: stmt}, nil
 }
+
+// postgresStmt keeps the underlying database/sql statement private.
+type postgresStmt struct{ stmt *sql.Stmt }
+func (s *postgresStmt) Exec(args ...any) (sql.Result, error) { return s.stmt.Exec(args...) }
+func (s *postgresStmt) ExecContext(ctx context.Context, args ...any) (sql.Result, error) { return s.stmt.ExecContext(ctx, args...) }
+func (s *postgresStmt) Query(args ...any) (*sql.Rows, error) { return s.stmt.Query(args...) }
+func (s *postgresStmt) QueryContext(ctx context.Context, args ...any) (*sql.Rows, error) { return s.stmt.QueryContext(ctx, args...) }
+func (s *postgresStmt) QueryRow(args ...any) *sql.Row { return s.stmt.QueryRow(args...) }
+func (s *postgresStmt) QueryRowContext(ctx context.Context, args ...any) *sql.Row { return s.stmt.QueryRowContext(ctx, args...) }
+func (s *postgresStmt) Close() error { return s.stmt.Close() }
