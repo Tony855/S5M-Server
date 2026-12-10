@@ -746,7 +746,7 @@ func (s *Store) CreateProxy(p *Proxy) error {
 	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil { return err }
 	defer tx.Rollback()
-	if err := tx.QueryRowReturning(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, string(extra), p.Enabled).Scan(&p.ID); err != nil { return err }
+	if err := tx.QueryRowReturning(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID); err != nil { return err }
 	return tx.Commit()
 }
 
