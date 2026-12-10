@@ -188,6 +188,11 @@ func (db *postgresDB) QueryRow(query string, args ...any) *sql.Row {
 func (db *postgresDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	return db.db.QueryRowContext(ctx, bindPostgres(query), args...)
 }
+
+// QueryRowReturning explicitly identifies INSERT/UPDATE/DELETE ... RETURNING.
+func (db *postgresDB) QueryRowReturning(query string, args ...any) *sql.Row {
+	return db.QueryRow(query, args...)
+}
 func (db *postgresDB) Prepare(query string) (*postgresStmt, error) {
 	stmt, err := db.db.Prepare(bindPostgres(query))
 	if err != nil { return nil, err }
