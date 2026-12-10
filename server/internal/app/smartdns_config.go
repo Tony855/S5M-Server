@@ -127,8 +127,8 @@ func buildSmartDNSPerClientConfigInternal(mappings []SmartDNSClientRuntimeMappin
 		}
 		seenNetworks = append(seenNetworks, prefix)
 		seenCIDR[cidr] = true
-		if m.ListenerAddress != "127.0.0.1" || m.ListenerPort < 1024 || m.ListenerPort > 65535 {
-			return "", fmt.Errorf("客户端 %s 的 SOCKS 映射必须绑定 127.0.0.1 且端口在 1024-65535", cidr)
+		if m.ListenerAddress != "127.0.0.1" || m.ListenerPort < 1024 || m.ListenerPort > 65535 || m.ListenerPort == 6053 || m.ListenerPort == 6054 {
+			return "", fmt.Errorf("客户端 %s 的 SOCKS 映射必须绑定 127.0.0.1，端口在 1024-65535 且避开 SmartDNS 服务端口 6053/6054", cidr)
 		}
 		if strings.TrimSpace(m.ListenerName) == "" || strings.TrimSpace(m.ProxyName) == "" {
 			return "", fmt.Errorf("客户端 %s 的 Mihomo Listener 或代理名称为空", cidr)
