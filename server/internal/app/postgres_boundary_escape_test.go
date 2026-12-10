@@ -18,6 +18,7 @@ func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 	allowedNamedHandles := map[string]int{
 		"postgres_db.go:postgresDB.db:sql.DB": 1,
 		"postgres_db.go:postgresTx.tx:sql.Tx": 1,
+		"postgres_db.go:postgresStmt.stmt:sql.Stmt": 1,
 	}
 	allowedRawStatements := map[string]int{}
 	foundEmbedded := make(map[string]int)
@@ -63,7 +64,7 @@ func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 						if !ok || pkg.Name != "sql" {
 							continue
 						}
-						if selector.Sel.Name == "DB" || selector.Sel.Name == "Tx" {
+						if selector.Sel.Name == "DB" || selector.Sel.Name == "Tx" || selector.Sel.Name == "Stmt" {
 							if len(field.Names) == 0 {
 								key := name + ":sql." + selector.Sel.Name
 								foundEmbedded[key]++
