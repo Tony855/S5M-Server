@@ -27,8 +27,8 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"postgres_db.go:BeginTx":                       1,
 		"postgres_db.go:Rollback":                      1,
 		"postgres_db.go:Commit":                        1,
-		"postgres_write_barrier.go:BeginTxx":           3,
-		"postgres_write_barrier.go:BeginBusinessWrite": 1,
+		"postgres_write_barrier.go:BeginTxx":           4,
+		"postgres_write_barrier.go:BeginBusinessWrite": 1,\n\t\t"postgres_write_barrier.go:BeginMigrationMaintenanceWrite": 1,
 		"postgres_write_barrier.go:Rollback":           5,
 		"postgres_write_barrier.go:ExecContext":        3,
 		"postgres_write_barrier.go:Commit":             3,
@@ -37,7 +37,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"store.go:BeginTx":                             1,
 		"store.go:Rollback":                            14,
 		"store.go:Commit":                              13,
-		"store.go:Beginx":                              1,
+		"store.go:Beginx":                              0,\n\t\t"store.go:BeginMigrationMaintenanceWrite":     1,
 		"store.go:BeginBusinessWrite":                  11,
 		"store.go:ExecBusiness":                        11,
 		"store.go:Prepare":                             2,
@@ -59,7 +59,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	fset := token.NewFileSet()
 	tracked := map[string]bool{
 		"Exec": true, "ExecContext": true, "ExecBusiness": true, "BeginBusinessWrite": true,
-		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true,
+		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true, "BeginMigrationMaintenanceWrite": true,
 		"Prepare": true, "QueryRowReturning": true, "BeginMigrationMaintenance": true, "EndMigrationMaintenance": true, "Commit": true, "Rollback": true,
 	}
 	for _, entry := range entries {
