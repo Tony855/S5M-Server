@@ -3266,7 +3266,7 @@ rules:
 func TestValidateMihomoRouteConfigStopsHungValidator(t *testing.T) {
 	home := t.TempDir()
 	binary := filepath.Join(home, "mihomo")
-	if err := os.WriteFile(binary, []byte("#!/bin/sh\\nexec sleep 5\\n"), 0700); err != nil {
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexec sleep 5\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()
