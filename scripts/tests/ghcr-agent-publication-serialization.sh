@@ -13,13 +13,17 @@ import sys
 
 path, job, expected = sys.argv[1:]
 text = pathlib.Path(path).read_text()
-match = re.search(rf"(?m)^  {re.escape(job)}:[ \t]*\n", text)
+jobs_match = re.search(r"(?m)^jobs:[ \\t]*$", text)
+if not jobs_match:
+    raise SystemExit(f"FAIL: {path}: missing jobs section")
+jobs_text = text[jobs_match.end():]
+match = re.search(rf"(?m)^  {re.escape(job)}:[ ]*$", jobs_text)
 if not match:
     raise SystemExit(f"FAIL: {path}: missing job {job}")
 start = match.end()
-next_job = re.search(r"(?m)^  [A-Za-z0-9_-]+:[ ]*$", text[start:])
-end = start + next_job.start() if next_job else len(text)
-block = text[start:end]
+next_job = re.search(r"(?m)^  [A-Za-z0-9_-]+:[ ]*$", jobs_text[start:])
+end = start + next_job.start() if next_job else len(jobs_text)
+block = jobs_text[start:end]
 group = re.search(r"(?m)^    concurrency:[ \t]*\n      group:[ \t]*(.*?)[ \t]*$", block)
 if not group:
     raise SystemExit(f"FAIL: {path}: job {job} has no job-level concurrency group")
