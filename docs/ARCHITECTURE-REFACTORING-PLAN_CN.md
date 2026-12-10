@@ -163,7 +163,7 @@ S5M-Agent（本仓库的节点运行时）
 **判定标准**
 一项恢复能力只有同时满足“存在明确故障场景、能保护数据或服务、没有更简单的事务/原子替换方式、具备自动化故障测试”才保留。不能仅凭函数名包含 rollback/restore 就删除；也不能因为代码已经存在就默认保留。
 
-当前独立模板人工回滚入口的删除在 PR #108 中提出，尚需以该 PR 的最终合并状态为准；在合并前，main 仍是事实基线。
+当前独立模板人工回滚 API / WebSocket RPC / 旧测试与文档入口已在 PR #108 合并（commit `0401ae4921f4b014b0257199bf91d843e094fdc3`）。数据库事务回滚、Agent 配置失败自动恢复、部署失败自动恢复、数据恢复前校验等安全机制仍保留；不得把它们误删为“人工回滚功能”。
 
 ### 4.8 CI 与文档治理
 
@@ -226,14 +226,25 @@ S5M-Agent（本仓库的节点运行时）
 - [ ] 合并后核对 main SHA、发布资产和文档状态；未实机执行的项目明确标记未验收。
 
 ## 8. 当前审计状态与后续优先级
-
 本文件是基于 main 目录树、README、文档索引、数据库架构说明、API 契约、安装/部署脚本、关键 Go 文件和工作流清单形成的**架构级审计与目标方案**，不是对 499 个路径逐行审计完成的声明。
 
-优先推进：
-1. 完成 PR #107 的 Agent WebSocket 路由刷新 worker 生命周期修复验证。
-2. 完成 PR #108 的非必要模板人工回滚入口移除验证。
-3. 对 `deploy-agent.sh` 与 `deploy-s5m-agent.sh` 做逐函数重复度和调用路径审计，先确定共享引擎边界。
-4. 审计 `s5m-agent/main.go`、`server/internal/app/store.go`、`agent_websocket.go` 的拆分边界，先做不改变行为的文件整理。
-5. 对 34 个工作流做触发条件、重复步骤和覆盖矩阵映射，之后再合并重复工作流。
+截至 2026-12-11，以下已合并到 main：
+- #107 Agent WebSocket 路由刷新 worker 生命周期修复。
+- #108 删除非必要模板人工回滚 API / RPC / 旧测试与文档入口，同时保留自动恢复机制。
+- #110 下载器瞬时错误有界重试。
+- #111 Agent telemetry status 同包拆分。
+- #112 Store settings persistence 同包拆分。
+- #115 Agent Mihomo route management 同包拆分。
+- #117 多个客户服务联系入口配置模块。
+- #119 Browser Events WebSocket 同包拆分。
+- #120 Installer Validation 重复 path filters 清理。
+- #121 部署就绪状态降级处理：已绑定 Agent 的代理出口/DNS 暂时不可用时保留候选容器，真正部署失败仍执行自动恢复。
+
+下一阶段优先推进：
+1. P2：继续审计 `deploy-agent.sh` 与 `deploy-s5m-agent.sh` 的共享引擎边界；只提取语义和安全约束完全一致的逻辑，不合并差异化数据目录、容器替换和 ingress 生命周期代码。
+2. P3：继续按同 package、无行为变化原则拆分 `s5m-agent/main.go`、`server/internal/app/store.go` 与 Agent WebSocket 剩余职责。
+3. P4：统一 SmartDNS 配置生成、校验和运行时合同；补齐 DNS 环路、fail-closed、IPv4/IPv6、UDP/TCP 与真实 LAN 源地址验收。
+4. P5：梳理 Actions 工作流触发条件、重复步骤和覆盖矩阵；优先收敛可复用步骤，不删除必要验证场景。
+5. P6：完成 Debian 13 Native、Compose、Agent 多架构镜像、升级/重置/数据保护与发布流程的端到端验收。
 
 任何优先级都不得覆盖 P0 的数据安全、控制面稳定性和 fail-closed 要求。
