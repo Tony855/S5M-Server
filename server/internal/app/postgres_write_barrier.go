@@ -18,12 +18,14 @@ var (
 	ErrMigrationWritesFrozen = errors.New("PostgreSQL business writes are frozen")
 	ErrMigrationWriteBarrierGenerationConflict = errors.New("PostgreSQL write barrier generation conflict")
 	ErrMigrationWriteBarrierStateConflict = errors.New("PostgreSQL write barrier state conflict")
+	ErrMigrationTargetWritesAlreadyEnabled = errors.New("target writes already enabled; source barrier cannot be reopened")
 )
 
 type MigrationWriteBarrier struct {
 	State      string    `json:"state"`
 	Generation int64     `json:"generation"`
 	Reason     string    `json:"reason"`
+	TargetWritesStarted bool `json:"target_writes_started"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
@@ -32,10 +34,10 @@ type MigrationWriteBarrier struct {
 func (db *postgresDB) ReadMigrationWriteBarrier(ctx context.Context) (MigrationWriteBarrier, error) {
 	var barrier MigrationWriteBarrier
 	err := db.QueryRowContext(ctx, `
-		SELECT state, generation, reason, updated_at
+		SELECT state, generation, reason, target_writes_started, updated_at
 		FROM migration_write_barrier
 		WHERE singleton = TRUE
-	`).Scan(&barrier.State, &barrier.Generation, &barrier.Reason, &barrier.UpdatedAt)
+	`).Scan(&barrier.State, &barrier.Generation, &barrier.Reason, &barrier.TargetWritesStarted, &barrier.UpdatedAt)
 	if err != nil {
 		return MigrationWriteBarrier{}, fmt.Errorf("read PostgreSQL migration write barrier: %w", err)
 	}
@@ -85,6 +87,66 @@ func (db *postgresDB) FreezeMigrationWrites(ctx context.Context, expectedGenerat
 	return db.transitionMigrationWriteBarrier(ctx, expectedGeneration, migrationWriteBarrierOpen, migrationWriteBarrierFrozen, reason)
 }
 
+// MarkMigrationTargetWritesEnabled permanently records that the target has
+// been authorized to accept writes. This is a one-way transition: once set,
+// ReopenMigrationWrites must refuse to reopen the source, preventing an unsafe
+// split-brain rollback after target-side mutations begin.
+func (db *postgresDB) MarkMigrationTargetWritesEnabled(ctx context.Context, expectedGeneration int64, reason string) (int64, error) {
+	reason = strings.TrimSpace(reason)
+	if expectedGeneration < 1 {
+		return 0, fmt.Errorf("expected write barrier generation must be positive")
+	}
+	if reason == "" || len(reason) > 512 {
+		return 0, fmt.Errorf("write barrier reason must contain 1 to 512 bytes")
+	}
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin target-write authorization: %w", err)
+	}
+	defer tx.Rollback()
+	var state string
+	var generation int64
+	var targetWritesStarted bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT state, generation, target_writes_started
+		FROM migration_write_barrier
+		WHERE singleton = TRUE
+		FOR UPDATE
+	`).Scan(&state, &generation, &targetWritesStarted); err != nil {
+		return 0, fmt.Errorf("lock target-write authorization state: %w", err)
+	}
+	if generation != expectedGeneration {
+		return generation, ErrMigrationWriteBarrierGenerationConflict
+	}
+	if state != migrationWriteBarrierFrozen {
+		return generation, ErrMigrationWriteBarrierStateConflict
+	}
+	if targetWritesStarted {
+		return generation, ErrMigrationTargetWritesAlreadyEnabled
+	}
+	result, err := tx.ExecContext(ctx, `
+		UPDATE migration_write_barrier
+		SET target_writes_started = TRUE, generation = generation + 1,
+		    reason = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE singleton = TRUE AND state = ? AND generation = ?
+		  AND target_writes_started = FALSE
+	`, reason, migrationWriteBarrierFrozen, expectedGeneration)
+	if err != nil {
+		return generation, fmt.Errorf("record target-write authorization: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return generation, fmt.Errorf("verify target-write authorization: %w", err)
+	}
+	if changed != 1 {
+		return generation, ErrMigrationWriteBarrierGenerationConflict
+	}
+	if err := tx.Commit(); err != nil {
+		return generation, fmt.Errorf("commit target-write authorization: %w", err)
+	}
+	return generation + 1, nil
+}
+
 // ReopenMigrationWrites atomically changes frozen -> open. It is only suitable
 // before a target has accepted writes; after target writes begin, recovery must
 // use the separately designed reverse-sync/manual-recovery procedure.
@@ -109,16 +171,20 @@ func (db *postgresDB) transitionMigrationWriteBarrier(ctx context.Context, expec
 
 	var state string
 	var generation int64
+	var targetWritesStarted bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT state, generation
+		SELECT state, generation, target_writes_started
 		FROM migration_write_barrier
 		WHERE singleton = TRUE
 		FOR UPDATE
-	`).Scan(&state, &generation); err != nil {
+	`).Scan(&state, &generation, &targetWritesStarted); err != nil {
 		return 0, fmt.Errorf("lock PostgreSQL write barrier state: %w", err)
 	}
 	if generation != expectedGeneration {
 		return generation, ErrMigrationWriteBarrierGenerationConflict
+	}
+	if to == migrationWriteBarrierOpen && targetWritesStarted {
+		return generation, ErrMigrationTargetWritesAlreadyEnabled
 	}
 	if state != from {
 		return generation, ErrMigrationWriteBarrierStateConflict
