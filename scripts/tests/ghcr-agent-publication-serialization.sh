@@ -17,7 +17,7 @@ match = re.search(rf"(?m)^  {re.escape(job)}:[ \t]*\n", text)
 if not match:
     raise SystemExit(f"FAIL: {path}: missing job {job}")
 start = match.end()
-next_job = re.search(r"(?m)^  [A-Za-z0-9_-]+:[ \\t]*$", text[start:])
+next_job = re.search(r"(?m)^  [A-Za-z0-9_-]+:[ ]*$", text[start:])
 end = start + next_job.start() if next_job else len(text)
 block = text[start:end]
 group = re.search(r"(?m)^    concurrency:[ \t]*\n      group:[ \t]*(.*?)[ \t]*$", block)
