@@ -75,7 +75,7 @@ jobs:
               }
             fi
           elif [[ "$EVENT_NAME" == "pull_request" ]]; then
-            [[ "\${GITHUB_BASE_REF:-}" == "main" ]] || {
+            [[ "${GITHUB_BASE_REF:-}" == "main" ]] || {
               echo "Release validation pull requests must target main." >&2
               exit 1
             }
@@ -99,7 +99,7 @@ jobs:
               echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N, e.g. v1.2.0." >&2
               exit 1
             }
-            version="\${tag#v}"
+            version="${tag#v}"
           fi
           major_minor="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1/')"
           # Publish immutable version tags first. Floating stable tags are
