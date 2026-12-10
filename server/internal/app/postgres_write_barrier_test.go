@@ -121,6 +121,17 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Fatalf("stale freeze error = %v, want generation conflict", err)
 	}
 
+	if _, err := store.db.ExecBusiness(ctx, `INSERT INTO settings(key,value) VALUES('barrier-denied-write','must-not-exist')`); !errors.Is(err, ErrMigrationWritesFrozen) {
+		t.Fatalf("ExecBusiness while frozen error = %v, want ErrMigrationWritesFrozen", err)
+	}
+	var deniedWrites int
+	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE key='barrier-denied-write'`).Scan(&deniedWrites); err != nil {
+		t.Fatal(err)
+	}
+	if deniedWrites != 0 {
+		t.Fatalf("frozen barrier allowed %d business writes", deniedWrites)
+	}
+
 	reopenedGeneration, err := store.db.ReopenMigrationWrites(ctx, frozen.generation, "pre-cutover recovery")
 	if err != nil {
 		t.Fatalf("reopen before target writes: %v", err)
