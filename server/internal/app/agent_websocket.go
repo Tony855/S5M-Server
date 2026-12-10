@@ -1634,8 +1634,22 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if smartDNSErr == sql.ErrNoRows {
 		smartDNSYAML = ""
 	}
+	// An Agent image without the SmartDNS runtime must never receive a
+	// controller-managed SmartDNS document. BuildConfigForMachine has already
+	// projected Mihomo onto encrypted fallback resolvers for this capability;
+	// sending the stale managed SmartDNS payload alongside it would make the
+	// Agent reject the otherwise valid configuration transaction.
+	smartDNSUnsupported := false
+	if available, reported := runtimeStatus["smartdns_available"].(bool); reported && !available {
+		smartDNSUnsupported = true
+	}
+	if smartDNSUnsupported && ingressContract != nil {
+		return fmt.Errorf("Agent 镜像不支持 SmartDNS，拒绝发布 per-client ingress 配置")
+	}
 	if ingressContract != nil {
 		smartDNSYAML = generatedPerClientSmartDNS
+	} else if smartDNSUnsupported {
+		smartDNSYAML = ""
 	}
 	if len(smartDNSYAML) > 8<<10 {
 		return fmt.Errorf("主控端 SmartDNS 配置超过 8 KiB 限制")
