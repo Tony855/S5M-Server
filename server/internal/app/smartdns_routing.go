@@ -126,8 +126,9 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 		// unprivileged because the generated Mihomo SOCKS listener is managed
 		// by the Agent and must obey the same range as the YAML synthesizer.
 		if route.ListenPort < 0 || route.ListenPort > 65535 ||
-			(route.ListenPort > 0 && route.ListenPort < 1024) {
-			return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 Mihomo SOCKS 监听端口必须为 0（自动分配）或 1024-65535", route.ClientCIDR)
+			(route.ListenPort > 0 && route.ListenPort < 1024) ||
+			 route.ListenPort == 6053 || route.ListenPort == 6054 {
+			return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 Mihomo SOCKS 监听端口必须为 0（自动分配）或 1024-65535，且不能占用 SmartDNS 的 6053/6054 服务端口", route.ClientCIDR)
 		}
 		if route.ListenPort != 0 {
 			if ports[route.ListenPort] { return SmartDNSRoutingPlan{}, fmt.Errorf("SmartDNS 监听端口重复: %d", route.ListenPort) }
