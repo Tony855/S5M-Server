@@ -14,10 +14,7 @@ import (
 // are safe: it prevents new call sites from silently expanding the surface
 // while the write-barrier refactor removes these legacy escapes.
 func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
-	allowedEmbedded := map[string]int{
-		"postgres_db.go:sql.DB": 1,
-		"postgres_db.go:sql.Tx": 1,
-	}
+	allowedEmbedded := map[string]int{}
 	allowedRawStatements := map[string]int{
 		"postgres_db.go:postgresDB.Prepare": 1,
 		"postgres_db.go:postgresTx.Prepare": 1,
