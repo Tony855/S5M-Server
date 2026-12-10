@@ -22,6 +22,7 @@ on:
       - "scripts/lib/**"
       - "scripts/tests/verify-base-image-pins.sh"
       - "scripts/tests/agent-empty-volume-registration.sh"
+      - "scripts/tests/ghcr-agent-publication-serialization.sh"
       - ".github/workflows/s5m-agent.yml"
   push:
     branches: [main]
@@ -39,6 +40,7 @@ on:
       - "scripts/lib/**"
       - "scripts/tests/verify-base-image-pins.sh"
       - "scripts/tests/agent-empty-volume-registration.sh"
+      - "scripts/tests/ghcr-agent-publication-serialization.sh"
       - ".github/workflows/s5m-agent.yml"
   workflow_dispatch:
     inputs:
@@ -71,6 +73,8 @@ jobs:
             runner_arch: arm64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate GHCR Agent image publication serialization
+        run: bash scripts/tests/ghcr-agent-publication-serialization.sh
       - name: Validate no-SmartDNS healthcheck shell syntax
         run: sh -n s5m-agent/healthcheck-no-smartdns.sh
 
@@ -197,6 +201,9 @@ jobs:
     name: Publish multi-architecture no-SmartDNS image (manual opt-in)
     if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
     needs: [test]
+    concurrency:
+      group: s5m-agent-ghcr-publish-${{ github.repository }}
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: read

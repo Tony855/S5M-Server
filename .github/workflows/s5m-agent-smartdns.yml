@@ -173,6 +173,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate GHCR Agent image publication serialization
+        run: bash scripts/tests/ghcr-agent-publication-serialization.sh
       - name: Set up Go for RouterOS Agent tests
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -981,7 +983,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
     needs: [test-amd64, build-arm64, build-routeros]
     concurrency:
-      group: s5m-agent-smartdns-publish-${{ github.ref }}
+      group: s5m-agent-ghcr-publish-${{ github.repository }}
       queue: max
     runs-on: ubuntu-latest
     permissions:

@@ -1,6 +1,6 @@
 services:
   smartdns:
-    image: ${SMARTDNS_IMAGE:-ghcr.io/tony855/smartdns:latest}
+    image: ${SMARTDNS_IMAGE:-ghcr.io/tony855/s5m-smartdns:latest}
     container_name: s5m-smartdns
     restart: unless-stopped
     ports:
