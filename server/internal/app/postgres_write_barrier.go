@@ -12,6 +12,7 @@ import (
 const (
 	migrationWriteBarrierOpen   = "open"
 	migrationWriteBarrierFrozen = "frozen"
+	migrationWriteBarrierAdvisoryLockID int64 = 741236988
 )
 
 var (
@@ -59,6 +60,10 @@ func (db *postgresDB) BeginBusinessWrite(ctx context.Context, opts *sql.TxOption
 	}
 	var state string
 	var generation int64
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock_shared($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
+		_ = tx.Rollback()
+		return nil, 0, fmt.Errorf("acquire PostgreSQL migration barrier shared advisory lock: %w", err)
+	}
 	err = tx.QueryRowContext(ctx, `
 		SELECT state, generation
 		FROM migration_write_barrier
@@ -107,6 +112,12 @@ func (db *postgresDB) MarkMigrationTargetWritesEnabled(ctx context.Context, expe
 	var state string
 	var generation int64
 	var targetWritesStarted bool
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
+		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
+		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
+	}
 	if err := tx.QueryRowContext(ctx, `
 		SELECT state, generation, target_writes_started
 		FROM migration_write_barrier
@@ -169,6 +180,9 @@ func (db *postgresDB) transitionMigrationWriteBarrier(ctx context.Context, expec
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
+		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
+	}
 	var state string
 	var generation int64
 	var targetWritesStarted bool
