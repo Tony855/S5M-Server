@@ -456,6 +456,9 @@ jobs:
           retention-days: 7
 
   publish:
+    concurrency:
+      group: s5m-agent-ghcr-publish-${{ github.repository }}
+      queue: max
     name: Publish versioned multi-arch SmartDNS image
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-amd64, test-arm64]
@@ -494,6 +497,9 @@ jobs:
 
 
   publish-no-smartdns:
+    concurrency:
+      group: s5m-agent-ghcr-publish-${{ github.repository }}
+      queue: max
     name: Publish versioned no-SmartDNS multi-arch image
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-no-smartdns]
@@ -528,6 +534,9 @@ jobs:
           sbom: true
 
   promote-stable-tags:
+    concurrency:
+      group: s5m-agent-ghcr-publish-${{ github.repository }}
+      queue: max
     name: Promote stable GHCR tags after both images publish
     needs: [prepare, publish, publish-no-smartdns]
     runs-on: ubuntu-latest
