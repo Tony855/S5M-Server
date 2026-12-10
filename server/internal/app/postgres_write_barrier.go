@@ -214,12 +214,6 @@ func (db *postgresDB) transitionMigrationWriteBarrier(ctx context.Context, expec
 // ExecBusiness runs one autocommit-style business mutation inside a barrier
 // protected transaction. It is the required path for Store writes that do not
 // already compose multiple mutations in an explicit transaction.
-// QueryRowReturning marks a DML ... RETURNING statement inside an already
-// barrier-protected business transaction.
-func (tx *postgresTx) QueryRowReturning(query string, args ...any) *sql.Row {
-	return tx.QueryRow(query, args...)
-}
-
 func (db *postgresDB) ExecBusiness(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	tx, _, err := db.BeginBusinessWrite(ctx, nil)
 	if err != nil {
