@@ -78,7 +78,7 @@ func TestPostgresMigrationsSerializeConcurrentStartup(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(4)
 	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
-	store := &Store{db: &postgresDB{DB: db}}
+	store := &Store{db: &postgresDB{db: db}}
 
 	start := make(chan struct{})
 	errs := make(chan error, 2)
