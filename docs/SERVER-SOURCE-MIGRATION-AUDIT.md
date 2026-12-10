@@ -66,7 +66,7 @@ The 29 divergent paths are:
   `configgen_test.go`, `handlers.go`, `handlers_test.go`, `postgres_backup.go`,
   `postgres_db_test.go`, `smartdns_config_test.go`, `smartdns_default_routing_test.go`,
   `smartdns_mihomo_test.go`, `store.go`, `store_test.go`, `template.go`,
-  `template_rollback_test.go`, `template_test.go`
+  `template_history_test.go`, `template_test.go`
 - `server/migrations/00001_initial_schema.sql`
 - `server/web/app.js`, `server/web/index.html`
 
