@@ -116,7 +116,7 @@ func OpenStore(databaseURL string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("打开 PostgreSQL 数据库失败: %w", err)
 	}
-	db := &postgresDB{DB: rawDB}
+	db := &postgresDB{db: rawDB}
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
