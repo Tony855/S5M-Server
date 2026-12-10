@@ -81,7 +81,7 @@ func TestHashConfigIsStable(t *testing.T) {
 
 
 func TestPublishMihomoTemplateRejectsMalformedJSON(t *testing.T) {
-	a, cleanup := newTemplateRollbackTestApp(t)
+	a, cleanup := newTemplateTestApp(t)
 	defer cleanup()
 	if err := a.store.UpdateSettings(map[string]string{"mihomo_template_draft": defaultMihomoTemplate}); err != nil {
 		t.Fatalf("seed draft: %v", err)
@@ -102,7 +102,7 @@ func TestPublishMihomoTemplateRejectsMalformedJSON(t *testing.T) {
 }
 
 func TestGetNodeTemplateStatusFailsOnConfigReadError(t *testing.T) {
-	a, cleanup := newTemplateRollbackTestApp(t)
+	a, cleanup := newTemplateTestApp(t)
 	defer cleanup()
 	if _, err := a.store.db.Exec("INSERT INTO node_template_bindings(machine_code,template_version,config_sha256,source,updated_at) VALUES('node-a',1,'hash','template','now')"); err != nil {
 		t.Fatalf("seed binding: %v", err)
