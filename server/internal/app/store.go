@@ -262,6 +262,15 @@ func (s *Store) migrate() error {
 	return nil
 }
 func (s *Store) initializeSettings() error {
+	// Startup repair is maintenance-only. When migration writes are frozen,
+	// do not mutate security settings or make a frozen database fail to reopen.
+	barrier, err := s.db.ReadMigrationWriteBarrier(context.Background())
+	if err != nil {
+		return fmt.Errorf("读取迁移写屏障状态失败，拒绝初始化设置: %w", err)
+	}
+	if barrier.State == migrationWriteBarrierFrozen {
+		return nil
+	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return fmt.Errorf("生成 Agent 注册密钥失败: %w", err)
