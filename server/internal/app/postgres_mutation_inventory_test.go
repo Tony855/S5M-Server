@@ -44,10 +44,10 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed["store.go:Prepare"] = 2
 	allowed["store.go:QueryRowReturning"] = 2
 	allowed["template.go:Beginx"] = 0
-	allowed["template.go:BeginBusinessWrite"] = 4
-	allowed["template.go:Rollback"] = 4
-	allowed["template.go:Exec"] = 10
-	allowed["template.go:Commit"] = 4
+	allowed["template.go:BeginBusinessWrite"] = 3
+	allowed["template.go:Rollback"] = 3
+	allowed["template.go:Exec"] = 6
+	allowed["template.go:Commit"] = 3
 	allowed["template.go:BeginTxx"] = 0
 	allowed["template.go:ExecContext"] = 2
 	found := make(map[string]int)

@@ -21,7 +21,7 @@
 ### 已认证管理入口中的写操作
 - 账户/设置：`PUT /api/v1/auth/password`、`PUT /api/v1/settings`。
 - Agent 管理：`POST /api/v1/agents/generate`、`POST /api/v1/agents/kernel-update`、`DELETE /api/v1/agents`。
-- Mihomo 模板：`PUT /api/v1/mihomo/template`、`POST /api/v1/mihomo/template/publish`、`DELETE /api/v1/mihomo/template/{version}`、`POST /api/v1/mihomo/template/apply`、`POST /api/v1/mihomo/template/rollback`。
+- Mihomo 模板：`PUT /api/v1/mihomo/template`、`POST /api/v1/mihomo/template/publish`、`DELETE /api/v1/mihomo/template/{version}`、`POST /api/v1/mihomo/template/apply`。
 - 节点策略/配置：`PUT /api/v1/nodes/{code}/proxy-mode`、`PUT /api/v1/nodes/{code}/smartdns`、`PUT /api/v1/nodes/{code}/smartdns-routing`、`PUT /api/v1/nodes/{code}/config`、`POST /api/v1/nodes/config-sync`。
 - 实例/代理：`POST /api/v1/instances`、`DELETE /api/v1/instances/{id}`、`POST /api/v1/proxies`、`POST /api/v1/proxies/import`、`PUT /api/v1/proxies/{id}`、`DELETE /api/v1/proxies/{id}`、`POST /api/v1/proxies/bulk-delete`、`POST /api/v1/proxies/bulk-bind`。
 - 恢复：`POST /api/v1/restore`，属于高风险写入口，必须受屏障保护并禁止在迁移冻结期执行。
