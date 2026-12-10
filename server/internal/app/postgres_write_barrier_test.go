@@ -1,0 +1,149 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
+	adminURLRaw := os.Getenv("S5M_TEST_DATABASE_URL")
+	appURLRaw := os.Getenv("S5M_TEST_APP_DATABASE_URL")
+	if adminURLRaw == "" || appURLRaw == "" {
+		t.Skip("PostgreSQL write barrier test requires S5M_TEST_DATABASE_URL and S5M_TEST_APP_DATABASE_URL")
+	}
+
+	appURL, err := url.Parse(appURLRaw)
+	if err != nil || appURL.User == nil {
+		t.Fatalf("invalid S5M_TEST_APP_DATABASE_URL: %v", err)
+	}
+	admin, err := sql.Open("pgx", adminURLRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := admin.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	databaseName := "s5m_write_barrier_" + hex.EncodeToString(suffix[:])
+	quotedDatabase := pgx.Identifier{databaseName}.Sanitize()
+	quotedOwner := pgx.Identifier{appURL.User.Username()}.Sanitize()
+	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+quotedDatabase+" OWNER "+quotedOwner); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cleanupCancel()
+		_, _ = admin.ExecContext(cleanupCtx, "DROP DATABASE IF EXISTS "+quotedDatabase+" WITH (FORCE)")
+	}()
+
+	appURL.Path = "/" + databaseName
+	store, err := OpenStore(appURL.String())
+	if err != nil {
+		t.Fatalf("open isolated PostgreSQL store: %v", err)
+	}
+	defer store.db.Close()
+
+	initial, err := store.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initial.State != migrationWriteBarrierOpen || initial.Generation != 1 {
+		t.Fatalf("initial barrier = %#v, want open generation 1", initial)
+	}
+
+	writer, generation, err := store.db.BeginBusinessWrite(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin admitted writer: %v", err)
+	}
+	if generation != initial.Generation {
+		t.Fatalf("writer generation = %d, want %d", generation, initial.Generation)
+	}
+
+	freezeDone := make(chan struct {
+		generation int64
+		err        error
+	}, 1)
+	go func() {
+		next, freezeErr := store.db.FreezeMigrationWrites(ctx, generation, "integration test freeze")
+		freezeDone <- struct {
+			generation int64
+			err        error
+		}{generation: next, err: freezeErr}
+	}()
+
+	select {
+	case result := <-freezeDone:
+		t.Fatalf("freeze completed while a business writer still held FOR SHARE: %#v", result)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	if err := writer.Commit(); err != nil {
+		t.Fatalf("commit admitted writer: %v", err)
+	}
+
+	var frozen struct {
+		generation int64
+		err        error
+	}
+	select {
+	case frozen = <-freezeDone:
+	case <-ctx.Done():
+		t.Fatalf("freeze did not finish after writer commit: %v", ctx.Err())
+	}
+	if frozen.err != nil {
+		t.Fatalf("freeze migration writes: %v", frozen.err)
+	}
+	if frozen.generation != generation+1 {
+		t.Fatalf("frozen generation = %d, want %d", frozen.generation, generation+1)
+	}
+
+	if _, _, err := store.db.BeginBusinessWrite(ctx, nil); !errors.Is(err, ErrMigrationWritesFrozen) {
+		t.Fatalf("begin while frozen error = %v, want ErrMigrationWritesFrozen", err)
+	}
+	if _, err := store.db.FreezeMigrationWrites(ctx, generation, "stale freeze"); !errors.Is(err, ErrMigrationWriteBarrierGenerationConflict) {
+		t.Fatalf("stale freeze error = %v, want generation conflict", err)
+	}
+
+	if _, err := store.db.ExecBusiness(ctx, `INSERT INTO settings(key,value) VALUES('barrier-denied-write','must-not-exist')`); !errors.Is(err, ErrMigrationWritesFrozen) {
+		t.Fatalf("ExecBusiness while frozen error = %v, want ErrMigrationWritesFrozen", err)
+	}
+	var deniedWrites int
+	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE key='barrier-denied-write'`).Scan(&deniedWrites); err != nil {
+		t.Fatal(err)
+	}
+	if deniedWrites != 0 {
+		t.Fatalf("frozen barrier allowed %d business writes", deniedWrites)
+	}
+
+	reopenedGeneration, err := store.db.ReopenMigrationWrites(ctx, frozen.generation, "pre-cutover recovery")
+	if err != nil {
+		t.Fatalf("reopen before target writes: %v", err)
+	}
+	if reopenedGeneration != frozen.generation+1 {
+		t.Fatalf("reopened generation = %d, want %d", reopenedGeneration, frozen.generation+1)
+	}
+	reopened, err := store.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.State != migrationWriteBarrierOpen || reopened.Generation != reopenedGeneration {
+		t.Fatalf("reopened barrier = %#v", reopened)
+	}
+}
