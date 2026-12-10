@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // bindPostgres converts database/sql-style '?' parameters to PostgreSQL
@@ -152,10 +153,18 @@ func splitPostgresStatements(script string) []string {
 
 // postgresDB centralizes PostgreSQL parameter rebinding for the store and
 // management handlers. It uses only database/sql and the pgx stdlib driver.
-type postgresDB struct{ *sql.DB }
+type postgresDB struct{ db *sql.DB }
+
+func (db *postgresDB) Close() error { return db.db.Close() }
+func (db *postgresDB) PingContext(ctx context.Context) error { return db.db.PingContext(ctx) }
+func (db *postgresDB) SetMaxOpenConns(n int) { db.db.SetMaxOpenConns(n) }
+func (db *postgresDB) SetMaxIdleConns(n int) { db.db.SetMaxIdleConns(n) }
+func (db *postgresDB) SetConnMaxLifetime(d time.Duration) { db.db.SetConnMaxLifetime(d) }
+func (db *postgresDB) SetConnMaxIdleTime(d time.Duration) { db.db.SetConnMaxIdleTime(d) }
+func (db *postgresDB) Conn(ctx context.Context) (*sql.Conn, error) { return db.db.Conn(ctx) }
 
 func (db *postgresDB) Exec(query string, args ...any) (sql.Result, error) {
-	return db.DB.Exec(bindPostgres(query), args...)
+	return db.db.Exec(bindPostgres(query), args...)
 }
 func (db *postgresDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	return db.DB.ExecContext(ctx, bindPostgres(query), args...)
@@ -178,7 +187,7 @@ func (db *postgresDB) Prepare(query string) (*sql.Stmt, error) {
 func (db *postgresDB) Beginx() (*postgresTx, error) {
 	tx, err := db.DB.Begin()
 	if err != nil { return nil, err }
-	return &postgresTx{Tx: tx}, nil
+	return &postgresTx{tx: tx}, nil
 }
 func (db *postgresDB) BeginTxx(ctx context.Context, opts *sql.TxOptions) (*postgresTx, error) {
 	tx, err := db.DB.BeginTx(ctx, opts)
@@ -187,10 +196,10 @@ func (db *postgresDB) BeginTxx(ctx context.Context, opts *sql.TxOptions) (*postg
 }
 
 // postgresTx applies identical parameter rebinding inside transactions.
-type postgresTx struct{ *sql.Tx }
+type postgresTx struct{ tx *sql.Tx }
 
 func (tx *postgresTx) Exec(query string, args ...any) (sql.Result, error) {
-	return tx.Tx.Exec(bindPostgres(query), args...)
+	return tx.tx.Exec(bindPostgres(query), args...)
 }
 func (tx *postgresTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	return tx.Tx.ExecContext(ctx, bindPostgres(query), args...)
