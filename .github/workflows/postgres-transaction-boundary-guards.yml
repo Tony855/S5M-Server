@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths:
       - "server/internal/app/postgres_db.go"
+      - "server/internal/app/store.go"
+      - "server/internal/app/template.go"
+      - "server/internal/app/handlers.go"
+      - "server/internal/app/postgres_backup.go"
       - "server/internal/app/postgres_boundary_escape_test.go"
+      - "server/internal/app/postgres_mutation_inventory_test.go"
       - ".github/workflows/postgres-transaction-boundary-guards.yml"
   push:
     branches: [main]
@@ -35,6 +40,7 @@ jobs:
           cache: true
           cache-dependency-path: server/go.sum
       - name: Verify Go formatting
-        run: test -z "$(gofmt -l internal/app/postgres_boundary_escape_test.go)"
+        run: test -z "$(gofmt -l internal/app/postgres_boundary_escape_test.go internal/app/postgres_mutation_inventory_test.go)"
       - name: Compile package and verify allowlisted raw-handle inventory
-        run: go test ./internal/app -run '^TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted$' -count=1
+        run: go test ./internal/app -run '^TestPostgres(RawHandleEscapeHatchesAreExplicitlyAllowlisted|MutationCallsitesAreExplicitlyInventoried)
+ -count=1
