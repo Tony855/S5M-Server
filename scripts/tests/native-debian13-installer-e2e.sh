@@ -46,7 +46,24 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 [[ "$booted" == 1 ]] || { echo "Debian 13 systemd PID 1 did not become ready" >&2; exit 1; }
-docker exec "$name" systemctl show -p Version >/dev/null
+
+# PID 1 can report as systemd a short time before its private manager socket
+# is ready inside a freshly booted container. Wait for an actual systemctl
+# round-trip instead of treating that startup race as an installer failure.
+manager_ready=0
+for _ in $(seq 1 45); do
+  if docker exec "$name" systemctl show -p Version >/dev/null 2>&1; then
+    manager_ready=1
+    break
+  fi
+  sleep 2
+done
+[[ "$manager_ready" == 1 ]] || {
+  echo "Debian 13 systemd manager bus did not become ready" >&2
+  docker exec "$name" systemctl is-system-running --no-pager >&2 || true
+  docker exec "$name" ls -la /run/systemd /run/dbus >&2 || true
+  exit 1
+}
 
 echo "[Native E2E] Copy the actual repository into the isolated Debian 13 container."
 docker exec "$name" install -d -o root -g root -m 0755 /usr/local/src
