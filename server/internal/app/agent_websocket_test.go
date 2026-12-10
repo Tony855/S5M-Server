@@ -2075,7 +2075,7 @@ func TestAgentWebSocketRegistrationWaitsForInFlightCommand(t *testing.T) {
 
 func TestAgentWebSocketConfigRequestDoesNotHoldGlobalLockDuringDatabaseIO(t *testing.T) {
 	app, code, token := websocketTestApp(t)
-	if err := app.store.SaveNodeConfig(code, "mixed-port: 7890\\n"); err != nil {
+	if err := app.store.SaveNodeConfig(code, "mixed-port: 7890\n"); err != nil {
 		t.Fatalf("save node config: %v", err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
@@ -2728,7 +2728,7 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 
 func TestAgentWebSocketOmitsManagedSmartDNSForUnsupportedImage(t *testing.T) {
 	app, code, token := websocketTestApp(t)
-	configYAML := "allow-lan: true\\nmixed-port: 7890\\nsecret: test-secret\\ntun:\\n  enable: true\\ndns:\\n  enable: true\\n"
+	configYAML := "allow-lan: true\nmixed-port: 7890\nsecret: test-secret\ntun:\n  enable: true\ndns:\n  enable: true\n"
 	if err := app.store.SaveNodeConfig(code, configYAML); err != nil {
 		t.Fatalf("save node config: %v", err)
 	}
@@ -2739,7 +2739,7 @@ func TestAgentWebSocketOmitsManagedSmartDNSForUnsupportedImage(t *testing.T) {
 	if err := app.store.UpdateSettings(map[string]string{
 		"agent_status_" + code: string(status),
 		"smartdns_enabled_" + code: "true",
-		"smartdns_config_" + code: "bind :6053\\ncache-size 4096\\n",
+		"smartdns_config_" + code: "bind :6053\ncache-size 4096\n",
 	}); err != nil {
 		t.Fatalf("save unsupported image status and stale SmartDNS config: %v", err)
 	}
