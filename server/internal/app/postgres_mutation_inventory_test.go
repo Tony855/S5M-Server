@@ -31,7 +31,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"postgres_write_barrier.go:ExecContext":        2,
 		"postgres_write_barrier.go:Exec":               1,
 		"postgres_write_barrier.go:Commit":             3,
-		"store.go:Exec":                                28,
+		"store.go:Exec":                                17,
 		"store.go:ExecContext":                         5,
 		"store.go:BeginTx":                             1,
 		"store.go:Rollback":                            14,
