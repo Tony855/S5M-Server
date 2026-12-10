@@ -627,11 +627,13 @@ func (s *Store) ListInstances() ([]Instance, error) {
 }
 
 func (s *Store) CreateInstance(i *Instance) error {
-	err := s.db.QueryRow(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID)
-	if err != nil {
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	if err := tx.QueryRow(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) DeleteInstance(id int64) error {
@@ -733,14 +735,14 @@ func (s *Store) CreateProxy(p *Proxy) error {
 	// Proxy rows retain a neutral mode; routing policy is stored per machine.
 	p.Mode = "rule"
 	extra, err := json.Marshal(p.Extra)
-	if err != nil {
-		return fmt.Errorf("序列化代理扩展配置失败: %w", err)
-	}
-	err = s.db.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID)
-	if err != nil {
+	if err != nil { return fmt.Errorf("序列化代理扩展配置失败: %w", err) }
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	if err := tx.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) UpdateProxy(p *Proxy) error {
