@@ -358,6 +358,20 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "恢复数据库未通过结构迁移和连接验证")
 		return
 	}
+	candidateBarrier, err := candidate.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil || candidateBarrier.State != migrationWriteBarrierOpen || candidateBarrier.TargetWritesStarted {
+		_ = candidate.db.Close()
+		writeErr(w, http.StatusConflict, "备份中的迁移写屏障不是可恢复的开放状态，拒绝恢复")
+		return
+	}
+	// Acquire the candidate's durable maintenance lease before any security
+	// cleanup. No restored candidate may be mutated through an unguarded tx.
+	candidateMaintenanceGeneration, err := candidate.db.BeginMigrationMaintenance(ctx, candidateBarrier.Generation, "PostgreSQL restore candidate staging")
+	if err != nil {
+		_ = candidate.db.Close()
+		writeErr(w, http.StatusConflict, "无法冻结恢复候选数据库的业务写入，拒绝切换")
+		return
+	}
 	if err := candidate.InvalidateRestoredSecurityState(); err != nil {
 		_ = candidate.db.Close()
 		writeErr(w, http.StatusInternalServerError, "清理恢复数据库中的旧会话和待执行命令失败")
@@ -367,18 +381,6 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	if err != nil || admins < 1 {
 		_ = candidate.db.Close()
 		writeErr(w, http.StatusBadRequest, "备份缺少有效管理员账户，拒绝恢复")
-		return
-	}
-	candidateBarrier, err := candidate.db.ReadMigrationWriteBarrier(ctx)
-	if err != nil || candidateBarrier.State != migrationWriteBarrierOpen || candidateBarrier.TargetWritesStarted {
-		_ = candidate.db.Close()
-		writeErr(w, http.StatusConflict, "备份中的迁移写屏障不是可恢复的开放状态，拒绝恢复")
-		return
-	}
-	candidateMaintenanceGeneration, err := candidate.db.BeginMigrationMaintenance(ctx, candidateBarrier.Generation, "PostgreSQL restore candidate staging")
-	if err != nil {
-		_ = candidate.db.Close()
-		writeErr(w, http.StatusConflict, "无法冻结恢复候选数据库的业务写入，拒绝切换")
 		return
 	}
 	if err := candidate.db.Close(); err != nil {

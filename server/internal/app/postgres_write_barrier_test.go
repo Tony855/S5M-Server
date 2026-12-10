@@ -197,9 +197,15 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Fatalf("reopened barrier = %#v", reopened)
 	}
 
+	if err := store.InvalidateRestoredSecurityState(); !errors.Is(err, ErrMigrationMaintenanceNotActive) {
+		t.Fatalf("restored security cleanup without maintenance lease error = %v, want ErrMigrationMaintenanceNotActive", err)
+	}
 	maintenanceGeneration, err := store.db.BeginMigrationMaintenance(ctx, reopenedGeneration, "integration test maintenance")
 	if err != nil {
 		t.Fatalf("enter durable maintenance state: %v", err)
+	}
+	if err := store.InvalidateRestoredSecurityState(); err != nil {
+		t.Fatalf("restored security cleanup under maintenance lease: %v", err)
 	}
 	if _, _, err := store.db.BeginBusinessWrite(ctx, nil); !errors.Is(err, ErrMigrationMaintenanceInProgress) {
 		t.Fatalf("business write during maintenance error = %v, want ErrMigrationMaintenanceInProgress", err)

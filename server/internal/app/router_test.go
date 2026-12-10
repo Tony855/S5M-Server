@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
@@ -558,8 +559,19 @@ func TestRestoredDatabaseInvalidatesOldSessionsAndPendingCommands(t *testing.T) 
 	}); err != nil {
 		t.Fatalf("seed restored state: %v", err)
 	}
+	barrier, err := store.db.ReadMigrationWriteBarrier(context.Background())
+	if err != nil {
+		t.Fatalf("ReadMigrationWriteBarrier: %v", err)
+	}
+	maintenanceGeneration, err := store.db.BeginMigrationMaintenance(context.Background(), barrier.Generation, "restore security-state test")
+	if err != nil {
+		t.Fatalf("BeginMigrationMaintenance: %v", err)
+	}
 	if err := store.InvalidateRestoredSecurityState(); err != nil {
 		t.Fatalf("InvalidateRestoredSecurityState: %v", err)
+	}
+	if _, err := store.db.EndMigrationMaintenance(context.Background(), maintenanceGeneration, "restore security-state test complete"); err != nil {
+		t.Fatalf("EndMigrationMaintenance: %v", err)
 	}
 
 	updated, err := store.UserByUsername("admin")

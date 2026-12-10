@@ -18,6 +18,7 @@ const (
 var (
 	ErrMigrationWritesFrozen = errors.New("PostgreSQL business writes are frozen")
 	ErrMigrationMaintenanceInProgress = errors.New("PostgreSQL maintenance operation is in progress")
+	ErrMigrationMaintenanceNotActive = errors.New("PostgreSQL maintenance write requires an active maintenance lease")
 	ErrMigrationWriteBarrierGenerationConflict = errors.New("PostgreSQL write barrier generation conflict")
 	ErrMigrationWriteBarrierStateConflict = errors.New("PostgreSQL write barrier state conflict")
 	ErrMigrationTargetWritesAlreadyEnabled = errors.New("target writes already enabled; source barrier cannot be reopened")
@@ -80,6 +81,40 @@ func (db *postgresDB) BeginBusinessWrite(ctx context.Context, opts *sql.TxOption
 			return nil, generation, ErrMigrationMaintenanceInProgress
 		default:
 			return nil, generation, fmt.Errorf("invalid PostgreSQL migration write barrier state")
+		}
+	}
+	return tx, generation, nil
+}
+
+// BeginMigrationMaintenanceWrite admits a narrowly scoped write transaction
+// only while the durable maintenance lease is active. The shared row lock is
+// held through commit, so EndMigrationMaintenance cannot reopen the database
+// while restore-candidate security cleanup is still running.
+func (db *postgresDB) BeginMigrationMaintenanceWrite(ctx context.Context, opts *sql.TxOptions) (*postgresTx, int64, error) {
+	tx, err := db.BeginTxx(ctx, opts)
+	if err != nil {
+		return nil, 0, fmt.Errorf("begin PostgreSQL maintenance write transaction: %w", err)
+	}
+	var state string
+	var generation int64
+	if err := tx.QueryRowContext(ctx, `
+		SELECT state, generation
+		FROM migration_write_barrier
+		WHERE singleton = TRUE
+		FOR SHARE
+	`).Scan(&state, &generation); err != nil {
+		_ = tx.Rollback()
+		return nil, 0, fmt.Errorf("acquire PostgreSQL maintenance lease: %w", err)
+	}
+	if generation < 1 || state != migrationWriteBarrierMaintenance {
+		_ = tx.Rollback()
+		switch state {
+		case migrationWriteBarrierFrozen:
+			return nil, generation, ErrMigrationWritesFrozen
+		case migrationWriteBarrierOpen:
+			return nil, generation, ErrMigrationMaintenanceNotActive
+		default:
+			return nil, generation, fmt.Errorf("invalid PostgreSQL maintenance barrier state")
 		}
 	}
 	return tx, generation, nil

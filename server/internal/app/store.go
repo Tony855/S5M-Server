@@ -405,7 +405,7 @@ func (s *Store) QueueAgentSmartDNSReadCommand(machineCode, commandJSON string) e
 // when that backup was taken. It is safe to call only on the isolated candidate
 // database before that database replaces the live store.
 func (s *Store) InvalidateRestoredSecurityState() error {
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginMigrationMaintenanceWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}

@@ -15,41 +15,41 @@ import (
 // It records call-site counts, not runtime safety: it does not implement a
 // write barrier and does not classify SQL passed through Query or external tools.
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
-	allowed := map[string]int{
-		"handlers.go:ExecBusiness":                     1,
-		"postgres_backup.go:ExecContext":               6,
-		"postgres_backup.go:BeginMigrationMaintenance": 2,
-		"postgres_backup.go:EndMigrationMaintenance":   2,
-		"postgres_db.go:Exec":                          3,
-		"postgres_db.go:ExecContext":                   3,
-		"postgres_db.go:Prepare":                       2,
-		"postgres_db.go:Begin":                         2,
-		"postgres_db.go:BeginTx":                       1,
-		"postgres_db.go:Rollback":                      1,
-		"postgres_db.go:Commit":                        1,
-		"postgres_write_barrier.go:BeginTxx":           3,
-		"postgres_write_barrier.go:BeginBusinessWrite": 1,
-		"postgres_write_barrier.go:Rollback":           5,
-		"postgres_write_barrier.go:ExecContext":        3,
-		"postgres_write_barrier.go:Commit":             3,
-		"store.go:Exec":                                17,
-		"store.go:ExecContext":                         5,
-		"store.go:BeginTx":                             1,
-		"store.go:Rollback":                            14,
-		"store.go:Commit":                              13,
-		"store.go:Beginx":                              1,
-		"store.go:BeginBusinessWrite":                  11,
-		"store.go:ExecBusiness":                        11,
-		"store.go:Prepare":                             2,
-		"store.go:QueryRowReturning":                   2,
-		"template.go:Beginx":                           0,
-		"template.go:BeginBusinessWrite":               4,
-		"template.go:Rollback":                         4,
-		"template.go:Exec":                             10,
-		"template.go:Commit":                           4,
-		"template.go:BeginTxx":                         0,
-		"template.go:ExecContext":                      2,
-	}
+	allowed := map[string]int{}
+	allowed["handlers.go:ExecBusiness"] = 1
+	allowed["postgres_backup.go:ExecContext"] = 6
+	allowed["postgres_backup.go:BeginMigrationMaintenance"] = 2
+	allowed["postgres_backup.go:EndMigrationMaintenance"] = 2
+	allowed["postgres_db.go:Exec"] = 3
+	allowed["postgres_db.go:ExecContext"] = 3
+	allowed["postgres_db.go:Prepare"] = 2
+	allowed["postgres_db.go:Begin"] = 2
+	allowed["postgres_db.go:BeginTx"] = 1
+	allowed["postgres_db.go:Rollback"] = 1
+	allowed["postgres_db.go:Commit"] = 1
+	allowed["postgres_write_barrier.go:BeginTxx"] = 4
+	allowed["postgres_write_barrier.go:BeginBusinessWrite"] = 1
+	allowed["postgres_write_barrier.go:Rollback"] = 7
+	allowed["postgres_write_barrier.go:ExecContext"] = 3
+	allowed["postgres_write_barrier.go:Commit"] = 3
+	allowed["store.go:Exec"] = 17
+	allowed["store.go:ExecContext"] = 5
+	allowed["store.go:BeginTx"] = 1
+	allowed["store.go:Rollback"] = 14
+	allowed["store.go:Commit"] = 13
+	allowed["store.go:Beginx"] = 0
+	allowed["store.go:BeginMigrationMaintenanceWrite"] = 1
+	allowed["store.go:BeginBusinessWrite"] = 11
+	allowed["store.go:ExecBusiness"] = 11
+	allowed["store.go:Prepare"] = 2
+	allowed["store.go:QueryRowReturning"] = 2
+	allowed["template.go:Beginx"] = 0
+	allowed["template.go:BeginBusinessWrite"] = 4
+	allowed["template.go:Rollback"] = 4
+	allowed["template.go:Exec"] = 10
+	allowed["template.go:Commit"] = 4
+	allowed["template.go:BeginTxx"] = 0
+	allowed["template.go:ExecContext"] = 2
 	found := make(map[string]int)
 
 	entries, err := os.ReadDir(".")
@@ -59,7 +59,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	fset := token.NewFileSet()
 	tracked := map[string]bool{
 		"Exec": true, "ExecContext": true, "ExecBusiness": true, "BeginBusinessWrite": true,
-		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true,
+		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true, "BeginMigrationMaintenanceWrite": true,
 		"Prepare": true, "QueryRowReturning": true, "BeginMigrationMaintenance": true, "EndMigrationMaintenance": true, "Commit": true, "Rollback": true,
 	}
 	for _, entry := range entries {
