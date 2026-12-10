@@ -188,9 +188,6 @@ func (db *postgresDB) transitionMigrationWriteBarrier(ctx context.Context, expec
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
-		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
-	}
 	var state string
 	var generation int64
 	var targetWritesStarted bool
