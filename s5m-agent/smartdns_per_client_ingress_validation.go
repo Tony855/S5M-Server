@@ -120,7 +120,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			return fmt.Errorf("per-client ingress mapping contains an invalid or unattested CIDR")
 		}
 		if mapping.ProxyName == "" || mapping.ProxyName != strings.TrimSpace(mapping.ProxyName) ||
-			mapping.ListenerAddress != "127.0.0.1" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 ||
+			mapping.ListenerAddress != "127.0.0.1" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||
 			mapping.ListenerName != fmt.Sprintf("s5m-smartdns-%d", mapping.ListenerPort) {
 			return fmt.Errorf("per-client ingress mapping contains an invalid proxy or loopback listener assignment")
 		}
@@ -543,7 +543,7 @@ func validateSmartDNSPerClientMihomoBindings(mihomoYAML []byte, contract smartDN
 	expected := make(map[string]smartDNSPerClientIngressMapping, len(contract.Mappings))
 	expectedPorts := make(map[int]string, len(contract.Mappings))
 	for _, mapping := range contract.Mappings {
-		if mapping.ListenerName == "" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 ||
+		if mapping.ListenerName == "" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||
 			mapping.ListenerName != fmt.Sprintf("s5m-smartdns-%d", mapping.ListenerPort) ||
 			mapping.ListenerAddress != "127.0.0.1" || mapping.ProxyName == "" || !proxyNames[mapping.ProxyName] {
 			return fmt.Errorf("ingress contract contains an invalid Mihomo outbound/listener mapping")
