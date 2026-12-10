@@ -391,10 +391,21 @@ jobs:
             test -s /etc/s6-overlay/s6-rc.d/mihomo/run
           '
           runtime="s5m-release-routeros-${ARCH}"
-          cleanup() { docker rm -f "$runtime" >/dev/null 2>&1 || true; }
+          data_dir="$(mktemp -d)"
+          cleanup() {
+            docker rm -f "$runtime" >/dev/null 2>&1 || true
+            sudo rm -rf "$data_dir"
+          }
           trap cleanup EXIT
+          # The empty-volume test above verifies registration-pending remains
+          # running but unhealthy. Seed a separate bound fixture for the
+          # healthy-runtime assertions below; RouterOS healthcheck correctly
+          # refuses to report DNS-ready before Agent binding.
+          install -m 0600 s5m-agent/default-config-routeros.yaml "$data_dir/config.yaml"
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
+          chmod 0600 "$data_dir/agent.json"
           docker run -d --platform "$PLATFORM" --name "$runtime" --restart no \
-            -p 127.0.0.1::80 --tmpfs /data:rw,exec,nosuid,size=512m \
+            -p 127.0.0.1::80 -v "$data_dir:/data" \
             "s5m-agent-routeros:${ARCH}" >/dev/null
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$runtime")"
@@ -442,7 +453,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push immutable version tags
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -480,7 +491,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push versioned no-SmartDNS image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -516,7 +527,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Promote both image variants together
         if: needs.prepare.outputs.prerelease != 'true'
         env:
@@ -558,7 +569,7 @@ jobs:
       - name: Build downloadable deployment assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
