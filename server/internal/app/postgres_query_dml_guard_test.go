@@ -53,7 +53,15 @@ func TestPostgresReadQueryCallsitesDoNotContainDML(t *testing.T) {
 			if !(strings.Contains(r, ".db") || r == "tx" || r == "db" || r == "conn" || r == "admin" || r == "restoreConn" || strings.HasSuffix(r, ".Conn")) {
 				return true
 			}
-			sqlText, ok := staticSQL(call.Args[0])
+			queryArg := 0
+			if strings.HasSuffix(sel.Sel.Name, "Context") {
+				queryArg = 1
+			}
+			if len(call.Args) <= queryArg {
+				t.Errorf("%s:%d: missing SQL argument for %s.%s", name, fset.Position(call.Pos()).Line, r, sel.Sel.Name)
+				return true
+			}
+			sqlText, ok := staticSQL(call.Args[queryArg])
 			if !ok {
 				t.Errorf("%s:%d: dynamic SQL passed to %s.%s requires explicit read/write classification", name, fset.Position(call.Pos()).Line, r, sel.Sel.Name)
 				return true
