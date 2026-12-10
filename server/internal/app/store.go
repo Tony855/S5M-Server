@@ -627,7 +627,7 @@ func (s *Store) ListInstances() ([]Instance, error) {
 }
 
 func (s *Store) CreateInstance(i *Instance) error {
-	err := s.db.QueryRow(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID)
+	err := s.db.QueryRowReturning(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID)
 	if err != nil {
 		return err
 	}
@@ -736,7 +736,7 @@ func (s *Store) CreateProxy(p *Proxy) error {
 	if err != nil {
 		return fmt.Errorf("序列化代理扩展配置失败: %w", err)
 	}
-	err = s.db.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID)
+	err = s.db.QueryRowReturning(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID)
 	if err != nil {
 		return err
 	}
