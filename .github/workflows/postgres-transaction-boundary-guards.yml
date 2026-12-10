@@ -11,6 +11,7 @@ on:
       - "server/internal/app/postgres_backup.go"
       - "server/internal/app/postgres_boundary_escape_test.go"
       - "server/internal/app/postgres_mutation_inventory_test.go"
+      - "server/internal/app/postgres_query_dml_guard_test.go"
       - ".github/workflows/postgres-transaction-boundary-guards.yml"
   push:
     branches: [main]
@@ -22,6 +23,7 @@ on:
       - "server/internal/app/postgres_backup.go"
       - "server/internal/app/postgres_boundary_escape_test.go"
       - "server/internal/app/postgres_mutation_inventory_test.go"
+      - "server/internal/app/postgres_query_dml_guard_test.go"
       - ".github/workflows/postgres-transaction-boundary-guards.yml"
 
 permissions:
@@ -45,6 +47,6 @@ jobs:
           cache: true
           cache-dependency-path: server/go.sum
       - name: Verify Go formatting
-        run: test -z "$(gofmt -l internal/app/postgres_boundary_escape_test.go internal/app/postgres_mutation_inventory_test.go)"
+        run: test -z "$(gofmt -l internal/app/postgres_boundary_escape_test.go internal/app/postgres_mutation_inventory_test.go internal/app/postgres_query_dml_guard_test.go)"
       - name: Compile package and verify allowlisted raw-handle inventory
-        run: go test ./internal/app -run '^TestPostgres(RawHandleEscapeHatchesAreExplicitlyAllowlisted|MutationCallsitesAreExplicitlyInventoried)$' -count=1
+        run: go test ./internal/app -run '^TestPostgres(RawHandleEscapeHatchesAreExplicitlyAllowlisted|MutationCallsitesAreExplicitlyInventoried|ReadQueryCallsitesDoNotContainDML)$' -count=1
