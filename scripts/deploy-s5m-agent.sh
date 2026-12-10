@@ -338,7 +338,8 @@ container_status() {
       case "${health_last_line}" in
         'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready'|\
         'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready\n'|\
-        'Registration pending: Agent is not bound; DNS is NOT ready')
+        'Registration pending: Agent is not bound; DNS is NOT ready'|\
+        'Registration pending: Agent is not bound; DNS is NOT ready until Master configuration arrives')
           echo "${st} (registration pending; DNS not ready)"
           return 0
           ;;
@@ -611,7 +612,8 @@ verify_container() {
         case "${health_last_line}" in
           'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready'|\
           'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready\n'|\
-          'Registration pending: Agent is not bound; DNS is NOT ready')
+          'Registration pending: Agent is not bound; DNS is NOT ready'|\
+        'Registration pending: Agent is not bound; DNS is NOT ready until Master configuration arrives')
             DEPLOYMENT_REGISTRATION_PENDING=1
             warn "Agent 已进入注册等待模式：注册页面可用，DNS 尚未就绪；保留容器，不触发回滚"
             break

@@ -286,6 +286,38 @@ if ! run_deploy CONFIG_FILE="$TMP/no-smartdns-pending.conf" VERIFY_HEALTH=unheal
 fi
 [[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
 
+# The current SmartDNS healthcheck wording explicitly identifies the clean,
+# unbound first-install state. It must be accepted without weakening the
+# exact-message allowlist.
+mkdir -p "$TMP/current-registration-pending-data"
+cat > "$TMP/current-registration-pending.conf" <<EOF
+DATA_DIR="$TMP/current-registration-pending-data"
+EOF
+printf 's5m-agent|running\n' > "$TMP/state"
+: > "$TMP/docker.log"
+if ! run_deploy CONFIG_FILE="$TMP/current-registration-pending.conf" VERIFY_HEALTH=unhealthy \
+  VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: Agent is not bound; DNS is NOT ready until Master configuration arrives'; then
+  echo "current clean-unbound healthcheck message must be accepted" >&2
+  exit 1
+fi
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+
+# A bound Agent without usable proxy egress is not a first-install registration
+# wait. It must fail candidate validation and enter the rollback path.
+mkdir -p "$TMP/no-egress-data"
+cat > "$TMP/no-egress.conf" <<EOF
+DATA_DIR="$TMP/no-egress-data"
+EOF
+printf 's5m-agent|running\n' > "$TMP/state"
+: > "$TMP/docker.log"
+if run_deploy CONFIG_FILE="$TMP/no-egress.conf" VERIFY_HEALTH=unhealthy \
+  VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready'; then
+  echo "bound Agent without usable proxy egress must not be accepted as registration pending" >&2
+  exit 1
+fi
+grep -Eq '^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+
 # If archive extraction fails, never start the old container against an empty
 # or partial data directory. Keep its stopped rollback copy and archive.
 mkdir -p "$TMP/restore-failure-data"
