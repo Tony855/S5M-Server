@@ -6,9 +6,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,11 +69,9 @@ func staticSQL(expr ast.Expr) (string, bool) {
 		return left + right, true
 	case *ast.Ident:
 		// Constants and variables are deliberately not guessed here.
-		_ = types.Typ[types.Invalid]
 		return "", false
 	default:
 		return "", false
 	}
 }
 
-var _ = filepath.Base
