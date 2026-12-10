@@ -589,11 +589,15 @@ provision_per_client_ingress() {
 }
 
 DEPLOYMENT_REGISTRATION_PENDING=0
+DEPLOYMENT_READINESS_DEGRADED=0
+DEPLOYMENT_DEGRADED_REASON=""
 
 verify_container() {
   log "等待容器进入健康状态（最多 120 秒）..."
   local deadline=$((SECONDS + 120)) state="unknown" health="unknown" health_log="" health_last_line=""
   DEPLOYMENT_REGISTRATION_PENDING=0
+  DEPLOYMENT_READINESS_DEGRADED=0
+  DEPLOYMENT_DEGRADED_REASON=""
   while (( SECONDS < deadline )); do
     state="$(docker inspect "${CONTAINER_NAME}" --format '{{.State.Status}}' 2>/dev/null || echo missing)"
     health="$(docker inspect "${CONTAINER_NAME}" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}' 2>/dev/null || echo unknown)"
@@ -613,13 +617,27 @@ verify_container() {
           'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready'|\
           'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready\n'|\
           'Registration pending: Agent is not bound; DNS is NOT ready'|\
-        'Registration pending: Agent is not bound; DNS is NOT ready until Master configuration arrives')
+          'Registration pending: Agent is not bound; DNS is NOT ready until Master configuration arrives')
             DEPLOYMENT_REGISTRATION_PENDING=1
             warn "Agent 已进入注册等待模式：注册页面可用，DNS 尚未就绪；保留容器，不触发回滚"
             break
             ;;
+          'Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready')
+            DEPLOYMENT_READINESS_DEGRADED=1
+            DEPLOYMENT_DEGRADED_REASON="proxy egress unavailable"
+            warn "Agent 已绑定 Master，但当前没有可用代理出口。"
+            warn "容器保持运行，不执行自动回滚。请检查代理节点、代理组及路由配置。"
+            break
+            ;;
+          'SmartDNS healthcheck failed: primary '*|'SmartDNS healthcheck failed: domestic '*|'SmartDNS healthcheck failed: Mihomo '*|'SmartDNS healthcheck failed: fallback '*)
+            DEPLOYMENT_READINESS_DEGRADED=1
+            DEPLOYMENT_DEGRADED_REASON="DNS readiness failed"
+            warn "Agent 已绑定 Master，但 DNS readiness 检查未通过。"
+            warn "容器保持运行，不执行自动回滚。请检查 SmartDNS、DNS 上游及解析链路。"
+            break
+            ;;
           *)
-            err "新容器健康检查失败（不是受支持的注册等待状态）"
+            err "新容器健康检查失败（不是受支持的注册等待或业务 readiness 降级状态）"
             break
             ;;
         esac
@@ -628,7 +646,7 @@ verify_container() {
       *) err "无法读取容器健康状态：${health}"; break ;;
     esac
   done
-  if [[ "${state}" != "running" || ( "${health}" != "healthy" && "${health}" != "n/a" && "${DEPLOYMENT_REGISTRATION_PENDING}" != "1" ) ]]; then
+  if [[ "${state}" != "running" || ( "${health}" != "healthy" && "${health}" != "n/a" && "${DEPLOYMENT_REGISTRATION_PENDING}" != "1" && "${DEPLOYMENT_READINESS_DEGRADED}" != "1" ) ]]; then
     err "容器启动/健康验证失败（state=${state}, health=${health}）"
     docker logs --tail=80 "${CONTAINER_NAME}" 2>&1 || true
     return 1
@@ -643,6 +661,8 @@ verify_container() {
   docker ps --filter "name=^/${CONTAINER_NAME}$" || true
   if [[ "${DEPLOYMENT_REGISTRATION_PENDING}" == "1" ]]; then
     warn "部署已完成，但仍在等待绑定主控；Docker health=unhealthy 是预期状态，DNS 不可用且 SmartDNS 保持 fail-closed"
+  elif [[ "${DEPLOYMENT_READINESS_DEGRADED}" == "1" ]]; then
+    warn "容器部署完成，但业务 readiness 降级：${DEPLOYMENT_DEGRADED_REASON}；容器保留，后续可重新检测恢复"
   else
     log "Health: ${health}"
   fi
