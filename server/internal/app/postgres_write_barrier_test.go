@@ -147,6 +147,41 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Fatalf("frozen barrier allowed %d business writes", deniedWrites)
 	}
 
+	// Exercise the Store API surface while frozen, not only the low-level
+	// transaction primitive. Each entry point must fail before issuing DML.
+	storeWrites := []struct {
+		name string
+		run  func() error
+	}{
+		{"CreateSettingIfAbsent", func() error { _, err := store.CreateSettingIfAbsent("barrier-store-write", "x"); return err }},
+		{"UpdateSettings", func() error { return store.UpdateSettings(map[string]string{"barrier-store-write": "x"}) }},
+		{"CreateUser", func() error { return store.CreateUser("barrier-user", "hash", "admin") }},
+		{"UpdatePassword", func() error { return store.UpdatePassword(1, "old", "new") }},
+		{"CreateInstance", func() error { return store.CreateInstance(&Instance{Name: "barrier", MachineCode: "barrier-node", APIURL: "http://127.0.0.1"}) }},
+		{"DeleteInstance", func() error { return store.DeleteInstance(1) }},
+		{"SetMachineProxyMode", func() error { return store.SetMachineProxyMode("barrier-node", "rule") }},
+		{"CreateProxy", func() error { return store.CreateProxy(&Proxy{Name: "barrier", Type: "socks5", Server: "127.0.0.1", Port: 1080, MachineCode: "barrier-node", Extra: map[string]any{}}) }},
+		{"UpdateProxy", func() error { return store.UpdateProxy(&Proxy{ID: 1, Name: "barrier", Type: "socks5", Server: "127.0.0.1", Port: 1080, MachineCode: "barrier-node", Extra: map[string]any{}}) }},
+		{"DeleteProxy", func() error { return store.DeleteProxy(1) }},
+		{"DeleteProxies", func() error { return store.DeleteProxies([]int64{1}) }},
+		{"BindProxiesToMachine", func() error { return store.BindProxiesToMachine([]int64{1}, "barrier-node") }},
+		{"DeleteSettings", func() error { return store.DeleteSettings([]string{"barrier-store-write"}) }},
+		{"DeleteAgentBinding", func() error { return store.DeleteAgentBinding("barrier-node") }},
+		{"SaveNodeConfig", func() error { return store.SaveNodeConfig("barrier-node", "mode: rule") }},
+		{"SaveNodeConfigIfEmpty", func() error { return store.SaveNodeConfigIfEmpty("barrier-node", "mode: rule") }},
+		{"SaveNodeConfigs", func() error { return store.SaveNodeConfigs(map[string]string{"barrier-node": "mode: rule"}) }},
+		{"SaveNodeConfigsIfUnchanged", func() error { return store.SaveNodeConfigsIfUnchanged(map[string]string{"barrier-node": "old"}, map[string]string{"barrier-node": "new"}) }},
+		{"QueueAuthorizedAgentCommand", func() error { return store.QueueAuthorizedAgentCommand("barrier-node", `{"id":"blocked"}`) }},
+		{"AckAgentCommandWithConfig", func() error { _, _, err := store.AckAgentCommandWithConfig("barrier-node", "blocked", "success", "", "", time.Now().Unix()); return err }},
+	}
+	for _, write := range storeWrites {
+		t.Run("frozen/"+write.name, func(t *testing.T) {
+			if err := write.run(); !errors.Is(err, ErrMigrationWritesFrozen) {
+				t.Fatalf("%s error = %v, want ErrMigrationWritesFrozen", write.name, err)
+			}
+		})
+	}
+
 	reopenedGeneration, err := store.db.ReopenMigrationWrites(ctx, frozen.generation, "pre-cutover recovery")
 	if err != nil {
 		t.Fatalf("reopen before target writes: %v", err)
