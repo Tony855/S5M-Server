@@ -1222,6 +1222,12 @@ func (a *App) syncAuthorizedNodeConfigs() error {
 			if len(mergedGroups)>0{currentDoc["proxy-groups"]=mergedGroups}
 			mergedRules,mergeErr:=mergeManagedRuleValues(currentDoc["rules"],generatedDoc["rules"])
 			if mergeErr!=nil{return fmt.Errorf("合并机器 %s 的自定义规则失败: %w",machineCode,mergeErr)}
+			// Keep cached-Agent sync consistent with the full custom-YAML merge path.
+			// The generated inventory is authoritative after a proxy is deleted or
+			// disabled; stale group members are pruned and stale rule targets fail closed.
+			mergedGroups,mergedRules,mergeErr=pruneDanglingProxyReferences(currentDoc["proxies"],mergedGroups,mergedRules)
+			if mergeErr!=nil{return fmt.Errorf("清理机器 %s 的失效代理引用失败: %w",machineCode,mergeErr)}
+			if len(mergedGroups)>0{currentDoc["proxy-groups"]=mergedGroups}
 			currentDoc["rules"]=mergedRules
 			marshaled,marshalErr:=yaml.Marshal(currentDoc)
 			if marshalErr!=nil{return fmt.Errorf("序列化机器 %s 的独立配置失败: %w",machineCode,marshalErr)}
