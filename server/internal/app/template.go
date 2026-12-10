@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -365,7 +366,7 @@ func (a *App) handlePublishMihomoTemplate(w http.ResponseWriter, r *http.Request
 		writeErr(w, 400, err.Error())
 		return
 	}
-	tx, err := a.store.db.Beginx()
+	tx, _, err := a.store.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		writeErr(w, 500, "创建模板版本失败")
 		return
@@ -413,7 +414,7 @@ func (a *App) handleDeleteMihomoTemplateVersion(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	tx, err := a.store.db.BeginTxx(r.Context(), nil)
+	tx, _, err := a.store.db.BeginBusinessWrite(r.Context(), nil)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "开始删除模板版本事务失败")
 		return
@@ -643,7 +644,7 @@ func (a *App) handleApplyMihomoTemplate(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 404, "节点未授权")
 		return
 	}
-	tx, err := a.store.db.Beginx()
+	tx, _, err := a.store.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		writeErr(w, 500, "开始应用模板事务失败")
 		return
@@ -755,7 +756,7 @@ func (a *App) handleRollbackNodeTemplate(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 404, "节点未授权")
 		return
 	}
-	tx, err := a.store.db.Beginx()
+	tx, _, err := a.store.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		writeErr(w, 500, "开始恢复事务失败")
 		return
