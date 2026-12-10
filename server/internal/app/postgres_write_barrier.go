@@ -115,10 +115,6 @@ func (db *postgresDB) MarkMigrationTargetWritesEnabled(ctx context.Context, expe
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
 		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
 	}
-
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
-		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
-	}
 	if err := tx.QueryRowContext(ctx, `
 		SELECT state, generation, target_writes_started
 		FROM migration_write_barrier
