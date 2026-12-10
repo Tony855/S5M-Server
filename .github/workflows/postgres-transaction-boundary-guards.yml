@@ -23,6 +23,7 @@ on:
       - "server/internal/app/postgres_backup.go"
       - "server/internal/app/postgres_boundary_escape_test.go"
       - "server/internal/app/postgres_mutation_inventory_test.go"
+      - "server/internal/app/postgres_query_dml_guard_test.go"
       - ".github/workflows/postgres-transaction-boundary-guards.yml"
 
 permissions:
