@@ -302,7 +302,9 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 			slog.Error("PostgreSQL restore left source maintenance barrier closed: Store is unavailable")
 			return
 		}
-		if _, reopenErr := current.db.EndMigrationMaintenance(context.Background(), sourceMaintenanceGeneration, "restore aborted; source database retained"); reopenErr != nil {
+		reopenCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, reopenErr := current.db.EndMigrationMaintenance(reopenCtx, sourceMaintenanceGeneration, "restore aborted; source database retained"); reopenErr != nil {
 			slog.Error("failed to reopen source migration maintenance barrier after restore abort", "error", reopenErr)
 		}
 	}()
