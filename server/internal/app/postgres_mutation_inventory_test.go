@@ -17,7 +17,7 @@ import (
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed := map[string]int{
 		"handlers.go:ExecBusiness":                     1,
-		"postgres_backup.go:ExecContext":               7,
+		"postgres_backup.go:ExecContext":               6,
 		"postgres_db.go:Exec":                          3,
 		"postgres_db.go:ExecContext":                   3,
 		"postgres_db.go:Prepare":                       2,
@@ -28,7 +28,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"postgres_write_barrier.go:BeginTxx":           3,
 		"postgres_write_barrier.go:BeginBusinessWrite": 1,
 		"postgres_write_barrier.go:Rollback":           6,
-		"postgres_write_barrier.go:ExecContext":        6,
+		"postgres_write_barrier.go:ExecContext":        3,
 		"postgres_write_barrier.go:Commit":             3,
 		"store.go:Exec":                                17,
 		"store.go:ExecContext":                         5,
