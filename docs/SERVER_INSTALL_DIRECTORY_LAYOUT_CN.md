@@ -29,7 +29,7 @@
 ## 迁移与兼容
 
 - 如果旧源码 checkout 本身位于 `/opt/S5M-Server`，必须先将源码目录迁移到 `/usr/local/src/S5M-Server`；安装器会检测并拒绝源码目录与运行目录重叠。
-- 首次安装会自动生成 JWT、Agent 配置 API 和三个互不相同的 PostgreSQL 随机密钥，并以 0600 权限持久保存；不会在升级时轮换已有密钥。每次原生安装/升级会重新校验 config.env，并通过同目录临时文件 + fsync + 原子替换同步 runtime.env；无效配置不会覆盖旧 runtime.env。安装失败或健康检查失败时，安装器恢复升级前的 runtime.env，并与旧二进制/unit 一起回滚。为避免仅更新 DSN 却未同步 PostgreSQL 角色造成服务中断，已有实例的数据库密码不可直接修改 config.env；检测到数据库凭据变化时安装器会拒绝覆盖 runtime.env，必须先执行单独的 PostgreSQL 密码轮换流程。初始管理员账号为 `admin`，初始密码为 `hcd1008610086`，首次登录后应立即修改，避免长期使用公开的初始密码。
+- 首次安装会自动生成 JWT、Agent 配置 API 和三个互不相同的 PostgreSQL 随机密钥，并以 0600 权限持久保存；不会在升级时轮换已有密钥。每次原生安装/升级会重新校验 config.env，并通过同目录临时文件 + fsync + 原子替换同步 runtime.env；无效配置不会覆盖旧 runtime.env。安装失败或健康检查失败时，安装器恢复升级前的 runtime.env，并与旧二进制/unit 一起回滚。为避免仅更新 DSN 却未同步 PostgreSQL 角色造成服务中断，已有实例的数据库密码不可直接修改 config.env；检测到数据库凭据变化时安装器会拒绝覆盖 runtime.env，必须先执行单独的 PostgreSQL 密码轮换流程。初始管理员账号为 `admin`；安装器为每次首次安装生成独立的 64 位十六进制随机密码，保存在权限为 0600 的 `/etc/s5m-server/config.env`，可通过 `sudo grep '^S5M_ADMIN_PASSWORD=' /etc/s5m-server/config.env` 查看。首次登录必须修改密码，修改前管理 API 不开放。旧版本曾公开固定初始密码；仍在使用该密码的既有实例应立即在管理界面修改。升级过程保留已有管理员凭据，不擅自轮换。
 - 若发现旧版 `/etc/s5m-server/server.env`，安装器会解析旧 systemd 环境文件，提取现有管理员/JWT/数据库凭据，转换为新的 `config.env`；原文件保留，且不生成新的数据库密码覆盖旧库。
 - 首次安装若发现旧版 `server/.env`，安装器只复制到 `/etc/s5m-server/config.env`，保留原文件，不打印密钥。
 - 若发现旧版二进制 `/usr/local/libexec/s5m-server/S5M-Server`，安装器将其复制到新的 `/opt/S5M-Server/bin/S5M-Server`，保留旧文件。
