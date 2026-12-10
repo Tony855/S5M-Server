@@ -12,11 +12,12 @@ import (
 const (
 	migrationWriteBarrierOpen   = "open"
 	migrationWriteBarrierFrozen = "frozen"
-	migrationWriteBarrierAdvisoryLockID int64 = 741236988
+	migrationWriteBarrierMaintenance = "maintenance"
 )
 
 var (
 	ErrMigrationWritesFrozen = errors.New("PostgreSQL business writes are frozen")
+	ErrMigrationMaintenanceInProgress = errors.New("PostgreSQL maintenance operation is in progress")
 	ErrMigrationWriteBarrierGenerationConflict = errors.New("PostgreSQL write barrier generation conflict")
 	ErrMigrationWriteBarrierStateConflict = errors.New("PostgreSQL write barrier state conflict")
 	ErrMigrationTargetWritesAlreadyEnabled = errors.New("target writes already enabled; source barrier cannot be reopened")
@@ -42,7 +43,7 @@ func (db *postgresDB) ReadMigrationWriteBarrier(ctx context.Context) (MigrationW
 	if err != nil {
 		return MigrationWriteBarrier{}, fmt.Errorf("read PostgreSQL migration write barrier: %w", err)
 	}
-	if barrier.Generation < 1 || (barrier.State != migrationWriteBarrierOpen && barrier.State != migrationWriteBarrierFrozen) {
+	if barrier.Generation < 1 || (barrier.State != migrationWriteBarrierOpen && barrier.State != migrationWriteBarrierFrozen && barrier.State != migrationWriteBarrierMaintenance) {
 		return MigrationWriteBarrier{}, fmt.Errorf("invalid PostgreSQL migration write barrier state")
 	}
 	return barrier, nil
@@ -60,10 +61,6 @@ func (db *postgresDB) BeginBusinessWrite(ctx context.Context, opts *sql.TxOption
 	}
 	var state string
 	var generation int64
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock_shared($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
-		_ = tx.Rollback()
-		return nil, 0, fmt.Errorf("acquire PostgreSQL migration barrier shared advisory lock: %w", err)
-	}
 	err = tx.QueryRowContext(ctx, `
 		SELECT state, generation
 		FROM migration_write_barrier
@@ -76,10 +73,14 @@ func (db *postgresDB) BeginBusinessWrite(ctx context.Context, opts *sql.TxOption
 	}
 	if generation < 1 || state != migrationWriteBarrierOpen {
 		_ = tx.Rollback()
-		if state == migrationWriteBarrierFrozen {
+		switch state {
+		case migrationWriteBarrierFrozen:
 			return nil, generation, ErrMigrationWritesFrozen
+		case migrationWriteBarrierMaintenance:
+			return nil, generation, ErrMigrationMaintenanceInProgress
+		default:
+			return nil, generation, fmt.Errorf("invalid PostgreSQL migration write barrier state")
 		}
-		return nil, generation, fmt.Errorf("invalid PostgreSQL migration write barrier state")
 	}
 	return tx, generation, nil
 }
@@ -112,9 +113,6 @@ func (db *postgresDB) MarkMigrationTargetWritesEnabled(ctx context.Context, expe
 	var state string
 	var generation int64
 	var targetWritesStarted bool
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
-		return 0, fmt.Errorf("acquire exclusive PostgreSQL migration barrier advisory lock: %w", err)
-	}
 	if err := tx.QueryRowContext(ctx, `
 		SELECT state, generation, target_writes_started
 		FROM migration_write_barrier
@@ -153,6 +151,19 @@ func (db *postgresDB) MarkMigrationTargetWritesEnabled(ctx context.Context, expe
 		return generation, fmt.Errorf("commit target-write authorization: %w", err)
 	}
 	return generation + 1, nil
+}
+
+// BeginMigrationMaintenance atomically moves an open source into maintenance
+// mode. The exclusive row lock drains admitted business transactions, and the
+// durable maintenance state prevents new writes while a restore is prepared.
+func (db *postgresDB) BeginMigrationMaintenance(ctx context.Context, expectedGeneration int64, reason string) (int64, error) {
+	return db.transitionMigrationWriteBarrier(ctx, expectedGeneration, migrationWriteBarrierOpen, migrationWriteBarrierMaintenance, reason)
+}
+
+// EndMigrationMaintenance reopens a maintenance database only after the
+// maintenance operation has completed successfully.
+func (db *postgresDB) EndMigrationMaintenance(ctx context.Context, expectedGeneration int64, reason string) (int64, error) {
+	return db.transitionMigrationWriteBarrier(ctx, expectedGeneration, migrationWriteBarrierMaintenance, migrationWriteBarrierOpen, reason)
 }
 
 // ReopenMigrationWrites atomically changes frozen -> open. It is only suitable
