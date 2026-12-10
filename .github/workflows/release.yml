@@ -1,6 +1,9 @@
 name: S5M Agent SmartDNS Release
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version:
@@ -71,9 +74,17 @@ jobs:
                 exit 1
               }
             fi
+          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
+            [[ "${GITHUB_BASE_REF:-}" == "main" ]] || {
+              echo "Release validation pull requests must target main." >&2
+              exit 1
+            }
+            # CI-only version: execute all build/runtime tests without publishing.
+            tag="v0.0.0-ci"
+            prerelease="true"
           else
             [[ "$REF_TYPE" == "tag" ]] || {
-              echo "Release workflow only accepts version tags." >&2
+              echo "Release workflow only accepts main dispatches or version tags." >&2
               exit 1
             }
             tag="$REF_NAME"
@@ -81,11 +92,15 @@ jobs:
             [[ ! "$tag" =~ -(alpha|beta|rc)(\.|$) ]] || prerelease="true"
           fi
 
-          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[0-9]+)?$ ]] || {
-            echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N, e.g. v1.2.0." >&2
-            exit 1
-          }
-          version="${tag#v}"
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            version="0.0.0-ci"
+          else
+            [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[0-9]+)?$ ]] || {
+              echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N, e.g. v1.2.0." >&2
+              exit 1
+            }
+            version="${tag#v}"
+          fi
           major_minor="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1/')"
           # Publish immutable version tags first. Floating stable tags are
           # promoted only after both image variants have been published.
@@ -93,10 +108,12 @@ jobs:
           no_smartdns_image_tags="$NO_SMARTDNS_IMAGE_NAME:$version"
 
           git fetch origin main --force
-          git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
-            echo "The release commit must already be contained in origin/main." >&2
-            exit 1
-          }
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
+              echo "The release commit must already be contained in origin/main." >&2
+              exit 1
+            }
+          fi
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]] &&
              git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
