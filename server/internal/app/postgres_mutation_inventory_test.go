@@ -29,7 +29,6 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed["postgres_db.go:Commit"] = 1
 	allowed["postgres_write_barrier.go:BeginTxx"] = 4
 	allowed["postgres_write_barrier.go:BeginBusinessWrite"] = 1
-	allowed["postgres_write_barrier.go:BeginMigrationMaintenanceWrite"] = 1
 	allowed["postgres_write_barrier.go:Rollback"] = 7
 	allowed["postgres_write_barrier.go:ExecContext"] = 3
 	allowed["postgres_write_barrier.go:Commit"] = 3
