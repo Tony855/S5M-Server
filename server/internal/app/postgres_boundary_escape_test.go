@@ -19,10 +19,7 @@ func TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted(t *testing.T) {
 		"postgres_db.go:postgresDB.db:sql.DB": 1,
 		"postgres_db.go:postgresTx.tx:sql.Tx": 1,
 	}
-	allowedRawStatements := map[string]int{
-		"postgres_db.go:postgresDB.Prepare": 1,
-		"postgres_db.go:postgresTx.Prepare": 1,
-	}
+	allowedRawStatements := map[string]int{}
 	foundEmbedded := make(map[string]int)
 	foundNamedHandles := make(map[string]int)
 	foundRawStatements := make(map[string]int)
