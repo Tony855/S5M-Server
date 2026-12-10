@@ -16,7 +16,6 @@ Mutation-capable message types observed in the dispatcher include:
 - `agent.binding.revoke` → `handleDeleteAgent`
 - `mihomo.template.publish` → `handlePublishMihomoTemplate`
 - `mihomo.template.apply` → `handleApplyMihomoTemplate`
-- `mihomo.template.rollback` → `handleRollbackNodeTemplate`
 - `proxy.save` → `handleCreateProxy` or `handleUpdateProxy`
 - `proxies.import` → import handler
 
