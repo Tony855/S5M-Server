@@ -317,7 +317,7 @@ jobs:
           cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; sudo rm -rf "$data"; }
           trap cleanup EXIT
           bash scripts/tests/agent-empty-volume-registration.sh "s5m-agent-no-smartdns:release-${{ matrix.arch }}"
-          printf '%s\\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data/agent.json"
+          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data/agent.json"
           chmod 0600 "$data/agent.json"
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then sudo mkdir -p /dev/net; sudo mknod /dev/net/tun c 10 200; sudo chmod 600 /dev/net/tun; fi
