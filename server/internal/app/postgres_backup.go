@@ -52,27 +52,11 @@ func acquirePostgresRestoreLock(ctx context.Context, db *sql.DB, targetName stri
 		_ = conn.Close()
 		return nil, nil, errPostgresRestoreInProgress
 	}
-	// PostgreSQL advisory locks are cluster-wide even when sessions connect to
-	// different databases. Hold a shared migration lease for the full restore;
-	// FreezeMigrationWrites takes the conflicting exclusive transaction lock.
-	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock_shared($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
-		var unlocked bool
-		_ = conn.QueryRowContext(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key).Scan(&unlocked)
-		_ = conn.Close()
-		return nil, nil, fmt.Errorf("acquire PostgreSQL migration maintenance lease: %w", err)
-	}
-
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
 			unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			var migrationUnlocked bool
-			if err := conn.QueryRowContext(unlockCtx, "SELECT pg_advisory_unlock_shared($1)", migrationWriteBarrierAdvisoryLockID).Scan(&migrationUnlocked); err != nil {
-				slog.Error("failed to release PostgreSQL migration maintenance lease", "error", err)
-			} else if !migrationUnlocked {
-				slog.Error("PostgreSQL migration maintenance lease was not held during release")
-			}
 			var unlocked bool
 			if err := conn.QueryRowContext(unlockCtx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key).Scan(&unlocked); err != nil {
 				slog.Error("failed to release PostgreSQL restore advisory lock", "error", err)
@@ -302,9 +286,8 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseRestoreLock()
-	// Recheck under the cluster-wide shared maintenance lease. The freeze
-	// transition takes the conflicting exclusive advisory lock, closing the
-	// race between the early HTTP preflight and the database-level restore.
+	// Recheck before entering durable maintenance mode; the following state
+	// transition atomically drains writers and blocks new business mutations.
 	barrier, err = a.store.db.ReadMigrationWriteBarrier(ctx)
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "无法在维护租约内确认迁移写屏障状态；已拒绝数据库恢复")
