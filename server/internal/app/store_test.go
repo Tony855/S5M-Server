@@ -631,7 +631,7 @@ func TestPostgresMigrationRunnerIsIdempotent(t *testing.T) {
 		t.Fatalf("count applied migrations: %v", err)
 	}
 	if applied != 3 {
-		t.Fatalf("applied migration count=%d, want 3", applied)
+		t.Fatalf("applied migration count=%d, want 4", applied)
 	}
 }
 
