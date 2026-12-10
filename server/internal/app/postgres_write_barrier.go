@@ -143,3 +143,23 @@ func (db *postgresDB) transitionMigrationWriteBarrier(ctx context.Context, expec
 	}
 	return generation + 1, nil
 }
+
+ 
+// ExecBusiness runs one autocommit-style business mutation inside a barrier
+// protected transaction. It is the required path for Store writes that do not
+// already compose multiple mutations in an explicit transaction.
+func (db *postgresDB) ExecBusiness(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	tx, _, err := db.BeginBusinessWrite(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	result, err := tx.Exec(query, args...)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit PostgreSQL business write: %w", err)
+	}
+	return result, nil
+}
