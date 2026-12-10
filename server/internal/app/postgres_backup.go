@@ -193,6 +193,18 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "需要管理员权限")
 		return
 	}
+	// Restore is a database-level maintenance write that intentionally bypasses
+	// the business transaction wrapper. Never let it run during a migration
+	// freeze or after target-side writes have been authorized.
+	barrier, err := a.store.db.ReadMigrationWriteBarrier(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "无法确认迁移写屏障状态；已拒绝数据库恢复")
+		return
+	}
+	if barrier.State != migrationWriteBarrierOpen || barrier.TargetWritesStarted {
+		writeErr(w, http.StatusConflict, "迁移写屏障未开放或目标端已获准写入；当前禁止数据库恢复")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPostgresBackupSize+(1<<20))
 	file, _, err := r.FormFile("file")
 	if err != nil {
