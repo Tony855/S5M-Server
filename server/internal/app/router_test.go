@@ -50,7 +50,7 @@ func TestBootstrapAdminMustChangePasswordBeforeManagementAccess(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "forced-password-change.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
-	oldHash, err := bcrypt.GenerateFromPassword([]byte("hcd1008610086"), bcrypt.DefaultCost)
+	oldHash, err := bcrypt.GenerateFromPassword([]byte("bootstrap-generated-test-password-2026"), bcrypt.DefaultCost)
 	if err != nil { t.Fatalf("hash initial password: %v", err) }
 	if err := store.CreateUserWithPasswordChange("admin", string(oldHash), "admin", true); err != nil { t.Fatalf("CreateUserWithPasswordChange: %v", err) }
 	user, err := store.UserByUsername("admin")
@@ -64,7 +64,7 @@ func TestBootstrapAdminMustChangePasswordBeforeManagementAccess(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusPreconditionRequired { t.Fatalf("management endpoint returned HTTP %d, want 428: %s", response.Code, response.Body.String()) }
-	body := strings.NewReader(`{"old":"hcd1008610086","new":"new-secure-password-2026"}`)
+	body := strings.NewReader(`{"old":"bootstrap-generated-test-password-2026","new":"new-secure-password-2026"}`)
 	request = httptest.NewRequest(http.MethodPut, "/api/v1/auth/password", body)
 	request.Header.Set("Authorization", "Bearer "+token)
 	response = httptest.NewRecorder()
