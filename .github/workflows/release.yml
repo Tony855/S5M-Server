@@ -470,12 +470,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Log in to GHCR
+      - name: Validate GHCR credentials
+        env:
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_USERNAME" || { echo "Missing repository secret GHCR_USERNAME." >&2; exit 1; }
+          test -n "$GHCR_TOKEN" || { echo "Missing repository secret GHCR_TOKEN." >&2; exit 1; }
+      - name: Log in to GHCR with dedicated package token
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.GHCR_USERNAME }}
+          password: ${{ secrets.GHCR_TOKEN }}
       - name: Build and push immutable version tags
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -511,12 +519,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Log in to GHCR
+      - name: Validate GHCR credentials
+        env:
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_USERNAME" || { echo "Missing repository secret GHCR_USERNAME." >&2; exit 1; }
+          test -n "$GHCR_TOKEN" || { echo "Missing repository secret GHCR_TOKEN." >&2; exit 1; }
+      - name: Log in to GHCR with dedicated package token
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.GHCR_USERNAME }}
+          password: ${{ secrets.GHCR_TOKEN }}
       - name: Build and push versioned no-SmartDNS image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -549,13 +565,22 @@ jobs:
       - name: Set up Buildx
         if: needs.prepare.outputs.prerelease != 'true'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Log in to GHCR
+      - name: Validate GHCR credentials
+        if: needs.prepare.outputs.prerelease != 'true'
+        env:
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_USERNAME" || { echo "Missing repository secret GHCR_USERNAME." >&2; exit 1; }
+          test -n "$GHCR_TOKEN" || { echo "Missing repository secret GHCR_TOKEN." >&2; exit 1; }
+      - name: Log in to GHCR with dedicated package token
         if: needs.prepare.outputs.prerelease != 'true'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.GHCR_USERNAME }}
+          password: ${{ secrets.GHCR_TOKEN }}
       - name: Promote both image variants together
         if: needs.prepare.outputs.prerelease != 'true'
         env:
@@ -597,7 +622,8 @@ jobs:
       - name: Build downloadable deployment assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -636,7 +662,7 @@ jobs:
             fi
 
             # Fail the Release if the published tag is not a real two-architecture OCI index.
-            manifest="$(skopeo inspect --raw --creds "${GITHUB_ACTOR}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
+            manifest="$(skopeo inspect --raw --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
             printf '%s' "$manifest" | jq -e '
               [.manifests[]? | select(.platform.os == "linux") | .platform.architecture] |
               unique | sort == ["amd64", "arm64"]
@@ -648,7 +674,7 @@ jobs:
             for arch in amd64 arm64; do
               archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"
               skopeo copy --override-os linux --override-arch "$arch" \
-                --src-creds "${GITHUB_ACTOR}:${GHCR_TOKEN}" \
+                --src-creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
                 "docker://${image}:${VERSION}" \
                 "docker-archive:dist/${archive}:${image}:${VERSION}"
               gzip -9 "dist/${archive}"
