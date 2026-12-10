@@ -39,6 +39,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"store.go:BeginBusinessWrite":                  11,
 		"store.go:ExecBusiness":                        11,
 		"store.go:Prepare":                             2,
+		"store.go:QueryRowReturning":                    2,
 		"template.go:Beginx":                           0,
 		"template.go:BeginBusinessWrite":               4,
 		"template.go:Rollback":                         4,
@@ -57,7 +58,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	tracked := map[string]bool{
 		"Exec": true, "ExecContext": true, "ExecBusiness": true, "BeginBusinessWrite": true,
 		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true,
-		"Prepare": true, "Commit": true, "Rollback": true,
+		"Prepare": true, "QueryRowReturning": true, "Commit": true, "Rollback": true,
 	}
 	for _, entry := range entries {
 		name := entry.Name()
