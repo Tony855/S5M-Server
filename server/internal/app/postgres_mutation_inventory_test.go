@@ -39,7 +39,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 		"store.go:BeginBusinessWrite":                  11,
 		"store.go:ExecBusiness":                        11,
 		"store.go:Prepare":                             2,
-		"store.go:QueryRowReturning":                    2,
+		"store.go:QueryRowReturning":                   2,
 		"template.go:Beginx":                           0,
 		"template.go:BeginBusinessWrite":               4,
 		"template.go:Rollback":                         4,
