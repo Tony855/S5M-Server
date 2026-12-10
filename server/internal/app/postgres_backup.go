@@ -52,12 +52,27 @@ func acquirePostgresRestoreLock(ctx context.Context, db *sql.DB, targetName stri
 		_ = conn.Close()
 		return nil, nil, errPostgresRestoreInProgress
 	}
+	// PostgreSQL advisory locks are cluster-wide even when sessions connect to
+	// different databases. Hold a shared migration lease for the full restore;
+	// FreezeMigrationWrites takes the conflicting exclusive transaction lock.
+	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock_shared($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
+		var unlocked bool
+		_ = conn.QueryRowContext(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key).Scan(&unlocked)
+		_ = conn.Close()
+		return nil, nil, fmt.Errorf("acquire PostgreSQL migration maintenance lease: %w", err)
+	}
 
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
 			unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			var migrationUnlocked bool
+			if err := conn.QueryRowContext(unlockCtx, "SELECT pg_advisory_unlock_shared($1)", migrationWriteBarrierAdvisoryLockID).Scan(&migrationUnlocked); err != nil {
+				slog.Error("failed to release PostgreSQL migration maintenance lease", "error", err)
+			} else if !migrationUnlocked {
+				slog.Error("PostgreSQL migration maintenance lease was not held during release")
+			}
 			var unlocked bool
 			if err := conn.QueryRowContext(unlockCtx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key).Scan(&unlocked); err != nil {
 				slog.Error("failed to release PostgreSQL restore advisory lock", "error", err)
