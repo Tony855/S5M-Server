@@ -16,28 +16,39 @@ import (
 // write barrier and does not classify SQL passed through Query or external tools.
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed := map[string]int{
-		"handlers.go:Exec":               1,
-		"postgres_backup.go:ExecContext": 6,
-		"postgres_db.go:Exec":            3,
-		"postgres_db.go:ExecContext":     3,
-		"postgres_db.go:Prepare":         2,
-		"postgres_db.go:Begin":           2,
-		"postgres_db.go:BeginTx":         1,
-		"postgres_db.go:Rollback":        1,
-		"postgres_db.go:Commit":          1,
-		"store.go:Exec":                  28,
-		"store.go:ExecContext":           5,
-		"store.go:BeginTx":               1,
-		"store.go:Rollback":              12,
-		"store.go:Commit":                11,
-		"store.go:Beginx":                10,
-		"store.go:Prepare":               2,
-		"template.go:Beginx":             3,
-		"template.go:Rollback":           4,
-		"template.go:Exec":               10,
-		"template.go:Commit":             4,
-		"template.go:BeginTxx":           1,
-		"template.go:ExecContext":        2,
+		"handlers.go:ExecBusiness":                     1,
+		"postgres_backup.go:ExecContext":               6,
+		"postgres_backup.go:BeginMigrationMaintenance": 2,
+		"postgres_backup.go:EndMigrationMaintenance":   2,
+		"postgres_db.go:Exec":                          3,
+		"postgres_db.go:ExecContext":                   3,
+		"postgres_db.go:Prepare":                       2,
+		"postgres_db.go:Begin":                         2,
+		"postgres_db.go:BeginTx":                       1,
+		"postgres_db.go:Rollback":                      1,
+		"postgres_db.go:Commit":                        1,
+		"postgres_write_barrier.go:BeginTxx":           3,
+		"postgres_write_barrier.go:BeginBusinessWrite": 1,
+		"postgres_write_barrier.go:Rollback":           5,
+		"postgres_write_barrier.go:ExecContext":        3,
+		"postgres_write_barrier.go:Commit":             3,
+		"store.go:Exec":                                17,
+		"store.go:ExecContext":                         5,
+		"store.go:BeginTx":                             1,
+		"store.go:Rollback":                            14,
+		"store.go:Commit":                              13,
+		"store.go:Beginx":                              1,
+		"store.go:BeginBusinessWrite":                  11,
+		"store.go:ExecBusiness":                        11,
+		"store.go:Prepare":                             2,
+		"store.go:QueryRowReturning":                   2,
+		"template.go:Beginx":                           0,
+		"template.go:BeginBusinessWrite":               4,
+		"template.go:Rollback":                         4,
+		"template.go:Exec":                             10,
+		"template.go:Commit":                           4,
+		"template.go:BeginTxx":                         0,
+		"template.go:ExecContext":                      2,
 	}
 	found := make(map[string]int)
 
@@ -47,9 +58,9 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	tracked := map[string]bool{
-		"Exec": true, "ExecContext": true,
+		"Exec": true, "ExecContext": true, "ExecBusiness": true, "BeginBusinessWrite": true,
 		"Begin": true, "BeginTx": true, "Beginx": true, "BeginTxx": true,
-		"Prepare": true, "Commit": true, "Rollback": true,
+		"Prepare": true, "QueryRowReturning": true, "BeginMigrationMaintenance": true, "EndMigrationMaintenance": true, "Commit": true, "Rollback": true,
 	}
 	for _, entry := range entries {
 		name := entry.Name()

@@ -221,6 +221,22 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("PostgreSQL 迁移历史包含仓库中已不存在的版本 %d", version)
 		}
 	}
+	// Schema changes are maintenance writes too. If the durable business
+	// barrier is not open, refuse to apply any newly introduced migration rather
+	// than letting an app restart mutate the source during a cutover window.
+	barrierExists := false
+	if err := conn.QueryRowContext(ctx, "SELECT to_regclass('migration_write_barrier') IS NOT NULL").Scan(&barrierExists); err != nil {
+		return fmt.Errorf("检查 PostgreSQL 迁移写屏障是否存在失败: %w", err)
+	}
+	barrierState := ""
+	if barrierExists {
+		if err := conn.QueryRowContext(ctx, "SELECT state FROM migration_write_barrier WHERE singleton=TRUE").Scan(&barrierState); err != nil {
+			return fmt.Errorf("读取 PostgreSQL 迁移写屏障状态失败，拒绝执行 Schema 迁移: %w", err)
+		}
+		if barrierState != migrationWriteBarrierOpen && barrierState != migrationWriteBarrierFrozen && barrierState != migrationWriteBarrierMaintenance {
+			return fmt.Errorf("PostgreSQL 迁移写屏障状态无效，拒绝执行 Schema 迁移")
+		}
+	}
 	for _, file := range files {
 		prefix := strings.SplitN(file, "_", 2)[0]
 		version, _ := strconv.ParseInt(prefix, 10, 64)
@@ -240,6 +256,9 @@ func (s *Store) migrate() error {
 		}
 		if err != sql.ErrNoRows {
 			return fmt.Errorf("检查 PostgreSQL 迁移版本 %d 失败: %w", version, err)
+		}
+		if barrierExists && barrierState != migrationWriteBarrierOpen {
+			return fmt.Errorf("PostgreSQL 迁移写屏障未开放，拒绝应用待执行 Schema 迁移 %d", version)
 		}
 		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
@@ -262,12 +281,21 @@ func (s *Store) migrate() error {
 	return nil
 }
 func (s *Store) initializeSettings() error {
+	// Startup repair is maintenance-only. When migration writes are frozen,
+	// do not mutate security settings or make a frozen database fail to reopen.
+	barrier, err := s.db.ReadMigrationWriteBarrier(context.Background())
+	if err != nil {
+		return fmt.Errorf("读取迁移写屏障状态失败，拒绝初始化设置: %w", err)
+	}
+	if barrier.State != migrationWriteBarrierOpen {
+		return nil
+	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return fmt.Errorf("生成 Agent 注册密钥失败: %w", err)
 	}
 	token := fmt.Sprintf("s5m-%x", buf)
-	if _, err := s.db.Exec(`INSERT INTO settings(key,value) VALUES('agent_token',?)
+	if _, err := s.db.ExecBusiness(context.Background(), `INSERT INTO settings(key,value) VALUES('agent_token',?)
 		ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
 		WHERE BTRIM(settings.value) = ''`, token); err != nil {
 		return fmt.Errorf("保存 Agent 注册密钥失败: %w", err)
@@ -311,7 +339,7 @@ func (s *Store) GetSettings() (map[string]string, error) {
 
 // CreateSettingIfAbsent 原子创建配置项；若 key 已存在，不覆盖已有值。
 func (s *Store) CreateSettingIfAbsent(key, value string) (bool, error) {
-	result, err := s.db.Exec(
+	result, err := s.db.ExecBusiness(context.Background(), 
 		`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`,
 		key, value,
 	)
@@ -328,7 +356,7 @@ func (s *Store) CreateSettingIfAbsent(key, value string) (bool, error) {
 // queueAuthorizedAgentCommand serializes authorization checks and command insertion
 // with binding revocation, so a command cannot be queued for a just-revoked Agent.
 func (s *Store) queueAuthorizedAgentCommand(machineCode, commandJSON string) error {
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil { return err }
 	defer tx.Rollback()
 	var token, globalToken string
@@ -393,7 +421,7 @@ func (s *Store) InvalidateRestoredSecurityState() error {
 }
 
 func (s *Store) UpdateSettings(updates map[string]string) error {
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -448,7 +476,7 @@ func pendingString(values map[string]any, key string) string {
 }
 
 func (s *Store) AckAgentCommandWithConfig(machineCode, commandID, status, message, config string, updatedAt int64) (duplicate bool, matched bool, err error) {
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return false, false, err
 	}
@@ -573,7 +601,7 @@ func (s *Store) CreateUser(username, hash, role string) error {
 }
 
 func (s *Store) CreateUserWithPasswordChange(username, hash, role string, mustChange bool) error {
-	_, err := s.db.Exec(`INSERT INTO users(username,password_hash,role,must_change_password) VALUES(?,?,?,?)`, username, hash, role, mustChange)
+	_, err := s.db.ExecBusiness(context.Background(), `INSERT INTO users(username,password_hash,role,must_change_password) VALUES(?,?,?,?)`, username, hash, role, mustChange)
 	return err
 }
 
@@ -592,7 +620,7 @@ func (s *Store) UserByUsername(name string) (*User, error) {
 // verified hash is still current, and increments auth_version to revoke every
 // JWT issued before this change.
 func (s *Store) UpdatePassword(id int64, expectedHash, hash string) error {
-	result, err := s.db.Exec(`UPDATE users SET password_hash=?, auth_version=auth_version+1, must_change_password=FALSE WHERE id=? AND password_hash=?`, hash, id, expectedHash)
+	result, err := s.db.ExecBusiness(context.Background(), `UPDATE users SET password_hash=?, auth_version=auth_version+1, must_change_password=FALSE WHERE id=? AND password_hash=?`, hash, id, expectedHash)
 	if err != nil {
 		return err
 	}
@@ -627,15 +655,15 @@ func (s *Store) ListInstances() ([]Instance, error) {
 }
 
 func (s *Store) CreateInstance(i *Instance) error {
-	err := s.db.QueryRow(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID)
-	if err != nil {
-		return err
-	}
-	return nil
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	if err := tx.QueryRowReturning(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID); err != nil { return err }
+	return tx.Commit()
 }
 
 func (s *Store) DeleteInstance(id int64) error {
-	result, err := s.db.Exec(`DELETE FROM instances WHERE id=?`, id)
+	result, err := s.db.ExecBusiness(context.Background(), `DELETE FROM instances WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
@@ -674,7 +702,7 @@ func (s *Store) SetMachineProxyMode(machineCode, mode string) error {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if machineCode == "" || machineCode == "__GLOBAL__" { return fmt.Errorf("机器码无效") }
 	switch mode { case "global", "split", "rule", "return", "game": default: return fmt.Errorf("代理模式无效") }
-	_, err := s.db.Exec(`INSERT INTO machine_proxy_settings(machine_code,routing_mode,updated_at) VALUES(?,?,?)
+	_, err := s.db.ExecBusiness(context.Background(), `INSERT INTO machine_proxy_settings(machine_code,routing_mode,updated_at) VALUES(?,?,?)
 		ON CONFLICT(machine_code) DO UPDATE SET routing_mode=excluded.routing_mode,updated_at=excluded.updated_at`, machineCode, mode, time.Now().Format(time.RFC3339))
 	return err
 }
@@ -733,14 +761,12 @@ func (s *Store) CreateProxy(p *Proxy) error {
 	// Proxy rows retain a neutral mode; routing policy is stored per machine.
 	p.Mode = "rule"
 	extra, err := json.Marshal(p.Extra)
-	if err != nil {
-		return fmt.Errorf("序列化代理扩展配置失败: %w", err)
-	}
-	err = s.db.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID)
-	if err != nil {
-		return err
-	}
-	return nil
+	if err != nil { return fmt.Errorf("序列化代理扩展配置失败: %w", err) }
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	if err := tx.QueryRowReturning(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled).Scan(&p.ID); err != nil { return err }
+	return tx.Commit()
 }
 
 func (s *Store) UpdateProxy(p *Proxy) error {
@@ -748,7 +774,7 @@ func (s *Store) UpdateProxy(p *Proxy) error {
 	if err != nil {
 		return fmt.Errorf("序列化代理配置失败: %w", err)
 	}
-	result, err := s.db.Exec(`UPDATE proxies SET name=?,type=?,server=?,port=?,source_cidr=?,machine_code=?,config_json=?,enabled=? WHERE id=?`, p.Name, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled, p.ID)
+	result, err := s.db.ExecBusiness(context.Background(), `UPDATE proxies SET name=?,type=?,server=?,port=?,source_cidr=?,machine_code=?,config_json=?,enabled=? WHERE id=?`, p.Name, p.Type, p.Server, p.Port, p.SourceCIDR, p.MachineCode, string(extra), p.Enabled, p.ID)
 	if err != nil {
 		return err
 	}
@@ -763,7 +789,7 @@ func (s *Store) UpdateProxy(p *Proxy) error {
 }
 
 func (s *Store) DeleteProxy(id int64) error {
-	result, err := s.db.Exec(`DELETE FROM proxies WHERE id=?`, id)
+	result, err := s.db.ExecBusiness(context.Background(), `DELETE FROM proxies WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
@@ -794,7 +820,7 @@ func (s *Store) DeleteProxies(ids []int64) error {
 		seen[id] = struct{}{}
 	}
 
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -841,7 +867,7 @@ func (s *Store) BindProxiesToMachine(ids []int64, machineCode string) error {
 		seen[id] = struct{}{}
 	}
 
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -863,7 +889,7 @@ func (s *Store) BindProxiesToMachine(ids []int64, machineCode string) error {
 }
 
 func (s *Store) DeleteSettings(keys []string) error {
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -879,7 +905,7 @@ func (s *Store) DeleteSettings(keys []string) error {
 // DeleteAgentBinding atomically revokes a machine credential and clears live node status.
 // The node's YAML is retained for audit/re-registration.
 func (s *Store) DeleteAgentBinding(machineCode string) error {
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -957,7 +983,7 @@ func (s *Store) GetNodeConfig(machineCode string) (*NodeConfig, error) {
 }
 
 func (s *Store) SaveNodeConfig(machineCode, yamlText string) error {
-	_, err := s.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?) ON CONFLICT(machine_code) DO UPDATE SET yaml_text=excluded.yaml_text, updated_at=excluded.updated_at`, machineCode, yamlText, time.Now().Format(time.RFC3339))
+	_, err := s.db.ExecBusiness(context.Background(), `INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?) ON CONFLICT(machine_code) DO UPDATE SET yaml_text=excluded.yaml_text, updated_at=excluded.updated_at`, machineCode, yamlText, time.Now().Format(time.RFC3339))
 	return err
 }
 
@@ -966,7 +992,7 @@ func (s *Store) SaveNodeConfig(machineCode, yamlText string) error {
 // be initialized only when expectedYAML is empty. This prevents background
 // normalization from overwriting a newer manual edit.
 func (s *Store) SaveNodeConfigIfUnchanged(machineCode, expectedYAML, yamlText string) (bool, error) {
-	result, err := s.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?)
+	result, err := s.db.ExecBusiness(context.Background(), `INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?)
 		ON CONFLICT(machine_code) DO UPDATE SET yaml_text=excluded.yaml_text, updated_at=excluded.updated_at
 		WHERE node_configs.yaml_text=?`,
 		machineCode, yamlText, time.Now().Format(time.RFC3339), expectedYAML)
@@ -998,7 +1024,7 @@ func (s *Store) SaveNodeConfigs(configs map[string]string) error {
 	}
 	sort.Strings(keys)
 
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return err
 	}
@@ -1042,7 +1068,7 @@ func (s *Store) SaveNodeConfigsIfUnchanged(expected, configs map[string]string) 
 		keys = append(keys, machineCode)
 	}
 	sort.Strings(keys)
-	tx, err := s.db.Beginx()
+	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil { return err }
 	defer tx.Rollback()
 	stmt, err := tx.Prepare(`INSERT INTO node_configs(machine_code,yaml_text,updated_at) VALUES(?,?,?)
@@ -1064,7 +1090,7 @@ func (s *Store) SaveNodeConfigsIfUnchanged(expected, configs map[string]string) 
 }
 
 func (s *Store) SaveNodeConfigIfEmpty(machineCode, yamlText string) error {
-	_, err := s.db.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at)
+	_, err := s.db.ExecBusiness(context.Background(), `INSERT INTO node_configs(machine_code,yaml_text,updated_at)
                 VALUES(?,?,?)
                 ON CONFLICT(machine_code) DO UPDATE SET
                         yaml_text=excluded.yaml_text,

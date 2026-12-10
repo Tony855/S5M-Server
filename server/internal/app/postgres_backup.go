@@ -52,7 +52,6 @@ func acquirePostgresRestoreLock(ctx context.Context, db *sql.DB, targetName stri
 		_ = conn.Close()
 		return nil, nil, errPostgresRestoreInProgress
 	}
-
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
@@ -275,6 +274,40 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseRestoreLock()
+	// Recheck after acquiring the restore lock, then atomically enter durable
+	// maintenance mode. The row lock drains existing business writers; every
+	// new Store write is rejected until this operation explicitly completes.
+	barrier, err := a.store.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "无法确认迁移写屏障状态；已拒绝数据库恢复")
+		return
+	}
+	if barrier.State != migrationWriteBarrierOpen || barrier.TargetWritesStarted {
+		writeErr(w, http.StatusConflict, "迁移写屏障未开放或目标端已获准写入；当前禁止数据库恢复")
+		return
+	}
+	sourceMaintenanceGeneration, err := a.store.db.BeginMigrationMaintenance(ctx, barrier.Generation, "PostgreSQL database restore")
+	if err != nil {
+		writeErr(w, http.StatusConflict, "无法进入数据库维护状态；可能有其他迁移或写事务正在运行")
+		return
+	}
+	sourceMaintenanceActive := true
+	sourceDatabaseReplaced := false
+	defer func() {
+		if !sourceMaintenanceActive || sourceDatabaseReplaced {
+			return
+		}
+		current := a.store
+		if current == nil {
+			slog.Error("PostgreSQL restore left source maintenance barrier closed: Store is unavailable")
+			return
+		}
+		reopenCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, reopenErr := current.db.EndMigrationMaintenance(reopenCtx, sourceMaintenanceGeneration, "restore aborted; source database retained"); reopenErr != nil {
+			slog.Error("failed to reopen source migration maintenance barrier after restore abort", "error", reopenErr)
+		}
+	}()
 
 	reopenStore := func() error {
 		store, err := OpenStore(a.cfg.DatabaseURL)
@@ -336,6 +369,18 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "备份缺少有效管理员账户，拒绝恢复")
 		return
 	}
+	candidateBarrier, err := candidate.db.ReadMigrationWriteBarrier(ctx)
+	if err != nil || candidateBarrier.State != migrationWriteBarrierOpen || candidateBarrier.TargetWritesStarted {
+		_ = candidate.db.Close()
+		writeErr(w, http.StatusConflict, "备份中的迁移写屏障不是可恢复的开放状态，拒绝恢复")
+		return
+	}
+	candidateMaintenanceGeneration, err := candidate.db.BeginMigrationMaintenance(ctx, candidateBarrier.Generation, "PostgreSQL restore candidate staging")
+	if err != nil {
+		_ = candidate.db.Close()
+		writeErr(w, http.StatusConflict, "无法冻结恢复候选数据库的业务写入，拒绝切换")
+		return
+	}
 	if err := candidate.db.Close(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "关闭隔离恢复数据库失败")
 		return
@@ -375,6 +420,7 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tempCreated = false
+	sourceDatabaseReplaced = true
 	_, _ = execPostgresRestoreRecovery(restoreConn, "ALTER DATABASE "+qBackup+" WITH ALLOW_CONNECTIONS true")
 	restored, err := OpenStore(a.cfg.DatabaseURL)
 	if err != nil {
@@ -393,11 +439,21 @@ func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		}
 		if reopenErr := reopenStore(); reopenErr != nil {
 			slog.Error("failed to reopen PostgreSQL store after aborted restore", "error", reopenErr)
+		} else {
+			sourceDatabaseReplaced = false
 		}
 		writeErr(w, http.StatusInternalServerError, "恢复数据库无法由主控账号重新打开；已尝试恢复旧数据库")
 		return
 	}
 	a.store = restored
+	// The candidate was held in maintenance mode throughout the database swap.
+	// Reopen it only after OpenStore has validated the restored runtime schema.
+	if _, err := restored.db.EndMigrationMaintenance(ctx, candidateMaintenanceGeneration, "PostgreSQL restore completed"); err != nil {
+		sourceMaintenanceActive = false
+		writeErr(w, http.StatusInternalServerError, "恢复数据库已切换，但无法安全开放业务写入；请执行维护恢复")
+		return
+	}
+	sourceMaintenanceActive = false
 	writeJSON(w, http.StatusOK, map[string]string{
 		"message": "PostgreSQL 数据库恢复成功；恢复前数据库已保留，可在确认后由管理员清理",
 		"backup_database": backupName,

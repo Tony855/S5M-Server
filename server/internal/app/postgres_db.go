@@ -228,6 +228,11 @@ func (tx *postgresTx) QueryRow(query string, args ...any) *sql.Row {
 func (tx *postgresTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	return tx.tx.QueryRowContext(ctx, bindPostgres(query), args...)
 }
+
+// QueryRowReturning is the explicit transaction API for DML ... RETURNING.
+func (tx *postgresTx) QueryRowReturning(query string, args ...any) *sql.Row {
+	return tx.tx.QueryRow(bindPostgres(query), args...)
+}
 func (tx *postgresTx) Prepare(query string) (*postgresStmt, error) {
 	stmt, err := tx.tx.Prepare(bindPostgres(query))
 	if err != nil { return nil, err }
