@@ -304,7 +304,7 @@ test_bound_route_failure_is_hard_failure() (
     echo "bound Agent without a usable route unexpectedly passed" >&2
     exit 1
   else
-    assert_eq "$?" 1 "bound route failure is a hard readiness failure"
+    assert_eq "$?" 3 "bound route failure is a degraded readiness state"
   fi
 )
 
@@ -312,12 +312,13 @@ test_bound_agent_requires_full_dns_healthcheck() (
   IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
-  healthcheck_calls=0
+  healthcheck_log="$ingress_tmp/bound-dns-healthcheck.log"
+  : >"$healthcheck_log"
   docker() {
     case "$3" in
       wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}' ;;
       /app/s5m-agent) return 0 ;;
-      /healthcheck.sh) healthcheck_calls=$((healthcheck_calls + 1)); return 1 ;;
+      /healthcheck.sh) printf '%s\n' called >>"$healthcheck_log"; echo "SmartDNS healthcheck failed: primary UDP A command failed: timeout"; return 1 ;;
       *) return 92 ;;
     esac
   }
@@ -325,26 +326,40 @@ test_bound_agent_requires_full_dns_healthcheck() (
     echo "failed DNS healthcheck unexpectedly passed" >&2
     exit 1
   else
-    assert_eq "$?" 1 "DNS healthcheck failure blocks deployment"
+    assert_eq "$?" 3 "DNS healthcheck failure is a degraded readiness state"
   fi
-  assert_eq "$healthcheck_calls" 1 "full DNS healthcheck was executed"
+  assert_eq "$(wc -l <"$healthcheck_log")" 1 "full DNS healthcheck was executed"
+)
+
+test_bound_readiness_degradation_keeps_candidate() (
+  CONTAINER_NAME=s5m-agent
+  HAD_OLD=1
+  DATA_RESET=0
+  REGISTRATION_PENDING=0
+  DEPLOYMENT_READINESS_DEGRADED=0
+  agent_business_readiness() { return 3; }
+  deployment_failed() { echo "readiness degradation must not roll back: $*" >&2; exit 1; }
+  handle_agent_business_readiness
+  assert_eq "$DEPLOYMENT_READINESS_DEGRADED" 1 "bound proxy/DNS readiness degradation is retained"
+  assert_eq "$REGISTRATION_PENDING" 0 "bound degradation is not first-install registration"
 )
 
 test_bound_agent_passes_only_after_dns_healthcheck() (
   IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
-  healthcheck_calls=0
+  healthcheck_log="$ingress_tmp/bound-dns-healthcheck-success.log"
+  : >"$healthcheck_log"
   docker() {
     case "$3" in
       wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}' ;;
       /app/s5m-agent) return 0 ;;
-      /healthcheck.sh) healthcheck_calls=$((healthcheck_calls + 1)); return 0 ;;
+      /healthcheck.sh) printf '%s\n' called >>"$healthcheck_log"; return 0 ;;
       *) return 92 ;;
     esac
   }
   agent_business_readiness
-  assert_eq "$healthcheck_calls" 1 "full DNS healthcheck passed before readiness"
+  assert_eq "$(wc -l <"$healthcheck_log")" 1 "full DNS healthcheck passed before readiness"
 )
 
 test_explicit_smartdns_disable_uses_mihomo_healthcheck() (
@@ -406,6 +421,7 @@ test_clean_reinstall_unbound_keeps_registration_mode
 test_unbound_upgrade_restores_previous_container
 test_bound_route_failure_is_hard_failure
 test_bound_agent_requires_full_dns_healthcheck
+test_bound_readiness_degradation_keeps_candidate
 test_bound_agent_passes_only_after_dns_healthcheck
 test_no_smartdns_first_install_enters_registration_mode
 test_no_smartdns_variant_uses_its_image_healthcheck
