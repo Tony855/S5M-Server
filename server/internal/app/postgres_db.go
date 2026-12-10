@@ -157,6 +157,12 @@ type postgresDB struct{ db *sql.DB }
 
 func (db *postgresDB) Close() error { return db.db.Close() }
 func (db *postgresDB) Ping() error { return db.db.Ping() }
+func (db *postgresDB) Stats() sql.DBStats { return db.db.Stats() }
+func (db *postgresDB) Begin() (*postgresTx, error) {
+	tx, err := db.db.Begin()
+	if err != nil { return nil, err }
+	return &postgresTx{tx: tx}, nil
+}
 func (db *postgresDB) PingContext(ctx context.Context) error { return db.db.PingContext(ctx) }
 func (db *postgresDB) SetMaxOpenConns(n int) { db.db.SetMaxOpenConns(n) }
 func (db *postgresDB) SetMaxIdleConns(n int) { db.db.SetMaxIdleConns(n) }
