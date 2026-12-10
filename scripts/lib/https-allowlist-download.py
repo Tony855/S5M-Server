@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -51,6 +52,21 @@ def _validate_url(url: str, allowed_hosts: set[str]):
         raise DownloadError("artifact URL is outside the HTTPS host allowlist")
 
 
+def _open_with_retry(opener, request, timeout: int = 60, attempts: int = 3):
+    """Retry only transient transport and HTTP server failures."""
+    transient_statuses = {408, 425, 429, 500, 502, 503, 504}
+    for attempt in range(attempts):
+        try:
+            return opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in transient_statuses or attempt + 1 == attempts:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if attempt + 1 == attempts:
+                raise
+        time.sleep(2 ** attempt)
+    raise DownloadError("artifact download retry limit exceeded")
+
 def download(url: str, output: Path, digest: str, allowed_hosts: set[str], max_bytes: int, accept: str | None = None):
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise DownloadError("expected SHA-256 must be 64 lowercase hexadecimal characters")
@@ -68,7 +84,7 @@ def download(url: str, output: Path, digest: str, allowed_hosts: set[str], max_b
     hasher = hashlib.sha256()
     total = 0
     try:
-        with os.fdopen(fd, "wb") as target, opener.open(request, timeout=60) as response:
+        with os.fdopen(fd, "wb") as target, _open_with_retry(opener, request) as response:
             _validate_url(response.geturl(), allowed_hosts)
             while True:
                 chunk = response.read(1024 * 1024)
