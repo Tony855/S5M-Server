@@ -156,6 +156,7 @@ func splitPostgresStatements(script string) []string {
 type postgresDB struct{ db *sql.DB }
 
 func (db *postgresDB) Close() error { return db.db.Close() }
+func (db *postgresDB) Ping() error { return db.db.Ping() }
 func (db *postgresDB) PingContext(ctx context.Context) error { return db.db.PingContext(ctx) }
 func (db *postgresDB) SetMaxOpenConns(n int) { db.db.SetMaxOpenConns(n) }
 func (db *postgresDB) SetMaxIdleConns(n int) { db.db.SetMaxIdleConns(n) }
@@ -199,6 +200,9 @@ func (db *postgresDB) BeginTxx(ctx context.Context, opts *sql.TxOptions) (*postg
 
 // postgresTx applies identical parameter rebinding inside transactions.
 type postgresTx struct{ tx *sql.Tx }
+
+func (tx *postgresTx) Commit() error { return tx.tx.Commit() }
+func (tx *postgresTx) Rollback() error { return tx.tx.Rollback() }
 
 func (tx *postgresTx) Exec(query string, args ...any) (sql.Result, error) {
 	return tx.tx.Exec(bindPostgres(query), args...)
