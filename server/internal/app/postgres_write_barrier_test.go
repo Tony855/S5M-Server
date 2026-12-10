@@ -197,6 +197,21 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Fatalf("reopened barrier = %#v", reopened)
 	}
 
+	maintenanceGeneration, err := store.db.BeginMigrationMaintenance(ctx, reopenedGeneration, "integration test maintenance")
+	if err != nil {
+		t.Fatalf("enter durable maintenance state: %v", err)
+	}
+	if _, _, err := store.db.BeginBusinessWrite(ctx, nil); !errors.Is(err, ErrMigrationMaintenanceInProgress) {
+		t.Fatalf("business write during maintenance error = %v, want ErrMigrationMaintenanceInProgress", err)
+	}
+	if _, err := store.db.FreezeMigrationWrites(ctx, maintenanceGeneration, "freeze during maintenance"); !errors.Is(err, ErrMigrationWriteBarrierStateConflict) {
+		t.Fatalf("freeze during maintenance error = %v, want state conflict", err)
+	}
+	reopenedGeneration, err = store.db.EndMigrationMaintenance(ctx, maintenanceGeneration, "maintenance complete")
+	if err != nil {
+		t.Fatalf("end durable maintenance state: %v", err)
+	}
+
 	// After target writes are authorized, the source must never be reopened.
 	frozenAgain, err := store.db.FreezeMigrationWrites(ctx, reopenedGeneration, "second freeze before target")
 	if err != nil {
