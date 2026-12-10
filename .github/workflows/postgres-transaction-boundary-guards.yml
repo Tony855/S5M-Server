@@ -1,0 +1,40 @@
+name: PostgreSQL Transaction Boundary Escape Guards
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "server/internal/app/postgres_db.go"
+      - "server/internal/app/postgres_boundary_escape_test.go"
+      - ".github/workflows/postgres-transaction-boundary-guards.yml"
+  push:
+    branches: [main]
+    paths:
+      - "server/internal/app/postgres_db.go"
+      - "server/internal/app/postgres_boundary_escape_test.go"
+      - ".github/workflows/postgres-transaction-boundary-guards.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-transaction-boundary-guards-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  raw-handle-inventory:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/go.mod
+          cache: true
+          cache-dependency-path: server/go.sum
+      - name: Verify Go formatting
+        run: test -z "$(gofmt -l internal/app/postgres_boundary_escape_test.go)"
+      - name: Compile package and verify allowlisted raw-handle inventory
+        run: go test ./internal/app -run '^TestPostgresRawHandleEscapeHatchesAreExplicitlyAllowlisted$' -count=1
