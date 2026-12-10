@@ -630,7 +630,7 @@ func (s *Store) CreateInstance(i *Instance) error {
 	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil { return err }
 	defer tx.Rollback()
-	if err := tx.QueryRow(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID); err != nil { return err }
+	if err := tx.QueryRowReturning(`INSERT INTO instances(name,machine_code,api_url) VALUES(?,?,?) RETURNING id`, i.Name, i.MachineCode, i.APIURL).Scan(&i.ID); err != nil { return err }
 	return tx.Commit()
 }
 
@@ -737,7 +737,7 @@ func (s *Store) CreateProxy(p *Proxy) error {
 	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil { return err }
 	defer tx.Rollback()
-	if err := tx.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, string(extra), p.Enabled).Scan(&p.ID); err != nil { return err }
+	if err := tx.QueryRowReturning(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, p.Name, p.Mode, p.Type, p.Server, p.Port, p.SourceCIDR, string(extra), p.Enabled).Scan(&p.ID); err != nil { return err }
 	return tx.Commit()
 }
 
