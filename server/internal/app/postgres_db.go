@@ -169,6 +169,11 @@ func (db *postgresDB) QueryContext(ctx context.Context, query string, args ...an
 func (db *postgresDB) QueryRow(query string, args ...any) *sql.Row {
 	return db.DB.QueryRow(bindPostgres(query), args...)
 }
+
+// QueryRowReturning explicitly classifies INSERT/UPDATE/DELETE ... RETURNING writes.
+func (db *postgresDB) QueryRowReturning(query string, args ...any) *sql.Row {
+	return db.DB.QueryRow(bindPostgres(query), args...)
+}
 func (db *postgresDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	return db.DB.QueryRowContext(ctx, bindPostgres(query), args...)
 }
