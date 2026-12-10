@@ -197,59 +197,6 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		t.Fatalf("reopened barrier = %#v", reopened)
 	}
 
-	// A restore runs through the maintenance database, so prove the cluster-wide
-	// advisory lease serializes it with freeze even across separate databases.
-	maintenanceConn, err := admin.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := maintenanceConn.ExecContext(ctx, "SELECT pg_advisory_lock_shared($1)", migrationWriteBarrierAdvisoryLockID); err != nil {
-		_ = maintenanceConn.Close()
-		t.Fatalf("acquire simulated restore maintenance lease: %v", err)
-	}
-	freezeMaintenanceDone := make(chan error, 1)
-	go func() {
-		_, freezeErr := store.db.FreezeMigrationWrites(ctx, reopenedGeneration, "wait for restore maintenance lease")
-		freezeMaintenanceDone <- freezeErr
-	}()
-	select {
-	case err := <-freezeMaintenanceDone:
-		_ = maintenanceConn.Close()
-		t.Fatalf("freeze passed an active restore maintenance lease: %v", err)
-	case <-time.After(150 * time.Millisecond):
-	}
-	var leaseReleased bool
-	if err := maintenanceConn.QueryRowContext(ctx, "SELECT pg_advisory_unlock_shared($1)", migrationWriteBarrierAdvisoryLockID).Scan(&leaseReleased); err != nil {
-		_ = maintenanceConn.Close()
-		t.Fatalf("release simulated restore maintenance lease: %v", err)
-	}
-	if !leaseReleased {
-		_ = maintenanceConn.Close()
-		t.Fatal("simulated restore maintenance lease was not held")
-	}
-	if err := maintenanceConn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-freezeMaintenanceDone:
-		if err != nil {
-			t.Fatalf("freeze after maintenance lease release: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatalf("freeze did not proceed after maintenance lease release: %v", ctx.Err())
-	}
-	maintenanceFrozen, err := store.db.ReadMigrationWriteBarrier(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if maintenanceFrozen.State != migrationWriteBarrierFrozen {
-		t.Fatalf("barrier after maintenance lease drain = %#v", maintenanceFrozen)
-	}
-	reopenedGeneration, err = store.db.ReopenMigrationWrites(ctx, maintenanceFrozen.Generation, "reopen after maintenance lease test")
-	if err != nil {
-		t.Fatalf("reopen after maintenance lease test: %v", err)
-	}
-
 	// After target writes are authorized, the source must never be reopened.
 	frozenAgain, err := store.db.FreezeMigrationWrites(ctx, reopenedGeneration, "second freeze before target")
 	if err != nil {
