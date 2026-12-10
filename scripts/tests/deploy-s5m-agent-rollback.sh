@@ -302,22 +302,41 @@ if ! run_deploy CONFIG_FILE="$TMP/current-registration-pending.conf" VERIFY_HEAL
 fi
 [[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
 
-# A bound Agent without usable proxy egress is not a first-install registration
-# wait. It must fail candidate validation and enter the rollback path.
+# Bound Agent proxy egress failure is a degraded deployment, not a rollback.
 mkdir -p "$TMP/no-egress-data"
 cat > "$TMP/no-egress.conf" <<EOF
 DATA_DIR="$TMP/no-egress-data"
 EOF
 printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
-if run_deploy CONFIG_FILE="$TMP/no-egress.conf" VERIFY_HEALTH=unhealthy \
+if ! run_deploy CONFIG_FILE="$TMP/no-egress.conf" VERIFY_HEALTH=unhealthy \
   VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready'; then
-  echo "bound Agent without usable proxy egress must not be accepted as registration pending" >&2
+  echo "bound Agent without proxy egress must remain deployed with warnings" >&2
   exit 1
 fi
-grep -Eq '^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"
 [[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+if grep -Eq '^rm -f s5m-agent$|^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"; then
+  echo "proxy readiness failure must not remove candidate or restore old container" >&2
+  exit 1
+fi
 
+# Bound Agent DNS probe failure is also degraded and must retain the container.
+mkdir -p "$TMP/dns-degraded-data"
+cat > "$TMP/dns-degraded.conf" <<EOF
+DATA_DIR="$TMP/dns-degraded-data"
+EOF
+printf 's5m-agent|running\n' > "$TMP/state"
+: > "$TMP/docker.log"
+if ! run_deploy CONFIG_FILE="$TMP/dns-degraded.conf" VERIFY_HEALTH=unhealthy \
+  VERIFY_REGISTRATION_PENDING_MESSAGE='SmartDNS healthcheck failed: primary UDP A command failed: timeout'; then
+  echo "bound Agent with DNS readiness failure must remain deployed with warnings" >&2
+  exit 1
+fi
+[[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
+if grep -Eq '^rm -f s5m-agent$|^rename s5m-agent-rollback-[^ ]+ s5m-agent$' "$TMP/docker.log"; then
+  echo "DNS readiness failure must not remove candidate or restore old container" >&2
+  exit 1
+fi
 # If archive extraction fails, never start the old container against an empty
 # or partial data directory. Keep its stopped rollback copy and archive.
 mkdir -p "$TMP/restore-failure-data"
