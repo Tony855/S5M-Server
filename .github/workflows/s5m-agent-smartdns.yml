@@ -271,7 +271,7 @@ jobs:
           grep -q 'machineProxyModes\[item.code\]' server/web/index.html
           grep -q 'handleSetMachineProxyMode' server/internal/app/router.go
           grep -q 'handleListMachineProxyModes' server/internal/app/router.go
-          grep -q 'ListMachineProxyModes' server/internal/app/store.go
+          grep -q 'ListMachineProxyModes' server/internal/app/store_proxies.go
           grep -q 'GetMachineProxyMode(machineCode)' server/internal/app/configgen.go
           grep -q 'CREATE TABLE machine_proxy_settings' server/migrations/00001_initial_schema.sql
           ! grep -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' server/internal/app/configgen.go
