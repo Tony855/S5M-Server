@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
+// rejectDuplicateAgentJSONMembers rejects ambiguous object members before
+// encoding/json can collapse duplicates or case-fold struct field names.
 func rejectDuplicateAgentJSONMembers(data []byte) error {
 	if !utf8.Valid(data) {
 		return fmt.Errorf("Agent JSON message is not valid UTF-8")

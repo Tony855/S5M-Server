@@ -54,8 +54,6 @@ type agentWSMessage struct {
 	RollbackState           string         `json:"rollback_state,omitempty"`
 }
 
-// rejectDuplicateAgentJSONMembers rejects ambiguous object members before
- // encoding/json can collapse duplicates or case-fold struct field names.
 func (a *App) queueAgentMihomoUpdate(machineCode, version, sha256sum string) error {
 	machineCode = strings.TrimSpace(machineCode)
 	version = strings.TrimSpace(version)
