@@ -2,6 +2,9 @@ name: SmartDNS routing plan validation
 # Final MMDB readiness matrix: exercise all seven PR validation workflows on this candidate.
 
 on:
+  merge_group:
+    types: [checks_requested]
+
   push:
     branches:
       - main

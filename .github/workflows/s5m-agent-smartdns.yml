@@ -6,6 +6,9 @@ concurrency:
   cancel-in-progress: false
 
 on:
+  merge_group:
+    types: [checks_requested]
+
   pull_request:
     branches: [main]
     paths:
