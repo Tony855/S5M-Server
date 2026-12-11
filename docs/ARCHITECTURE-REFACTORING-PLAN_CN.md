@@ -239,6 +239,12 @@ S5M-Agent（本仓库的节点运行时）
 - #119 Browser Events WebSocket 同包拆分。
 - #120 Installer Validation 重复 path filters 清理。
 - #121 部署就绪状态降级处理：已绑定 Agent 的代理出口/DNS 暂时不可用时保留候选容器，真正部署失败仍执行自动恢复。
+- #122 更新架构重构进度记录。
+- #123 修复 Debian 13 systemd 启动竞态。
+- #125 校正 DNS 架构审计文档中的实现状态。
+- #126 修复 DNS 工作流 push path filters 覆盖一致性。
+- #127 为 per-client SOCKS 分配保留 SmartDNS 6053/6054 监听端口，并通过 Server/Agent 合同与多架构验证。
+- #128 修复 Agent 镜像导出错误提示和 docker load 导入命令的换行输出；25 项 PR Check Runs 中核心验证全部成功后合并。
 
 下一阶段优先推进：
 1. P2：继续审计 `deploy-agent.sh` 与 `deploy-s5m-agent.sh` 的共享引擎边界；只提取语义和安全约束完全一致的逻辑，不合并差异化数据目录、容器替换和 ingress 生命周期代码。
