@@ -32,7 +32,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed["postgres_write_barrier.go:Rollback"] = 7
 	allowed["postgres_write_barrier.go:ExecContext"] = 3
 	allowed["postgres_write_barrier.go:Commit"] = 3
-	allowed["store.go:Exec"] = 13
+	allowed["store.go:Exec"] = 11
 	allowed["store.go:ExecContext"] = 5
 	allowed["store.go:BeginTx"] = 1
 	allowed["store.go:Rollback"] = 7
@@ -48,6 +48,7 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed["store_proxies.go:Rollback"] = 3
 	allowed["store_proxies.go:Commit"] = 3
 	allowed["store_proxies.go:QueryRowReturning"] = 1
+	allowed["store_node_configs.go:Exec"] = 2
 	allowed["store_node_configs.go:ExecBusiness"] = 3
 	allowed["store_node_configs.go:BeginBusinessWrite"] = 2
 	allowed["store_node_configs.go:Rollback"] = 2
