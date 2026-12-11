@@ -297,10 +297,7 @@ func (a *App) queueAgentSmartDNSConfig(machineCode, config string) error {
 	if err != nil {
 		return err
 	}
-	command := map[string]any{"id": commandID, "type": "configure_smartdns", "config": config}
-	if ingressContract != nil {
-		command["ingress_contract"] = ingressContract
-	}
+	command := map[string]string{"id": commandID, "type": "configure_smartdns", "config": config}
 	payload, err := json.Marshal(command)
 	if err != nil {
 		return fmt.Errorf("生成 SmartDNS 配置命令失败")
