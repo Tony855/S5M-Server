@@ -1,16 +1,12 @@
 package app
 
 import (
-	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"github.com/gorilla/websocket"
 )
 
 type agentWSConfigTransaction struct {
