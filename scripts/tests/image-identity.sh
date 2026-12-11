@@ -42,4 +42,49 @@ grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$RO
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"
 grep -Fq 's5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 's5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-agent.sh"
+# Exercise the standalone helper bootstrap used by both downloaded entry points.
+bootstrap_tmp="$(mktemp -d)"
+trap 'rm -rf "$bootstrap_tmp"' EXIT
+for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh"; do
+  work="$bootstrap_tmp/$(basename "$script")"
+  mkdir -p "$work"
+  awk '
+    /^# Load the shared OCI identity policy/ { capture=1 }
+    capture && /^IMAGE=/ { exit }
+    capture && /^# 自动部署行为/ { exit }
+    capture { print }
+  ' "$script" >"$work/loader.sh"
+  [[ -s "$work/loader.sh" ]] || { echo "missing identity loader in $script" >&2; exit 1; }
+  (
+    curl() {
+      local output=""
+      while (($#)); do
+        if [[ "$1" == "-o" ]]; then output="$2"; shift 2; else shift; fi
+      done
+      [[ -n "$output" ]] || return 2
+      cp "$ROOT/scripts/lib/image-identity.sh" "$output"
+    }
+    # shellcheck disable=SC1090
+    source "$work/loader.sh"
+    declare -F s5m_validate_image_identity >/dev/null
+  )
+  [[ -s "$work/lib/image-identity.sh" ]] || { echo "helper bootstrap did not install for $script" >&2; exit 1; }
+done
+
+# A preinstalled helper must be loaded without invoking curl.
+existing="$bootstrap_tmp/preinstalled"
+mkdir -p "$existing/lib"
+cp "$ROOT/scripts/lib/image-identity.sh" "$existing/lib/image-identity.sh"
+awk '
+  /^# Load the shared OCI identity policy/ { capture=1 }
+  capture && /^IMAGE=/ { exit }
+  capture && /^# 自动部署行为/ { exit }
+  capture { print }
+' "$ROOT/scripts/deploy-agent.sh" >"$existing/loader.sh"
+(
+  curl() { echo "curl must not run when helper exists" >&2; return 90; }
+  # shellcheck disable=SC1090
+  source "$existing/loader.sh"
+  declare -F s5m_validate_image_identity >/dev/null
+)
 echo "Official GHCR image source, revision and variant validation tests passed."
