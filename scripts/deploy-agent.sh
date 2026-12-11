@@ -100,45 +100,38 @@ chmod 600 "$CONFIG_FILE"
 
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
-# shellcheck disable=SC1091
-# Shared OCI identity checks for both supported Agent deployment entry points.
-# This intentionally accepts only the two canonical GHCR packages from this repo.
-S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Server"
-
-s5m_validate_image_identity() {
-  local image_ref="${1:-}" variant="${2:-any}" metadata source revision repository
-  case "$image_ref" in
-    ghcr.io/tony855/s5m-agent-smartdns:*) repository="smartdns" ;;
-    ghcr.io/tony855/s5m-agent-no-smartdns:*) repository="no-smartdns" ;;
-    *)
-      printf '[S5M-Agent][ERROR] 拒绝非官方镜像仓库：%s\n' "$image_ref" >&2
-      return 1
-      ;;
-  esac
-  if [[ "$image_ref" == *"@"* || ! "$image_ref" =~ ^ghcr\.io/tony855/s5m-agent-(smartdns|no-smartdns):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
-    printf '[S5M-Agent][ERROR] 镜像引用格式不合法：%s\n' "$image_ref" >&2
-    return 1
+# Load the shared OCI identity policy. Standalone downloads bootstrap the helper
+# atomically; an invalid or unsafe helper always aborts before container changes.
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+IDENTITY_HELPER_DIR="${SCRIPT_DIR}/lib"
+IDENTITY_HELPER_FILE="${IDENTITY_HELPER_DIR}/image-identity.sh"
+if [[ -L "${IDENTITY_HELPER_DIR}" || ( -e "${IDENTITY_HELPER_DIR}" && ! -d "${IDENTITY_HELPER_DIR}" ) ]]; then
+  die "辅助库目录不安全：${IDENTITY_HELPER_DIR}"
+fi
+if [[ -L "${IDENTITY_HELPER_FILE}" || ( -e "${IDENTITY_HELPER_FILE}" && ! -f "${IDENTITY_HELPER_FILE}" ) ]]; then
+  die "镜像身份辅助库不是安全的普通文件：${IDENTITY_HELPER_FILE}"
+fi
+if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
+  command -v curl >/dev/null 2>&1 || die "缺少镜像身份辅助库且未安装 curl。"
+  SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
+  [[ "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${SCRIPT_REF}" != *..* && "${SCRIPT_REF}" != */ && "${SCRIPT_REF}" != *//* ]] ||
+    die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
+  install -d -m 0755 -- "${IDENTITY_HELPER_DIR}" || die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
+  IDENTITY_HELPER_TMP="$(mktemp "${IDENTITY_HELPER_DIR}/.image-identity.XXXXXX")" || die "无法创建镜像身份辅助库临时文件。"
+  IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
+  if ! curl --fail --location --silent --show-error "${IDENTITY_HELPER_URL}" -o "${IDENTITY_HELPER_TMP}" ||
+     ! bash -n "${IDENTITY_HELPER_TMP}" ||
+     ! grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_TMP}"; then
+    rm -f -- "${IDENTITY_HELPER_TMP}"
+    die "镜像身份辅助库下载或完整性检查失败，未执行部署：${IDENTITY_HELPER_URL}"
   fi
-  if [[ "$variant" != "any" && "$repository" != "$variant" ]]; then
-    printf '[S5M-Agent][ERROR] 镜像类型不匹配：要求 %s，实际 %s\n' "$variant" "$repository" >&2
-    return 1
-  fi
-  metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image_ref" 2>/dev/null)" || {
-    printf '[S5M-Agent][ERROR] 无法读取镜像 OCI 身份标签：%s\n' "$image_ref" >&2
-    return 1
-  }
-  source="${metadata%%|*}"
-  revision="${metadata#*|}"
-  if [[ "$source" != "$S5M_OFFICIAL_IMAGE_SOURCE" ]]; then
-    printf '[S5M-Agent][ERROR] 镜像来源不匹配：%s（source=%s）\n' "$image_ref" "$source" >&2
-    return 1
-  fi
-  if [[ ! "$revision" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
-    printf '[S5M-Agent][ERROR] 镜像 revision 缺失或格式无效：%s（revision=%s）\n' "$image_ref" "$revision" >&2
-    return 1
-  fi
-  printf '[S5M-Agent] 镜像身份验证通过：%s（%s）\n' "$image_ref" "$revision"
-}
+  chmod 0644 "${IDENTITY_HELPER_TMP}" && mv -f -- "${IDENTITY_HELPER_TMP}" "${IDENTITY_HELPER_FILE}" ||
+    { rm -f -- "${IDENTITY_HELPER_TMP}"; die "无法安全安装镜像身份辅助库。"; }
+fi
+bash -n "${IDENTITY_HELPER_FILE}" || die "镜像身份辅助库语法无效：${IDENTITY_HELPER_FILE}"
+grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || die "镜像身份辅助库缺少校验入口。"
+# shellcheck source=scripts/lib/image-identity.sh
+source "${IDENTITY_HELPER_FILE}"
 
 IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:latest}"
 CONTAINER_NAME="${CONTAINER_NAME:-s5m-agent}"
