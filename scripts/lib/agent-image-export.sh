@@ -71,7 +71,7 @@ s5m_export_agent_image() {
     return 1
   }
   [[ ! -d "$destination" ]] || {
-    printf '[S5M-Agent][ERROR] 导出目标不能是目录：%s\\n' "$destination" >&2
+    printf '[S5M-Agent][ERROR] 导出目标不能是目录：%s\n' "$destination" >&2
     return 1
   }
   if [[ -e "$destination" ]]; then
@@ -114,5 +114,5 @@ s5m_export_agent_image() {
   printf '[S5M-Agent] 镜像导出成功\n'
   printf '  容器：%s\n  镜像 ID：%s\n  镜像标签：%s\n  平台：%s/%s\n  大小：%s bytes\n  文件：%s\n  SHA256：%s\n' \
     "$container_name" "$image_id" "$save_ref" "$os" "$architecture" "$image_size" "$destination" "$checksum"
-  printf '  导入命令：docker load -i %q\\n' "$destination"
+  printf '  导入命令：docker load -i %q\n' "$destination"
 }

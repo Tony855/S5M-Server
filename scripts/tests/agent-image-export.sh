@@ -63,8 +63,10 @@ export_dir="$tmp/export"
 mkdir -p "$export_dir"
 chmod 0711 "$export_dir"
 test_path="$export_dir/agent.tar"
-s5m_export_agent_image s5m-agent "$test_path"
+export_output="$(s5m_export_agent_image s5m-agent "$test_path")"
 [[ -s "$test_path" ]]
+grep -Fq "导入命令：docker load -i " <<<"$export_output"
+! grep -Fq '\n' <<<"$export_output"
 [[ "$(stat -c %a "$export_dir")" == "711" ]]
 
 # The shared helper must default to this unified repository even when callers
