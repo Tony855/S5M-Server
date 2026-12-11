@@ -1,8 +1,8 @@
 package app
 
 import (
-	"math"
 	"crypto/rand"
+	"math"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"gopkg.in/yaml.v3"
 )
 
 type mihomoReleaseAsset struct {
