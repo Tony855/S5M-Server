@@ -10,6 +10,8 @@ chmod 0755 /usr/local/sbin/s5m-agent-deploy
 /usr/local/sbin/s5m-agent-deploy
 ```
 
+首次运行时，脚本会从同一仓库安全下载共享的 OCI 镜像身份校验库到脚本目录下的 `lib/image-identity.sh`，完成 Shell 语法和入口检查后才加载。可通过环境变量 `S5M_SCRIPT_REF` 指定可信分支或标签；生产部署建议固定到已审计的发布标签或提交引用。
+
 首次运行会生成 `/etc/default/s5m-agent-smartdns`，随后按默认配置拉取并启动容器。修改配置后，再次运行脚本即可应用配置。
 
 ## 可配置项
