@@ -154,6 +154,13 @@ if docker exec "$CONTAINER" curl --fail --silent --show-error --max-time 12 \
     --doh-url https://dns.google/dns-query https://example.com/ -o /dev/null; then
   DOH_QUERY_SUCCESS=1
 fi
+DOH_V6_QUERY_SUCCESS=0
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]] &&
+   docker exec "$CONTAINER" curl --fail --silent --show-error --max-time 12 \
+    --resolve 'dns.google:443:[2606:4700:4700::1111]' \
+    --doh-url https://dns.google/dns-query https://example.com/ -o /dev/null; then
+  DOH_V6_QUERY_SUCCESS=1
+fi
 # Separate generic HTTPS control proves the external capture interface is live.
 docker exec "$CONTAINER" python3 -c 'import socket; s=socket.socket(); s.settimeout(3); s.connect_ex(("1.1.1.1",443)); s.close()' || true
 if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
@@ -224,6 +231,13 @@ count_external_query() {
   echo "doh_query_success=$DOH_QUERY_SUCCESS"
   echo "bridge_doh_tcp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ip.dst == 8.8.8.8' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_doh_tcp443_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 443 && ip.dst == 8.8.8.8' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -n "$EXT_IF6" ]]; then
+    IPV6_DOH_CAPTURE="$WORK/external.pcap"
+    if [[ "$EXT_IF6" != "$EXT_IF" ]]; then IPV6_DOH_CAPTURE="$WORK/external-ipv6.pcap"; fi
+    echo "ipv6_doh_query_success=$DOH_V6_QUERY_SUCCESS"
+    echo "bridge_ipv6_doh_tcp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_doh_tcp443_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  fi
 
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   if [[ -n "$EXT_IF6" ]]; then
@@ -266,4 +280,4 @@ echo
 echo "Evidence directory: $WORK"
 echo "Acceptance report: $WORK/capture-acceptance.json"
 echo "Interpretation: the run fails if bridge positive controls are absent or blocked DNS/853 probes reach the external interface."
-echo "This lab does not test DoH/HTTPS on TCP/443; the current guard does not block it."
+echo "The lab exercises IPv4 DoH and optional IPv6 DoH; the current guard does not block arbitrary TCP/443."
