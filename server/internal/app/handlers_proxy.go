@@ -2,7 +2,6 @@ package app
 
 import (
 "database/sql"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
