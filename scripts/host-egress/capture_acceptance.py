@@ -110,13 +110,22 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
                   "IPv6 transport probe must be visible on Docker bridge")
             check(f"ipv6_{transport}853_external_negative", external == 0, external,
                   "IPv6 transport probe must not reach external interface")
+        doh_v6_success = count(values, "ipv6_doh_query_success")
+        doh_v6_bridge = count(values, "bridge_ipv6_doh_tcp443_frames")
+        doh_v6_external = count(values, "external_ipv6_doh_tcp443_frames")
+        check("ipv6_doh_query_positive", doh_v6_success == 1, doh_v6_success,
+              "curl must complete a certificate-validated IPv6 DNS-over-HTTPS lookup")
+        check("ipv6_doh_bridge_positive", doh_v6_bridge > 0, doh_v6_bridge,
+              "the IPv6 DoH TLS exchange to the pinned resolver must appear on Docker bridge")
+        check("ipv6_doh_external_negative", doh_v6_external == 0, doh_v6_external,
+              "direct IPv6 DoH traffic must not reach the external interface")
 
     failed = [item for item in checks if not item["passed"]]
     # A passing result is deliberately scoped to the packet filters exercised
     # above. These limits travel with the machine-readable report so a consumer
     # cannot mistake port visibility for a successful encrypted-DNS exchange.
     limitations = [
-        "The DoH probe is IPv4-only and uses curl with a pinned dns.google endpoint address; IPv6 DoH is not exercised.",
+        "IPv4 DoH is always probed; IPv6 DoH is probed only in dual-stack mode and requires a working IPv6 route and endpoint reachability.",
         "TCP/853 is a port-level probe; TLS handshake success and a DNS-over-TLS query are not asserted.",
         "UDP/853 is a datagram-level probe; no QUIC handshake or DNS-over-QUIC query is performed.",
         "No HTTP/3 DNS request is performed or validated.",

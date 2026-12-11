@@ -32,6 +32,9 @@ def metrics(ipv6=False):
                 values[f"external_ipv6_dns_{label}_frames[{name}]"] = "0"
         values["bridge_ipv6_tcp443_control_frames"] = "1"
         values["external_ipv6_tcp443_control_frames"] = "1"
+        values["ipv6_doh_query_success"] = "1"
+        values["bridge_ipv6_doh_tcp443_frames"] = "1"
+        values["external_ipv6_doh_tcp443_frames"] = "0"
         for transport in ("udp", "tcp"):
             values[f"bridge_ipv6_{transport}853_probe_frames"] = "1"
             values[f"external_ipv6_{transport}853_probe_frames"] = "0"
@@ -65,7 +68,7 @@ class CaptureAcceptanceTests(unittest.TestCase):
         report = verify(metrics(), self.names, False)
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["checks_failed"], 0)
-        self.assertTrue(any("IPv4-only" in item for item in report["limitations"]))
+        self.assertTrue(any("IPv6 DoH is probed only in dual-stack mode" in item for item in report["limitations"]))
         self.assertTrue(any("no QUIC handshake" in item for item in report["limitations"]))
         self.assertTrue(any("No HTTP/3 DNS request" in item for item in report["limitations"]))
 
@@ -127,6 +130,20 @@ class CaptureAcceptanceTests(unittest.TestCase):
     def test_ipv6_external_leak_fails(self):
         values = metrics(ipv6=True)
         values["external_ipv6_dns_a_frames[v6.example.com]"] = "1"
+        self.assertEqual(verify(values, self.names, True)["status"], "fail")
+
+    def test_ipv6_doh_external_egress_fails(self):
+        values = metrics(ipv6=True)
+        values["external_ipv6_doh_tcp443_frames"] = "1"
+        report = verify(values, self.names, True)
+        self.assertEqual(report["status"], "fail")
+        failed = {item["name"] for item in report["checks"] if not item["passed"]}
+        self.assertIn("ipv6_doh_external_negative", failed)
+
+    def test_missing_ipv6_doh_positive_control_fails(self):
+        values = metrics(ipv6=True)
+        values["ipv6_doh_query_success"] = "0"
+        values["bridge_ipv6_doh_tcp443_frames"] = "0"
         self.assertEqual(verify(values, self.names, True)["status"], "fail")
 
 
