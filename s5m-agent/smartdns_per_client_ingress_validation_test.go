@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"bytes"
 	"encoding/json"
 	"strings"
@@ -332,6 +333,8 @@ func TestValidateSmartDNSConfigWithIngressRequiresExactContractListenerMapping(t
 		{name: "missing mapping", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings = nil }},
 		{name: "wrong CIDR", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ClientCIDR = "192.168.50.11/32" }},
 		{name: "wrong port", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerPort = 16001 }},
+		{name: "SmartDNS service port 6053", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerPort = 6053; c.Mappings[0].ListenerName = "s5m-smartdns-6053" }},
+		{name: "SmartDNS service port 6054", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerPort = 6054; c.Mappings[0].ListenerName = "s5m-smartdns-6054" }},
 		{name: "non-loopback listener", mutate: func(c *smartDNSPerClientIngressContract) { c.Mappings[0].ListenerAddress = "0.0.0.0" }},
 	}
 	for _, tt := range tests {
@@ -367,6 +370,27 @@ func TestValidateSmartDNSPerClientMihomoBindings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if err := validateSmartDNSPerClientMihomoBindings([]byte(tt.yaml), contract); err == nil {
 				t.Fatal("Mihomo listener mismatch accepted")
+			}
+		})
+	}
+}
+
+func TestValidateSmartDNSPerClientMihomoBindingsRejectsSmartDNSServicePorts(t *testing.T) {
+	_, contract := validPerClientIngressFixture()
+	valid := "proxies:\n  - name: node-a-egress\n    type: socks5\n    server: 192.0.2.10\n    port: 1080\nlisteners:\n  - name: s5m-smartdns-16000\n    type: socks\n    listen: 127.0.0.1\n    port: 16000\n    udp: true\n    proxy: node-a-egress\n"
+	for _, tc := range []struct {
+		port int
+		name string
+	}{{6053, "s5m-smartdns-6053"}, {6054, "s5m-smartdns-6054"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := contract
+			changed.Mappings = append([]smartDNSPerClientIngressMapping(nil), contract.Mappings...)
+			changed.Mappings[0].ListenerPort = tc.port
+			changed.Mappings[0].ListenerName = tc.name
+			yaml := strings.ReplaceAll(valid, "s5m-smartdns-16000", tc.name)
+			yaml = strings.ReplaceAll(yaml, "port: 16000", fmt.Sprintf("port: %d", tc.port))
+			if err := validateSmartDNSPerClientMihomoBindings([]byte(yaml), changed); err == nil {
+				t.Fatalf("SmartDNS-owned service port %d accepted for Mihomo SOCKS listener", tc.port)
 			}
 		})
 	}

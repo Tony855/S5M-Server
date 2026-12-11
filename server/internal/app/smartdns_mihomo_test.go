@@ -394,6 +394,17 @@ func TestBuildSmartDNSClientRuntimeMappingsRejectsConflictingExplicitPort(t *tes
 }
 
 
+func TestBuildSmartDNSClientRuntimeMappingsRejectsSmartDNSServicePorts(t *testing.T) {
+	for _, port := range []int{6053, 6054} {
+		t.Run(fmt.Sprintf("port-%d", port), func(t *testing.T) {
+			plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{{ClientCIDR: "192.168.1.10/32", ProxyName: "node-a", ListenPort: port}}}
+			if _, err := buildSmartDNSClientRuntimeMappings(plan, map[int]bool{}, map[string]bool{}); err == nil {
+				t.Fatalf("SmartDNS service port %d must not be allocated", port)
+			}
+		})
+	}
+}
+
 func TestApplySmartDNSPerClientListenersReturnsExactMappingsForSmartDNS(t *testing.T) {
 	input := `proxies:
   - name: node-a

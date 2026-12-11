@@ -187,8 +187,8 @@ func buildSmartDNSClientRuntimeMappings(plan SmartDNSRoutingPlan, usedPorts map[
 				port++
 			}
 		}
-		if port < 1024 || port > 65535 || usedPorts[port] {
-			return nil, fmt.Errorf("客户端 %s 的 Mihomo SOCKS 监听端口 %d 无效或已占用", client.ClientCIDR, port)
+		if port < 1024 || port > 65535 || port == 6053 || port == 6054 || usedPorts[port] {
+			return nil, fmt.Errorf("客户端 %s 的 Mihomo SOCKS 监听端口 %d 无效、已占用或与 SmartDNS 服务端口冲突", client.ClientCIDR, port)
 		}
 		name := fmt.Sprintf("s5m-smartdns-%d", port)
 		if usedNames[name] {
