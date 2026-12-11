@@ -6,6 +6,7 @@ on:
     paths:
       - "server/internal/app/postgres_db.go"
       - "server/internal/app/store.go"
+      - "server/internal/app/store_proxies.go"
       - "server/internal/app/store_users.go"
       - "server/internal/app/template.go"
       - "server/internal/app/handlers.go"
@@ -19,6 +20,8 @@ on:
     paths:
       - "server/internal/app/postgres_db.go"
       - "server/internal/app/store.go"
+      - "server/internal/app/store_users.go"
+      - "server/internal/app/store_proxies.go"
       - "server/internal/app/template.go"
       - "server/internal/app/handlers.go"
       - "server/internal/app/postgres_backup.go"
