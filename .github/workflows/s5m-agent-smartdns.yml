@@ -57,6 +57,7 @@ on:
       - "server/internal/app/handlers.go"
       - "server/internal/app/handlers_test.go"
       - "server/internal/app/store.go"
+      - "server/internal/app/store_agent_commands.go"
       - "server/internal/app/config.go"
       - "server/internal/app/template.go"
       - "server/internal/app/postgres_backup.go"
