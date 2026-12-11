@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 func renameConfigFileDurable(source, destination string) error {
