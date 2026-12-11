@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os/exec"
 	"regexp"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"gopkg.in/yaml.v3"
+
 )
 
 type mihomoReleaseAsset struct {
@@ -75,397 +75,42 @@ func decodeErrorStatus(err error) int {
 	return http.StatusBadRequest
 }
 
-func isInternalSettingKey(key string) bool {
-	for _, prefix := range []string{
-		"agent_machine_", "agent_mihomo_secret_", "agent_secret_", "agent_command_",
-		"agent_command_result_", "smartdns_config_", "smartdns_enabled_", "agent_lastseen_", "agent_config_requested_at_", "agent_status_", "mihomo_secret_",
-	} {
-		if strings.HasPrefix(key, prefix) {
-			return true
-		}
-	}
-	return key == "agent_token" || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
-}
-
-func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	settings, err := a.store.GetSettings()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取设置失败")
-		return
-	}
-	// Do not return credentials, queued commands, or runtime telemetry through the
-	// generic settings endpoint. Dedicated Agent endpoints expose only necessary fields.
-	publicSettings := make(map[string]string, len(settings))
-	for key, value := range settings {
-		if !isInternalSettingKey(key) {
-			publicSettings[key] = value
-		}
-	}
-	writeJSON(w, http.StatusOK, publicSettings)
-}
-
-func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	var in map[string]string
-	if err := decode(r, &in); err != nil || in == nil {
-		writeErr(w, http.StatusBadRequest, "参数错误")
-		return
-	}
-	for key := range in {
-		if isInternalSettingKey(key) {
-			writeErr(w, http.StatusBadRequest, "禁止通过通用设置接口修改内部授权、密钥或 Agent 命令字段")
-			return
-		}
-	}
-	if mode, ok := in["proxy_routing_mode"]; ok {
-		switch strings.TrimSpace(mode) {
-		case "global", "split", "rule", "return", "game":
-		default:
-			writeErr(w, http.StatusBadRequest, "代理模式必须是 global、split、rule、return 或 game")
-			return
-		}
-	}
-	
-	if err := a.store.UpdateSettings(in); err != nil {
-		writeErr(w, http.StatusInternalServerError, "设置保存失败")
-		return
-	}
-	// Routing and other shared settings affect generated Agent YAML. Refresh
-	// every authorized node's cached configuration before reporting success.
-	// A failure is explicit: the setting is persisted, but one or more node
-	// configurations may still be stale and require a retry.
-	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "设置已保存，但节点配置同步失败；请重试同步: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存，已重新生成并保存已授权节点配置；在线 Agent 将在下次拉取时应用"})
-}
-
-func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" { return "", nil } // legacy mode for this node
-	var cfg SmartDNSRoutingConfig
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil { return "", fmt.Errorf("SmartDNS 路由设置必须是有效 JSON: %w", err) }
-	if cfg.Mode == SmartDNSProxyModePerClient {
-		return "", fmt.Errorf("按客户端独立出口尚未完成真实 LAN 源地址、SmartDNS 客户端识别及代理公网出口现场验收，当前保持关闭")
-	}
-	if cfg.Mode != SmartDNSProxyModeShared {
-		return "", fmt.Errorf("SmartDNS 模式必须是 shared；留空可恢复旧行为")
-	}
-	if cfg.Strategy == "" { cfg.Strategy = SmartDNSDefaultStrategy }
-	if cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
-		return "", fmt.Errorf("SmartDNS 策略必须是 fallback、url-test 或 select")
-	}
-	refs := make([]SmartDNSProxyRef, 0, len(proxies))
-	for _, p := range proxies {
-		machine := strings.TrimSpace(p.MachineCode)
-		if machine == "__GLOBAL__" || machine == machineCode { refs = append(refs, SmartDNSProxyRef{Name:p.Name, Enabled:p.Enabled}) }
-	}
-	if _, err := BuildSmartDNSRoutingPlan(cfg, refs); err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
-	normalized, err := json.Marshal(cfg)
-	if err != nil { return "", err }
-	return string(normalized), nil
-}
-
-func (a *App) handleGetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) {
-		writeErr(w, http.StatusBadRequest, "机器码格式无效"); return
-	}
-	settings, err := a.store.GetSettings()
-	if err != nil { writeErr(w, http.StatusInternalServerError, "读取节点授权失败"); return }
-	token := strings.TrimSpace(settings["agent_machine_"+code])
-	if token == "" || token == strings.TrimSpace(settings["agent_token"]) {
-		writeErr(w, http.StatusNotFound, "节点不存在或未授权"); return
-	}
-	key := "smartdns_routing_config_"+code
-	raw, exists := settings[key]
-	strategy := SmartDNSDefaultStrategy
-	if exists && strings.TrimSpace(raw) == "" {
-		strategy = "legacy"
-	} else if strings.TrimSpace(raw) != "" {
-		var cfg SmartDNSRoutingConfig
-		if err := json.Unmarshal([]byte(raw), &cfg); err != nil { writeErr(w, http.StatusInternalServerError, "节点 SmartDNS 策略数据无效"); return }
-		strategy = cfg.Strategy
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"machine_code":code,"config":raw,"strategy":strategy})
-}
-
-func (a *App) handleSetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) {
-		writeErr(w, http.StatusBadRequest, "机器码格式无效")
-		return
-	}
-	settings, err := a.store.GetSettings()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取节点授权失败")
-		return
-	}
-	token := strings.TrimSpace(settings["agent_machine_"+code])
-	if token == "" || token == strings.TrimSpace(settings["agent_token"]) {
-		writeErr(w, http.StatusNotFound, "节点不存在或未授权")
-		return
-	}
-	var in struct {
-		Config string `json:"config"`
-	}
-	if err := decodeLimited(r, 8<<10, "8 KiB", &in); err != nil {
-		writeErr(w, http.StatusBadRequest, "参数错误")
-		return
-	}
-	proxies, err := a.store.ListProxies()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取代理列表失败")
-		return
-	}
-	normalized, err := validateSmartDNSRoutingConfig(in.Config, proxies, code)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	// This endpoint stores only the SmartDNS policy draft. It must never
-	// regenerate or overwrite the administrator-approved node YAML. The
-	// shared review pass validates the resulting candidate and marks the
-	// affected Agent for explicit review before a full YAML save and Apply.
-	key := "smartdns_routing_config_" + code
-	old, oldErr := a.store.GetSetting(key)
-	if oldErr != nil && oldErr != sql.ErrNoRows {
-		writeErr(w, http.StatusInternalServerError, "读取原节点策略失败")
-		return
-	}
-	if err := a.store.UpdateSettings(map[string]string{key: normalized}); err != nil {
-		writeErr(w, http.StatusInternalServerError, "节点策略草稿保存失败")
-		return
-	}
-	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		var rollbackErr error
-		if oldErr == sql.ErrNoRows {
-			rollbackErr = a.store.DeleteSettings([]string{key})
-		} else {
-			rollbackErr = a.store.UpdateSettings(map[string]string{key: old})
-		}
-		resyncErr := a.syncAuthorizedNodeConfigs()
-		if rollbackErr != nil || resyncErr != nil {
-			writeErr(w, http.StatusInternalServerError, fmt.Sprintf("策略候选校验失败；回滚错误=%v；恢复复核状态错误=%v；原始错误=%v", rollbackErr, resyncErr, err))
-			return
-		}
-		writeErr(w, http.StatusBadRequest, "策略候选校验失败，已回滚草稿且未修改批准配置: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{
-		"machine_code": code,
-		"config": normalized,
-		"message": "SmartDNS 策略草稿已保存；原批准 YAML 未修改；请复核候选配置并显式保存完整 YAML 后再 Apply",
-	})
-}
 
 
 
 
-func (a *App) handleListMachineProxyModes(w http.ResponseWriter, r *http.Request) {
-	modes, err := a.store.ListMachineProxyModes()
-	if err != nil { writeErr(w, http.StatusInternalServerError, "读取机器代理模式列表失败"); return }
-	writeJSON(w, http.StatusOK, modes)
-}
 
-func (a *App) handleGetMachineProxyMode(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || code == "__GLOBAL__" { writeErr(w, http.StatusBadRequest, "机器码无效"); return }
-	mode, err := a.store.GetMachineProxyMode(code)
-	if err != nil { writeErr(w, http.StatusInternalServerError, "读取机器代理模式失败"); return }
-	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "routing_mode": mode})
-}
 
-func (a *App) handleSetMachineProxyMode(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || code == "__GLOBAL__" { writeErr(w, http.StatusBadRequest, "机器码无效"); return }
-	var in struct { RoutingMode string `json:"routing_mode"` }
-	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
-	if err := a.store.SetMachineProxyMode(code, in.RoutingMode); err != nil { writeErr(w, http.StatusBadRequest, err.Error()); return }
-	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "机器模式已保存，但策略复核标记失败: "+err.Error()); return }
-	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "routing_mode": strings.ToLower(strings.TrimSpace(in.RoutingMode)), "message": "机器代理模式已保存；受影响策略需要管理员复核"})
-}
 
-func (a *App) handleSetMachineSmartDNSEnabled(w http.ResponseWriter, r *http.Request) {
-	user := currentUser(r)
-	if user == nil || user.Role != "admin" {
-		writeErr(w, http.StatusForbidden, "仅管理员可以启停节点 SmartDNS")
-		return
-	}
-	code := strings.TrimSpace(r.PathValue("code"))
-	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) {
-		writeErr(w, http.StatusBadRequest, "机器码格式无效")
-		return
-	}
-	var in struct { Enabled *bool `json:"enabled"` }
-	if err := decodeLimited(r, 8<<10, "8 KiB", &in); err != nil || in.Enabled == nil {
-		writeErr(w, http.StatusBadRequest, "必须明确提供 enabled 布尔值")
-		return
-	}
-	if err := a.queueAgentSmartDNSEnabled(code, *in.Enabled); err != nil {
-		writeErr(w, http.StatusConflict, err.Error())
-		return
-	}
-	state := "禁用"
-	if *in.Enabled { state = "启用" }
-	writeJSON(w, http.StatusAccepted, map[string]any{
-		"machine_code": code, "enabled": *in.Enabled,
-		"message": "SmartDNS " + state + "命令已排队，等待 Agent 执行并完成 DNS 健康验证",
-	})
-}
 
-func (a *App) handleListProxies(w http.ResponseWriter, r *http.Request) {
-	list, err := a.store.ListProxies()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取代理列表失败")
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
-}
 
-func (a *App) validateProxy(p *Proxy) string {
-	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" { return "名称不能为空" }
-	if len(p.Name) > 100 { return "代理名称不能超过 100 个字符" }
-	if strings.Contains(p.Name, ",") || strings.IndexFunc(p.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return "代理名称不能包含逗号或控制字符"
-	}
-	switch strings.ToUpper(p.Name) {
-	case "PROXY", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL":
-		return "代理名称与 Mihomo 内置策略或托管分组名称冲突"
-	}
-	p.MachineCode = strings.TrimSpace(p.MachineCode)
-	if p.MachineCode != "" && p.MachineCode != "__GLOBAL__" && (len(p.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(p.MachineCode)) {
-		return "关联机器码格式错误；留空表示未绑定，或选择全局节点"
-	}
-	// Per-proxy routing mode is deprecated; routing is configured once per machine.
-	p.Mode = "rule"
-	p.Type = normalizeProxyType(p.Type)
-	p.Server = strings.TrimSpace(p.Server)
-	switch p.Type { case "socks5", "http", "ss", "vmess", "vless", "trojan": default: return "代理类型无效，必须是 socks5、http、ss、vmess、vless 或 trojan" }
-	if p.Server == "" || strings.ContainsAny(p.Server, " \t\r\n") { return "代理必须填写有效的服务器地址和端口，服务器地址不能包含空白字符" }
-	if p.Port < 1 || p.Port > 65535 { return "代理端口必须在 1-65535 之间" }
-	p.SourceCIDR = strings.TrimSpace(p.SourceCIDR)
-	if p.SourceCIDR == "" { p.SourceCIDR = "0.0.0.0/0" }
-	if _, _, err := net.ParseCIDR(p.SourceCIDR); err != nil { return "源 IP 必须是合法 CIDR" }
-	return ""
-}
 
-func (a *App) handleCreateProxy(w http.ResponseWriter, r *http.Request) {
-	var p Proxy
-	if err := decode(r, &p); err != nil {
-		writeErr(w, 400, "参数错误")
-		return
-	}
-	if msg := a.validateProxy(&p); msg != "" {
-		writeErr(w, 400, msg)
-		return
-	}
-	if p.Extra == nil {
-		p.Extra = map[string]any{}
-	}
-	if err := a.store.CreateProxy(&p); err != nil {
-		writeErr(w, 409, err.Error())
-		return
-	}
-	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "代理已保存，但节点配置同步失败: "+err.Error())
-		return
-	}
-	writeJSON(w, 200, p)
-}
 
-func (a *App) handleUpdateProxy(w http.ResponseWriter, r *http.Request) {
-	rawID := strings.TrimSpace(r.PathValue("id"))
-	id, err := strconv.ParseInt(rawID, 10, 64)
-	if err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "代理 ID 无效")
-		return
-	}
-	var p Proxy
-	if err := decode(r, &p); err != nil {
-		writeErr(w, 400, "参数错误")
-		return
-	}
-	p.ID = id
-	if msg := a.validateProxy(&p); msg != "" {
-		writeErr(w, 400, msg)
-		return
-	}
-	if p.Extra == nil {
-		p.Extra = map[string]any{}
-	}
-	if err := a.store.UpdateProxy(&p); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeErr(w, http.StatusNotFound, "代理不存在")
-		} else {
-			writeErr(w, http.StatusConflict, "更新代理失败: "+err.Error())
-		}
-		return
-	}
-	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "代理已更新，但节点配置同步失败: "+err.Error())
-		return
-	}
-	writeJSON(w, 200, p)
-}
 
-func (a *App) handleDeleteProxy(w http.ResponseWriter, r *http.Request) {
-	rawID := strings.TrimSpace(r.PathValue("id"))
-	id, err := strconv.ParseInt(rawID, 10, 64)
-	if err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "代理 ID 无效")
-		return
-	}
 
-	if err := a.store.DeleteProxy(id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeErr(w, http.StatusNotFound, "代理不存在")
-		} else {
-			writeErr(w, http.StatusInternalServerError, "删除代理失败: "+err.Error())
-		}
-		return
-	}
-	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "代理已删除，但节点配置同步失败: "+err.Error())
-		return
-	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"message": "已删除"})
-}
 
-func (a *App) handleBulkDeleteProxies(w http.ResponseWriter, r *http.Request) {
-	var in struct { IDs []int64 `json:"ids"` }
-	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
-	if len(in.IDs) == 0 || len(in.IDs) > 500 { writeErr(w, http.StatusBadRequest, "请选择 1-500 个代理"); return }
-	if err := a.store.DeleteProxies(in.IDs); err != nil { writeErr(w, http.StatusBadRequest, "批量删除失败: "+err.Error()); return }
-	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "代理已批量删除，但节点配置同步失败: "+err.Error()); return }
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(in.IDs), "message": "批量删除成功"})
-}
 
-func (a *App) handleBulkBindProxies(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		IDs []int64 `json:"ids"`
-		MachineCode string `json:"machine_code"`
-	}
-	if err := decode(r, &in); err != nil { writeErr(w, http.StatusBadRequest, "参数错误"); return }
-	in.MachineCode = strings.TrimSpace(in.MachineCode)
-	if len(in.IDs) == 0 || len(in.IDs) > 500 { writeErr(w, http.StatusBadRequest, "请选择 1-500 个代理"); return }
-	if in.MachineCode == "" || in.MachineCode == "__GLOBAL__" || len(in.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(in.MachineCode) {
-		writeErr(w, http.StatusBadRequest, "请选择有效的节点实例")
-		return
-	}
-	settings, err := a.store.GetSettings()
-	if err != nil { writeErr(w, http.StatusInternalServerError, "读取实例授权失败"); return }
-	if strings.TrimSpace(settings["agent_machine_"+in.MachineCode]) == "" {
-		writeErr(w, http.StatusBadRequest, "所选实例尚未授权，不能关联代理")
-		return
-	}
-	if err := a.store.BindProxiesToMachine(in.IDs, in.MachineCode); err != nil { writeErr(w, http.StatusBadRequest, "批量关联失败: "+err.Error()); return }
-	if err := a.syncAuthorizedNodeConfigs(); err != nil { writeErr(w, http.StatusInternalServerError, "代理已关联，但策略复核标记失败: "+err.Error()); return }
-	writeJSON(w, http.StatusOK, map[string]any{"updated": len(in.IDs), "machine_code": in.MachineCode, "message": "批量关联成功"})
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 	list, err := a.store.ListProxies()
