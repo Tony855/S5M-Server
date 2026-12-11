@@ -1,9 +1,9 @@
 package app
 
 import (
-	"math"
 	"crypto/rand"
 	"encoding/hex"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
