@@ -40,7 +40,8 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed["store.go:Beginx"] = 0
 	allowed["store.go:BeginMigrationMaintenanceWrite"] = 1
 	allowed["store.go:BeginBusinessWrite"] = 9
-	allowed["store.go:ExecBusiness"] = 9
+	allowed["store.go:ExecBusiness"] = 7
+	allowed["store_users.go:ExecBusiness"] = 2
 	allowed["store.go:Prepare"] = 2
 	allowed["store.go:QueryRowReturning"] = 2
 	allowed["store_settings.go:Exec"] = 2
