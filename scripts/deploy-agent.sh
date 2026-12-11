@@ -102,34 +102,35 @@ chmod 600 "$CONFIG_FILE"
 source "$CONFIG_FILE"
 # Load the shared OCI identity policy. Standalone downloads bootstrap the helper
 # atomically; an invalid or unsafe helper always aborts before container changes.
+identity_die() { printf '[S5M-Agent][ERROR] %s\n' "$*" >&2; exit 1; }
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 IDENTITY_HELPER_DIR="${SCRIPT_DIR}/lib"
 IDENTITY_HELPER_FILE="${IDENTITY_HELPER_DIR}/image-identity.sh"
 if [[ -L "${IDENTITY_HELPER_DIR}" || ( -e "${IDENTITY_HELPER_DIR}" && ! -d "${IDENTITY_HELPER_DIR}" ) ]]; then
-  die "辅助库目录不安全：${IDENTITY_HELPER_DIR}"
+  identity_die "辅助库目录不安全：${IDENTITY_HELPER_DIR}"
 fi
 if [[ -L "${IDENTITY_HELPER_FILE}" || ( -e "${IDENTITY_HELPER_FILE}" && ! -f "${IDENTITY_HELPER_FILE}" ) ]]; then
-  die "镜像身份辅助库不是安全的普通文件：${IDENTITY_HELPER_FILE}"
+  identity_die "镜像身份辅助库不是安全的普通文件：${IDENTITY_HELPER_FILE}"
 fi
 if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
-  command -v curl >/dev/null 2>&1 || die "缺少镜像身份辅助库且未安装 curl。"
+  command -v curl >/dev/null 2>&1 || identity_die "缺少镜像身份辅助库且未安装 curl。"
   SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
   [[ "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${SCRIPT_REF}" != *..* && "${SCRIPT_REF}" != */ && "${SCRIPT_REF}" != *//* ]] ||
-    die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
-  install -d -m 0755 -- "${IDENTITY_HELPER_DIR}" || die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
-  IDENTITY_HELPER_TMP="$(mktemp "${IDENTITY_HELPER_DIR}/.image-identity.XXXXXX")" || die "无法创建镜像身份辅助库临时文件。"
+    identity_die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
+  install -d -m 0755 -- "${IDENTITY_HELPER_DIR}" || identity_die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
+  IDENTITY_HELPER_TMP="$(mktemp "${IDENTITY_HELPER_DIR}/.image-identity.XXXXXX")" || identity_die "无法创建镜像身份辅助库临时文件。"
   IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
   if ! curl --fail --location --silent --show-error "${IDENTITY_HELPER_URL}" -o "${IDENTITY_HELPER_TMP}" ||
      ! bash -n "${IDENTITY_HELPER_TMP}" ||
      ! grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_TMP}"; then
     rm -f -- "${IDENTITY_HELPER_TMP}"
-    die "镜像身份辅助库下载或完整性检查失败，未执行部署：${IDENTITY_HELPER_URL}"
+    identity_die "镜像身份辅助库下载或完整性检查失败，未执行部署：${IDENTITY_HELPER_URL}"
   fi
   chmod 0644 "${IDENTITY_HELPER_TMP}" && mv -f -- "${IDENTITY_HELPER_TMP}" "${IDENTITY_HELPER_FILE}" ||
-    { rm -f -- "${IDENTITY_HELPER_TMP}"; die "无法安全安装镜像身份辅助库。"; }
+    { rm -f -- "${IDENTITY_HELPER_TMP}"; identity_die "无法安全安装镜像身份辅助库。"; }
 fi
-bash -n "${IDENTITY_HELPER_FILE}" || die "镜像身份辅助库语法无效：${IDENTITY_HELPER_FILE}"
-grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || die "镜像身份辅助库缺少校验入口。"
+bash -n "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库语法无效：${IDENTITY_HELPER_FILE}"
+grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库缺少校验入口。"
 # shellcheck source=scripts/lib/image-identity.sh
 source "${IDENTITY_HELPER_FILE}"
 
