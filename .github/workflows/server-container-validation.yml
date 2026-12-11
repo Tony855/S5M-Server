@@ -1,6 +1,9 @@
 name: S5M-Server container build and runtime validation
 
 on:
+  merge_group:
+    types: [checks_requested]
+
   pull_request:
     branches: [main]
     paths:
