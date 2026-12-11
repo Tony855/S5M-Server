@@ -2,6 +2,8 @@ package app
 
 import (
 	"crypto/rand"
+	"database/sql"
+	"errors"
 	"encoding/hex"
 	"math"
 	"net/http"
