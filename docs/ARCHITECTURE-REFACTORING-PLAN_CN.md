@@ -244,7 +244,20 @@ S5M-Agent（本仓库的节点运行时）
 - #125 校正 DNS 架构审计文档中的实现状态。
 - #126 修复 DNS 工作流 push path filters 覆盖一致性。
 - #127 为 per-client SOCKS 分配保留 SmartDNS 6053/6054 监听端口，并通过 Server/Agent 合同与多架构验证。
-- #128 修复 Agent 镜像导出错误提示和 docker load 导入命令的换行输出；25 项 PR Check Runs 中核心验证全部成功后合并。
+- #128 修复 Agent 镜像导出错误提示和 docker load 导入命令的换行输出。
+- #130 更新架构审计进度文档。
+- #131 将 Agent machine identity 提取为同 package 模块，保持运行行为不变。
+- #132 将自动部署与交互部署入口中完全等价的 OCI 镜像身份校验提取到共享 helper。
+- #133 增加 IPv6 DoH 双栈 Docker 抓包验收探针；该变更只增强实验室证据，不代表生产出口策略已完成。
+- #134 将 Agent WebSocket 纯协议辅助函数提取到独立同 package 文件。
+- #135 删除 Agent SmartDNS 命令构造中的不可达分支，简化三个字符串字段的构造。
+- #135 合并后 main `a06616f9ac70b789e58dc96bd9e8f0bdeeb50416` 的 16 项 Check Runs 已全部结束：15 success、1 skipped、0 failure；覆盖 Debian 13 Native、PostgreSQL 17、Compose E2E、Agent/Server、多架构构建与部署合同。
+
+**截至 2026-12-11 的验收边界**
+- GitHub CI 已通过上述 main SHA 的完整检查；这只证明自动化覆盖范围内的验证通过，不替代生产主机验收。
+- Issue #129（Agent DNS egress leak）仍开放。当前窄策略不能阻止任意 TCP/443 DoH；未完成真实双栈 Docker 主机抓包前，不得宣称 DNS 零泄漏，也不得把实验室探针当作生产策略验收。
+- WebSocket 会话替换、generation fencing、命令 ACK 原子性及 per-Agent 并发已有专项测试；当前审计未确认新的可修复缺陷，因此不新增行为性重构。
+- 自动/交互 Agent 部署脚本仍有语义不同的生命周期与安全分支；除已验证等价的镜像身份校验外，不应机械合并函数。
 
 下一阶段优先推进：
 1. P2：继续审计 `deploy-agent.sh` 与 `deploy-s5m-agent.sh` 的共享引擎边界；只提取语义和安全约束完全一致的逻辑，不合并差异化数据目录、容器替换和 ingress 生命周期代码。
