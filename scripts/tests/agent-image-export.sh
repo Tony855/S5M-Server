@@ -4,7 +4,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/scripts/lib/agent-image-export.sh"
 
-S5M_OFFICIAL_IMAGE_SOURCE="$(sed -n 's/^S5M_OFFICIAL_IMAGE_SOURCE="\(.*\)"/\1/p' "$ROOT/scripts/deploy-s5m-agent.sh" | head -n1)"
+S5M_OFFICIAL_IMAGE_SOURCE="$(sed -n 's/^S5M_OFFICIAL_IMAGE_SOURCE="\(.*\)"/\1/p' "$ROOT/scripts/lib/image-identity.sh" | head -n1)"
 [[ -n "$S5M_OFFICIAL_IMAGE_SOURCE" ]] || { echo "missing official image source in manager" >&2; exit 1; }
 export S5M_OFFICIAL_IMAGE_SOURCE
 tmp="$(mktemp -d)"
