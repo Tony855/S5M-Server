@@ -31,9 +31,12 @@ for mode in wrong-source missing-revision malformed-revision; do
   fi
 done
 for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh"; do
-  grep -Fq 's5m_validate_image_identity()' "$script"
-  grep -Fq 'https://github.com/Tony855/S5M-Server' "$script"
+  ! grep -Fq 's5m_validate_image_identity()' "$script"
+  grep -Fq 'source "${IDENTITY_HELPER_FILE}"' "$script"
+  grep -Fq 'scripts/lib/image-identity.sh' "$script"
 done
+grep -Fq 's5m_validate_image_identity()' "$ROOT/scripts/lib/image-identity.sh"
+grep -Fq 'https://github.com/Tony855/S5M-Server' "$ROOT/scripts/lib/image-identity.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"
