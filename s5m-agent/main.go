@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	mathrand "math/rand"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
