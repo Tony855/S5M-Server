@@ -1511,7 +1511,7 @@ func TestSmartDNSProcessRoutingRulePrecedesAllTerminalPolicies(t *testing.T) {
 			if !ok {
 				t.Fatalf("rules is not a sequence: %#v", config["rules"])
 			}
-			processIndex, terminalIndex := -1, -1
+			processIndex, terminalIndex, mainlandIndex := -1, -1, -1
 			processCount, terminalCount := 0, 0
 			for i, raw := range rules {
 				rule, ok := raw.(string)
@@ -1525,30 +1525,22 @@ func TestSmartDNSProcessRoutingRulePrecedesAllTerminalPolicies(t *testing.T) {
 						t.Errorf("unexpected SmartDNS route target %q", rule)
 					}
 				}
+				if strings.HasPrefix(rule, "GEOIP,CN,") {
+					mainlandIndex = i
+				}
 				if strings.HasPrefix(rule, "MATCH,") {
 					terminalCount++
 					terminalIndex = i
 				}
 			}
-			if mode == "return" {
-				if processCount != 0 {
-					t.Fatalf("return mode must route SmartDNS upstreams by destination geography, not force all DNS overseas traffic through proxy: %#v", rules)
-				}
-				for _, raw := range rules {
-					if strings.Contains(raw.(string), "dns.cloudflare.com,") || strings.Contains(raw.(string), "dns.google,") {
-						t.Fatalf("return mode must not force overseas DNS endpoints through proxy: %#v", rules)
-					}
-				}
-			} else {
-				if processCount != 1 {
-					t.Fatalf("expected exactly one SmartDNS process route, got %d: %#v", processCount, rules)
-				}
-				if terminalCount != 1 || terminalIndex <= processIndex {
-					t.Fatalf("SmartDNS process route must precede the sole terminal MATCH: process=%d terminal=%d rules=%#v", processIndex, terminalIndex, rules)
-				}
+			if processCount != 1 {
+				t.Fatalf("expected exactly one SmartDNS process route in %s mode, got %d: %#v", mode, processCount, rules)
 			}
-			if terminalCount != 1 {
-				t.Fatalf("expected exactly one terminal MATCH, got %d: %#v", terminalCount, rules)
+			if terminalCount != 1 || terminalIndex <= processIndex {
+				t.Fatalf("SmartDNS process route must precede the sole terminal MATCH: process=%d terminal=%d rules=%#v", processIndex, terminalIndex, rules)
+			}
+			if mode == "return" && (mainlandIndex < 0 || processIndex >= mainlandIndex) {
+				t.Fatalf("return mode SmartDNS egress must be pinned before the business GEOIP,CN policy: process=%d mainland=%d rules=%#v", processIndex, mainlandIndex, rules)
 			}
 		})
 	}

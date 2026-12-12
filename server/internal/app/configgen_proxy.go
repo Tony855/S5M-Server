@@ -139,12 +139,11 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		}
 	}
 	// SmartDNS uses literal-IP DoT upstreams, so it does not need DNS bootstrap
-	// through Mihomo. For non-return modes, pin its encrypted upstream sockets
-	// to the selected proxy; return mode instead applies the same CN/overseas
-	// destination policy to DNS upstreams as it does to ordinary traffic.
-	if len(outs) > 0 && routingMode != "return" {
-		// Return mode routes DNS egress by destination geography too:
-		// mainland DNS upstreams use the mainland proxy, overseas upstreams go direct.
+	// through Mihomo. Its encrypted upstream sockets must always use the explicit
+	// DNS egress proxy, independent of the business routing mode. In particular,
+	// return mode's MATCH,DIRECT is for ordinary overseas traffic and must never
+	// become an implicit SmartDNS DNS-egress policy.
+	if len(outs) > 0 {
 		rules = append(rules, fmt.Sprintf("PROCESS-NAME,smartdns,%s", outs[0].Name))
 	}
 	// Mihomo's own DoH bootstrap stays independent from SmartDNS and uses literal-IP DNS.
