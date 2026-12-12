@@ -527,7 +527,7 @@ jobs:
 
           docker network create --ipv6 --subnet fd42:534d:5:1::/64 "$network" >/dev/null
           proxy_gateway="$(docker network inspect "$network" --format '{{(index .IPAM.Config 0).Gateway}}')"
-          sed "s/__CI_PROXY_GATEWAY__/\${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
+          sed "s/__CI_PROXY_GATEWAY__/${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
           python3 scripts/tests/socks5-test-proxy.py --listen 0.0.0.0:1080 > "$data_dir/ci-socks5-proxy.log" 2>&1 &
           proxy_pid=$!
           for attempt in $(seq 1 20); do
@@ -864,7 +864,7 @@ jobs:
 
           docker network create --ipv6 --subnet fd42:534d:5:2::/64 "$network" >/dev/null
           proxy_gateway="$(docker network inspect "$network" --format '{{(index .IPAM.Config 0).Gateway}}')"
-          sed "s/__CI_PROXY_GATEWAY__/\${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
+          sed "s/__CI_PROXY_GATEWAY__/${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
           python3 scripts/tests/socks5-test-proxy.py --listen 0.0.0.0:1080 > "$data_dir/ci-socks5-proxy.log" 2>&1 &
           proxy_pid=$!
           for attempt in $(seq 1 20); do
