@@ -16,7 +16,8 @@ import (
 // write barrier and does not classify SQL passed through Query or external tools.
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed := map[string]int{}
-	allowed["handlers.go:ExecBusiness"] = 1
+	allowed["handlers.go:ExecBusiness"] = 0
+	allowed["agent_node_config_handlers.go:ExecBusiness"] = 1
 	allowed["postgres_backup.go:ExecContext"] = 0
 	allowed["postgres_backup_restore.go:ExecContext"] = 6
 	allowed["postgres_backup.go:BeginMigrationMaintenance"] = 0
