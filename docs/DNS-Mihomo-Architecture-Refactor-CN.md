@@ -292,6 +292,7 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 - `PROCESS-NAME,smartdns,...` 能约束 Mihomo 规则选择，但不能独立证明 TUN/Mihomo 不可用时不存在绕行出口。
 - SmartDNS `services/smartdns/run` 在 per-client 配置下每 5 秒重新检查 host ingress proof；proof 失效时会 TERM 当前 SmartDNS 并等待 proof 恢复。这是现有 fail-closed 生命周期行为，但仍需补充明确状态/失败原因与重启抖动验收，不能把所有 SIGTERM 都归因于配置更新。
 - 当前 run/healthcheck 对 DNS 结果的探测不能替代外部抓包和实际 proxy CONNECT 出口验证。
+- Agent 的 SmartDNS s6 service-start guard 当前调用宽松的 `validateSmartDNSUpstreamRoute`，以兼容 `s5m-agent/smartdns/tests/ci-mihomo-config.yaml` 中明确隔离的 CI-only `PROCESS-NAME,smartdns,DIRECT` fixture；Docker healthcheck 在绑定后调用严格的 `validateSmartDNSUpstreamRouteForDeployment`。因此不能把 service-start 与生产 readiness 描述为已使用完全相同的严格策略。直接把 service-start 改为严格校验会使现有 AMD64/ARM64 集成烟测在启动前拒绝 CI fixture（PR #187 已因该回归关闭）。后续应先将 CI fixture 改为真实代理路径，再统一 service-start/readiness 合同；生产默认配置和 readiness 仍必须保持 fail-closed。
 
 因此本阶段没有宣称“DNS 零泄露”。后续网络隔离设计必须分别覆盖：
 1. Linux Docker host：对 Agent 容器外层 egress 建立可持久、精确归属、可 read-back 的 allowlist/deny policy；保留 loopback、已授权代理端点、控制端 bootstrap 等最小路径，覆盖 IPv4/IPv6；失败时不允许默认 bridge 直连。
