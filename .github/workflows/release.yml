@@ -165,9 +165,11 @@ jobs:
           container=s5m-release-amd64
           network=s5m-release-amd64-ipv6
           data_dir="$(mktemp -d)"
+          proxy_pid=""
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
+            if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" >/dev/null 2>&1 || true; wait "$proxy_pid" 2>/dev/null || true; fi
             sudo rm -rf "$data_dir"
           }
           trap cleanup EXIT
@@ -186,6 +188,16 @@ jobs:
             sudo chmod 600 /dev/net/tun
           fi
           docker network create --ipv6 --subnet fd42:534d:5:3::/64 "$network" >/dev/null
+          proxy_gateway="$(docker network inspect "$network" | python3 -c 'import ipaddress, json, sys; configs=json.load(sys.stdin)[0]["IPAM"]["Config"]; print(next(ipaddress.ip_address(item["Gateway"]) for item in configs if item.get("Gateway") and ipaddress.ip_address(item["Gateway"]).version == 4))')"
+          [[ "$proxy_gateway" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]] || { echo "Could not resolve IPv4 Docker bridge gateway: $proxy_gateway" >&2; exit 1; }
+          sed "s/__CI_PROXY_GATEWAY__/${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
+          python3 scripts/tests/socks5-test-proxy.py --listen 0.0.0.0:1080 > "$data_dir/ci-socks5-proxy.log" 2>&1 &
+          proxy_pid=$!
+          for attempt in $(seq 1 20); do
+            if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' 2>/dev/null; then break; fi
+            sleep 0.25
+          done
+          python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' || { cat "$data_dir/ci-socks5-proxy.log"; exit 1; }
           docker run -d --name "$container" --restart no \
             --network "$network" --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun \
             --dns=8.8.8.8 --dns=1.1.1.1 \
@@ -250,9 +262,11 @@ jobs:
           container=s5m-release-arm64
           network=s5m-release-arm64-ipv6
           data_dir="$(mktemp -d)"
+          proxy_pid=""
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
+            if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" >/dev/null 2>&1 || true; wait "$proxy_pid" 2>/dev/null || true; fi
             sudo rm -rf "$data_dir"
           }
           trap cleanup EXIT
@@ -271,6 +285,16 @@ jobs:
             sudo chmod 600 /dev/net/tun
           fi
           docker network create --ipv6 --subnet fd42:534d:5:4::/64 "$network" >/dev/null
+          proxy_gateway="$(docker network inspect "$network" | python3 -c 'import ipaddress, json, sys; configs=json.load(sys.stdin)[0]["IPAM"]["Config"]; print(next(ipaddress.ip_address(item["Gateway"]) for item in configs if item.get("Gateway") and ipaddress.ip_address(item["Gateway"]).version == 4))')"
+          [[ "$proxy_gateway" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]] || { echo "Could not resolve IPv4 Docker bridge gateway: $proxy_gateway" >&2; exit 1; }
+          sed "s/__CI_PROXY_GATEWAY__/${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
+          python3 scripts/tests/socks5-test-proxy.py --listen 0.0.0.0:1080 > "$data_dir/ci-socks5-proxy.log" 2>&1 &
+          proxy_pid=$!
+          for attempt in $(seq 1 20); do
+            if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' 2>/dev/null; then break; fi
+            sleep 0.25
+          done
+          python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' || { cat "$data_dir/ci-socks5-proxy.log"; exit 1; }
           docker run -d --name "$container" --platform linux/arm64 --restart no \
             --network "$network" --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun \
             --dns=8.8.8.8 --dns=1.1.1.1 \
