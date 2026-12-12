@@ -2,7 +2,6 @@ package app
 
 import (
 	"strings"
-	"gopkg.in/yaml.v3"
 )
 
 const baseTemplate = `mode: rule
