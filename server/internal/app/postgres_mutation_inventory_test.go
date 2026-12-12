@@ -17,9 +17,12 @@ import (
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed := map[string]int{}
 	allowed["handlers.go:ExecBusiness"] = 1
-	allowed["postgres_backup.go:ExecContext"] = 6
-	allowed["postgres_backup.go:BeginMigrationMaintenance"] = 2
-	allowed["postgres_backup.go:EndMigrationMaintenance"] = 2
+	allowed["postgres_backup.go:ExecContext"] = 0
+	allowed["postgres_backup_restore.go:ExecContext"] = 6
+	allowed["postgres_backup.go:BeginMigrationMaintenance"] = 0
+	allowed["postgres_backup_restore.go:BeginMigrationMaintenance"] = 2
+	allowed["postgres_backup.go:EndMigrationMaintenance"] = 0
+	allowed["postgres_backup_restore.go:EndMigrationMaintenance"] = 2
 	allowed["postgres_db.go:Exec"] = 3
 	allowed["postgres_db.go:ExecContext"] = 3
 	allowed["postgres_db.go:Prepare"] = 2

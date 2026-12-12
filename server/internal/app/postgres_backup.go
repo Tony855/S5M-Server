@@ -6,27 +6,9 @@ import (
 	"net/http"
 	"os"
 	"time"
-
 )
 
 const maxPostgresBackupSize = int64(128 << 20)
-
-
-
-
-
-// acquirePostgresRestoreLock serializes restore/swap operations for one target
-// database across all server processes sharing the PostgreSQL instance.
-
-
-
-
-
-
-// postgresCLIURL removes the password from process arguments and passes it
-// through the child process environment instead.
-
-
 
 
 func (a *App) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
