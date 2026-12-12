@@ -111,10 +111,12 @@ and external-interface counts separately. The harness executes a certificate-val
 positive-control query is absent, when a matching DNS query or TCP/UDP 853
 probe appears on the external interface, or when a required counter is missing.
 The report distinguishes a passing capture contract from untested protocols:
-UDP/853 is a port-level datagram probe, not a QUIC handshake, and TCP/853 is a
-connection probe, not proof of valid DoT application data. The DoH probe is a
-real IPv4 HTTPS DNS lookup, but does not exercise IPv6 DoH or HTTP/3. This remains
-a staging-host capture acceptance test, not proof of every production route.
+UDP/853 is a port-level datagram probe, not a QUIC handshake or DNS-over-QUIC
+query, and TCP/853 is a connection probe, not proof of valid DoT application
+data. The harness performs a certificate-validated IPv4 DoH lookup and, when
+dual-stack mode is enabled, a separate certificate-validated IPv6 DoH lookup;
+neither probe exercises HTTP/3 DNS. This remains a staging-host capture
+acceptance test, not proof of every production route.
 
 Before enabling this guard in production, use a disposable Docker host to:
 
