@@ -1,7 +1,5 @@
-# CI-only fixture. It permits only SmartDNS DoT sockets to use DIRECT so
-# resolver integration can be tested without real proxy credentials. Production
-# defaults and generated configs remain fail-closed (MATCH,REJECT) and route
-# SmartDNS through an explicitly selected proxy when one is configured.
+# CI-only fixture. SmartDNS DoT uses an explicit SOCKS5 proxy route.
+# The test proxy runs on the Docker host and permits TCP/853 tunnels only.
 allow-lan: true
 mode: rule
 log-level: debug
@@ -23,6 +21,10 @@ dns:
 # Synthetic proxy endpoints exercise route-exclusion behavior without
 # requiring real credentials or making outbound proxy connections.
 proxies:
+  - name: ci-smartdns-egress
+    type: socks5
+    server: __CI_PROXY_GATEWAY__
+    port: 1080
   - name: route-exclusion-v4
     type: socks5
     server: 203.0.113.10
@@ -31,12 +33,16 @@ proxies:
     type: socks5
     server: "fd42:534d:5:1::20"
     port: 1080
-proxy-groups: []
+proxy-groups:
+  - name: dns-egress
+    type: select
+    proxies:
+      - ci-smartdns-egress
 rules:
   # Mihomo's DNS client must reach only the local SmartDNS listener.
   - IP-CIDR,127.0.0.1/32,DIRECT,no-resolve
   - DOMAIN-SUFFIX,v2net.cc,DIRECT
-  - PROCESS-NAME,smartdns,DIRECT
+  - PROCESS-NAME,smartdns,dns-egress
   - MATCH,REJECT
 tun:
   enable: true
@@ -50,3 +56,4 @@ tun:
   route-exclude-address:
     - 203.0.113.10/32
     - fd42:534d:5:1::20/128
+    - __CI_PROXY_GATEWAY__/32
