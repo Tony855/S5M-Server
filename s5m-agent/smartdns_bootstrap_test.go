@@ -50,3 +50,43 @@ func TestValidateSmartDNSUpstreamRoute(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateSmartDNSUpstreamRouteForServiceStartIsFailClosed(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		wantErr bool
+	}{
+		{
+			name: "reject process direct",
+			yaml: "proxies:\\n  - name: node-a\\nrules:\\n  - PROCESS-NAME,smartdns,DIRECT\\n  - MATCH,REJECT\\n",
+			wantErr: true,
+		},
+		{
+			name: "reject terminal direct without process route",
+			yaml: "proxies:\\n  - name: node-a\\nrules:\\n  - GEOIP,CN,node-a\\n  - MATCH,DIRECT\\n",
+			wantErr: true,
+		},
+		{
+			name: "allow explicit proxy process route",
+			yaml: "proxies:\\n  - name: node-a\\nrules:\\n  - PROCESS-NAME,smartdns,node-a\\n  - MATCH,REJECT\\n",
+		},
+		{
+			name: "allow proxy process route before business direct",
+			yaml: "proxies:\\n  - name: node-a\\nrules:\\n  - PROCESS-NAME,smartdns,node-a\\n  - MATCH,DIRECT\\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateSmartDNSUpstreamRouteForServiceStart([]byte(tt.yaml))
+			if tt.wantErr {
+				if err == nil { t.Fatal("expected production service-start route rejection") }
+				if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+					t.Fatalf("error = %v, want route-not-ready sentinel", err)
+				}
+				return
+			}
+			if err != nil { t.Fatalf("unexpected service-start route rejection: %v", err) }
+		})
+	}
+}

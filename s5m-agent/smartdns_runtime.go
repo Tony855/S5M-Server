@@ -276,10 +276,17 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
   return nil
  }
  
+// validateSmartDNSUpstreamRouteForServiceStart applies the production fail-closed
+// policy before the SmartDNS daemon is started. The permissive validator remains
+// available for isolated CI fixtures, but must never authorize a production start.
+func validateSmartDNSUpstreamRouteForServiceStart(data []byte) error {
+	return validateSmartDNSUpstreamRouteForDeployment(data)
+}
+
 func validateSmartDNSUpstreamRouteBeforeServiceStart() error {
 	data, err := os.ReadFile(mihomoConfigPath())
 	if err != nil { return fmt.Errorf("读取 Mihomo 配置失败: %w", err) }
-	return validateSmartDNSUpstreamRoute(data)
+	return validateSmartDNSUpstreamRouteForServiceStart(data)
 }
 
 func smartDNSRuntimeEnabled() bool {
