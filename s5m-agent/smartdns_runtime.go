@@ -200,9 +200,8 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
 		parts := strings.Split(rule, ",")
 		if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
 			strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
-			// An explicit process-specific DIRECT route is an intentional
-			// operator policy (also used by the isolated CI resolver fixture).
-			// DIRECT inside a proxy group remains forbidden as a fallback.
+			// The base validator records explicit operator routing intent. The
+			// production deployment validator below rejects this exception.
 			if strings.EqualFold(strings.TrimSpace(parts[2]), "DIRECT") { return nil }
 			if safeProxyRoute(parts[2], map[string]bool{}) { return nil }
 			return errSmartDNSUpstreamRouteNotReady
@@ -276,10 +275,17 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
   return nil
  }
  
+// validateSmartDNSUpstreamRouteForServiceStart uses the production deployment
+// policy. A CI fixture must provide an explicit proxy route just like production;
+// it must not rely on PROCESS-NAME,smartdns,DIRECT.
+func validateSmartDNSUpstreamRouteForServiceStart(data []byte) error {
+	return validateSmartDNSUpstreamRouteForDeployment(data)
+}
+
 func validateSmartDNSUpstreamRouteBeforeServiceStart() error {
 	data, err := os.ReadFile(mihomoConfigPath())
 	if err != nil { return fmt.Errorf("读取 Mihomo 配置失败: %w", err) }
-	return validateSmartDNSUpstreamRoute(data)
+	return validateSmartDNSUpstreamRouteForServiceStart(data)
 }
 
 func smartDNSRuntimeEnabled() bool {
