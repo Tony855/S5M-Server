@@ -7,6 +7,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// SmartDNS DNS transforms are isolated here so runtime policy selection stays separate.
 var smartDNSLoopbackResolverValues = map[string]bool{
 	"127.0.0.1:6053": true,
 	"127.0.0.1:6054": true,
