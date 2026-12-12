@@ -59,40 +59,40 @@ func TestValidateSmartDNSUpstreamRouteForServiceStartIsFailClosed(t *testing.T) 
 	}{
 		{
 			name: "reject process direct",
-			yaml: `proxies:\
-  - name: node-a\
-rules:\
-  - PROCESS-NAME,smartdns,DIRECT\
-  - MATCH,REJECT\
+			yaml: `proxies:
+  - name: node-a
+rules:
+  - PROCESS-NAME,smartdns,DIRECT
+  - MATCH,REJECT
 `,
 			wantErr: true,
 		},
 		{
 			name: "reject terminal direct without process route",
-			yaml: `proxies:\
-  - name: node-a\
-rules:\
-  - GEOIP,CN,node-a\
-  - MATCH,DIRECT\
+			yaml: `proxies:
+  - name: node-a
+rules:
+  - GEOIP,CN,node-a
+  - MATCH,DIRECT
 `,
 			wantErr: true,
 		},
 		{
 			name: "allow explicit proxy process route",
-			yaml: `proxies:\
-  - name: node-a\
-rules:\
-  - PROCESS-NAME,smartdns,node-a\
-  - MATCH,REJECT\
+			yaml: `proxies:
+  - name: node-a
+rules:
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
 `,
 		},
 		{
 			name: "allow proxy process route before business direct",
-			yaml: `proxies:\
-  - name: node-a\
-rules:\
-  - PROCESS-NAME,smartdns,node-a\
-  - MATCH,DIRECT\
+			yaml: `proxies:
+  - name: node-a
+rules:
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,DIRECT
 `,
 		},
 	}
