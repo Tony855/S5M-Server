@@ -71,7 +71,12 @@ def _read_protected_file(path: Path, *, max_bytes: int, require_root: bool = Tru
         if require_root and (st.st_uid != 0 or st.st_mode & 0o022):
             raise RuntimeConfigError(f"runtime config parent must be root-owned and not group/world writable: {current}")
 
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
         fd = os.open(path, flags)
     except OSError as exc:
@@ -132,6 +137,7 @@ def inspect_active_runtime_config(
         actual_name = item["Name"]
         env = item["Config"]["Env"]
         mounts = item["Mounts"]
+        state = item["State"]
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         raise RuntimeConfigError("docker inspect omitted runtime config provenance fields") from exc
 
@@ -141,6 +147,10 @@ def inspect_active_runtime_config(
         raise RuntimeConfigError("Docker container name does not match requested Agent")
     if not isinstance(env, list) or not isinstance(mounts, list):
         raise RuntimeConfigError("Docker runtime environment or mount inventory is malformed")
+    if not isinstance(state, dict) or not isinstance(state.get("Running"), bool):
+        raise RuntimeConfigError("Docker container runtime state is missing or malformed")
+    if state["Running"] is not True:
+        raise RuntimeConfigError("Agent container is not running; active runtime config cannot be attested")
 
     home_values = []
     for entry in env:
