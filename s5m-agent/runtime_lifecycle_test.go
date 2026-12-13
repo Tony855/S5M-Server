@@ -12,6 +12,40 @@ func testRuntimeDigest(ch byte) string {
 	return string(value)
 }
 
+func TestActivatedRuntimeConfigGenerationRequiresFullyManagedActivation(t *testing.T) {
+	base := agentRuntimeLifecycleState{
+		Mode: agentRuntimeManaged, PolicyActivated: true,
+		Generation: 7, AppliedGeneration: 7,
+		AcknowledgedGeneration: 7, ActivatedGeneration: 7,
+	}
+	if got := activatedRuntimeConfigGeneration(base); got != 7 {
+		t.Fatalf("activated generation = %d, want 7", got)
+	}
+	cases := []struct {
+		name string
+		mutate func(*agentRuntimeLifecycleState)
+	}{
+		{name: "bootstrap", mutate: func(s *agentRuntimeLifecycleState) { s.Mode = agentRuntimeBootstrapDirect }},
+		{name: "pending", mutate: func(s *agentRuntimeLifecycleState) { s.Mode = agentRuntimeManagedPending }},
+		{name: "recovery", mutate: func(s *agentRuntimeLifecycleState) { s.Mode = agentRuntimeManagedRecovery }},
+		{name: "locked", mutate: func(s *agentRuntimeLifecycleState) { s.Mode = agentRuntimeLocked }},
+		{name: "not activated", mutate: func(s *agentRuntimeLifecycleState) { s.PolicyActivated = false }},
+		{name: "applied mismatch", mutate: func(s *agentRuntimeLifecycleState) { s.AppliedGeneration = 6 }},
+		{name: "ack mismatch", mutate: func(s *agentRuntimeLifecycleState) { s.AcknowledgedGeneration = 6 }},
+		{name: "activated mismatch", mutate: func(s *agentRuntimeLifecycleState) { s.ActivatedGeneration = 6 }},
+		{name: "zero generation", mutate: func(s *agentRuntimeLifecycleState) { s.Generation = 0 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state := base
+			tc.mutate(&state)
+			if got := activatedRuntimeConfigGeneration(state); got != 0 {
+				t.Fatalf("activated generation = %d, want 0", got)
+			}
+		})
+	}
+}
+
 func TestAgentConfigGenerationRejectsLegacyDowngradeAfterManaged(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)

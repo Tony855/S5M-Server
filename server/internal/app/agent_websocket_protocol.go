@@ -196,10 +196,23 @@ func validateAgentWSStatus(status map[string]any) error {
 			runtimeHashValid = true
 		}
 	}
-	// A positive runtime-rule attestation without its exact config snapshot
-	// cannot be persisted as a valid heartbeat. Legacy Agents may omit both.
+	runtimeGenerationValid := false
+	if value, exists := status["runtime_config_generation"]; exists {
+		generation, ok := value.(float64)
+		if !ok || math.IsNaN(generation) || math.IsInf(generation, 0) ||
+			generation < 0 || generation > 9.0e15 || math.Trunc(generation) != generation {
+			return fmt.Errorf("runtime_config_generation 必须是有限的非负整数")
+		}
+		runtimeGenerationValid = generation > 0
+	}
+	// A positive runtime-rule attestation must bind both the exact on-disk
+	// config snapshot and the acknowledged/activated managed policy generation.
+	// Legacy Agents may omit the fields, but remain unverified.
 	if rulesVerified && !runtimeHashValid {
 		return fmt.Errorf("mihomo_runtime_rules_verified=true 时必须提供有效 runtime_config_sha256")
+	}
+	if rulesVerified && !runtimeGenerationValid {
+		return fmt.Errorf("mihomo_runtime_rules_verified=true 时必须提供正数 runtime_config_generation")
 	}
 	return nil
 }

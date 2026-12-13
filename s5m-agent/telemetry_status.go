@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -66,7 +67,7 @@ func collectMihomoStatus() map[string]any {
 		"upload_total": int64(0), "download_total": int64(0),
 		"upload_speed": float64(0), "download_speed": float64(0),
 		"connections": 0, "config_sha256": "", "runtime_config_sha256": "", "last_error": "",
-		"mihomo_runtime_rules_verified": false,
+		"mihomo_runtime_rules_verified": false, "runtime_config_generation": uint64(0),
 	}
 	collectSmartDNSStatus(status)
 	status["mihomo_process_running"] = exec.Command("pidof", "mihomo").Run() == nil
@@ -151,6 +152,17 @@ func collectMihomoStatus() map[string]any {
 		return status
 	}
 	status["runtime_config_sha256"] = controllerConfigHash(latestConfig)
+	lifecycleState, lifecycleErr := readAgentRuntimeLifecycleState()
+	if lifecycleErr != nil {
+		status["last_error"] = "读取 Agent 策略生命周期失败，拒绝确认运行代际: " + lifecycleErr.Error()
+		return status
+	}
+	generation := activatedRuntimeConfigGeneration(lifecycleState)
+	if generation == 0 {
+		status["last_error"] = "Agent 尚无已确认激活的 Managed 策略代际，拒绝确认 DNS 运行就绪"
+		return status
+	}
+	status["runtime_config_generation"] = generation
 	status["mihomo_runtime_rules_verified"] = true
 	// The dedicated telemetry poller is the sole owner of /connections;
 	// the heartbeat reuses its cached sample instead of issuing a duplicate request.
