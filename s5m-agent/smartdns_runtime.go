@@ -246,6 +246,23 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
   }
   values, _ := config["rules"].([]any)
   hasSmartDNSProcessRule := false
+  firstMatchIndex := -1
+  smartDNSProcessIndex := -1
+  for index, raw := range values {
+   rule, ok := raw.(string)
+   if !ok { continue }
+   parts := strings.Split(rule, ",")
+   if len(parts) >= 2 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") && firstMatchIndex < 0 {
+    firstMatchIndex = index
+   }
+   if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
+    strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") && smartDNSProcessIndex < 0 {
+    smartDNSProcessIndex = index
+   }
+  }
+  if smartDNSProcessIndex >= 0 && firstMatchIndex >= 0 && smartDNSProcessIndex > firstMatchIndex {
+   return fmt.Errorf("%w: SmartDNS process route appears after terminal MATCH and is unreachable", errSmartDNSUpstreamRouteNotReady)
+  }
   for _, raw := range values {
    rule, ok := raw.(string)
    if !ok { continue }
