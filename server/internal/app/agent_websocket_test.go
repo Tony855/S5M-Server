@@ -982,26 +982,14 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 		t.Fatalf("unexpected initial config response: %#v", first)
 	}
 
-	// A config transaction ACK must be bound to the issued generation and both
-	// desired hashes before the controller records it as applied.
+	// Complete both durable phases before requesting the next snapshot. The
+	// controller intentionally rejects a new request while the prior generation
+	// is still awaiting its Activated receipt.
 	generation, ok := first["config_generation"].(float64)
 	if !ok || generation < 1 {
 		t.Fatalf("config sync response lacks a positive generation: %#v", first)
 	}
-	if err := conn.WriteJSON(map[string]any{
-		"type": "config.ack", "id": requestID, "config_generation": uint64(generation),
-		"apply_state": "applied", "applied_sha256": expectedHash,
-		"smartdns_applied_sha256": "", "rollback_state": "none",
-	}); err != nil {
-		t.Fatalf("send config transaction ACK: %v", err)
-	}
-	var configACK map[string]any
-	if err := conn.ReadJSON(&configACK); err != nil {
-		t.Fatalf("read config transaction ACK confirmation: %v", err)
-	}
-	if configACK["type"] != "config.acknowledged" || configACK["id"] != requestID || configACK["ok"] != true {
-		t.Fatalf("unexpected config transaction ACK confirmation: %#v", configACK)
-	}
+	acknowledgeConfigSyncForTest(t, conn, first)
 
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "config-request-2", "config_sha256": expectedHash,
