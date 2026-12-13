@@ -305,6 +305,13 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("Agent 配置 generation 已耗尽")
 	}
 	configGeneration := currentGeneration + 1
+	if ingressContract != nil {
+		ingressContract.Generation = configGeneration
+		ingressContract.MihomoSHA256 = hash
+		ingressContract.SmartDNSSHA256 = smartDNSHash
+		ingressContract.MappingSHA256, err = smartDNSIngressMappingDigest(ingressContract.Mappings)
+		if err != nil { return fmt.Errorf("计算 per-client 稳定映射摘要失败: %w", err) }
+	}
 	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml, "config_generation": configGeneration}
 	if smartDNSHash != "" {
 		payload["smartdns_sha256"] = smartDNSHash
