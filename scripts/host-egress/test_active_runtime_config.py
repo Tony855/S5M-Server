@@ -34,6 +34,7 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
             "Id": container_id,
             "Name": name,
             "Config": {"Env": env if env is not None else ["MIHOMO_HOME=/data"]},
+            "State": {"Running": True},
             "Mounts": mounts if mounts is not None else [{
                 "Type": "volume", "Source": str(self.home),
                 "Destination": "/data", "RW": True,
@@ -58,6 +59,7 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
                 "Type": "bind", "Source": str(self.home),
                 "Destination": "/srv/mihomo", "RW": True,
             }]),
+            require_root=False,
         )
         self.assertEqual(result.container_path, "/srv/mihomo/config.yaml")
 
@@ -113,6 +115,15 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
         self.config.chmod(0o600)
         with self.assertRaises(runtime.RuntimeConfigError):
             runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), max_bytes=8, require_root=False)
+
+    def test_rejects_stopped_container_before_reading_config(self):
+        runner = self.inspect()
+        original = runner
+        def stopped(args, **kwargs):
+            result = original(args, **kwargs)
+            return SimpleNamespace(returncode=result.returncode, stdout=json.dumps([{**json.loads(result.stdout)[0], "State": {"Running": False}}]), stderr=result.stderr)
+        with self.assertRaisesRegex(runtime.RuntimeConfigError, "not running"):
+            runtime.inspect_active_runtime_config("s5m-agent", stopped, require_root=False)
 
     def test_rejects_invalid_docker_identity_and_inspect_errors(self):
         with self.assertRaises(runtime.RuntimeConfigError):
