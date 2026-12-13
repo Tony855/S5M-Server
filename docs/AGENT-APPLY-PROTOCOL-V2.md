@@ -66,7 +66,7 @@ Master responds only after durable persistence:
 - ok: boolean
 - message: bounded diagnostic
 
-Agent must persist the acknowledgement before attempting activation. Missing or invalid response leaves the transaction pending and must be recoverable on reconnect; it must not silently mark the policy Managed.
+Agent must persist the acknowledgement before attempting activation. Missing or invalid response leaves the transaction pending and must be recoverable on reconnect; it must not silently mark the policy Managed. If Master persisted the Applied ACK but the response was lost, a reconnect using the exact original request ID must receive the same durable `config.acknowledged` receipt (same generation and digest pair), not a newly generated `config.sync`. Master must reject a different request ID while that Applied transaction is awaiting this recovery.
 
 ## Agent to Master: config.activated
 

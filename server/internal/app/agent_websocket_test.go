@@ -1048,6 +1048,66 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	}
 }
 
+func TestAgentWebSocketReplaysDurableConfigACKAfterResponseLoss(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	configYAML := "allow-lan: true\\nmixed-port: 7890\\nsecret: replay-secret\\ntun:\\n  enable: true\\ndns:\\n  enable: true\\n"
+	if err := app.store.SaveNodeConfig(code, configYAML); err != nil { t.Fatalf("save node config: %v", err) }
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	dial := func() *websocket.Conn {
+		header := http.Header{}
+		header.Set("Authorization", "Bearer "+token)
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+		if err != nil { t.Fatalf("dial authenticated WebSocket: %v", err) }
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var welcome map[string]any
+		if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" { t.Fatalf("read welcome: %#v err=%v", welcome, err) }
+		return conn
+	}
+	const requestID = "config-ack-response-lost"
+	first := dial()
+	if err := first.WriteJSON(map[string]any{"type":"config.request","id":requestID,"config_sha256":""}); err != nil { t.Fatalf("request initial config: %v",err) }
+	var syncPayload map[string]any
+	if err := first.ReadJSON(&syncPayload); err != nil { t.Fatalf("read initial config: %v",err) }
+	if syncPayload["type"] != "config.sync" { t.Fatalf("expected config.sync, got %#v",syncPayload) }
+	generation, ok := syncPayload["config_generation"].(float64)
+	if !ok || generation == 0 { t.Fatalf("missing config generation: %#v",syncPayload) }
+	if err := first.WriteJSON(map[string]any{
+		"type":"config.ack","id":requestID,"config_generation":uint64(generation),
+		"apply_state":"applied","applied_sha256":syncPayload["sha256"],
+		"smartdns_applied_sha256":syncPayload["smartdns_sha256"],"rollback_state":"none",
+	}); err != nil { t.Fatalf("send config ACK: %v",err) }
+	// Wait for durable persistence, then close without reading config.acknowledged.
+	deadline := time.Now().Add(3*time.Second)
+	for {
+		settings, err := app.store.GetSettings()
+		if err != nil { t.Fatal(err) }
+		var transaction agentWSConfigTransaction
+		if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&transaction); err != nil { t.Fatalf("decode persisted transaction: %v",err) }
+		if transaction.State == "applied" { break }
+		if time.Now().After(deadline) { t.Fatal("Master did not persist Applied ACK before timeout") }
+		time.Sleep(10*time.Millisecond)
+	}
+	_ = first.Close()
+	second := dial()
+	defer second.Close()
+	if err := second.WriteJSON(map[string]any{"type":"config.request","id":requestID,"config_sha256":syncPayload["sha256"]}); err != nil { t.Fatalf("retry original config request: %v",err) }
+	var recovered map[string]any
+	if err := second.ReadJSON(&recovered); err != nil { t.Fatalf("read recovered ACK response: %v",err) }
+	if recovered["type"] != "config.acknowledged" || recovered["id"] != requestID ||
+		recovered["config_generation"] != generation || recovered["apply_state"] != "acknowledged" ||
+		recovered["applied_sha256"] != syncPayload["sha256"] || recovered["ok"] != nil {
+		t.Fatalf("Master did not replay the durable Applied ACK receipt: %#v",recovered)
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	var transaction agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&transaction); err != nil { t.Fatal(err) }
+	if transaction.State != "applied" || transaction.ID != requestID || transaction.Generation != uint64(generation) {
+		t.Fatalf("recovery mutated the persisted transaction: %#v",transaction)
+	}
+}
+
 func TestAgentWebSocketCannotReadConfigAfterAuthorizationRevocation(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	const configYAML = "mixed-port: 7890\nsecret: retained-secret\n"

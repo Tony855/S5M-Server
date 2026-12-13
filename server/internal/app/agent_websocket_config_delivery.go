@@ -26,9 +26,13 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
 			return fmt.Errorf("Agent 配置事务记录损坏，拒绝覆盖: %w", err)
 		}
-		if existing.State == "pending" {
+		// Pending and Applied/Failed transactions are recovered only by the
+		// exact original request ID. In particular, an Applied ACK may have been
+		// durably stored while its response was lost; replay that receipt instead
+		// of rebuilding a newer config from mutable settings.
+		if existing.State == "pending" || existing.State == "applied" || existing.State == "failed" {
 			if existing.ID != requestID {
-				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, requestID)
+				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d state=%q；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, existing.State, requestID)
 			}
 			if len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
 				return fmt.Errorf("Agent 待恢复配置事务缺少有效的不可变配置快照")
@@ -38,13 +42,37 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 				return fmt.Errorf("解析 Agent 待恢复配置快照失败: %w", err)
 			}
 			if snapshot["id"] != existing.ID || snapshot["config_generation"] != float64(existing.Generation) ||
-				snapshot["sha256"] != existing.DesiredSHA256 {
+				snapshot["sha256"] != existing.DesiredSHA256 || snapshot["smartdns_sha256"] != existing.SmartDNSSHA256 {
 				return fmt.Errorf("Agent 待恢复配置快照与事务标识或摘要不一致")
 			}
-			if err := writeAgentWSJSON(conn, machineCode, snapshot); err != nil {
-				return fmt.Errorf("重放 Agent 原配置事务失败: %w", err)
+			if existing.State == "pending" {
+				if err := writeAgentWSJSON(conn, machineCode, snapshot); err != nil {
+					return fmt.Errorf("重放 Agent 原配置事务失败: %w", err)
+				}
+			} else {
+				receiptType := "config.acknowledged"
+				if existing.State == "failed" {
+					receiptType = "config.failed"
+				}
+				receipt := map[string]any{
+					"type": receiptType, "id": existing.ID,
+					"config_generation": existing.Generation,
+					"sha256": existing.DesiredSHA256,
+					"smartdns_sha256": existing.SmartDNSSHA256,
+					"apply_state": "acknowledged",
+					"applied_sha256": existing.AppliedSHA256,
+					"smartdns_applied_sha256": existing.SmartDNSAppliedSHA256,
+					"rollback_state": existing.RollbackState,
+					"message": existing.Message,
+				}
+				if existing.State == "failed" {
+					receipt["apply_state"] = "failed"
+				}
+				if err := writeAgentWSJSON(conn, machineCode, receipt); err != nil {
+					return fmt.Errorf("重放 Agent 持久化配置结果失败: %w", err)
+				}
 			}
-			fmt.Printf("agent_ws: config transaction replayed machine_code=%q request_id=%q generation=%d\\n", machineCode, existing.ID, existing.Generation)
+			fmt.Printf("agent_ws: config transaction replayed machine_code=%q request_id=%q generation=%d state=%q\\n", machineCode, existing.ID, existing.Generation, existing.State)
 			return nil
 		}
 	}
