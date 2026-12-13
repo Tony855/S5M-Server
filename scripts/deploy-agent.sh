@@ -680,3 +680,10 @@ elif (( DEPLOYMENT_READINESS_DEGRADED )); then
 else
   log "Agent 生产就绪：代理路由、SmartDNS 配置与 DNS 健康检查全部通过。"
 fi
+
+# Business readiness degradation is a deployment warning/failure for callers,
+# but the candidate container is intentionally retained and rollback is disarmed.
+# Return non-zero only after commit/backup cleanup so EXIT trap cannot roll back.
+if (( DEPLOYMENT_READINESS_DEGRADED )); then
+  exit 2
+fi
