@@ -301,10 +301,11 @@ S5M-Agent（本仓库的节点运行时）
 - #203：同步规范运行手册的 readiness 降级与自动恢复边界。首次文档合同检查发现旧固定短语不匹配，修正文案后，PostgreSQL 17、本地测试 runner、Debian 13 Native/systemd、Server/Agent 部署合同、Agent 兼容性及文档入口检查全部成功；已合并。
 - #204：补充 Release 工作流触发条件、GHCR 发布和 RouterOS Release 附件边界；已合并。
 - #205：将 Native/Compose 迁移手册加入文档索引，并修复支持状态表中的字面转义换行；文档入口链接检查成功，已合并。
+- #206：记录 P6 后续批次完成情况及现场验收边界；文档入口链接检查成功，已合并。
 
 ### 当前 P6 状态
 
-- 当前 main：`9ab6b28910788a05757dc007afea235b0a2e6e00`。
+- 当前 main：`9c14f544befa18d78f873605492ccef2d0480c23`。
 - 当前没有开放 PR。
 - 安装/部署主手册已明确区分首次注册等待、硬性失败自动恢复，以及已绑定 Agent 的代理出口/DNS readiness 降级提交行为；非零退出码 `2` 不代表旧容器已回滚。
 - Release 手册、部署手册、Native/Compose 迁移手册和文档索引已按当前工作流与脚本边界同步。
@@ -313,7 +314,7 @@ S5M-Agent（本仓库的节点运行时）
 
 ### 最终验收边界与剩余事项
 
-1. P6 文档治理工作已基本收尾；仍需完成当前 main 对应可触发 CI 的状态确认和最终结果汇总。
+1. P6 文档治理工作已完成；当前 main SHA 尚无 push workflow run/check-runs，需通过后续回归 PR 验证适用的 CI 路径并汇总结果。
 2. Issue #129 的真实 Docker 主机双栈抓包仍延期；TCP/443 DoH 限制依旧存在，不能宣称 DNS 零泄漏。
 3. 真实 RouterOS 设备与真实 LAN ingress 验收未执行；实验室和 CI 结果不替代现场验收。
 4. Native ↔ Compose 自动迁移不属于当前已交付能力；本阶段只交付受控人工迁移手册和已有独立准备/恢复工具。
