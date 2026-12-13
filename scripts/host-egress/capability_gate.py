@@ -99,7 +99,7 @@ def evaluate_capability_gate(
             "skipped", "IPv4 host enforcement capability is not verified",
         )
 
-    scope = ["container_dns_udp_tcp_53", "container_dot_udp_853"]
+    scope = ["container_dns_udp_tcp_53_guard", "container_dot_udp_853_guard", "bootstrap_tcp_853_allowlist"]
     excluded = []
     if capabilities.get("doh_egress_policy_covered") is not True:
         excluded.append("arbitrary_tcp_443_doh")
@@ -117,6 +117,8 @@ def evaluate_capability_gate(
     if capabilities.get("ipv6_physical_acceptance_verified") is True:
         scope.append("verified_ipv6_dns_paths")
         ipv6_status = "verified"
+    else:
+        excluded.append("ipv6_dns_paths")
 
     return CapabilityGateResult(
         requested_level, "enforced_limited", True, tuple(), tuple(scope),
