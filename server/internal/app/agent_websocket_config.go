@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -59,6 +60,13 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	settings, err := a.store.GetSettings()
 	if err != nil { return err }
 	key := "agent_config_transaction_" + machineCode
+	generationKey := "host_egress_generation_" + machineCode
+	lastGeneration := uint64(0)
+	if rawGeneration := strings.TrimSpace(settings[generationKey]); rawGeneration != "" {
+		parsed, parseErr := strconv.ParseUint(rawGeneration, 10, 64)
+		if parseErr != nil { return fmt.Errorf("持久化 Host Egress generation 已损坏") }
+		lastGeneration = parsed
+	}
 	var transaction agentWSConfigTransaction
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有有效的待确认配置事务")
@@ -231,8 +239,9 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 			return fmt.Errorf("Host Egress ACK 证据已过期、未来时间或超出 freshness 窗口")
 		}
 	}
-	if msg.HostEgressGeneration == transaction.HostEgressGeneration {
-		if transaction.HostEgressTransactionID == msg.HostEgressTransactionID &&
+	if msg.HostEgressGeneration == lastGeneration {
+		if transaction.HostEgressGeneration == msg.HostEgressGeneration &&
+			transaction.HostEgressTransactionID == msg.HostEgressTransactionID &&
 			transaction.HostEgressState == msg.HostEgressState &&
 			transaction.HostAttestationSHA256 == msg.HostAttestationSHA256 &&
 			transaction.NetworkIdentitySHA256 == msg.NetworkIdentitySHA256 &&
@@ -245,9 +254,10 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 		}
 		return fmt.Errorf("同一 Host Egress generation 收到冲突的重复 ACK")
 	}
-	if msg.HostEgressGeneration != transaction.HostEgressGeneration+1 ||
-		msg.HostEgressTransactionID == transaction.HostEgressTransactionID {
-		return fmt.Errorf("Host Egress generation 非单调递增或事务 ID 被复用")
+	if msg.HostEgressGeneration != lastGeneration+1 ||
+		msg.HostEgressTransactionID == transaction.HostEgressTransactionID ||
+		!strings.HasPrefix(msg.HostEgressTransactionID, fmt.Sprintf("heg-%d-", msg.HostEgressGeneration)) {
+		return fmt.Errorf("Host Egress generation 非单调递增或事务 ID 未绑定 generation")
 	}
 	transaction.HostEgressTransactionID = msg.HostEgressTransactionID
 	transaction.HostEgressGeneration = msg.HostEgressGeneration
@@ -262,7 +272,9 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 	transaction.HostEgressReceivedAt = time.Now().Unix()
 	encoded, err := json.Marshal(transaction)
 	if err != nil { return err }
-	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
+	if err := a.store.UpdateSettings(map[string]string{
+		key: string(encoded), generationKey: strconv.FormatUint(msg.HostEgressGeneration, 10),
+	}); err != nil {
 		return fmt.Errorf("持久化 Host Egress ACK 失败: %w", err)
 	}
 	a.publishBrowserEvent(map[string]any{
