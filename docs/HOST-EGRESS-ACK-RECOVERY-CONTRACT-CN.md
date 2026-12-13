@@ -8,7 +8,7 @@
 ## ACK 身份
 - Agent 身份来自已认证 WebSocket 会话，不采信 payload 自报值。
 - 配置 request ID 与 config generation 必须匹配服务端已 Activated 的配置事务。
-- 每个 Host Egress ACK 包含独立 transaction_id 与严格递增 host_egress_generation。
+- 每个 Host Egress ACK 包含独立 transaction_id 与严格递增 host_egress_generation；transaction_id 必须以 heg-<generation>- 开头，generation 计数器独立持久化，不随 Mihomo 配置事务重建而归零。
 - config/runtime SHA、network identity、host attestation、nft expected/readback 摘要必须绑定同一事务。
 - observed_at / expires_at 使用 Unix 秒；服务端验证证据窗口不超过 5 分钟、观测不超过 120 秒且尚未过期。
 - 不持久化私钥、token 或配置明文。
