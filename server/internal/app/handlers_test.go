@@ -865,7 +865,10 @@ func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerification(t *testing.T) {
 		want       bool
 	}{
 		{name: "legacy API-only Agent remains unverified", online: true, apiHealthy: true, status: map[string]any{}, want: false},
-		{name: "verified runtime rules with config snapshot", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: true},
+		{name: "verified runtime rules with config snapshot and generation", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(7)}, want: true},
+		{name: "runtime rules verified without activated generation", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
+		{name: "runtime generation zero", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(0)}, want: false},
+		{name: "runtime generation fractional", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(1.5)}, want: false},
 		{name: "runtime rules verified without config snapshot", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true}, want: false},
 		{name: "runtime config snapshot malformed", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": "bad"}, want: false},
 		{name: "runtime rules mismatch", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": false, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
