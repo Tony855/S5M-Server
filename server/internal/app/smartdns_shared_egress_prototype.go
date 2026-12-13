@@ -118,8 +118,9 @@ func buildSmartDNSSharedEgressPrototype(document string, policies []DNSEgressPol
 			}
 			target := net.JoinHostPort(address, fmt.Sprint(policy.Endpoint.Port))
 			serverName := strings.TrimSpace(policy.Endpoint.TLSServerName)
+			certIdentity := strings.TrimSpace(policy.Endpoint.CertIdentity)
 			fmt.Fprintf(&smartDNS, "server-tls %s -host-name %s -tls-host-verify %s -group %s -proxy %s -exclude-default-group\n",
-				target, serverName, serverName, class.groupName, class.listenerName)
+				target, serverName, certIdentity, class.groupName, class.listenerName)
 		}
 	}
 	return string(mihomoYAML), smartDNS.String(), nil
