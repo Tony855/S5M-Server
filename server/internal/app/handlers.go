@@ -161,6 +161,8 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				updatedAt = time.Unix(lastSeen, 0).Format(time.RFC3339)
 			}
 			hostEgress := hostEgressTransaction(settings, code)
+			hostEgressState := hostEgress.HostEgressState
+			if hostEgressState == "" { hostEgressState = "not_reported" }
 			remoteNodes = append(remoteNodes, map[string]any{
 				"machine_code":      code,
 				"hostname":          status["hostname"],
@@ -182,7 +184,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"last_seen":         lastSeen,
 				"updated_at":        updatedAt,
 				"last_error":        status["last_error"],
-				"host_egress_ack_state": hostEgress.HostEgressState,
+				"host_egress_ack_state": hostEgressState,
 				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgress, now),
 				"host_egress_generation": hostEgress.HostEgressGeneration,
 				"host_egress_expires_at": hostEgress.HostEgressExpiresAt,
@@ -548,9 +550,11 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 			lastConfigRequestedAt, _ = strconv.ParseInt(tsStr, 10, 64)
 		}
 		hostEgress := hostEgressTransaction(settings, code)
+		hostEgressState := hostEgress.HostEgressState
+		if hostEgressState == "" { hostEgressState = "not_reported" }
 		info := AgentInfo{
 			Authorized: true, TokenConfigured: true, LastSeen: lastSeen, LastConfigRequestedAt: lastConfigRequestedAt, ServerTime: time.Now().Unix(), Status: status,
-			HostEgressAckState: settingsHostEgressState(settings, code),
+			HostEgressAckState: hostEgressState,
 			HostEgressAcknowledged: remoteAgentHostEgressAcknowledged(hostEgress, time.Now()),
 			HostEgressGeneration: hostEgress.HostEgressGeneration,
 			HostEgressExpiresAt: hostEgress.HostEgressExpiresAt,
