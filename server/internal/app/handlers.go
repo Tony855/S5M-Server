@@ -181,6 +181,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"last_seen":         lastSeen,
 				"updated_at":        updatedAt,
 				"last_error":        status["last_error"],
+				"host_egress_ack_state": settingsHostEgressState(settings, code),
+				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgressTransaction(settings, code), now),
+				"host_egress_generation": hostEgressTransaction(settings, code).HostEgressGeneration,
+				"host_egress_expires_at": hostEgressTransaction(settings, code).HostEgressExpiresAt,
 			})
 		}
 	}
@@ -209,6 +213,53 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"remote_online":         countRemoteAgentOnline(remoteNodes),
 		"remote_mihomo_healthy": countRemoteMihomoHealthy(remoteNodes),
 	})
+}
+
+
+func remoteAgentHostEgressAcknowledged(transaction agentWSConfigTransaction, now time.Time) bool {
+	if transaction.State != "activated" || transaction.ApplyState != "applied" ||
+		transaction.DesiredSHA256 == "" || transaction.AppliedSHA256 != transaction.DesiredSHA256 ||
+		transaction.HostEgressState != "acknowledged" || transaction.HostEgressGeneration == 0 ||
+		transaction.HostEgressTransactionID == "" {
+		return false
+	}
+	validHash := func(value string) bool {
+		decoded, err := hex.DecodeString(value)
+		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+	}
+	if !validHash(transaction.HostAttestationSHA256) ||
+		!validHash(transaction.NetworkIdentitySHA256) ||
+		!validHash(transaction.RuntimeConfigSHA256) ||
+		!validHash(transaction.NFTExpectedSHA256) ||
+		!validHash(transaction.NFTReadbackSHA256) {
+		return false
+	}
+	if transaction.RuntimeConfigSHA256 != transaction.AppliedSHA256 ||
+		transaction.NFTExpectedSHA256 != transaction.NFTReadbackSHA256 {
+		return false
+	}
+	current := now.Unix()
+	return transaction.HostEgressObservedAt > 0 &&
+		transaction.HostEgressExpiresAt > transaction.HostEgressObservedAt &&
+		transaction.HostEgressObservedAt <= current &&
+		transaction.HostEgressExpiresAt > current &&
+		transaction.HostEgressExpiresAt-transaction.HostEgressObservedAt <= 300 &&
+		current-transaction.HostEgressObservedAt <= 120
+}
+
+
+func hostEgressTransaction(settings map[string]string, machineCode string) agentWSConfigTransaction {
+	var transaction agentWSConfigTransaction
+	_ = json.Unmarshal([]byte(settings["agent_config_transaction_"+machineCode]), &transaction)
+	return transaction
+}
+
+func settingsHostEgressState(settings map[string]string, machineCode string) string {
+	transaction := hostEgressTransaction(settings, machineCode)
+	if transaction.HostEgressState == "" {
+		return "not_reported"
+	}
+	return transaction.HostEgressState
 }
 
 func countRemoteAgentOnline(nodes []map[string]any) int {
