@@ -78,6 +78,10 @@ func TestBuildSmartDNSSharedEgressPrototypeBindsDistinctResolverClasses(t *testi
 	if len(want) != 0 { t.Fatalf("missing listeners: %#v", want) }
 
 	for _, expected := range []string{
+		"bind 127.0.0.1:6053 -group s5m-dns-international",
+		"bind-tcp 127.0.0.1:6053 -group s5m-dns-international",
+		"bind 127.0.0.1:6054 -group s5m-dns-domestic",
+		"bind-tcp 127.0.0.1:6054 -group s5m-dns-domestic",
 		"proxy-server socks5://127.0.0.1:16010 -name s5m-smartdns-shared-domestic",
 		"proxy-server socks5://127.0.0.1:16011 -name s5m-smartdns-shared-international",
 		"server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify cert.alidns.example -group s5m-dns-domestic -proxy s5m-smartdns-shared-domestic -exclude-default-group",
