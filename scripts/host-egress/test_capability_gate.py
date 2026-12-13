@@ -45,11 +45,13 @@ class CapabilityGateTests(unittest.TestCase):
     def test_limited_enforcement_exposes_uncovered_paths(self):
         result = evaluate_capability_gate("enforced_limited", complete_capabilities())
         self.assertEqual(result.effective_level, "enforced_limited")
-        self.assertIn("container_dns_udp_tcp_53", result.enforcement_scope)
-        self.assertIn("container_dot_udp_853", result.enforcement_scope)
+        self.assertIn("container_dns_udp_tcp_53_guard", result.enforcement_scope)
+        self.assertIn("container_dot_udp_853_guard", result.enforcement_scope)
         self.assertIn("arbitrary_tcp_443_doh", result.excluded_paths)
         self.assertIn("docker_embedded_dns_upstream", result.excluded_paths)
         self.assertEqual(result.ipv6_status, "skipped_not_verified")
+        self.assertIn("ipv6_dns_paths", result.excluded_paths)
+        self.assertIn("bootstrap_tcp_853_allowlist", result.enforcement_scope)
         self.assertIn("no zero-leak claim", result.reason)
 
     def test_ipv4_missing_blocks_limited_enforcement(self):
@@ -65,6 +67,7 @@ class CapabilityGateTests(unittest.TestCase):
         result = evaluate_capability_gate("enforced_limited", values)
         self.assertEqual(result.ipv6_status, "skipped_not_verified")
         self.assertNotIn("verified_ipv6_dns_paths", result.enforcement_scope)
+        self.assertIn("ipv6_dns_paths", result.excluded_paths)
 
     def test_explicit_verified_paths_can_be_added_without_broadening_others(self):
         values = complete_capabilities()
