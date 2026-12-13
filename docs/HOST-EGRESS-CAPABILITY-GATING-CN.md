@@ -16,7 +16,7 @@
 - blocked：任何核心能力缺失、证据过期、ACK 未确认或恢复状态未解决时禁止进入强制执行。
 
 ## 当前准入范围
-进入 enforced_limited 需要全部核心能力为 true：controller、nftables/readback、Docker identity、active config provenance、Agent runtime rules readback、generation binding、signed DNS evidence、5D ACK/recovery persistence、host attestation fresh、Agent acknowledged、recovery clear，并且 IPv4 capability 已验证。
+进入 enforced_limited 需要全部核心能力为 true：controller、nftables/readback、Docker identity、active config provenance、Agent runtime rules readback、generation binding、signed host attestation、Agent host-proof verifier/ACK sender、signed DNS evidence、5D ACK/recovery persistence、host attestation fresh、Agent acknowledged、recovery clear，并且 IPv4 capability 已验证。
 
 当前默认 scope 仅限容器 UDP/TCP 53 guard、UDP 853 guard，以及显式 bootstrap IP 的 TCP 853 allowlist。任意 TCP/443 DoH、Docker embedded DNS 上游和未验收 IPv6 DNS 路径未验证时必须列入 excluded_paths，不能被暗示覆盖。IPv6 与 RouterOS 实机验收按用户要求跳过，因此状态为 skipped_not_verified，不得显示 passed。即使进入 enforced_limited，也不得宣称 DNS zero-leak 或 full protection。
 
