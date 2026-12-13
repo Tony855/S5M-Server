@@ -301,6 +301,9 @@ class ReconciliationTests(unittest.TestCase):
              patch.object(guard, "load_config", return_value=cfg), \
              patch.object(guard, "inspect_container_identity", side_effect=[before, after]), \
              patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "read_owned_table_snapshot", return_value=f'table inet {guard.TABLE} {{\n'
+            '  comment "managed-by:s5m-agent-dns-egress-v1";\n'
+            '}\n'), \
              patch.object(guard, "run_nft") as run:
             with self.assertRaisesRegex(guard.GuardError, "identity changed before policy apply"):
                 guard.apply(Path("/unused/config.json"))
@@ -313,6 +316,9 @@ class ReconciliationTests(unittest.TestCase):
              patch.object(guard, "load_config", return_value=cfg), \
              patch.object(guard, "inspect_container_identity", return_value=_identity("b", ["172.19.0.9"])), \
              patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "read_owned_table_snapshot", return_value=f'table inet {guard.TABLE} {{\n'
+            '  comment "managed-by:s5m-agent-dns-egress-v1";\n'
+            '}\n'), \
              patch.object(guard, "run_nft", side_effect=guard.GuardError("nft check failed")) as run:
             with self.assertRaises(guard.GuardError):
                 guard.apply(Path("/unused/config.json"))
