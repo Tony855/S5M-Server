@@ -67,7 +67,7 @@ docker compose up -d
 
 ## 部署就绪与首次注册
 
-部署脚本不会把 Docker 的 `healthy` 状态直接当作唯一生产就绪依据。已绑定的 SmartDNS Agent 需要通过 SmartDNS 代理路由配置校验和容器内 DNS 健康检查。这里必须区分两类结果：容器启动、镜像/配置完整性或 ingress provisioning 等硬性部署失败会触发失败处理并尝试恢复旧容器/数据；已绑定节点的代理出口不可用或 DNS readiness 探测失败则记为业务 readiness 降级，保留当前候选容器，不执行自动回滚，并输出 `DEPLOYMENT_READINESS_DEGRADED` / `DEPLOYED_WITH_WARNINGS`。降级状态不代表生产就绪，代理/DNS 仍必须按 fail-closed 边界处理；不得通过关闭校验或切换 DIRECT 绕过问题。
+部署脚本不会把 Docker 的 `healthy` 状态直接当作唯一生产就绪依据。已绑定的 SmartDNS Agent 需要通过 SmartDNS 代理路由配置校验和容器内 DNS 健康检查。这里必须区分两类结果：容器启动、镜像/配置完整性或 ingress provisioning 等硬性部署失败会触发失败处理并尝试恢复旧容器/数据；已绑定节点的代理出口不可用或 DNS readiness 探测失败则记为业务 readiness 降级，保留当前候选容器，不执行自动回滚，并输出 `DEPLOYMENT_READINESS_DEGRADED` / `DEPLOYED_WITH_WARNINGS`。降级状态不代表生产就绪，代理/DNS 仍必须按 fail-closed 边界处理；不得通过关闭校验或切换 DIRECT 绕过问题。 对已绑定节点，部署脚本在完成容器替换提交、解除自动回滚并清理暂存备份后，以退出码 `2` 返回，供自动化调用方识别 readiness 降级；非零退出不代表容器已回滚，候选容器会继续保留，必须人工排查代理出口和 DNS 后才能视为生产可用。
 
 全新安装的 SmartDNS Agent 启动后会自动检测是否已绑定主控。若尚未绑定，部署脚本会保留容器和注册页面，页面状态显示“等待绑定主控”，无需设置额外环境变量，也不会回滚首次安装容器。注册页面默认映射到宿主机 `0.0.0.0:80`，可直接通过 `http://AGENT_HOST:80` 访问。此时 Agent 尚未生产就绪，代理/DNS 保持 fail-closed，不会宣称 DNS 已就绪。未绑定期间容器继续运行并保留注册页面，但 Docker 健康检查显示 `unhealthy`，这是预期的等待绑定状态，不代表容器停止。完成主控绑定并收到配置后，Agent 自动执行代理路由、SmartDNS 配置和完整 DNS 健康检查；全部通过后 Docker 健康状态才转为 `healthy`，表示生产就绪。首次安装注册状态不会被当作生产部署成功。普通部署/升级默认保留现有 `DATA_DIR`、Agent 绑定和运行配置，不会每次重置数据目录。只有显式选择完整重置（自动部署设置 `WIPE_DATA=1`，并提供精确的 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`；交互菜单选择“完整重装”并完成精确确认）才会暂存旧数据并创建空目录。候选容器通过启动检查和 ingress provisioning 后，部署脚本会提交容器替换并清理暂存备份；代理出口或 DNS readiness 降级属于 `DEPLOYED_WITH_WARNINGS`，不会触发自动回滚，且会继续提交替换。其他硬性部署失败才会进入恢复路径。未绑定状态仅在首次安装或显式完整重置时作为正常注册等待状态保留；保留原数据的升级若意外变成未绑定，部署应失败并恢复旧容器/数据。
 
