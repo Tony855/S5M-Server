@@ -1,0 +1,96 @@
+package app
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T) {
+	modes := []string{"global", "rule", "split", "return", "game"}
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			store, err := OpenStore(filepath.Join(t.TempDir(), "no-smartdns-"+mode+".db"))
+			if err != nil {
+				t.Fatalf("OpenStore: %v", err)
+			}
+			defer store.db.Close()
+
+			const machine = "node-no-smartdns"
+			const secret = "test-secret"
+			if err := store.SetMachineProxyMode(machine, mode); err != nil {
+				t.Fatalf("SetMachineProxyMode: %v", err)
+			}
+			if err := store.CreateProxy(&Proxy{
+				Name: "global-egress", Type: "socks5", Server: "192.0.2.10",
+				Port: 1080, MachineCode: "__GLOBAL__", Enabled: true,
+			}); err != nil {
+				t.Fatalf("CreateProxy: %v", err)
+			}
+			status, err := json.Marshal(map[string]any{
+				"smartdns_available": false,
+				"smartdns_control_supported": false,
+				"smartdns_enabled": false,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.UpdateSettings(map[string]string{
+				"agent_status_" + machine: string(status),
+				"smartdns_enabled_" + machine: "true",
+				"agent_mihomo_secret_" + machine: secret,
+			}); err != nil {
+				t.Fatalf("UpdateSettings: %v", err)
+			}
+
+			app := &App{store: store}
+			got, err := app.BuildConfigForMachine(machine)
+			if err != nil {
+				t.Fatalf("BuildConfigForMachine: %v", err)
+			}
+			for _, forbidden := range []string{
+				"127.0.0.1:6053", "127.0.0.1:6054",
+				"SMARTDNS-PROXY", "PROCESS-NAME,smartdns,",
+			} {
+				if strings.Contains(got, forbidden) {
+					t.Fatalf("no-SmartDNS %s config contains %q:\n%s", mode, forbidden, got)
+				}
+			}
+			for _, required := range []string{
+				"https://dns.cloudflare.com/dns-query",
+				"https://dns.google/dns-query",
+				"respect-rules: true",
+			} {
+				if !strings.Contains(got, required) {
+					t.Fatalf("no-SmartDNS %s config lost %q:\n%s", mode, required, got)
+				}
+			}
+
+			expected, err := buildConfigFromProxiesWithMode(
+				[]Proxy{{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true}},
+				machine, secret, mode, "",
+			)
+			if err != nil {
+				t.Fatalf("build baseline business config: %v", err)
+			}
+			expected, err = removeGeneratedSmartDNSProcessRules(expected)
+			if err != nil {
+				t.Fatalf("remove optional SmartDNS process rule from baseline: %v", err)
+			}
+			var actualDoc, expectedDoc map[string]any
+			if err := yaml.Unmarshal([]byte(got), &actualDoc); err != nil {
+				t.Fatalf("decode generated config: %v", err)
+			}
+			if err := yaml.Unmarshal([]byte(expected), &expectedDoc); err != nil {
+				t.Fatalf("decode baseline config: %v", err)
+			}
+			if !reflect.DeepEqual(actualDoc["rules"], expectedDoc["rules"]) {
+				t.Fatalf("no-SmartDNS projection changed %s business rules:\nactual: %#v\nexpected: %#v", mode, actualDoc["rules"], expectedDoc["rules"])
+			}
+		})
+	}
+}
