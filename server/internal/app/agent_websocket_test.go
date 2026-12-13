@@ -3041,3 +3041,29 @@ func TestAgentWSHostEgressACKFailsClosedOnStaleMismatchAndRecovery(t *testing.T)
 		if tx.HostEgressState!="recovery_required"{t.Fatalf("readiness not revoked: %#v",tx)}
 	})
 }
+
+
+func TestAgentWSHostEgressGenerationSurvivesNewConfigTransaction(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	hash1 := strings.Repeat("a",64)
+	tx1 := agentWSConfigTransaction{ID:"config-one",Generation:1,DesiredSHA256:hash1,AppliedSHA256:hash1,State:"activated",ApplyState:"applied"}
+	raw,_:=json.Marshal(tx1)
+	if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil{t.Fatal(err)}
+	now:=time.Now().Unix()
+	first:=agentWSMessage{ID:"config-one",ConfigGeneration:1,HostEgressTransactionID:"heg-1-proof-one",HostEgressGeneration:1,
+		HostEgressState:"acknowledged",HostAttestationSHA256:strings.Repeat("b",64),NetworkIdentitySHA256:strings.Repeat("c",64),
+		RuntimeConfigSHA256:hash1,NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+		HostEgressObservedAt:now-10,HostEgressExpiresAt:now+60}
+	if err:=app.ackAgentWSHostEgress(code,first);err!=nil{t.Fatal(err)}
+	hash2:=strings.Repeat("e",64)
+	tx2:=agentWSConfigTransaction{ID:"config-two",Generation:2,DesiredSHA256:hash2,AppliedSHA256:hash2,State:"activated",ApplyState:"applied"}
+	raw,_=json.Marshal(tx2)
+	if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil{t.Fatal(err)}
+	second:=agentWSMessage{ID:"config-two",ConfigGeneration:2,HostEgressTransactionID:"heg-2-proof-two",HostEgressGeneration:2,
+		HostEgressState:"acknowledged",HostAttestationSHA256:strings.Repeat("f",64),NetworkIdentitySHA256:strings.Repeat("1",64),
+		RuntimeConfigSHA256:hash2,NFTExpectedSHA256:strings.Repeat("2",64),NFTReadbackSHA256:strings.Repeat("2",64),
+		HostEgressObservedAt:now-5,HostEgressExpiresAt:now+65}
+	if err:=app.ackAgentWSHostEgress(code,second);err!=nil{t.Fatalf("monotonic host generation must survive a new config transaction: %v",err)}
+	settings,err:=app.store.GetSettings();if err!=nil{t.Fatal(err)}
+	if settings["host_egress_generation_"+code]!="2"{t.Fatalf("persisted host generation=%q want 2",settings["host_egress_generation_"+code])}
+}
