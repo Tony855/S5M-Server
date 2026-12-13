@@ -46,6 +46,16 @@ type agentWSMessage struct {
 	SmartDNSAppliedSHA256   string         `json:"smartdns_applied_sha256,omitempty"`
 	ApplyState              string         `json:"apply_state,omitempty"`
 	RollbackState           string         `json:"rollback_state,omitempty"`
+	HostEgressTransactionID string         `json:"host_egress_transaction_id,omitempty"`
+	HostEgressGeneration    uint64         `json:"host_egress_generation,omitempty"`
+	HostEgressState         string         `json:"host_egress_state,omitempty"`
+	HostAttestationSHA256   string         `json:"host_attestation_sha256,omitempty"`
+	NetworkIdentitySHA256   string         `json:"network_identity_sha256,omitempty"`
+	RuntimeConfigSHA256     string         `json:"runtime_config_sha256,omitempty"`
+	NFTExpectedSHA256       string         `json:"nft_expected_sha256,omitempty"`
+	NFTReadbackSHA256       string         `json:"nft_readback_sha256,omitempty"`
+	HostEgressObservedAt    int64          `json:"host_egress_observed_at,omitempty"`
+	HostEgressExpiresAt     int64          `json:"host_egress_expires_at,omitempty"`
 }
 
 func writeAgentWSJSON(conn *websocket.Conn, machineCode string, payload any) error {
