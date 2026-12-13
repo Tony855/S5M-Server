@@ -1050,7 +1050,7 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 
 func TestAgentWebSocketReplaysDurableConfigACKAfterResponseLoss(t *testing.T) {
 	app, code, token := websocketTestApp(t)
-	configYAML := "allow-lan: true\\nmixed-port: 7890\\nsecret: replay-secret\\ntun:\\n  enable: true\\ndns:\\n  enable: true\\n"
+	configYAML := "allow-lan: true\nmixed-port: 7890\nsecret: replay-secret\ntun:\n  enable: true\ndns:\n  enable: true\n"
 	if err := app.store.SaveNodeConfig(code, configYAML); err != nil { t.Fatalf("save node config: %v", err) }
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
 	defer server.Close()
@@ -1096,7 +1096,7 @@ func TestAgentWebSocketReplaysDurableConfigACKAfterResponseLoss(t *testing.T) {
 	if err := second.ReadJSON(&recovered); err != nil { t.Fatalf("read recovered ACK response: %v",err) }
 	if recovered["type"] != "config.acknowledged" || recovered["id"] != requestID ||
 		recovered["config_generation"] != generation || recovered["apply_state"] != "acknowledged" ||
-		recovered["applied_sha256"] != syncPayload["sha256"] || recovered["ok"] != nil {
+		recovered["applied_sha256"] != syncPayload["sha256"] || recovered["ok"] != true {
 		t.Fatalf("Master did not replay the durable Applied ACK receipt: %#v",recovered)
 	}
 	settings, err := app.store.GetSettings()

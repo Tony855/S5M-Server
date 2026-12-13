@@ -63,7 +63,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 					"applied_sha256": existing.AppliedSHA256,
 					"smartdns_applied_sha256": existing.SmartDNSAppliedSHA256,
 					"rollback_state": existing.RollbackState,
-					"message": existing.Message,
+					"message": existing.Message, "ok": true,
 				}
 				if existing.State == "failed" {
 					receipt["apply_state"] = "failed"
