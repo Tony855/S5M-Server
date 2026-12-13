@@ -45,6 +45,46 @@ func websocketTestApp(t *testing.T) (*App, string, string) {
 	return app, code, token
 }
 
+// acknowledgeConfigSyncForTest completes the protocol handshake for a delivered
+// snapshot. A new config.request is not valid until the prior transaction has
+// been durably Applied; config.sync also receives its Activated receipt.
+func acknowledgeConfigSyncForTest(t *testing.T, conn *websocket.Conn, response map[string]any) {
+	t.Helper()
+	id, _ := response["id"].(string)
+	generation, _ := response["config_generation"].(float64)
+	hash, _ := response["sha256"].(string)
+	smartDNSHash, _ := response["smartdns_sha256"].(string)
+	if id == "" || generation == 0 || hash == "" {
+		t.Fatalf("config response lacks transaction identity: %#v", response)
+	}
+	applyState := "applied"
+	if response["type"] == "config.unchanged" {
+		applyState = "unchanged"
+	} else if response["type"] != "config.sync" {
+		t.Fatalf("cannot acknowledge unexpected config response: %#v", response)
+	}
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.ack", "id": id, "config_generation": uint64(generation),
+		"apply_state": applyState, "rollback_state": "none",
+		"applied_sha256": hash, "smartdns_applied_sha256": smartDNSHash,
+	}); err != nil { t.Fatalf("send config ACK %q: %v", id, err) }
+	var ack map[string]any
+	if err := conn.ReadJSON(&ack); err != nil { t.Fatalf("read config ACK %q: %v", id, err) }
+	if ack["type"] != "config.acknowledged" || ack["id"] != id || ack["ok"] != true {
+		t.Fatalf("unexpected config ACK response: %#v", ack)
+	}
+	if applyState == "unchanged" { return }
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.activated", "id": id, "config_generation": uint64(generation),
+		"applied_sha256": hash, "smartdns_applied_sha256": smartDNSHash,
+	}); err != nil { t.Fatalf("send config Activated receipt %q: %v", id, err) }
+	var activated map[string]any
+	if err := conn.ReadJSON(&activated); err != nil { t.Fatalf("read config Activated ACK %q: %v", id, err) }
+	if activated["type"] != "config.activated.acknowledged" || activated["id"] != id || activated["ok"] != true {
+		t.Fatalf("unexpected config Activated ACK: %#v", activated)
+	}
+}
+
 // floatMap converts JSON-number-like test payloads to float64 values, matching
 // encoding/json's decoding behavior on the server.
 func floatMap(in map[string]any) map[string]any {
@@ -1668,6 +1708,7 @@ func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDN
 	if healthy["type"] != "config.sync" || !strings.Contains(healthy["yaml"].(string), "127.0.0.1:6053") { t.Fatalf("healthy SmartDNS config was not routed locally: %#v", healthy) }
 	healthyHash, ok := healthy["sha256"].(string)
 	if !ok || healthyHash == "" { t.Fatalf("missing healthy config hash: %#v", healthy) }
+	acknowledgeConfigSyncForTest(t, conn, healthy)
 
 	stored, err := app.store.GetNodeConfig(code)
 	if err != nil { t.Fatal(err) }
@@ -1682,6 +1723,7 @@ func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDN
 		t.Fatalf("SmartDNS health loss did not trigger independent upstream fallback: %#v", fallback)
 	}
 	if fallback["sha256"] == healthyHash { t.Fatal("SmartDNS health transition did not change config hash") }
+	acknowledgeConfigSyncForTest(t, conn, fallback)
 	stored, err = app.store.GetNodeConfig(code)
 	if err != nil { t.Fatal(err) }
 	if stored == nil || stored.YAML != persisted { t.Fatalf("fallback sync mutated persisted node config: %#v", stored) }
@@ -2182,6 +2224,7 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 	if first["smartdns_sha256"] != smartHash {
 		t.Fatalf("SmartDNS SHA mismatch: got %#v want %s", first["smartdns_sha256"], smartHash)
 	}
+	acknowledgeConfigSyncForTest(t, conn, first)
 	mihomoHash, ok := first["sha256"].(string)
 	if !ok || len(mihomoHash) != 64 {
 		t.Fatalf("invalid Mihomo hash in response: %#v", first["sha256"])
@@ -2193,11 +2236,13 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 	if second["type"] != "config.sync" || second["smartdns_yaml"] != smartDNSYAML {
 		t.Fatalf("Mihomo-only match incorrectly skipped SmartDNS sync: %#v", second)
 	}
+	acknowledgeConfigSyncForTest(t, conn, second)
 
 	third := request("managed-config-3", mihomoHash, smartHash)
 	if third["type"] != "config.unchanged" || third["smartdns_sha256"] != smartHash {
 		t.Fatalf("both matching hashes should be unchanged: %#v", third)
 	}
+	acknowledgeConfigSyncForTest(t, conn, third)
 }
 
 
@@ -2529,6 +2574,7 @@ func TestAgentWebSocketProjectsRouterOSCapabilitiesWithoutMutatingSavedYAML(t *t
 	if _, exists := savedTun["dns-hijack"]; !exists {
 		t.Fatalf("RouterOS runtime projection removed the operator's saved DNS policy: %#v", savedTun)
 	}
+	acknowledgeConfigSyncForTest(t, conn, response)
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "routeros-capability-unchanged", "config_sha256": response["sha256"],
 	}); err != nil {
@@ -2541,6 +2587,7 @@ func TestAgentWebSocketProjectsRouterOSCapabilitiesWithoutMutatingSavedYAML(t *t
 	if unchanged["type"] != "config.unchanged" || unchanged["sha256"] != response["sha256"] {
 		t.Fatalf("RouterOS capability projection is not stable across sync: %#v", unchanged)
 	}
+	acknowledgeConfigSyncForTest(t, conn, unchanged)
 }
 
 func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
