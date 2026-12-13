@@ -60,13 +60,6 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	settings, err := a.store.GetSettings()
 	if err != nil { return err }
 	key := "agent_config_transaction_" + machineCode
-	generationKey := "host_egress_generation_" + machineCode
-	lastGeneration := uint64(0)
-	if rawGeneration := strings.TrimSpace(settings[generationKey]); rawGeneration != "" {
-		parsed, parseErr := strconv.ParseUint(rawGeneration, 10, 64)
-		if parseErr != nil { return fmt.Errorf("持久化 Host Egress generation 已损坏") }
-		lastGeneration = parsed
-	}
 	var transaction agentWSConfigTransaction
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有有效的待确认配置事务")
@@ -209,6 +202,13 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 	settings, err := a.store.GetSettings()
 	if err != nil { return err }
 	key := "agent_config_transaction_" + machineCode
+	generationKey := "host_egress_generation_" + machineCode
+	lastGeneration := uint64(0)
+	if rawGeneration := strings.TrimSpace(settings[generationKey]); rawGeneration != "" {
+		parsed, parseErr := strconv.ParseUint(rawGeneration, 10, 64)
+		if parseErr != nil { return fmt.Errorf("持久化 Host Egress generation 已损坏") }
+		lastGeneration = parsed
+	}
 	var transaction agentWSConfigTransaction
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有有效的配置事务")
