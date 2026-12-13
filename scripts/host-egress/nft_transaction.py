@@ -49,9 +49,9 @@ def normalize_nft_listing(table: str, listing: str) -> str:
         line = raw.strip()
         if not line:
             continue
-        line = re.sub(r"\\s+# handle [0-9]+$", "", line)
-        line = re.sub(r"\\s+", " ", line)
-        line = re.sub(r"\\s*([{};])\\s*", r"\\1", line)
+        line = re.sub(r"\s+# handle [0-9]+$", "", line)
+        line = re.sub(r"\s+", " ", line)
+        line = re.sub(r"\s*([{};])\s*", r"\1", line)
         lines.append(line)
     if not lines or lines[0] != f"table inet {table}{{" or lines[-1] != "}":
         raise TransactionError("nft read-back returned an unexpected table")
