@@ -136,9 +136,17 @@ class FirewallPolicyTests(unittest.TestCase):
             "HostConfig": {"Privileged": False, "NetworkMode": "bridge"},
             "NetworkSettings": {"Networks": {"bridge": {"IPAddress": "172.18.0.2", "GlobalIPv6Address": ""}}},
         }
-        def runner(_args, **_kwargs):
+        def runner(args, **_kwargs):
+            if args[:3] == ["docker", "network", "inspect"]:
+                return type("Result", (), {"returncode": 0, "stdout": json.dumps([{"Driver": "bridge"}]), "stderr": ""})()
             return type("Result", (), {"returncode": 0, "stdout": json.dumps([base]), "stderr": ""})()
         self.assertEqual(guard.inspect_container("s5m-agent", runner)[0], ipaddress.ip_address("172.18.0.2"))
+        def macvlan_runner(args, **_kwargs):
+            if args[:3] == ["docker", "network", "inspect"]:
+                return type("Result", (), {"returncode": 0, "stdout": json.dumps([{"Driver": "macvlan"}]), "stderr": ""})()
+            return type("Result", (), {"returncode": 0, "stdout": json.dumps([base]), "stderr": ""})()
+        with self.assertRaisesRegex(guard.GuardError, "only bridge networks are covered"):
+            guard.inspect_container("s5m-agent", macvlan_runner)
         for mutation in (
             lambda item: item["HostConfig"].update(NetworkMode="host"),
             lambda item: item["HostConfig"].update(Privileged=True),
@@ -148,7 +156,9 @@ class FirewallPolicyTests(unittest.TestCase):
             import copy
             item = copy.deepcopy(base)
             mutation(item)
-            def bad_runner(_args, **_kwargs):
+            def bad_runner(args, **_kwargs):
+                if args[:3] == ["docker", "network", "inspect"]:
+                    return type("Result", (), {"returncode": 0, "stdout": json.dumps([{"Driver": "bridge"}]), "stderr": ""})()
                 return type("Result", (), {"returncode": 0, "stdout": json.dumps([item]), "stderr": ""})()
             with self.assertRaises(guard.GuardError):
                 guard.inspect_container("s5m-agent", bad_runner)
