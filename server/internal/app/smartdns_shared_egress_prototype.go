@@ -103,7 +103,9 @@ func buildSmartDNSSharedEgressPrototype(document string, policies []DNSEgressPol
 	}
 
 	var smartDNS strings.Builder
-	smartDNS.WriteString("# Prototype fragment; merge into the existing shared SmartDNS config only after runtime acceptance.\n")
+	smartDNS.WriteString("# Prototype shared-mode resolver listeners; replace the existing 6053/6054 bind directives.\n")
+	smartDNS.WriteString("bind 127.0.0.1:6053 -group s5m-dns-international\nbind-tcp 127.0.0.1:6053 -group s5m-dns-international\n")
+	smartDNS.WriteString("bind 127.0.0.1:6054 -group s5m-dns-domestic\nbind-tcp 127.0.0.1:6054 -group s5m-dns-domestic\n")
 	for _, class := range smartDNSSharedEgressClasses {
 		fmt.Fprintf(&smartDNS, "proxy-server socks5://127.0.0.1:%d -name %s\n", class.listenerPort, class.listenerName)
 	}
