@@ -4,6 +4,21 @@ on:
   pull_request:
     branches:
       - main
+    paths:
+      # Release builds consume the Agent runtime, deployment bundle, and
+      # release validation inputs. Unrelated documentation must not fan out
+      # into multi-architecture image/runtime jobs.
+      - "s5m-agent/**"
+      - "scripts/**"
+      - "go.mod"
+      - "go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".dockerignore"
+      - "LICENSE"
+      - "docs/AGENT-DEPLOYMENT.md"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/reusable-agent-go-validation.yml"
   workflow_dispatch:
     inputs:
       version:
