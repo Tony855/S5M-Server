@@ -11,7 +11,7 @@ func sharedDNSPrototypePolicies() []DNSEgressPolicy {
 	return []DNSEgressPolicy{
 		{
 			ID: "domestic-a", ResolverClass: DNSEgressClassDomestic,
-			Endpoint: DNSEgressEndpoint{Address: "223.5.5.5", Port: 853, Transport: "dot", TLSServerName: "dns.alidns.com", CertIdentity: "dns.alidns.com"},
+			Endpoint: DNSEgressEndpoint{Address: "223.5.5.5", Port: 853, Transport: "dot", TLSServerName: "dns.alidns.com", CertIdentity: "cert.alidns.example"},
 			EgressMode: DNSEgressModeProxy, ProxyGroup: "DOMESTIC-OUT", Owner: "shared",
 			LifecycleState: DNSEgressStateDesired, ValidatorVersion: "v1",
 		},
@@ -80,7 +80,7 @@ func TestBuildSmartDNSSharedEgressPrototypeBindsDistinctResolverClasses(t *testi
 	for _, expected := range []string{
 		"proxy-server socks5://127.0.0.1:16010 -name s5m-smartdns-shared-domestic",
 		"proxy-server socks5://127.0.0.1:16011 -name s5m-smartdns-shared-international",
-		"server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group s5m-dns-domestic -proxy s5m-smartdns-shared-domestic -exclude-default-group",
+		"server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify cert.alidns.example -group s5m-dns-domestic -proxy s5m-smartdns-shared-domestic -exclude-default-group",
 		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-dns-international -proxy s5m-smartdns-shared-international -exclude-default-group",
 	} {
 		if !strings.Contains(smartDNS, expected) { t.Fatalf("SmartDNS fragment missing %q:\n%s", expected, smartDNS) }
