@@ -100,7 +100,7 @@ func TestBuildSmartDNSSharedEgressPrototypeRejectsUnsafeMappings(t *testing.T) {
 		{"missing proxy group", strings.Replace(sharedDNSPrototypeMihomo, "name: DOMESTIC-OUT", "name: OTHER-OUT", 1), sharedDNSPrototypePolicies()},
 		{"direct member", strings.Replace(sharedDNSPrototypeMihomo, "proxies: [domestic-node]", "proxies: [domestic-node, DIRECT]", 1), sharedDNSPrototypePolicies()},
 		{"unknown proxy member", strings.Replace(sharedDNSPrototypeMihomo, "proxies: [domestic-node]", "proxies: [missing-node]", 1), sharedDNSPrototypePolicies()},
-		{"group cycle", strings.Replace(sharedDNSPrototypeMihomo, "proxies: [domestic-node]", "proxies: [INTERNATIONAL-OUT]", 1), sharedDNSPrototypePolicies()},
+		{"group cycle", strings.Replace(strings.Replace(sharedDNSPrototypeMihomo, "proxies: [domestic-node]", "proxies: [INTERNATIONAL-OUT]", 1), "proxies: [international-node]", "proxies: [DOMESTIC-OUT]", 1), sharedDNSPrototypePolicies()},
 		{"occupied listener port", strings.Replace(sharedDNSPrototypeMihomo, "listeners: []", "listeners:\n  - name: occupied\n    port: 16010", 1), sharedDNSPrototypePolicies()},
 		{"two groups for one class", sharedDNSPrototypeMihomo, append(sharedDNSPrototypePolicies(), DNSEgressPolicy{
 			ID: "domestic-b", ResolverClass: DNSEgressClassDomestic,
