@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 MODULE = Path(__file__).with_name("container_identity.py")
 spec = importlib.util.spec_from_file_location("s5m_host_egress_container_identity", MODULE)
 identity = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = identity
 spec.loader.exec_module(identity)
 
 
