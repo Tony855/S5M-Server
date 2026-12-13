@@ -60,8 +60,15 @@ env:
   IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns
 
 jobs:
+  agent-go-validation:
+    name: Agent Go validation
+    uses: ./.github/workflows/reusable-agent-go-validation.yml
+    with:
+      run_race: false
+
   test:
     name: Build and runtime smoke (${{ matrix.platform }})
+    needs: [agent-go-validation]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -83,10 +90,6 @@ jobs:
 
       - name: Test Mihomo persistent-volume initialization safety
         run: sh s5m-agent/tests/mihomo-init-safety.sh
-      - name: Run Agent unit tests
-        run: |
-          cd s5m-agent
-          go test ./...
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build image without pushing
