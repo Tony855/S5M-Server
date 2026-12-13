@@ -28,6 +28,14 @@
 
 将文件名中的 `VERSION` 替换为不带 `v` 的版本号，例如 `1.4.7`。
 
+
+## 工作流触发与发布边界
+
+- Pull Request 只执行验证，不发布 GHCR 镜像，也不创建正式 Release。PR 触发范围按 `.github/workflows/release.yml` 的 `paths` 过滤：Agent 运行时、部署脚本、Go 构建输入、Docker 构建输入、`LICENSE`、Agent 部署参考文档以及 Release/reusable workflow 本身；与发布产物无关的文档编辑不会触发整套多架构发布验证。
+- 正式发布通过 GitHub Actions 手动运行 **S5M Agent SmartDNS Release**，选择 `main` 并填写新的 `vMAJOR.MINOR.PATCH` 版本号；已存在的版本标签会被拒绝。预发布可使用 `-rc.N` 版本或将 `prerelease` 设为 `true`。
+- 手动发布前，目标提交必须已经包含在 `origin/main`。工作流先完成 Agent Go、AMD64/ARM64、无 SmartDNS 和 RouterOS 构建/运行验证；仅 `workflow_dispatch` 且 ref 为 `main` 的作业会发布两个 Linux 多架构 GHCR 镜像。RouterOS 镜像只作为 GitHub Release 附件，不发布 GHCR。
+- 稳定版浮动标签只会在 SmartDNS 与无 SmartDNS 两个版本镜像均发布成功后提升；预发布不提升稳定标签。Release 创建前会核对必需归档和 SHA256 清单。PR 验证通过、main 合并或镜像构建成功，单独都不代表正式 Release 已创建。
+
 ## GHCR 发布策略
 
 以下两个通用 Linux 容器镜像发布到 GHCR，均包含 `linux/amd64` 与 `linux/arm64`：
