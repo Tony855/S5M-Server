@@ -2965,7 +2965,7 @@ func TestAgentWSHostEgressACKPersistsIdempotentlyAndRejectsConflicts(t *testing.
 	now := time.Now().Unix()
 	msg := agentWSMessage{
 		ID: transaction.ID, ConfigGeneration: transaction.Generation,
-		HostEgressTransactionID: "host-tx-1", HostEgressGeneration: 1,
+		HostEgressTransactionID: "heg-1-host-tx-1", HostEgressGeneration: 1,
 		HostEgressState: "acknowledged", HostAttestationSHA256: strings.Repeat("b",64),
 		NetworkIdentitySHA256: strings.Repeat("c",64), RuntimeConfigSHA256: configHash,
 		NFTExpectedSHA256: strings.Repeat("d",64), NFTReadbackSHA256: strings.Repeat("d",64),
@@ -2995,7 +2995,7 @@ func TestAgentWSHostEgressACKFailsClosedOnStaleMismatchAndRecovery(t *testing.T)
 		raw,_ := json.Marshal(transaction)
 		if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil{t.Fatal(err)}
 		now:=time.Now().Unix()
-		msg:=agentWSMessage{ID:transaction.ID,ConfigGeneration:3,HostEgressTransactionID:"host-proof-1",
+		msg:=agentWSMessage{ID:transaction.ID,ConfigGeneration:3,HostEgressTransactionID:"heg-1-host-proof-1",
 			HostEgressGeneration:1,HostEgressState:"acknowledged",HostAttestationSHA256:strings.Repeat("b",64),
 			NetworkIdentitySHA256:strings.Repeat("c",64),RuntimeConfigSHA256:hash,
 			NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
@@ -3031,7 +3031,7 @@ func TestAgentWSHostEgressACKFailsClosedOnStaleMismatchAndRecovery(t *testing.T)
 	t.Run("recovery revokes readiness",func(t *testing.T){
 		app,code,msg:=newFixture(t)
 		if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatal(err)}
-		msg.HostEgressTransactionID="host-proof-2";msg.HostEgressGeneration=2
+		msg.HostEgressTransactionID="heg-2-host-proof-2";msg.HostEgressGeneration=2
 		msg.HostEgressState="recovery_required"
 		msg.HostAttestationSHA256="";msg.NetworkIdentitySHA256="";msg.RuntimeConfigSHA256=""
 		msg.NFTExpectedSHA256="";msg.NFTReadbackSHA256="";msg.HostEgressObservedAt=0;msg.HostEgressExpiresAt=0
