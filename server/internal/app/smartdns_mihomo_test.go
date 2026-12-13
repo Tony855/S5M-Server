@@ -810,3 +810,69 @@ func TestSharedSmartDNSEgressIndependentOfBusinessRoutingModes(t *testing.T) {
 		})
 	}
 }
+
+
+// Per-client DNS egress must remain pinned to the canonical client mapping
+// regardless of the independent business traffic mode.
+func TestPerClientSmartDNSEgressIndependentOfBusinessRoutingModes(t *testing.T) {
+	modes := []string{"global", "rule", "split", "return", "game"}
+	proxies := []Proxy{
+		{Name: "dns-egress-a", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true},
+		{Name: "dns-egress-b", Type: "socks5", Server: "192.0.2.11", Port: 1080, MachineCode: "node-a", Enabled: true},
+	}
+	refs := []SmartDNSProxyRef{{Name: "dns-egress-a", Enabled: true}, {Name: "dns-egress-b", Enabled: true}}
+	cfg := SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{
+		{ClientCIDR: "192.168.10.0/24", ProxyName: "dns-egress-a", ListenPort: 16080},
+		{ClientCIDR: "2001:db8:10::/64", ProxyName: "dns-egress-b", ListenPort: 16081},
+	}}
+	var baselineMappings []SmartDNSClientRuntimeMapping
+	var baselineSmartDNS string
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			generated, err := buildConfigFromProxiesWithMode(proxies, "node-a", "test-secret", mode, "")
+			if err != nil {
+				t.Fatalf("build %s business policy: %v", mode, err)
+			}
+			mihomo, smartdns, mappings, err := buildSmartDNSPerClientRuntimeConfigs(generated, cfg, refs)
+			if err != nil {
+				t.Fatalf("build per-client DNS runtime: %v", err)
+			}
+			if len(mappings) != 2 {
+				t.Fatalf("got %d mappings, want 2", len(mappings))
+			}
+			if baselineMappings == nil {
+				baselineMappings = append([]SmartDNSClientRuntimeMapping(nil), mappings...)
+				baselineSmartDNS = smartdns
+			} else {
+				if len(mappings) != len(baselineMappings) {
+					t.Fatalf("business mode changed mapping count: %#v", mappings)
+				}
+				for i := range mappings {
+					if mappings[i] != baselineMappings[i] {
+						t.Fatalf("business mode changed DNS mapping %d: got %#v want %#v", i, mappings[i], baselineMappings[i])
+					}
+				}
+				if smartdns != baselineSmartDNS {
+					t.Fatalf("business mode changed per-client SmartDNS upstream config")
+				}
+			}
+			var doc map[string]any
+			if err := yaml.Unmarshal([]byte(mihomo), &doc); err != nil {
+				t.Fatalf("decode generated Mihomo config: %v", err)
+			}
+			listeners, ok := doc["listeners"].([]any)
+			if !ok || len(listeners) != 2 {
+				t.Fatalf("expected exactly two managed per-client listeners, got %#v", doc["listeners"])
+			}
+			for i, mapping := range mappings {
+				listener, ok := listeners[i].(map[string]any)
+				if !ok || listener["listen"] != "127.0.0.1" ||
+					listener["port"] != mapping.ListenerPort ||
+					listener["proxy"] != mapping.ProxyName ||
+					listener["name"] != mapping.ListenerName {
+					t.Fatalf("business mode %s changed listener mapping %d: %#v vs %#v", mode, i, listener, mapping)
+				}
+			}
+		})
+	}
+}
