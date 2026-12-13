@@ -165,3 +165,18 @@ def inspect_container_identity(
         network_mode=network_mode,
         networks=tuple(captured),
     )
+
+
+def require_same_container_identity(before: ContainerIdentity, after: ContainerIdentity) -> None:
+    """Reject a stale Docker snapshot before a future host-policy commit.
+
+    Compare the complete canonical identity, not only the container IP: Docker
+    can recreate a container or network while reusing an address or name.
+    Callers must take both snapshots while holding the controller lock and
+    must still treat this comparison as an identity check, not config
+    provenance or a firewall-readiness attestation.
+    """
+    if not isinstance(before, ContainerIdentity) or not isinstance(after, ContainerIdentity):
+        raise IdentityError("container identity snapshots must use the validated identity type")
+    if before != after:
+        raise IdentityError("Docker container or network identity changed during the policy transaction")

@@ -100,6 +100,39 @@ class ContainerIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(identity.IdentityError, "duplicate Docker network ID"):
             identity.inspect_container_identity("s5m-agent", runner)
 
+    def test_accepts_identical_snapshot_for_precommit_revalidation(self):
+        before = identity.inspect_container_identity("s5m-agent", record())
+        after = identity.inspect_container_identity("s5m-agent", record())
+        self.assertIsNone(identity.require_same_container_identity(before, after))
+
+    def test_rejects_recreated_container_even_when_addresses_are_reused(self):
+        before = identity.inspect_container_identity("s5m-agent", record())
+        after = identity.inspect_container_identity(
+            "s5m-agent", record(container_id="c" * 64)
+        )
+        with self.assertRaisesRegex(identity.IdentityError, "identity changed"):
+            identity.require_same_container_identity(before, after)
+
+    def test_rejects_recreated_network_even_when_name_and_addresses_are_reused(self):
+        before = identity.inspect_container_identity("s5m-agent", record())
+        after = identity.inspect_container_identity(
+            "s5m-agent", record(network_id="d" * 64)
+        )
+        with self.assertRaisesRegex(identity.IdentityError, "identity changed"):
+            identity.require_same_container_identity(before, after)
+
+    def test_rejects_changed_network_address_before_commit(self):
+        before = identity.inspect_container_identity("s5m-agent", record())
+        after = identity.inspect_container_identity(
+            "s5m-agent", record(ipv4="172.18.0.9")
+        )
+        with self.assertRaisesRegex(identity.IdentityError, "identity changed"):
+            identity.require_same_container_identity(before, after)
+
+    def test_rejects_unvalidated_snapshot_types(self):
+        with self.assertRaisesRegex(identity.IdentityError, "validated identity type"):
+            identity.require_same_container_identity({}, {})
+
     def test_rejects_invalid_inspect_result_and_docker_errors(self):
         def malformed(_args, **_kwargs):
             return SimpleNamespace(returncode=0, stdout="{}", stderr="")
