@@ -41,8 +41,9 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			if err := json.Unmarshal(existing.Payload, &snapshot); err != nil {
 				return fmt.Errorf("解析 Agent 待恢复配置快照失败: %w", err)
 			}
+			snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
 			if snapshot["id"] != existing.ID || snapshot["config_generation"] != float64(existing.Generation) ||
-				snapshot["sha256"] != existing.DesiredSHA256 || snapshot["smartdns_sha256"] != existing.SmartDNSSHA256 {
+				snapshot["sha256"] != existing.DesiredSHA256 || snapshotSmartDNSHash != existing.SmartDNSSHA256 {
 				return fmt.Errorf("Agent 待恢复配置快照与事务标识或摘要不一致")
 			}
 			if existing.State == "pending" {
