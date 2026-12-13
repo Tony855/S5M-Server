@@ -16,6 +16,24 @@ guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
 
+
+def _identity(identity_char, addresses):
+    from container_identity import ContainerIdentity, NetworkIdentity
+    return ContainerIdentity(
+        container_id=identity_char * 64,
+        name="s5m-agent",
+        running=True,
+        privileged=False,
+        network_mode="bridge",
+        networks=(NetworkIdentity(
+            name="s5m-network",
+            network_id="a" * 64,
+            driver="bridge",
+            addresses=tuple(addresses),
+        ),),
+    )
+
+
 class NftInvocationTests(unittest.TestCase):
     def test_check_only_uses_nft_check_and_file_flags(self):
         with patch.object(guard.subprocess, "run") as run:
@@ -174,7 +192,8 @@ class ReconciliationTests(unittest.TestCase):
             calls.append((script, check_only))
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
-             patch.object(guard, "inspect_container", return_value=[new_address]), \
+             patch.object(guard, "inspect_container_identity", side_effect=[_identity("b", [str(new_address)]), _identity("b", [str(new_address)])]), \
+             patch.object(guard, "require_same_container_identity"), \
              patch.object(guard, "owned_table_exists", return_value=True), \
              patch.object(guard, "run_nft", side_effect=capture):
             guard.apply(Path("/unused/config.json"))
@@ -191,7 +210,7 @@ class ReconciliationTests(unittest.TestCase):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
-             patch.object(guard, "inspect_container", side_effect=guard.GuardError("docker inspect failed")), \
+             patch.object(guard, "inspect_container_identity", side_effect=guard.IdentityError("docker inspect failed")), \
              patch.object(guard, "owned_table_exists") as owned, \
              patch.object(guard, "run_nft") as run:
             with self.assertRaisesRegex(guard.GuardError, "docker inspect failed"):
@@ -203,7 +222,8 @@ class ReconciliationTests(unittest.TestCase):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
-             patch.object(guard, "inspect_container", return_value=[ipaddress.ip_address("172.19.0.9")]), \
+             patch.object(guard, "inspect_container_identity", side_effect=[_identity("b", ["172.19.0.9"]), _identity("b", ["172.19.0.9"])]), \
+             patch.object(guard, "require_same_container_identity"), \
              patch.object(guard, "owned_table_exists", side_effect=guard.GuardError("table not owned")) as owned, \
              patch.object(guard, "run_nft") as run:
             with self.assertRaisesRegex(guard.GuardError, "table not owned"):
@@ -211,11 +231,26 @@ class ReconciliationTests(unittest.TestCase):
         owned.assert_called_once_with(guard.TABLE)
         run.assert_not_called()
 
+
+    def test_apply_rejects_container_recreation_after_nft_preflight(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        before = _identity("b", ["172.19.0.9"])
+        after = _identity("c", ["172.19.0.9"])
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container_identity", side_effect=[before, after]), \
+             patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "run_nft") as run:
+            with self.assertRaisesRegex(guard.GuardError, "identity changed before policy apply"):
+                guard.apply(Path("/unused/config.json"))
+        self.assertEqual(run.call_count, 1)
+        self.assertTrue(run.call_args.kwargs["check_only"])
+
     def test_apply_never_mutates_firewall_when_nft_preflight_fails(self):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
-             patch.object(guard, "inspect_container", return_value=[ipaddress.ip_address("172.19.0.9")]), \
+             patch.object(guard, "inspect_container_identity", return_value=_identity("b", ["172.19.0.9"])), \
              patch.object(guard, "owned_table_exists", return_value=True), \
              patch.object(guard, "run_nft", side_effect=guard.GuardError("nft check failed")) as run:
             with self.assertRaises(guard.GuardError):
