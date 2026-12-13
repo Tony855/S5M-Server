@@ -17,6 +17,7 @@ on:
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-per-client-agent-validation.yml"
+      - ".github/workflows/reusable-agent-go-validation.yml"
   pull_request:
     branches: [main]
     paths:
@@ -30,6 +31,7 @@ on:
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-per-client-agent-validation.yml"
+      - ".github/workflows/reusable-agent-go-validation.yml"
 
 permissions:
   contents: read
@@ -40,25 +42,7 @@ concurrency:
 
 jobs:
   agent:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: s5m-agent
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: s5m-agent/go.mod
-          cache-dependency-path: s5m-agent/go.sum
-      - name: Download dependencies
-        run: go mod download
-      - name: Agent unit tests
-        run: go test ./...
-      - name: Agent race detector
-        run: go test -race ./...
-      - name: Static analysis
-        run: go vet ./...
-      - name: Build AMD64
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...
-      - name: Build ARM64
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...
+    name: Agent Go validation (race enabled)
+    uses: ./.github/workflows/reusable-agent-go-validation.yml
+    with:
+      run_race: true
