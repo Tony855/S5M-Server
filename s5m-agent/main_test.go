@@ -620,6 +620,49 @@ func TestCompareMihomoRuntimeRules(t *testing.T) {
 	}
 }
 
+func TestCompareMihomoRuntimeRulesAcceptsMihomoIPv6RuleTypeAlias(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+		got  string
+		ok   bool
+	}{
+		{name: "loopback", want: "::1/128", got: "::1/128", ok: true},
+		{name: "global IPv6", want: "2001:db8::/32", got: "2001:db8::/32", ok: true},
+		{name: "different IPv6 address", want: "::1/128", got: "::2/128", ok: false},
+		{name: "different prefix", want: "2001:db8::/32", got: "2001:db8::/48", ok: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := compareMihomoRuntimeRules(
+				[]mihomoRuntimeRule{{Type: "IP-CIDR6", Payload: tt.want, Proxy: "DIRECT"}},
+				[]mihomoRuntimeRule{{Type: "IPCIDR", Payload: tt.got, Proxy: "DIRECT"}},
+			)
+			if (err == nil) != tt.ok {
+				t.Fatalf("IPv6 API alias comparison error = %v, want success=%v", err, tt.ok)
+			}
+		})
+	}
+}
+
+func TestCompareMihomoRuntimeRulesIPv6AliasStillChecksPolicyAndOrder(t *testing.T) {
+	want := []mihomoRuntimeRule{
+		{Type: "IP-CIDR6", Payload: "::1/128", Proxy: "DIRECT"},
+		{Type: "MATCH", Payload: "", Proxy: "Proxy"},
+	}
+	wrongPolicy := []mihomoRuntimeRule{
+		{Type: "IPCIDR", Payload: "::1/128", Proxy: "REJECT"},
+		want[1],
+	}
+	wrongOrder := []mihomoRuntimeRule{want[1], {Type: "IPCIDR", Payload: "::1/128", Proxy: "DIRECT"}}
+	if err := compareMihomoRuntimeRules(want, wrongPolicy); err == nil {
+		t.Fatal("IPv6 alias must not weaken target-policy comparison")
+	}
+	if err := compareMihomoRuntimeRules(want, wrongOrder); err == nil {
+		t.Fatal("IPv6 alias must not weaken rule-order comparison")
+	}
+}
+
 func TestCompareMihomoRuntimeRulesKeepsOtherPayloadsCaseSensitive(t *testing.T) {
 	expected := []mihomoRuntimeRule{
 		{Type: "DOMAIN", Payload: "Example.COM", Proxy: "DIRECT"},

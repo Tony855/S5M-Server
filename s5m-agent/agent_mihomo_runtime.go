@@ -63,7 +63,15 @@ func expectedMihomoRules(config []byte) ([]mihomoRuntimeRule, error) {
 func normalizeMihomoRuleType(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.NewReplacer("-", "", "_", "", " ", "").Replace(value)
-	return strings.ToLower(value)
+	value = strings.ToLower(value)
+
+	// Mihomo's /rules API reports both YAML IP-CIDR and IP-CIDR6
+	// entries as IPCIDR. Keep payload comparison exact so IPv4 and IPv6
+	// networks, masks, and addresses are still distinguished.
+	if value == "ipcidr6" {
+		return "ipcidr"
+	}
+	return value
 }
 
 // mihomoRulePayloadEqual applies case-insensitive comparison only where the
