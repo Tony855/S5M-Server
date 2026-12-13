@@ -20,6 +20,11 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
+from container_identity import (
+    inspect_container_identity,
+    require_same_container_identity,
+)
+
 TABLE = "s5m_agent_dns_egress"
 TABLE_RE = re.compile(r"^s5m_agent_dns_egress(?:_lab_[A-Za-z0-9_-]{1,64})?$")
 LOCK = Path("/run/s5m-agent-egress/controller.lock")
@@ -214,14 +219,37 @@ def controller_lock():
             os.close(fd)
 
 
+def identity_addresses(identity) -> list:
+    """Return the canonical IP set from a validated immutable Docker snapshot."""
+    addresses = []
+    for network in identity.networks:
+        for raw in network.addresses:
+            address = ipaddress.ip_address(raw)
+            if address not in addresses:
+                addresses.append(address)
+    if not addresses:
+        raise GuardError("container identity has no bridge-network addresses")
+    return sorted(addresses, key=lambda value: (value.version, int(value)))
+
+
 def apply(config_path: Path) -> None:
     with controller_lock():
         cfg = load_config(config_path)
-        addresses = inspect_container(cfg["container"])
+        # Bind candidate rules to a full immutable Docker identity, not merely
+        # an IP list that can survive container/network recreation.
+        before = inspect_container_identity(cfg["container"])
+        addresses = identity_addresses(before)
         rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
         exists = owned_table_exists(cfg["table"])
         transaction = (f"delete table inet {cfg['table']}\n" if exists else "") + rules
         run_nft(transaction, check_only=True)
+        # Docker may replace the container/network while nft check is running.
+        # Revalidate immediately before the single mutation transaction.
+        after = inspect_container_identity(cfg["container"])
+        try:
+            require_same_container_identity(before, after)
+        except ValueError as exc:
+            raise GuardError(f"container identity changed before policy apply: {exc}") from exc
         run_nft(transaction)
 
 
