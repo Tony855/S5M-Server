@@ -24,12 +24,21 @@ class CapabilityGateTests(unittest.TestCase):
             self.assertEqual(result.enforcement_scope, ())
 
     def test_missing_or_non_boolean_core_capability_blocks(self):
-        values = complete_capabilities()
-        values.pop("signed_dns_evidence_valid")
-        result = evaluate_capability_gate("enforced_limited", values)
-        self.assertEqual(result.effective_level, "blocked")
-        self.assertFalse(result.allowed)
-        self.assertIn("signed_dns_evidence_valid", result.missing_requirements)
+        for missing in (
+            "signed_dns_evidence_valid",
+            "signed_host_attestation_valid",
+            "agent_host_attestation_verifier_supported",
+            "agent_host_egress_ack_sender_supported",
+            "agent_acknowledged",
+            "recovery_clear",
+        ):
+            with self.subTest(missing=missing):
+                values = complete_capabilities()
+                values.pop(missing)
+                result = evaluate_capability_gate("enforced_limited", values)
+                self.assertEqual(result.effective_level, "blocked")
+                self.assertFalse(result.allowed)
+                self.assertIn(missing, result.missing_requirements)
         values = complete_capabilities()
         values["agent_acknowledged"] = "true"
         self.assertEqual(
