@@ -24,6 +24,10 @@ type SmartDNSAgentIngressContract struct {
 	IPv6Address string `json:"ipv6_address,omitempty"`
 	ClientCIDRs []string `json:"client_cidrs"`
 	Mappings []SmartDNSAgentIngressMapping `json:"mappings"`
+	Generation uint64 `json:"generation,omitempty"`
+	MihomoSHA256 string `json:"mihomo_sha256,omitempty"`
+	SmartDNSSHA256 string `json:"smartdns_sha256,omitempty"`
+	MappingSHA256 string `json:"mapping_sha256,omitempty"`
 }
 
 func smartDNSAgentIngressMappingsFromRuntime(mappings []SmartDNSClientRuntimeMapping) []SmartDNSAgentIngressMapping {
