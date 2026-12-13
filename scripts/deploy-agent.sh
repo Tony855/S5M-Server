@@ -529,6 +529,10 @@ agent_business_readiness() {
 handle_agent_business_readiness() {
   local readiness_status
   if agent_business_readiness; then
+    # The final readiness result is authoritative: clear any transient failure
+    # observed while the container healthcheck was still starting.
+    DEPLOYMENT_READINESS_DEGRADED=0
+    DEPLOYMENT_DEGRADED_REASON=""
     log "Agent 生产就绪检查通过（代理路由、SmartDNS 配置与容器内 DNS 健康检查均通过）。"
     return 0
   else
