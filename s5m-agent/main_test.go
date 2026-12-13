@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -726,6 +727,45 @@ func TestRollbackAndVerifyConfig(t *testing.T) {
 	})
 	if err != nil || !reloaded || !verified {
 		t.Fatalf("err=%v reloaded=%v verified=%v", err, reloaded, verified)
+	}
+}
+
+func TestRollbackAndVerifyConfigRejectsRuntimeRuleMismatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	candidate := []byte("secret: new\nrules:\n  - MATCH,NewProxy\n")
+	previous := []byte("secret: old\nrules:\n  - MATCH,OldProxy\n")
+	if err := os.WriteFile(path, candidate, 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path+".previous", previous, 0600); err != nil { t.Fatal(err) }
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/rules" {
+			t.Errorf("runtime verification request = %s %s, want GET /rules", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer old-secret" {
+			t.Errorf("runtime verification authorization = %q, want previous config secret", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, `{"rules":[{"type":"MATCH","payload":"","proxy":"WrongProxy"}]}`)
+	}))
+	defer server.Close()
+
+	reloadCalls, verifyCalls := 0, 0
+	err := rollbackAndVerifyConfig(path, func() error {
+		reloadCalls++
+		return nil
+	}, func(restored []byte) error {
+			verifyCalls++
+			return verifyMihomoRuntimeRules(server.Client(), server.URL, "old-secret", restored)
+		})
+	if err == nil || !strings.Contains(err.Error(), "运行规则验证失败") {
+		t.Fatalf("runtime mismatch must fail rollback verification, got %v", err)
+	}
+	if reloadCalls != 1 || verifyCalls != 1 {
+		t.Fatalf("rollback must reload and then verify exactly once: reload=%d verify=%d", reloadCalls, verifyCalls)
+	}
+	got, readErr := os.ReadFile(path)
+	if readErr != nil { t.Fatal(readErr) }
+	if !bytes.Equal(got, previous) {
+		t.Fatalf("old config file must remain restored even when runtime verification fails: got %q want %q", got, previous)
 	}
 }
 
