@@ -224,6 +224,20 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return fmt.Errorf("Agent 配置 generation 已损坏，拒绝继续下发: %w", err)
 		}
 	}
+	// An unchanged response acknowledges the already-active generation. It
+	// must not allocate or persist a new transaction: the Agent lifecycle
+	// accepts unchanged only for its exact durably activated generation.
+	if currentGeneration > 0 && ingressContract == nil && clientHash == hash &&
+		(smartDNSHash == "" || clientSmartDNSHash == smartDNSHash) {
+		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+			"type": "config.unchanged", "id": requestID, "sha256": hash,
+			"smartdns_sha256": smartDNSHash, "config_generation": currentGeneration,
+		}); err != nil {
+			return fmt.Errorf("发送配置未变更确认失败: %w", err)
+		}
+		fmt.Printf("agent_ws: config unchanged machine_code=%q request_id=%q generation=%d sha256=%s smartdns_sha256=%s\\n", machineCode, requestID, currentGeneration, hash, smartDNSHash)
+		return nil
+	}
 	if currentGeneration == ^uint64(0) {
 		return fmt.Errorf("Agent 配置 generation 已耗尽")
 	}
@@ -241,16 +255,6 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		"agent_config_transaction_" + machineCode: string(pendingJSON),
 	}); err != nil {
 		return fmt.Errorf("持久化 Agent 配置事务失败: %w", err)
-	}
-	if ingressContract == nil && clientHash == hash && (smartDNSHash == "" || clientSmartDNSHash == smartDNSHash) {
-		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
-			"type": "config.unchanged", "id": requestID, "sha256": hash,
-			"smartdns_sha256": smartDNSHash, "config_generation": configGeneration,
-		}); err != nil {
-			return fmt.Errorf("发送配置未变更确认失败: %w", err)
-		}
-		fmt.Printf("agent_ws: config unchanged machine_code=%q request_id=%q sha256=%s smartdns_sha256=%s\n", machineCode, requestID, hash, smartDNSHash)
-		return nil
 	}
 	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml, "config_generation": configGeneration}
 	if smartDNSHash != "" {

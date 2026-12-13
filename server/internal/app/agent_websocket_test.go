@@ -978,8 +978,8 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	}
 
 	secondGeneration, ok := second["config_generation"].(float64)
-	if !ok || secondGeneration <= generation {
-		t.Fatalf("unchanged response generation did not advance: first=%v second=%#v", generation, second)
+	if !ok || secondGeneration != generation {
+		t.Fatalf("unchanged response must retain active generation: first=%v second=%#v", generation, second)
 	}
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.ack", "id": "config-request-2", "config_generation": uint64(secondGeneration),
