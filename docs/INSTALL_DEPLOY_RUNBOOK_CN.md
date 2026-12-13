@@ -137,7 +137,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份与恢复通过
 - 默认升级保留现有 `DATA_DIR`、节点绑定与运行配置；不要在普通升级时清空 `/opt/s5m-agent/data`。
 - 只有明确执行完整重置时才设置 `WIPE_DATA=1`，并同时提供 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`（例如 `CONFIRM_DATA_WIPE=DELETE:/opt/s5m-agent/data`）；缺少精确确认时脚本必须拒绝清理。
 - 每次升级前记录镜像 tag、Image ID 和数据备份。
-- 硬性启动/配置/ingress 失败时，部署脚本在 rollback 仍启用时恢复旧容器/数据；已绑定节点的代理出口或 DNS readiness 降级是例外：候选容器会被提交并保留，备份清理后以退出码 `2` 返回 `DEPLOYED_WITH_WARNINGS`，不能将其误判为已回滚或生产就绪。
+- 启动/健康检查失败：若属于硬性启动、配置完整性或 ingress provisioning 失败，部署脚本会在 rollback 仍启用时恢复旧容器/数据；已绑定节点的代理出口或 DNS readiness 降级属于明确例外：候选容器会被提交并保留，备份清理后以退出码 `2` 返回 `DEPLOYED_WITH_WARNINGS`，不能将其误判为已回滚或生产就绪。
 - 容器回滚不等于回滚共享 `/data` 中被新版本修改的数据；不兼容数据格式必须先在测试节点验证。
 - 主控升级后检查 Compose 服务状态、健康接口、数据库迁移日志，再确认 Agent 心跳与配置下发。
 
