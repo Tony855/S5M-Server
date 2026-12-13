@@ -83,7 +83,7 @@ sudo /usr/local/sbin/s5m-agent-deploy
 | `ENABLE_TUN` | `1`；启用时需要 NET_ADMIN 与 `/dev/net/tun` |
 | `PULL_IMAGE` | `1`，部署前拉取所选镜像 |
 
-部署脚本会校验镜像 OCI 来源/版本元数据，并在替换容器前解析不可变 Image ID。默认升级保留现有 `DATA_DIR`、Agent 绑定和运行配置，不会每次创建空目录。只有显式设置 `WIPE_DATA=1`，并将 `CONFIRM_DATA_WIPE` 精确设置为 `DELETE:<DATA_DIR>` 时才允许全量重置；候选容器通过启动、健康与 ingress 验收后才清理备份，失败时恢复旧数据和旧容器。执行前仍应备份需要保留的数据。不要绕过镜像身份校验，也不要手工先删除旧容器。
+部署脚本会校验镜像 OCI 来源/版本元数据，并在替换容器前解析不可变 Image ID。默认升级保留现有 `DATA_DIR`、Agent 绑定和运行配置，不会每次创建空目录。只有显式设置 `WIPE_DATA=1`，并将 `CONFIRM_DATA_WIPE` 精确设置为 `DELETE:<DATA_DIR>` 时才允许全量重置。部署状态分为三类：首次安装或显式重置后的未绑定状态会保留注册页面并等待绑定；硬性启动、配置完整性或 ingress provisioning 失败会在回滚仍处于 armed 状态时恢复旧容器/数据；已绑定 Agent 的代理出口或 DNS readiness 降级则保留候选容器，不自动回滚。该降级路径会先提交容器替换、解除自动回滚并清理暂存备份，再输出 `DEPLOYED_WITH_WARNINGS` 并以退出码 `2` 返回；退出码非零不表示旧容器已恢复。最终 readiness 检查若重试成功，则清除临时降级标记并按正常成功路径退出。执行前仍应备份需要保留的数据。不要绕过镜像身份校验，也不要手工先删除旧容器。
 
 如需使用无 SmartDNS 版本，请只选择该仓库对应的官方无 SmartDNS 镜像，并保持 SmartDNS 专属功能关闭。以下为部署脚本的可变默认标签，生产环境应替换为已验证的正式版本标签或 digest：
 `ghcr.io/tony855/s5m-agent-no-smartdns:latest`。
@@ -137,7 +137,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份与恢复通过
 - 默认升级保留现有 `DATA_DIR`、节点绑定与运行配置；不要在普通升级时清空 `/opt/s5m-agent/data`。
 - 只有明确执行完整重置时才设置 `WIPE_DATA=1`，并同时提供 `CONFIRM_DATA_WIPE=DELETE:<DATA_DIR>`（例如 `CONFIRM_DATA_WIPE=DELETE:/opt/s5m-agent/data`）；缺少精确确认时脚本必须拒绝清理。
 - 每次升级前记录镜像 tag、Image ID 和数据备份。
-- 启动/健康检查失败时保留旧容器和日志，确认回滚完成后再清理。
+- 启动/健康检查失败：若属于硬性启动、配置完整性或 ingress provisioning 失败，部署脚本会在 rollback 仍启用时恢复旧容器/数据；已绑定节点的代理出口或 DNS readiness 降级属于明确例外：候选容器会被提交并保留，备份清理后以退出码 `2` 返回 `DEPLOYED_WITH_WARNINGS`，不能将其误判为已回滚或生产就绪。
 - 容器回滚不等于回滚共享 `/data` 中被新版本修改的数据；不兼容数据格式必须先在测试节点验证。
 - 主控升级后检查 Compose 服务状态、健康接口、数据库迁移日志，再确认 Agent 心跳与配置下发。
 
