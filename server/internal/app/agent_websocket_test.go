@@ -1096,6 +1096,77 @@ func TestAgentWebSocketReplaysDurableConfigACKAfterResponseLoss(t *testing.T) {
 	}
 }
 
+func TestAgentWebSocketReplaysDurableActivatedReceiptAfterResponseLoss(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	const requestID = "activated-ack-response-lost"
+	policyHash := strings.Repeat("a", 64)
+	transaction := agentWSConfigTransaction{
+		ID: requestID, Generation: 17, DesiredSHA256: policyHash,
+		State: "applied", ApplyState: "applied", AppliedSHA256: policyHash,
+	}
+	raw, err := json.Marshal(transaction)
+	if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code: string(raw)}); err != nil {
+		t.Fatalf("persist Applied transaction: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	dial := func() *websocket.Conn {
+		header := http.Header{}
+		header.Set("Authorization", "Bearer "+token)
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+		if err != nil { t.Fatalf("dial authenticated WebSocket: %v", err) }
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var welcome map[string]any
+		if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" {
+			t.Fatalf("read welcome: %#v err=%v", welcome, err)
+		}
+		return conn
+	}
+	receipt := map[string]any{
+		"type": "config.activated", "id": requestID, "config_generation": uint64(17),
+		"applied_sha256": policyHash, "smartdns_applied_sha256": "",
+	}
+	first := dial()
+	if err := first.WriteJSON(receipt); err != nil { t.Fatalf("send first Activated receipt: %v", err) }
+	// Wait until the Master has durably committed Activated, then drop the
+	// connection without consuming its acknowledgement to model response loss.
+	deadline := time.Now().Add(3 * time.Second)
+	var activatedAt int64
+	for {
+		settings, err := app.store.GetSettings()
+		if err != nil { t.Fatal(err) }
+		var current agentWSConfigTransaction
+		if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil {
+			t.Fatalf("decode persisted transaction: %v", err)
+		}
+		if current.State == "activated" {
+			activatedAt = current.ActivatedAt
+			break
+		}
+		if time.Now().After(deadline) { t.Fatal("Master did not persist Activated receipt before timeout") }
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = first.Close()
+
+	second := dial()
+	defer second.Close()
+	if err := second.WriteJSON(receipt); err != nil { t.Fatalf("retry original Activated receipt: %v", err) }
+	var recovered map[string]any
+	if err := second.ReadJSON(&recovered); err != nil { t.Fatalf("read replayed Activated acknowledgement: %v", err) }
+	if recovered["type"] != "config.activated.acknowledged" || recovered["id"] != requestID ||
+		recovered["config_generation"] != float64(17) || recovered["ok"] != true {
+		t.Fatalf("Master did not acknowledge identical Activated retry: %#v", recovered)
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	var current agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil { t.Fatal(err) }
+	if current.State != "activated" || current.ActivatedAt != activatedAt || current.Generation != 17 || current.ID != requestID {
+		t.Fatalf("identical Activated retry mutated durable transaction: %#v (first activated_at=%d)", current, activatedAt)
+	}
+}
+
 func TestAgentWebSocketCannotReadConfigAfterAuthorizationRevocation(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	const configYAML = "mixed-port: 7890\nsecret: retained-secret\n"
