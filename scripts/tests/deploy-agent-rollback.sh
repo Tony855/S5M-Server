@@ -508,6 +508,18 @@ grep -Fq 'write_status corrupt' "$ROOT/s5m-agent/cont-init.d/18-mmdb-bootstrap"
 grep -Fq 'write_status ready' "$ROOT/s5m-agent/cont-init.d/18-mmdb-bootstrap"
 grep -Fq 'agent_mmdb_readiness || return 1' "$DEPLOY"
 
+# A bound Agent whose proxy/DNS readiness is degraded must report a non-zero
+# deployment result only after rollback is disarmed; it must not be mistaken
+# for first-install registration or trigger the EXIT rollback trap.
+rollback_disarm_line="$(grep -nF 'ROLLBACK_ARMED=0' "$DEPLOY" | tail -n1 | cut -d: -f1)"
+degraded_status_line="$(grep -nF 'elif (( DEPLOYMENT_READINESS_DEGRADED )); then' "$DEPLOY" | tail -n1 | cut -d: -f1)"
+degraded_exit_line="$(grep -nF 'exit 2' "$DEPLOY" | tail -n1 | cut -d: -f1)"
+[[ -n "$rollback_disarm_line" && -n "$degraded_status_line" && -n "$degraded_exit_line" ]]
+(( rollback_disarm_line < degraded_status_line && degraded_status_line < degraded_exit_line )) || {
+  echo "degraded readiness must return non-zero only after rollback is disarmed" >&2
+  exit 1
+}
+
 echo "Agent deployment stop/rollback and DNS ingress guard tests passed"
  
 # Clean-install data must be replaced only after the old container handoff,
