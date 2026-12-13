@@ -345,6 +345,14 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if smartDNSFeatureSupported() && len(smartDNSConfig) > 0 {
 				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
 			}
+			if hasPerClientSmartDNSDirectives(smartDNSConfig) {
+				if configResponse.IngressContract == nil {
+					return recordAgentConfigSyncFailure(fmt.Errorf("per-client SmartDNS config lacks generation-bound mapping artifact"))
+				}
+				if err := validateSmartDNSPerClientGenerationArtifact(*configResponse.IngressContract, configResponse.ConfigGeneration, configHash, smartDNSTargetHash); err != nil {
+					return recordAgentConfigSyncFailure(err)
+				}
+			}
 			if configResponse.ConfigGeneration > 0 {
 				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
 					return recordAgentConfigSyncFailure(err)
