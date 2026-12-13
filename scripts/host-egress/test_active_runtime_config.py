@@ -43,7 +43,7 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
         return runner
 
     def test_hashes_exact_active_config_from_mounted_mihomo_home(self):
-        result = runtime.inspect_active_runtime_config("s5m-agent", self.inspect())
+        result = runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), require_root=False)
         self.assertEqual(result.container_path, "/data/config.yaml")
         self.assertEqual(result.host_path, str(self.config))
         self.assertEqual(result.sha256, hashlib.sha256(self.config.read_bytes()).hexdigest())
@@ -70,7 +70,7 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
         ]
         for mounts in cases:
             with self.subTest(mounts=mounts), self.assertRaises(runtime.RuntimeConfigError):
-                runtime.inspect_active_runtime_config("s5m-agent", self.inspect(mounts=mounts))
+                runtime.inspect_active_runtime_config("s5m-agent", self.inspect(mounts=mounts), require_root=False)
 
     def test_rejects_overlapping_mounts(self):
         mounts = [
@@ -78,7 +78,7 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
             {"Type": "bind", "Source": str(self.home), "Destination": "/data/config.yaml", "RW": True},
         ]
         with self.assertRaisesRegex(runtime.RuntimeConfigError, "overlapping"):
-            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(mounts=mounts))
+            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(mounts=mounts), require_root=False)
 
     def test_rejects_duplicate_or_noncanonical_mihomo_home(self):
         for env in (
@@ -87,7 +87,7 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
             ["MIHOMO_HOME=/"],
         ):
             with self.subTest(env=env), self.assertRaises(runtime.RuntimeConfigError):
-                runtime.inspect_active_runtime_config("s5m-agent", self.inspect(env=env))
+                runtime.inspect_active_runtime_config("s5m-agent", self.inspect(env=env), require_root=False)
 
     def test_rejects_symlinked_config_and_wrong_file_type(self):
         self.config.unlink()
@@ -95,26 +95,26 @@ class ActiveRuntimeConfigTests(unittest.TestCase):
         target.write_text("dns: {}")
         self.config.symlink_to(target)
         with self.assertRaises(runtime.RuntimeConfigError):
-            runtime.inspect_active_runtime_config("s5m-agent", self.inspect())
+            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), require_root=False)
         self.config.unlink()
         os.mkfifo(self.config)
         with self.assertRaises(runtime.RuntimeConfigError):
-            runtime.inspect_active_runtime_config("s5m-agent", self.inspect())
+            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), require_root=False)
 
     def test_rejects_empty_oversized_or_group_world_writable_config(self):
         for content, mode in ((b"", 0o600), (b"x" * 32, 0o666)):
             self.config.write_bytes(content)
             self.config.chmod(mode)
             with self.subTest(mode=oct(mode)), self.assertRaises(runtime.RuntimeConfigError):
-                runtime.inspect_active_runtime_config("s5m-agent", self.inspect())
+                runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), require_root=False)
         self.config.write_bytes(b"x" * 32)
         self.config.chmod(0o600)
         with self.assertRaises(runtime.RuntimeConfigError):
-            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), max_bytes=8)
+            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(), max_bytes=8, require_root=False)
 
     def test_rejects_invalid_docker_identity_and_inspect_errors(self):
         with self.assertRaises(runtime.RuntimeConfigError):
-            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(container_id="short"))
+            runtime.inspect_active_runtime_config("s5m-agent", self.inspect(container_id="short"), require_root=False)
         def failed(*_args, **_kwargs):
             return SimpleNamespace(returncode=1, stdout="", stderr="daemon down")
         with self.assertRaisesRegex(runtime.RuntimeConfigError, "daemon down"):
