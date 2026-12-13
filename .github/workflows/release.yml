@@ -29,6 +29,12 @@ env:
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
+  agent-go-validation:
+    name: Agent Go validation
+    uses: ./.github/workflows/reusable-agent-go-validation.yml
+    with:
+      run_race: false
+
   prepare:
     name: Validate release version and source
     runs-on: ubuntu-latest
@@ -135,23 +141,15 @@ jobs:
 
   test-amd64:
     name: AMD64 build and runtime verification
-    needs: prepare
+    needs: [prepare, agent-go-validation]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Validate self-contained deployment bundle inputs
         run: bash scripts/tests/release-deployment-bundle.sh
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: s5m-agent/go.mod
-          cache: true
-          cache-dependency-path: s5m-agent/go.sum
       - name: SmartDNS config fault tests
         run: sh s5m-agent/smartdns/tests/config-init-faults.sh
-      - name: Agent unit tests
-        working-directory: s5m-agent
-        run: go test ./...
       - name: Build AMD64 image
         run: |
           docker build --platform linux/amd64 \
@@ -378,7 +376,7 @@ jobs:
 
   test-routeros:
     name: RouterOS image build and runtime verification (${{ matrix.arch }})
-    needs: prepare
+    needs: [prepare, agent-go-validation]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -391,14 +389,6 @@ jobs:
             arch: arm64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: s5m-agent/go.mod
-          cache: true
-          cache-dependency-path: s5m-agent/go.sum
-      - name: Run Agent unit tests
-        working-directory: s5m-agent
-        run: go test ./...
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build and export RouterOS image
@@ -534,7 +524,7 @@ jobs:
       queue: max
     name: Publish versioned no-SmartDNS multi-arch image
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [prepare, test-no-smartdns]
+    needs: [prepare, test-no-smartdns, agent-go-validation]
     runs-on: ubuntu-latest
     permissions:
       contents: read
