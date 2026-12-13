@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 MODULE = Path(__file__).with_name("active_runtime_config.py")
 spec = importlib.util.spec_from_file_location("s5m_active_runtime_config", MODULE)
 runtime = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = runtime
 spec.loader.exec_module(runtime)
 
 CONTAINER_ID = "a" * 64
