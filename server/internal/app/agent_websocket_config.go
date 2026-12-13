@@ -50,6 +50,22 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有有效的待确认配置事务")
 	}
+	// config.unchanged acknowledges the already-applied snapshot, not a
+	// newly allocated Apply transaction. Its request ID is fresh, while its
+	// generation and digest pair must match the persisted applied transaction.
+	if msg.ApplyState == "unchanged" {
+		if transaction.Generation != msg.ConfigGeneration ||
+			(transaction.State != "applied" && transaction.State != "activated") ||
+			transaction.ApplyState != "applied" ||
+			transaction.AppliedSHA256 != transaction.DesiredSHA256 ||
+			transaction.SmartDNSAppliedSHA256 != transaction.SmartDNSSHA256 ||
+			msg.AppliedSHA256 != transaction.DesiredSHA256 ||
+			msg.SmartDNSAppliedSHA256 != transaction.SmartDNSSHA256 ||
+			msg.RollbackState != "none" {
+			return fmt.Errorf("配置未变更确认与当前已应用 generation 或摘要不匹配")
+		}
+		return nil
+	}
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration {
 		return fmt.Errorf("配置事务 ACK 已过期或不匹配")
 	}
