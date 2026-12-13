@@ -10,6 +10,7 @@
 |---|---|
 | [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) | **主控与 Agent 部署规范手册**：主控 Native / Docker 双模式、目录布局、Agent 部署、绑定、数据保留升级、显式重置和回滚 |
 | [部署指南入口](DEPLOYMENT_GUIDE_CN.md) | 简短入口，转到规范手册及 RouterOS 专项说明 |
+| [Native / Compose 迁移手册](NATIVE-COMPOSE-MIGRATION-RUNBOOK_CN.md) | 人工受控迁移盘点、备份恢复门槛和当前不支持的自动切换边界 |
 | [注册页多入口客服配置](TELEGRAM_SUPPORT_REGISTRATION_CN.md) | 可选 Telegram、WhatsApp、官网和文档入口；不配置时自动隐藏 |
 | [Agent 一键部署参考](AGENT-DEPLOYMENT.md) | deploy-agent.sh 参数、Compose 镜像覆盖、端口和安全约束；不是第二套安装步骤 |
 | [RouterOS 原生容器部署](ROUTEROS_NATIVE_AGENT_CN.md) | MikroTik RouterOS 专用镜像、导入、网络和验收 |
