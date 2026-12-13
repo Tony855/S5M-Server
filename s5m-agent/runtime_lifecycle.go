@@ -127,6 +127,19 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	return nil
 }
 
+// activatedRuntimeConfigGeneration exposes a generation only after the full
+// managed policy lifecycle has been acknowledged and activated. Bootstrap,
+// pending, recovery and locked states are never DNS-ready generations.
+func activatedRuntimeConfigGeneration(state agentRuntimeLifecycleState) uint64 {
+	if state.Mode != agentRuntimeManaged || !state.PolicyActivated ||
+		state.Generation == 0 || state.AppliedGeneration == 0 ||
+		state.AppliedGeneration != state.AcknowledgedGeneration ||
+		state.ActivatedGeneration != state.AppliedGeneration {
+		return 0
+	}
+	return state.ActivatedGeneration
+}
+
 func readAgentRuntimeLifecycleState() (agentRuntimeLifecycleState, error) {
 	path := agentRuntimeLifecycleStatePath()
 	data, err := readTransactionFileNoFollow(path, 64<<10)
