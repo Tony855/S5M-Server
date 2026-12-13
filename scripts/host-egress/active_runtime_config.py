@@ -57,7 +57,7 @@ def _safe_absolute_path(value: str, label: str) -> Path:
     return path
 
 
-def _read_protected_file(path: Path, *, max_bytes: int) -> tuple[bytes, os.stat_result]:
+def _read_protected_file(path: Path, *, max_bytes: int, require_root: bool = True) -> tuple[bytes, os.stat_result]:
     # Reject symlinks in every path component, not only the final file.
     current = Path("/")
     for part in path.parts[1:-1]:
@@ -68,7 +68,7 @@ def _read_protected_file(path: Path, *, max_bytes: int) -> tuple[bytes, os.stat_
             raise RuntimeConfigError(f"runtime config parent is unavailable: {current}") from exc
         if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode):
             raise RuntimeConfigError(f"runtime config parent is not a real directory: {current}")
-        if st.st_uid != 0 or st.st_mode & 0o022:
+        if (require_root and st.st_uid != 0) or st.st_mode & 0o022:
             raise RuntimeConfigError(f"runtime config parent must be root-owned and not group/world writable: {current}")
 
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -78,7 +78,7 @@ def _read_protected_file(path: Path, *, max_bytes: int) -> tuple[bytes, os.stat_
         raise RuntimeConfigError("active Mihomo config cannot be opened safely") from exc
     try:
         before = os.fstat(fd)
-        if not stat.S_ISREG(before.st_mode) or before.st_uid != 0 or before.st_mode & 0o022:
+        if not stat.S_ISREG(before.st_mode) or (require_root and before.st_uid != 0) or before.st_mode & 0o022:
             raise RuntimeConfigError("active Mihomo config must be a root-owned regular file and not group/world writable")
         if before.st_size <= 0 or before.st_size > max_bytes:
             raise RuntimeConfigError("active Mihomo config is empty or exceeds the size limit")
@@ -110,6 +110,7 @@ def inspect_active_runtime_config(
     runner: Callable = subprocess.run,
     *,
     max_bytes: int = MAX_CONFIG_BYTES,
+    require_root: bool = True,
 ) -> ActiveRuntimeConfig:
     """Hash the host file backing the exact config.yaml used by Mihomo.
 
@@ -173,7 +174,7 @@ def inspect_active_runtime_config(
         raise RuntimeConfigError("MIHOMO_HOME must use one writable bind or named-volume mount")
     host_home = _safe_absolute_path(source, "Docker mount source")
     host_config = host_home / "config.yaml"
-    raw, _st = _read_protected_file(host_config, max_bytes=max_bytes)
+    raw, _st = _read_protected_file(host_config, max_bytes=max_bytes, require_root=require_root)
     return ActiveRuntimeConfig(
         container_id=container_id,
         container_name=container_name,
