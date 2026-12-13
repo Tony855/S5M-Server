@@ -1,7 +1,7 @@
 import importlib.util
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -129,7 +129,7 @@ class ReadinessTests(unittest.TestCase):
         with self.assertRaises(readiness.ReadinessError):
             self.evaluate(now=datetime(2026, 12, 13, 12, 0))
         with self.assertRaises(readiness.ReadinessError):
-            self.evaluate(now=datetime(2026, 12, 13, 20, 0, tzinfo=timezone.utc).astimezone())
+            self.evaluate(now=datetime(2026, 12, 13, 19, 0, tzinfo=timezone(timedelta(hours=7))))
 
     def test_rejects_non_bridge_network_identity(self):
         identity, _, _, _ = evidence()
