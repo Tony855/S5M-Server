@@ -57,7 +57,7 @@ def normalize_nft_listing(table: str, listing: str) -> str:
         raise TransactionError("nft read-back returned an unexpected table")
     if len(lines) < 3 or lines[1].rstrip(";") != _OWNER:
         raise TransactionError("nft read-back table ownership marker is missing")
-    return "\\n".join(lines) + "\\n"
+    return "\n".join(lines) + "\n"
 
 
 def require_matching_readback(table: str, expected: str, actual: str) -> None:
