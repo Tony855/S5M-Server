@@ -25,6 +25,12 @@ from container_identity import (
     inspect_container_identity,
     require_same_container_identity,
 )
+from nft_transaction import (
+    TransactionError,
+    require_matching_readback,
+    restore_transaction,
+    validate_owned_snapshot,
+)
 
 TABLE = "s5m_agent_dns_egress"
 TABLE_RE = re.compile(r"^s5m_agent_dns_egress(?:_lab_[A-Za-z0-9_-]{1,64})?$")
@@ -233,6 +239,21 @@ def identity_addresses(identity) -> list:
     return sorted(addresses, key=lambda value: (value.version, int(value)))
 
 
+def read_owned_table_snapshot(table: str) -> str:
+    """Read and validate the exact controller-owned table before replacement."""
+    proc = subprocess.run(
+        ["nft", "list", "table", "inet", table],
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode:
+        raise GuardError(f"nft table snapshot failed: {proc.stderr.strip()}")
+    try:
+        return validate_owned_snapshot(table, proc.stdout)
+    except TransactionError as exc:
+        raise GuardError(f"refusing to snapshot an invalid owned table: {exc}") from exc
+
+
 def apply(config_path: Path) -> None:
     with controller_lock():
         cfg = load_config(config_path)
@@ -245,6 +266,8 @@ def apply(config_path: Path) -> None:
         addresses = identity_addresses(before)
         rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
         exists = owned_table_exists(cfg["table"])
+        # Preserve the exact previous owned table while holding controller_lock.
+        previous = read_owned_table_snapshot(cfg["table"]) if exists else None
         transaction = (f"delete table inet {cfg['table']}\n" if exists else "") + rules
         run_nft(transaction, check_only=True)
         # Docker may replace the container/network while nft check is running.
@@ -254,7 +277,38 @@ def apply(config_path: Path) -> None:
             require_same_container_identity(before, after)
         except ValueError as exc:
             raise GuardError(f"container identity changed before policy apply: {exc}") from exc
-        run_nft(transaction)
+
+        try:
+            run_nft(transaction)
+            actual = read_owned_table_snapshot(cfg["table"])
+            require_matching_readback(cfg["table"], rules, actual)
+        except (GuardError, TransactionError, OSError, subprocess.SubprocessError) as apply_error:
+            try:
+                if previous is not None:
+                    # Restore only the exact snapshot captured under this lock.
+                    run_nft(restore_transaction(cfg["table"], previous))
+                    restored = read_owned_table_snapshot(cfg["table"])
+                    require_matching_readback(cfg["table"], previous, restored)
+                else:
+                    # A newly-created table has no prior policy to restore.
+                    # Remove only this controller-owned table and verify absence.
+                    if owned_table_exists(cfg["table"]):
+                        proc = subprocess.run(
+                            ["nft", "delete", "table", "inet", cfg["table"]],
+                            text=True,
+                            capture_output=True,
+                        )
+                        if proc.returncode and owned_table_exists(cfg["table"]):
+                            raise GuardError(f"new-table cleanup failed: {proc.stderr.strip()}")
+                    if owned_table_exists(cfg["table"]):
+                        raise GuardError("new table remains after cleanup")
+            except Exception as recovery_error:
+                raise GuardError(
+                    f"nft apply/read-back failed ({apply_error}); recovery failed: {recovery_error}"
+                ) from recovery_error
+            raise GuardError(
+                f"nft apply/read-back failed; previous policy restored: {apply_error}"
+            ) from apply_error
 
 
 def remove(config_path: Path) -> None:
