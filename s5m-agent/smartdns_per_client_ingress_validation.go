@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -37,6 +39,10 @@ type smartDNSPerClientIngressContract struct {
 	IPv6Address  string   `json:"ipv6_address"`
 	ClientCIDRs  []string `json:"client_cidrs"`
 	Mappings     []smartDNSPerClientIngressMapping `json:"mappings"`
+	Generation uint64 `json:"generation,omitempty"`
+	MihomoSHA256 string `json:"mihomo_sha256,omitempty"`
+	SmartDNSSHA256 string `json:"smartdns_sha256,omitempty"`
+	MappingSHA256 string `json:"mapping_sha256,omitempty"`
 }
 
 type smartDNSPerClientGroup struct {
