@@ -529,6 +529,10 @@ agent_business_readiness() {
 handle_agent_business_readiness() {
   local readiness_status
   if agent_business_readiness; then
+    # The final readiness result is authoritative: clear any transient failure
+    # observed while the container healthcheck was still starting.
+    DEPLOYMENT_READINESS_DEGRADED=0
+    DEPLOYMENT_DEGRADED_REASON=""
     log "Agent 生产就绪检查通过（代理路由、SmartDNS 配置与容器内 DNS 健康检查均通过）。"
     return 0
   else
@@ -679,4 +683,11 @@ elif (( DEPLOYMENT_READINESS_DEGRADED )); then
   log "Container Status: RUNNING；业务 readiness 尚未通过（${DEPLOYMENT_DEGRADED_REASON}）。"
 else
   log "Agent 生产就绪：代理路由、SmartDNS 配置与 DNS 健康检查全部通过。"
+fi
+
+# Business readiness degradation is a deployment warning/failure for callers,
+# but the candidate container is intentionally retained and rollback is disarmed.
+# Return non-zero only after commit/backup cleanup so EXIT trap cannot roll back.
+if (( DEPLOYMENT_READINESS_DEGRADED )); then
+  exit 2
 fi
