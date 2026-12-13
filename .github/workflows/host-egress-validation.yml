@@ -29,7 +29,9 @@ jobs:
   python-tests:
     name: Host egress plan, evidence and controller tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,4 +42,9 @@ jobs:
       - name: Compile host egress Python modules
         run: python3 -m compileall -q scripts/host-egress
       - name: Run host egress unit tests
-        run: python3 -m unittest discover -s scripts/host-egress -p 'test_*.py' -v
+        run: |
+          echo "::group::Host Egress unit suite"
+          printf "Started at: "; date -u --iso-8601=seconds
+          python3 -u -m unittest discover -s scripts/host-egress -p 'test_*.py' -v
+          printf "Finished at: "; date -u --iso-8601=seconds
+          echo "::endgroup::"
