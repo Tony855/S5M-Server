@@ -162,6 +162,12 @@ env:
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
+  agent-go-validation:
+    name: Agent Go validation
+    uses: ./.github/workflows/reusable-agent-go-validation.yml
+    with:
+      run_race: false
+
   build-routeros:
     name: Build RouterOS Container image (${{ matrix.platform }})
     runs-on: ubuntu-latest
@@ -181,15 +187,6 @@ jobs:
         run: bash scripts/tests/ghcr-agent-publication-serialization.sh
       - name: Test pinned artifact downloader transient retries
         run: python3 scripts/tests/test_https_allowlist_download.py
-      - name: Set up Go for RouterOS Agent tests
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version: "1.22.x"
-          cache: true
-          cache-dependency-path: s5m-agent/go.sum
-      - name: Run Agent unit tests
-        working-directory: s5m-agent
-        run: go test ./...
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: Set up Buildx
@@ -432,17 +429,6 @@ jobs:
 
       - name: Validate standalone SmartDNS smoke-test shell syntax
         run: sh -n docker/smartdns/tests/smoke-test.sh
-
-      - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: s5m-agent/go.mod
-          cache: true
-          cache-dependency-path: s5m-agent/go.sum
-
-      - name: Run Agent unit tests
-        working-directory: s5m-agent
-        run: go test ./...
 
       - name: Install DNS test client
         run: |
@@ -1012,7 +998,7 @@ jobs:
   publish:
     name: Publish multi-arch image to GHCR
     if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
-    needs: [test-amd64, build-arm64, build-routeros]
+    needs: [test-amd64, build-arm64, build-routeros, agent-go-validation]
     concurrency:
       group: s5m-agent-ghcr-publish-${{ github.repository }}
       queue: max
