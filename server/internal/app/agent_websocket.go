@@ -295,7 +295,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				fmt.Printf("agent_ws: request received machine_code=%q type=%q id=%q\n", machineCode, msg.Type, msg.ID)
 			}
 		}
-		if msg.Type == "config.request" || msg.Type == "config.ack" || msg.Type == "config.activated" || msg.Type == "command.request" || msg.Type == "command.ack" {
+		if msg.Type == "config.request" || msg.Type == "config.ack" || msg.Type == "config.activated" || msg.Type == "host_egress.ack" || msg.Type == "command.request" || msg.Type == "command.ack" {
 			// Serialize each node's operation with revocation, but never hold the
 			// process-wide session mutex across credential or configuration DB I/O.
 			unlockNode := a.lockAgentWSCommand(machineCode)
@@ -320,6 +320,8 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				err = a.ackAgentWSConfig(machineCode, msg)
 			case "config.activated":
 				err = a.ackAgentWSActivated(machineCode, msg)
+			case "host_egress.ack":
+				err = a.ackAgentWSHostEgress(machineCode, msg)
 			case "command.request":
 				err = a.sendAgentWSCommand(conn, machineCode, msg.ID)
 			case "command.ack":
@@ -348,6 +350,9 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			if msg.Type == "config.activated" {
 				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.activated.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"ok":true}); err != nil { return }
+			}
+			if msg.Type == "host_egress.ack" {
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"host_egress.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"host_egress_generation":msg.HostEgressGeneration,"state":msg.HostEgressState,"ok":true}); err != nil { return }
 			}
 			continue
 		}
