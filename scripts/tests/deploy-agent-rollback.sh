@@ -508,6 +508,12 @@ grep -Fq 'write_status corrupt' "$ROOT/s5m-agent/cont-init.d/18-mmdb-bootstrap"
 grep -Fq 'write_status ready' "$ROOT/s5m-agent/cont-init.d/18-mmdb-bootstrap"
 grep -Fq 'agent_mmdb_readiness || return 1' "$DEPLOY"
 
+# The final readiness result is authoritative and clears transient failures
+# observed during container startup.
+readiness_handler="$(sed -n '/^handle_agent_business_readiness()/,/^}/p' "$DEPLOY")"
+grep -Fq 'DEPLOYMENT_READINESS_DEGRADED=0' <<<"$readiness_handler"
+grep -Fq 'DEPLOYMENT_DEGRADED_REASON=""' <<<"$readiness_handler"
+
 # A bound Agent whose proxy/DNS readiness is degraded must report a non-zero
 # deployment result only after rollback is disarmed; it must not be mistaken
 # for first-install registration or trigger the EXIT rollback trap.
