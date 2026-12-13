@@ -21,7 +21,7 @@
 当前默认 scope 仅限容器 UDP/TCP 53 与 UDP 853。任意 TCP/443 DoH 和 Docker embedded DNS 上游未验证时必须列入 excluded_paths，不能被暗示覆盖。IPv6 与 RouterOS 实机验收按用户要求跳过，因此状态为 skipped_not_verified，不得显示 passed。即使进入 enforced_limited，也不得宣称 DNS zero-leak 或 full protection。
 
 ## 实现边界
-scripts/host-egress/capability_gate.py 是纯策略评估器，不执行防火墙变更、不改变 DNS 路由，也不自动把 observe/prepared 提升为 enforced。生产采集器、签名证据、Agent verifier/sender、Server UI/API readiness publisher 尚待接入。
+scripts/host-egress/capability_gate.py 是纯策略评估器，不执行防火墙变更、不改变 DNS 路由，也不自动把 observe/prepared 提升为 enforced。Server overview 与 Agent list API 已分别暴露持久 ACK 状态、代际和过期时间，但只表示 Agent 会话已提交并通过 Server 字段校验；不等于 host enforcement readiness。生产采集器、签名证据、Agent verifier/sender 和把完整 capability gate 接入最终 readiness 的工作尚待接入。
 
 ## 必需测试
 能力缺失/非布尔、disabled/observe/prepared 不启用 enforcement、IPv4 不支持、DoH/embedded DNS 未覆盖、IPv6 跳过、显式已验证路径扩展及非法门控级别。
