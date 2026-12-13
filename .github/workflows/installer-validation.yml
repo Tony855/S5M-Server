@@ -163,6 +163,9 @@ jobs:
   validate-agent-platform:
     name: Validate unified Server installer and Agent deployment contracts
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -201,7 +204,12 @@ jobs:
           PY
 
       - name: Verify host egress controller and lifecycle contracts
-        run: python3 -m unittest discover -s scripts/host-egress -p 'test_*.py'
+        run: |
+          echo "::group::Host Egress unit suite"
+          printf "Started at: "; date -u --iso-8601=seconds
+          python3 -u -m unittest discover -s scripts/host-egress -p 'test_*.py' -v
+          printf "Finished at: "; date -u --iso-8601=seconds
+          echo "::endgroup::"
 
       - name: Test PostgreSQL test port assignment under nounset
         run: |
@@ -319,10 +327,9 @@ jobs:
       - name: Test offline deployment image identity
         run: bash scripts/tests/s5m-deploy-image-identity.sh
 
-      - name: Validate Agent DNS egress guard and signed evidence
+      - name: Compile Agent DNS egress guard and signed evidence modules
         run: |
-          python3 -m py_compile scripts/host-egress/controller.py scripts/host-egress/plan.py scripts/host-egress/evidence.py scripts/host-egress/generation.py scripts/host-egress/generate_plan.py
-          python3 -m unittest discover -s scripts/host-egress -p 'test_*.py'
+          python3 -m py_compile scripts/host-egress/controller.py scripts/host-egress/plan.py scripts/host-egress/evidence.py scripts/host-egress/generation.py scripts/host-egress/generate_plan.py scripts/host-egress/active_runtime_config.py
 
       - name: Validate routed DNS ingress host installer and lifecycle
         run: |
