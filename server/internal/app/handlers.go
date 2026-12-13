@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"math"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,6 +169,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"mihomo_api_online": online && apiOnline,
 				"mihomo_runtime_rules_verified": status["mihomo_runtime_rules_verified"],
 				"runtime_config_sha256": status["runtime_config_sha256"],
+				"runtime_config_generation": status["runtime_config_generation"],
 				"mihomo_version":    status["mihomo_version"],
 				"connections":       status["connections"],
 				"downloadSpeed":     status["download_speed"],
@@ -239,7 +241,14 @@ func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bo
 		return false
 	}
 	decoded, err := hex.DecodeString(hash)
-	return err == nil && len(decoded) == 32
+	if err != nil || len(decoded) != 32 {
+		return false
+	}
+	// DNS health is tied to a completed Managed lifecycle generation, not
+	// merely a valid hash from a Bootstrap or pending configuration.
+	generation, ok := status["runtime_config_generation"].(float64)
+	return ok && generation > 0 && !math.IsNaN(generation) &&
+		!math.IsInf(generation, 0) && math.Trunc(generation) == generation
 }
 
 func countRemoteMihomoHealthy(nodes []map[string]any) int {
