@@ -2,7 +2,7 @@ name: Host Egress Python validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feat/host-egress-**"]
     paths:
       - "scripts/host-egress/**"
       - "docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md"
