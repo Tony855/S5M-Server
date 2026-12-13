@@ -18,7 +18,6 @@ on:
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"
       - ".github/workflows/reusable-agent-go-validation.yml"
-      - ".github/workflows/reusable-agent-go-validation.yml"
   pull_request:
     branches: [main]
     paths:
@@ -29,7 +28,6 @@ on:
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"
-      - ".github/workflows/reusable-agent-go-validation.yml"
       - ".github/workflows/reusable-agent-go-validation.yml"
 
 permissions:
