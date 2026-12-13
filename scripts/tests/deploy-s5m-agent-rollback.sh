@@ -419,9 +419,11 @@ fi
 # Exercise the explicit ingress gate independently from Docker and prove the
 # old-container deletion is ordered after routed network provisioning.
 ingress_fn="$(mktemp)"
-trap 'sudo rm -rf "$TMP"; rm -f "$ingress_fn"' EXIT
+report_fn="$(mktemp)"
+trap 'sudo rm -rf "$TMP"; rm -f "$ingress_fn" "$report_fn"' EXIT
 awk '/^provision_per_client_ingress\(\)/ { copy=1 } copy { print } copy && /^}/ { exit }' "$DEPLOY_SCRIPT" >"$ingress_fn"
 log() { :; }
+warn() { :; }
 err() { :; }
 source "$ingress_fn"
 ENABLE_PER_CLIENT_INGRESS=0
@@ -445,6 +447,28 @@ grep -Fxq "provision --config $TMP/network.json --firewall-config $TMP/firewall.
 export INGRESS_HELPER_EXIT=1
 if provision_per_client_ingress "$TMP/helper" "$TMP/network.json" "$TMP/firewall.json"; then
   echo "enabled per-client ingress unexpectedly accepted a failed routed network provision" >&2
+  exit 1
+fi
+
+# The deployment summary must distinguish disabled ingress from a successful
+# provisioning run; the disabled no-op must never be reported as "passed".
+awk '/^report_per_client_ingress_result\(\)/ { copy=1 } copy { print } copy && /^}/ { exit }' "$DEPLOY_SCRIPT" >"$report_fn"
+[[ -s "$report_fn" ]]
+log() { printf 'INFO:%s\\n' "$*"; }
+warn() { printf 'WARN:%s\\n' "$*"; }
+source "$report_fn"
+ENABLE_PER_CLIENT_INGRESS=0
+report_output="$(report_per_client_ingress_result)"
+grep -Fq 'per-client ingress 未启用，本次跳过 provisioning' <<<"$report_output"
+if grep -Fq 'provisioning 已执行' <<<"$report_output"; then
+  echo "disabled per-client ingress must not be reported as provisioned" >&2
+  exit 1
+fi
+ENABLE_PER_CLIENT_INGRESS=1
+report_output="$(report_per_client_ingress_result)"
+grep -Fq 'per-client ingress provisioning 已执行且返回成功' <<<"$report_output"
+if grep -Fq '新容器健康且 ingress provisioning 通过' "$DEPLOY_SCRIPT"; then
+  echo "legacy misleading deployment success message must be removed" >&2
   exit 1
 fi
 provision_call_line="$(grep -n '^  if ! provision_per_client_ingress "" "" "" "$backup_container"; then' "$DEPLOY_SCRIPT" | cut -d: -f1)"

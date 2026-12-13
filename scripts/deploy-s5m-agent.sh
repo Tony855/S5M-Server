@@ -582,6 +582,16 @@ provision_per_client_ingress() {
   log "Routed DNS ingress network attached; firewall/physical proof gates remain enforced."
 }
 
+# Report the actual ingress mode instead of treating the disabled no-op as a
+# successful provisioning operation.
+report_per_client_ingress_result() {
+  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
+    log "per-client ingress provisioning 已执行且返回成功；防火墙/物理路径证明仍由独立门禁验收。"
+  else
+    warn "per-client ingress 未启用，本次跳过 provisioning；这不代表 ingress 已配置或验收通过。"
+  fi
+}
+
 DEPLOYMENT_REGISTRATION_PENDING=0
 DEPLOYMENT_READINESS_DEGRADED=0
 DEPLOYMENT_DEGRADED_REASON=""
@@ -670,7 +680,7 @@ verify_container() {
   docker logs "${CONTAINER_NAME}" 2>&1 | grep -iE 'tun|error|fatal' | tail -10 || true
   log "监听端口："
   ss -lntup 2>/dev/null | grep -E ':(80|7890|6053)\\b' || echo "  （无匹配，稍后再查看）"
-  log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及路由验证决定，per-client ingress provisioning 由部署事务单独验收。数据目录：${DATA_DIR}"
+  log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及路由验证决定；per-client ingress 状态将在部署事务完成后单独报告。数据目录：${DATA_DIR}"
   return 0
 }
 
@@ -1185,8 +1195,16 @@ do_recreate() {
     return 1
   fi
 
+  report_per_client_ingress_result
+
   if [[ -n "${backup_container}" ]]; then
-    log "新容器健康且 ingress provisioning 通过，删除回滚副本 ${backup_container}"
+    if [[ "${DEPLOYMENT_REGISTRATION_PENDING}" == "1" ]]; then
+      log "新容器处于注册等待状态（DNS 尚未就绪），本次部署门禁已通过；清理旧容器回滚副本 ${backup_container}"
+    elif [[ "${DEPLOYMENT_READINESS_DEGRADED}" == "1" ]]; then
+      log "新容器处于业务 readiness 降级状态，本次部署门禁已通过；清理旧容器回滚副本 ${backup_container}"
+    else
+      log "新容器健康检查及本次部署门禁通过，清理旧容器回滚副本 ${backup_container}"
+    fi
     docker rm "${backup_container}" >/dev/null 2>&1 || warn "回滚副本未能清理，可手动删除"
   fi
   return 0
