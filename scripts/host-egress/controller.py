@@ -238,7 +238,10 @@ def apply(config_path: Path) -> None:
         cfg = load_config(config_path)
         # Bind candidate rules to a full immutable Docker identity, not merely
         # an IP list that can survive container/network recreation.
-        before = inspect_container_identity(cfg["container"])
+        try:
+            before = inspect_container_identity(cfg["container"])
+        except IdentityError as exc:
+            raise GuardError(str(exc)) from exc
         addresses = identity_addresses(before)
         rules = render_nft(addresses, cfg["bootstrap"], cfg["table"])
         exists = owned_table_exists(cfg["table"])
@@ -246,8 +249,8 @@ def apply(config_path: Path) -> None:
         run_nft(transaction, check_only=True)
         # Docker may replace the container/network while nft check is running.
         # Revalidate immediately before the single mutation transaction.
-        after = inspect_container_identity(cfg["container"])
         try:
+            after = inspect_container_identity(cfg["container"])
             require_same_container_identity(before, after)
         except ValueError as exc:
             raise GuardError(f"container identity changed before policy apply: {exc}") from exc
