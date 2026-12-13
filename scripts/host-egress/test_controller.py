@@ -243,7 +243,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue(calls[0][1], "candidate must pass nft check first")
         self.assertFalse(calls[1][1], "candidate apply must be one transaction")
         self.assertFalse(calls[2][1], "rollback must be one transaction")
-        self.assertTrue(calls[2][0].startswith(f"delete table inet {guard.TABLE}\\n"))
+        self.assertTrue(calls[2][0].startswith(f"delete table inet {guard.TABLE}\n"))
         self.assertIn(previous, calls[2][0])
 
     def test_rollback_failure_is_reported_as_hard_unhealthy(self):
