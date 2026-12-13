@@ -39,7 +39,10 @@ func TestValidateDNSEgressPoliciesRejectsAmbiguousOrUnsafePolicies(t *testing.T)
 		{"missing proxy group", func(p *DNSEgressPolicy) { p.ProxyGroup = "" }, "explicit proxy group"},
 		{"direct proxy group", func(p *DNSEgressPolicy) { p.ProxyGroup = "DIRECT" }, "DIRECT/REJECT"},
 		{"unknown class", func(p *DNSEgressPolicy) { p.ResolverClass = "business-rule" }, "unknown resolver class"},
-		{"bootstrap class routed", func(p *DNSEgressPolicy) { p.ResolverClass = DNSEgressClassBootstrap }, "bootstrap resolver must use"},
+		{"bootstrap class routed", func(p *DNSEgressPolicy) {
+			p.ResolverClass = DNSEgressClassBootstrap
+			p.Endpoint = DNSEgressEndpoint{Address:"9.9.9.9", Port:853, Transport:"dot", TLSServerName:"dns.quad9.net", CertIdentity:"dns.quad9.net"}
+		}, "bootstrap resolver must use"},
 		{"bootstrap direct for routed class", func(p *DNSEgressPolicy) { p.EgressMode = DNSEgressModeBootstrap; p.ProxyGroup = "" }, "reserved for bootstrap"},
 		{"invalid port", func(p *DNSEgressPolicy) { p.Endpoint.Port = 0 }, "port is invalid"},
 		{"missing TLS identity", func(p *DNSEgressPolicy) { p.Endpoint.CertIdentity = "" }, "certificate identity"},
@@ -59,15 +62,21 @@ func TestValidateDNSEgressPoliciesRejectsAmbiguousOrUnsafePolicies(t *testing.T)
 	}
 }
 
-func TestValidateDNSEgressPoliciesRejectsDuplicateIDsAndOwners(t *testing.T) {
+func TestValidateDNSEgressPoliciesRejectsDuplicateIDsAndEndpoints(t *testing.T) {
 	first := validDNSEgressPolicy("dns-a", DNSEgressClassInternational, "shared")
 	duplicateID := validDNSEgressPolicy("dns-a", DNSEgressClassDomestic, "other")
 	if err := ValidateDNSEgressPolicies([]DNSEgressPolicy{first, duplicateID}); err == nil || !strings.Contains(err.Error(), "duplicate DNS egress policy id") {
 		t.Fatalf("duplicate policy id must fail, got %v", err)
 	}
-	duplicateOwner := validDNSEgressPolicy("dns-b", DNSEgressClassInternational, "shared")
-	if err := ValidateDNSEgressPolicies([]DNSEgressPolicy{first, duplicateOwner}); err == nil || !strings.Contains(err.Error(), "duplicate DNS egress owner") {
-		t.Fatalf("duplicate class owner must fail, got %v", err)
+	duplicateEndpoint := validDNSEgressPolicy("dns-b", DNSEgressClassInternational, "shared")
+	if err := ValidateDNSEgressPolicies([]DNSEgressPolicy{first, duplicateEndpoint}); err == nil || !strings.Contains(err.Error(), "duplicate DNS egress endpoint") {
+		t.Fatalf("duplicate endpoint must fail, got %v", err)
+	}
+	secondEndpoint := duplicateEndpoint
+	secondEndpoint.ID = "dns-c"
+	secondEndpoint.Endpoint.Address = "resolver-2.example.net"
+	if err := ValidateDNSEgressPolicies([]DNSEgressPolicy{first, secondEndpoint}); err != nil {
+		t.Fatalf("multiple upstreams for one owner must be allowed: %v", err)
 	}
 }
 

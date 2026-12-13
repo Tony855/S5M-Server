@@ -60,7 +60,7 @@ func ValidateDNSEgressPolicies(policies []DNSEgressPolicy) error {
 		return fmt.Errorf("DNS egress policy count must be between 1 and 128")
 	}
 	ids := make(map[string]bool, len(policies))
-	owners := make(map[string]bool, len(policies))
+	endpoints := make(map[string]bool, len(policies))
 	for i, policy := range policies {
 		if !dnsEgressIDPattern.MatchString(policy.ID) {
 			return fmt.Errorf("DNS egress policy %d has invalid id", i+1)
@@ -72,11 +72,12 @@ func ValidateDNSEgressPolicies(policies []DNSEgressPolicy) error {
 		if strings.TrimSpace(policy.Owner) == "" || len(policy.Owner) > 128 {
 			return fmt.Errorf("DNS egress policy %q requires an exact owner", policy.ID)
 		}
-		ownerKey := policy.ResolverClass + ":" + policy.Owner
-		if owners[ownerKey] {
-			return fmt.Errorf("duplicate DNS egress owner %q for class %q", policy.Owner, policy.ResolverClass)
+		endpointKey := strings.ToLower(policy.ResolverClass + "|" + policy.Owner + "|" +
+			policy.Endpoint.Address + "|" + fmt.Sprint(policy.Endpoint.Port) + "|" + policy.Endpoint.Transport)
+		if endpoints[endpointKey] {
+			return fmt.Errorf("duplicate DNS egress endpoint for owner %q and class %q", policy.Owner, policy.ResolverClass)
 		}
-		owners[ownerKey] = true
+		endpoints[endpointKey] = true
 		if strings.TrimSpace(policy.ValidatorVersion) == "" || len(policy.ValidatorVersion) > 64 {
 			return fmt.Errorf("DNS egress policy %q requires a validator version", policy.ID)
 		}
@@ -172,9 +173,16 @@ func validateDNSEgressEndpoint(class string, endpoint DNSEgressEndpoint) error {
 			return fmt.Errorf("non-TLS resolver transport cannot carry TLS identity fields")
 		}
 	case "dot", "doh", "doq", "doh3":
-		if endpoint.Port == 53 || strings.TrimSpace(endpoint.TLSServerName) == "" ||
+		validPort := false
+		switch endpoint.Transport {
+		case "dot", "doq":
+			validPort = endpoint.Port == 853
+		case "doh", "doh3":
+			validPort = endpoint.Port == 443 || endpoint.Port == 8443
+		}
+		if !validPort || strings.TrimSpace(endpoint.TLSServerName) == "" ||
 			strings.TrimSpace(endpoint.CertIdentity) == "" {
-			return fmt.Errorf("TLS resolver transport requires a non-default port, TLS server name and certificate identity")
+			return fmt.Errorf("TLS resolver transport requires its supported port, TLS server name and certificate identity")
 		}
 		if strings.ContainsAny(endpoint.TLSServerName, " \t\r\n*/") ||
 			strings.ContainsAny(endpoint.CertIdentity, " \t\r\n") {
