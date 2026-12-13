@@ -27,15 +27,26 @@ Treat DNS egress as a separately modeled and separately validated policy domain.
 - Keep no-SmartDNS mode independent of ports 6053/6054 and make its resolver policy explicit.
 - Treat RouterOS as a separate enforcement target. Linux TUN, cgroup, namespace, and nftables assumptions do not establish RouterOS behavior.
 
-## Candidate enforcement mechanisms to evaluate
+## Candidate enforcement mechanisms and selected prototype
 
-The implementation phase must compare, rather than prematurely assume, one of these mechanisms:
+The implementation phase compares these mechanisms:
 
 1. Separate SmartDNS instances with distinct process identities and explicit upstream ownership.
 2. Separate network namespaces or equivalent host-enforced egress domains for DNS upstream classes.
-3. A supported per-upstream proxy transport that can be proven by runtime socket and packet evidence.
+3. SmartDNS per-upstream proxy transport, with each upstream explicitly bound to a dedicated Mihomo loopback SOCKS listener.
 
-A mechanism is acceptable only if it can distinguish the required DNS classes at the point where outbound sockets are created, survives restart/reconfiguration, and fails closed when its enforcement component is unavailable. A Mihomo process-name rule alone does not meet the per-listener distinction requirement.
+**Prototype selection: mechanism 3.** SmartDNS documents `proxy-server` declarations and per-upstream `-proxy` selection for encrypted upstreams. The repository already uses this transport in per-client mode: it generates a loopback SOCKS proxy for each Mihomo listener and attaches each DoT upstream to the matching proxy. This is the smallest existing building block to extend to shared domestic/international classes without adding another SmartDNS daemon or network namespace.
+
+The shared-mode prototype must allocate two distinct Mihomo SOCKS listeners, each pinned to its explicitly authorized egress group/outbound, and bind each SmartDNS upstream class to exactly one named SOCKS proxy. Domestic and international upstreams must not share a proxy name or listener. Both listeners must be loopback-only and must not include `DIRECT` or `REJECT` as a usable egress.
+
+This is a prototype choice, not production acceptance. Before enabling it in shared mode, tests must prove:
+- generated SmartDNS `proxy-server` and upstream `-proxy` references are a one-to-one mapping to the exact Mihomo listener names, addresses, ports, and pinned outbound/group;
+- SmartDNS rejects missing or unresolved proxy references and does not fall back to a direct socket;
+- Mihomo listener health loss, TUN interruption, restart, and config reload fail closed;
+- IPv4 and IPv6 DoT upstream sockets use the intended proxy independently;
+- a local SOCKS test harness observes the expected proxy endpoint for each resolver class, followed by container/host packet capture to prove the actual external path.
+
+The prototype must not infer shared domestic/international isolation from `PROCESS-NAME,smartdns,...`, nor from generated YAML/config text alone. Separate SmartDNS processes and network namespaces remain fallback candidates only if the per-upstream transport cannot satisfy these runtime and packet-level gates.
 
 ## Required configuration model
 
