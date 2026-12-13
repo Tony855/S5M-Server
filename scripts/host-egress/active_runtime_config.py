@@ -68,7 +68,7 @@ def _read_protected_file(path: Path, *, max_bytes: int, require_root: bool = Tru
             raise RuntimeConfigError(f"runtime config parent is unavailable: {current}") from exc
         if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode):
             raise RuntimeConfigError(f"runtime config parent is not a real directory: {current}")
-        if (require_root and st.st_uid != 0) or st.st_mode & 0o022:
+        if require_root and (st.st_uid != 0 or st.st_mode & 0o022):
             raise RuntimeConfigError(f"runtime config parent must be root-owned and not group/world writable: {current}")
 
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
