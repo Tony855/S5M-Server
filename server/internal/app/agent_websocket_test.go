@@ -2949,3 +2949,95 @@ func TestAgentWebSocketOmitsManagedSmartDNSForUnsupportedImage(t *testing.T) {
 		t.Fatalf("unsupported image received SmartDNS-dependent Mihomo config: %q", yamlText)
 	}
 }
+
+
+func TestAgentWSHostEgressACKPersistsIdempotentlyAndRejectsConflicts(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	configHash := strings.Repeat("a", 64)
+	transaction := agentWSConfigTransaction{
+		ID: "request-host-egress", Generation: 14, DesiredSHA256: configHash,
+		State: "activated", ApplyState: "applied", AppliedSHA256: configHash,
+		ActivatedAt: time.Now().Unix(),
+	}
+	raw, err := json.Marshal(transaction)
+	if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code: string(raw)}); err != nil { t.Fatal(err) }
+	now := time.Now().Unix()
+	msg := agentWSMessage{
+		ID: transaction.ID, ConfigGeneration: transaction.Generation,
+		HostEgressTransactionID: "host-tx-1", HostEgressGeneration: 1,
+		HostEgressState: "acknowledged", HostAttestationSHA256: strings.Repeat("b",64),
+		NetworkIdentitySHA256: strings.Repeat("c",64), RuntimeConfigSHA256: configHash,
+		NFTExpectedSHA256: strings.Repeat("d",64), NFTReadbackSHA256: strings.Repeat("d",64),
+		HostEgressObservedAt: now-20, HostEgressExpiresAt: now+100,
+	}
+	if err := app.ackAgentWSHostEgress(code,msg); err != nil { t.Fatalf("persist Host Egress ACK: %v",err) }
+	if err := app.ackAgentWSHostEgress(code,msg); err != nil { t.Fatalf("identical Host Egress ACK must be idempotent: %v",err) }
+	conflict := msg
+	conflict.NFTReadbackSHA256 = strings.Repeat("e",64)
+	if err := app.ackAgentWSHostEgress(code,conflict); err == nil { t.Fatal("conflicting duplicate ACK was accepted") }
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	var saved agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &saved); err != nil { t.Fatal(err) }
+	if saved.HostEgressState != "acknowledged" || saved.HostEgressGeneration != 1 || saved.HostEgressTransactionID != "host-tx-1" {
+		t.Fatalf("Host Egress ACK was not durably persisted: %#v", saved)
+	}
+}
+
+func TestAgentWSHostEgressACKFailsClosedOnStaleMismatchAndRecovery(t *testing.T) {
+	newFixture := func(t *testing.T) (*App, string, agentWSMessage) {
+		t.Helper()
+		app, code, _ := websocketTestApp(t)
+		hash := strings.Repeat("a",64)
+		transaction := agentWSConfigTransaction{ID:"host-tx-config",Generation:3,DesiredSHA256:hash,
+			State:"activated",ApplyState:"applied",AppliedSHA256:hash}
+		raw,_ := json.Marshal(transaction)
+		if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil{t.Fatal(err)}
+		now:=time.Now().Unix()
+		msg:=agentWSMessage{ID:transaction.ID,ConfigGeneration:3,HostEgressTransactionID:"host-proof-1",
+			HostEgressGeneration:1,HostEgressState:"acknowledged",HostAttestationSHA256:strings.Repeat("b",64),
+			NetworkIdentitySHA256:strings.Repeat("c",64),RuntimeConfigSHA256:hash,
+			NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+			HostEgressObservedAt:now-10,HostEgressExpiresAt:now+60}
+		return app,code,msg
+	}
+	t.Run("unactivated transaction",func(t *testing.T){
+		app,code,msg:=newFixture(t)
+		settings,_:=app.store.GetSettings()
+		var tx agentWSConfigTransaction
+		_ = json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&tx)
+		tx.State="applied"; raw,_:=json.Marshal(tx)
+		_ = app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)})
+		if err:=app.ackAgentWSHostEgress(code,msg);err==nil{t.Fatal("unactivated config accepted Host Egress ACK")}
+	})
+	t.Run("runtime digest mismatch",func(t *testing.T){
+		app,code,msg:=newFixture(t);msg.RuntimeConfigSHA256=strings.Repeat("f",64)
+		if err:=app.ackAgentWSHostEgress(code,msg);err==nil{t.Fatal("runtime digest mismatch accepted")}
+	})
+	t.Run("nft readback mismatch",func(t *testing.T){
+		app,code,msg:=newFixture(t);msg.NFTReadbackSHA256=strings.Repeat("e",64)
+		if err:=app.ackAgentWSHostEgress(code,msg);err==nil{t.Fatal("nft readback mismatch accepted")}
+	})
+	t.Run("expired evidence",func(t *testing.T){
+		app,code,msg:=newFixture(t);msg.HostEgressObservedAt=time.Now().Add(-10*time.Minute).Unix()
+		msg.HostEgressExpiresAt=time.Now().Add(-5*time.Minute).Unix()
+		if err:=app.ackAgentWSHostEgress(code,msg);err==nil{t.Fatal("expired evidence accepted")}
+	})
+	t.Run("generation gap",func(t *testing.T){
+		app,code,msg:=newFixture(t);msg.HostEgressGeneration=2
+		if err:=app.ackAgentWSHostEgress(code,msg);err==nil{t.Fatal("future generation accepted")}
+	})
+	t.Run("recovery revokes readiness",func(t *testing.T){
+		app,code,msg:=newFixture(t)
+		if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatal(err)}
+		msg.HostEgressTransactionID="host-proof-2";msg.HostEgressGeneration=2
+		msg.HostEgressState="recovery_required"
+		msg.HostAttestationSHA256="";msg.NetworkIdentitySHA256="";msg.RuntimeConfigSHA256=""
+		msg.NFTExpectedSHA256="";msg.NFTReadbackSHA256="";msg.HostEgressObservedAt=0;msg.HostEgressExpiresAt=0
+		if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatalf("persist recovery state: %v",err)}
+		settings,_:=app.store.GetSettings();var tx agentWSConfigTransaction
+		_ = json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&tx)
+		if tx.HostEgressState!="recovery_required"{t.Fatalf("readiness not revoked: %#v",tx)}
+	})
+}
