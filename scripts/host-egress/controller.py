@@ -108,7 +108,19 @@ def inspect_container(name: str, runner=subprocess.run) -> list:
     if not state.get("Running") or host.get("Privileged") or host.get("NetworkMode") == "host":
         raise GuardError("container must be running, unprivileged and not use host networking")
     addresses = []
-    for network in networks.values():
+    for network_name, network in networks.items():
+        if not isinstance(network_name, str) or not network_name:
+            raise GuardError("container network has an invalid name")
+        network_proc = runner(["docker", "network", "inspect", network_name], text=True, capture_output=True)
+        if network_proc.returncode:
+            raise GuardError(f"docker network inspect failed for {network_name}: {network_proc.stderr.strip()}")
+        try:
+            network_data = json.loads(network_proc.stdout)
+            driver = network_data[0]["Driver"]
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise GuardError(f"docker network inspect returned an invalid record for {network_name}") from exc
+        if driver != "bridge":
+            raise GuardError(f"container network {network_name} uses unsupported Docker driver {driver!r}; only bridge networks are covered")
         for key in ("IPAddress", "GlobalIPv6Address"):
             value = network.get(key, "")
             if value:
