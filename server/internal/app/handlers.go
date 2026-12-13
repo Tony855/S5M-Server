@@ -160,6 +160,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 			if lastSeen > 0 {
 				updatedAt = time.Unix(lastSeen, 0).Format(time.RFC3339)
 			}
+			hostEgress := hostEgressTransaction(settings, code)
 			remoteNodes = append(remoteNodes, map[string]any{
 				"machine_code":      code,
 				"hostname":          status["hostname"],
@@ -181,10 +182,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"last_seen":         lastSeen,
 				"updated_at":        updatedAt,
 				"last_error":        status["last_error"],
-				"host_egress_ack_state": settingsHostEgressState(settings, code),
-				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgressTransaction(settings, code), now),
-				"host_egress_generation": hostEgressTransaction(settings, code).HostEgressGeneration,
-				"host_egress_expires_at": hostEgressTransaction(settings, code).HostEgressExpiresAt,
+				"host_egress_ack_state": hostEgress.HostEgressState,
+				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgress, now),
+				"host_egress_generation": hostEgress.HostEgressGeneration,
+				"host_egress_expires_at": hostEgress.HostEgressExpiresAt,
 			})
 		}
 	}
@@ -495,6 +496,10 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		LastConfigRequestedAt int64             `json:"last_config_requested_at"`
 		ServerTime            int64             `json:"server_time"`
 		Status                map[string]any    `json:"status,omitempty"`
+		HostEgressAckState    string            `json:"host_egress_ack_state"`
+		HostEgressAcknowledged bool             `json:"host_egress_acknowledged"`
+		HostEgressGeneration uint64             `json:"host_egress_generation"`
+		HostEgressExpiresAt int64               `json:"host_egress_expires_at"`
 		CommandResult         map[string]any    `json:"command_result,omitempty"`
 		PendingCommand        map[string]any    `json:"pending_command,omitempty"`
 		DesiredConfigSHA256   string            `json:"desired_config_sha256,omitempty"`
@@ -542,8 +547,13 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		if tsStr := settings["agent_config_requested_at_"+code]; tsStr != "" {
 			lastConfigRequestedAt, _ = strconv.ParseInt(tsStr, 10, 64)
 		}
+		hostEgress := hostEgressTransaction(settings, code)
 		info := AgentInfo{
 			Authorized: true, TokenConfigured: true, LastSeen: lastSeen, LastConfigRequestedAt: lastConfigRequestedAt, ServerTime: time.Now().Unix(), Status: status,
+			HostEgressAckState: settingsHostEgressState(settings, code),
+			HostEgressAcknowledged: remoteAgentHostEgressAcknowledged(hostEgress, time.Now()),
+			HostEgressGeneration: hostEgress.HostEgressGeneration,
+			HostEgressExpiresAt: hostEgress.HostEgressExpiresAt,
 			CommandResult: commandResult, PendingCommand: pendingCommand,
 		}
 		if desired, ok := settings["smartdns_enabled_"+code]; ok {
