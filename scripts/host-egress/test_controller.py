@@ -190,11 +190,21 @@ class ReconciliationTests(unittest.TestCase):
         calls = []
         def capture(script, *, check_only=False):
             calls.append((script, check_only))
+        previous = (
+            f'table inet {guard.TABLE} {{\n'
+            '  comment "managed-by:s5m-agent-dns-egress-v1";\n'
+            '  chain input_guard {\n'
+            '    type filter hook input priority -5; policy accept;\n'
+            '  }\n'
+            '}\n'
+        )
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
              patch.object(guard, "inspect_container_identity", side_effect=[_identity("b", [str(new_address)]), _identity("b", [str(new_address)])]), \
              patch.object(guard, "require_same_container_identity"), \
              patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "read_owned_table_snapshot", return_value=previous), \
+             patch.object(guard, "require_matching_readback"), \
              patch.object(guard, "run_nft", side_effect=capture):
             guard.apply(Path("/unused/config.json"))
         self.assertEqual(len(calls), 2)
@@ -205,6 +215,57 @@ class ReconciliationTests(unittest.TestCase):
         self.assertIn(f"ip saddr {new_address}", calls[1][0])
         self.assertNotIn("ip saddr 172.18.0.2", calls[1][0])
         self.assertNotIn("ip saddr 172.19.0.8", calls[1][0])
+
+    def test_readback_mismatch_restores_exact_previous_owned_snapshot(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        previous = (
+            f'table inet {guard.TABLE} {{\n'
+            '  comment "managed-by:s5m-agent-dns-egress-v1";\n'
+            '  chain input_guard {\n'
+            '    type filter hook input priority -5; policy accept;\n'
+            '  }\n'
+            '}\n'
+        )
+        calls = []
+        def capture(script, *, check_only=False):
+            calls.append((script, check_only))
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container_identity", side_effect=[_identity("b", ["172.19.0.9"]), _identity("b", ["172.19.0.9"])]), \
+             patch.object(guard, "require_same_container_identity"), \
+             patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "read_owned_table_snapshot", side_effect=[previous, previous, previous]), \
+             patch.object(guard, "require_matching_readback", side_effect=[guard.TransactionError("read-back mismatch"), None]), \
+             patch.object(guard, "run_nft", side_effect=capture):
+            with self.assertRaisesRegex(guard.GuardError, "previous policy restored"):
+                guard.apply(Path("/unused/config.json"))
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(calls[0][1], "candidate must pass nft check first")
+        self.assertFalse(calls[1][1], "candidate apply must be one transaction")
+        self.assertFalse(calls[2][1], "rollback must be one transaction")
+        self.assertTrue(calls[2][0].startswith(f"delete table inet {guard.TABLE}\\n"))
+        self.assertIn(previous, calls[2][0])
+
+    def test_rollback_failure_is_reported_as_hard_unhealthy(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
+        previous = (
+            f'table inet {guard.TABLE} {{\n'
+            '  comment "managed-by:s5m-agent-dns-egress-v1";\n'
+            '  chain input_guard {\n'
+            '    type filter hook input priority -5; policy accept;\n'
+            '  }\n'
+            '}\n'
+        )
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \
+             patch.object(guard, "load_config", return_value=cfg), \
+             patch.object(guard, "inspect_container_identity", side_effect=[_identity("b", ["172.19.0.9"]), _identity("b", ["172.19.0.9"])]), \
+             patch.object(guard, "require_same_container_identity"), \
+             patch.object(guard, "owned_table_exists", return_value=True), \
+             patch.object(guard, "read_owned_table_snapshot", side_effect=[previous, previous]), \
+             patch.object(guard, "require_matching_readback", side_effect=guard.TransactionError("read-back mismatch")), \
+             patch.object(guard, "run_nft", side_effect=[None, None, guard.GuardError("rollback apply failed")]):
+            with self.assertRaisesRegex(guard.GuardError, "recovery failed"):
+                guard.apply(Path("/unused/config.json"))
 
     def test_apply_never_mutates_firewall_when_container_inspection_fails(self):
         cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}}
