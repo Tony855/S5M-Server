@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from container_identity import (
+    IdentityError,
     inspect_container_identity,
     require_same_container_identity,
 )
