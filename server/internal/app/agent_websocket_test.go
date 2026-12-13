@@ -2980,7 +2980,7 @@ func TestAgentWSHostEgressACKPersistsIdempotentlyAndRejectsConflicts(t *testing.
 	if err != nil { t.Fatal(err) }
 	var saved agentWSConfigTransaction
 	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &saved); err != nil { t.Fatal(err) }
-	if saved.HostEgressState != "acknowledged" || saved.HostEgressGeneration != 1 || saved.HostEgressTransactionID != "host-tx-1" {
+	if saved.HostEgressState != "acknowledged" || saved.HostEgressGeneration != 1 || saved.HostEgressTransactionID != "heg-1-host-tx-1" {
 		t.Fatalf("Host Egress ACK was not durably persisted: %#v", saved)
 	}
 }
