@@ -14,6 +14,40 @@ import (
 )
 
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string) error {
+	// A pending transaction is an immutable recovery record. Never rebuild it
+	// from mutable settings or replace it with a new request after reconnect.
+	persisted, loadErr := a.store.GetSettings()
+	if loadErr != nil {
+		return fmt.Errorf("读取 Agent 待恢复事务失败: %w", loadErr)
+	}
+	transactionKey := "agent_config_transaction_" + machineCode
+	if raw := strings.TrimSpace(persisted[transactionKey]); raw != "" {
+		var existing agentWSConfigTransaction
+		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
+			return fmt.Errorf("Agent 配置事务记录损坏，拒绝覆盖: %w", err)
+		}
+		if existing.State == "pending" {
+			if existing.ID != requestID {
+				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, requestID)
+			}
+			if len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
+				return fmt.Errorf("Agent 待恢复配置事务缺少有效的不可变配置快照")
+			}
+			var snapshot map[string]any
+			if err := json.Unmarshal(existing.Payload, &snapshot); err != nil {
+				return fmt.Errorf("解析 Agent 待恢复配置快照失败: %w", err)
+			}
+			if snapshot["id"] != existing.ID || snapshot["config_generation"] != float64(existing.Generation) ||
+				snapshot["sha256"] != existing.DesiredSHA256 {
+				return fmt.Errorf("Agent 待恢复配置快照与事务标识或摘要不一致")
+			}
+			if err := writeAgentWSJSON(conn, machineCode, snapshot); err != nil {
+				return fmt.Errorf("重放 Agent 原配置事务失败: %w", err)
+			}
+			fmt.Printf("agent_ws: config transaction replayed machine_code=%q request_id=%q generation=%d\\n", machineCode, existing.ID, existing.Generation)
+			return nil
+		}
+	}
 	ingressContract, readinessErr := a.smartDNSIngressContractForMachine(machineCode)
 	usedProvisioningContract := false
 	if readinessErr != nil {
@@ -242,20 +276,6 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("Agent 配置 generation 已耗尽")
 	}
 	configGeneration := currentGeneration + 1
-	pendingTransaction := map[string]any{
-		"id": requestID, "generation": configGeneration, "desired_sha256": hash,
-		"smartdns_sha256": smartDNSHash, "state": "pending", "issued_at": time.Now().Unix(),
-	}
-	pendingJSON, err := json.Marshal(pendingTransaction)
-	if err != nil {
-		return err
-	}
-	if err := a.store.UpdateSettings(map[string]string{
-		generationKey: strconv.FormatUint(configGeneration, 10),
-		"agent_config_transaction_" + machineCode: string(pendingJSON),
-	}); err != nil {
-		return fmt.Errorf("持久化 Agent 配置事务失败: %w", err)
-	}
 	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml, "config_generation": configGeneration}
 	if smartDNSHash != "" {
 		payload["smartdns_sha256"] = smartDNSHash
@@ -266,6 +286,28 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return fmt.Errorf("per-client ingress 已就绪，但缺少主控托管的 SmartDNS 配置；拒绝只发布 Mihomo 配置")
 		}
 		payload["ingress_contract"] = ingressContract
+	}
+	payloadJSON, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("序列化 Agent 配置快照失败: %w", err)
+	}
+	if len(payloadJSON) > 2<<20 {
+		return fmt.Errorf("Agent 配置事务快照超过 2 MiB 限制")
+	}
+	pendingTransaction := map[string]any{
+		"id": requestID, "generation": configGeneration, "desired_sha256": hash,
+		"smartdns_sha256": smartDNSHash, "state": "pending", "issued_at": time.Now().Unix(),
+		"payload": json.RawMessage(payloadJSON),
+	}
+	pendingJSON, err := json.Marshal(pendingTransaction)
+	if err != nil {
+		return err
+	}
+	if err := a.store.UpdateSettings(map[string]string{
+		generationKey: strconv.FormatUint(configGeneration, 10),
+		transactionKey: string(pendingJSON),
+	}); err != nil {
+		return fmt.Errorf("持久化 Agent 配置事务失败: %w", err)
 	}
 	if err := writeAgentWSJSON(conn, machineCode, payload); err != nil {
 		return fmt.Errorf("发送配置失败: %w", err)

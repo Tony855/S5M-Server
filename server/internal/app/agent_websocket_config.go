@@ -10,6 +10,8 @@ import (
 )
 
 type agentWSConfigTransaction struct {
+	Payload json.RawMessage `json:"payload,omitempty"`
+	IssuedAt int64 `json:"issued_at,omitempty"`
 	ID             string `json:"id"`
 	Generation     uint64 `json:"generation"`
 	DesiredSHA256  string `json:"desired_sha256"`
