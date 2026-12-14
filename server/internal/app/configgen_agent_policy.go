@@ -149,7 +149,7 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	}
 	// Preserve AAAA answers and keep local/private/controller names out of fake-IP.
 	setScalar(dns, "ipv6", "true", "!!bool")
-	setScalar(dns, "fake-ip-range6", "fdfe:dcba:9876::1/64", "!!str")
+	setScalar(dns, "fake-ip-range6", "fd42:6b7c:8d9e::1/64", "!!str")
 	setScalar(dns, "fake-ip-filter-mode", "blacklist", "!!str")
 	for _, pattern := range []string{"*.lan", "*.local", "geosite:private", "v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
 		found := false
@@ -311,7 +311,7 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	// proxy endpoint IPs so TUN cannot recursively route its own upstream transport.
 	excluded := []string{
 		"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12",
-		"192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10",
+		"192.168.0.0/16", "::1/128", "fe80::/10",
 	}
 	seen := make(map[string]bool, len(excluded))
 	for _, cidr := range excluded {
@@ -346,6 +346,29 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 		tun = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		root.Content = append(root.Content,
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tun"}, tun)
+	}
+	// Mihomo only installs IPv6 TUN routes when the TUN device has an IPv6
+	// address. Keep this interface prefix separate from the Fake-IP /64.
+	tunEnabled := mappingValue(tun, "enable")
+	if tunEnabled != nil && tunEnabled.Kind == yaml.ScalarNode && tunEnabled.Tag == "!!bool" && tunEnabled.Value == "true" {
+		inet6Address := mappingValue(tun, "inet6-address")
+		if inet6Address == nil || inet6Address.Kind != yaml.SequenceNode || len(inet6Address.Content) == 0 {
+			inet6Address = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: []*yaml.Node{
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "fd42:6b7c:8d9e:1::1/126"},
+			}}
+			found := false
+			for i := 0; i+1 < len(tun.Content); i += 2 {
+				if tun.Content[i].Value == "inet6-address" {
+					tun.Content[i+1] = inet6Address
+					found = true
+					break
+				}
+			}
+			if !found {
+				tun.Content = append(tun.Content,
+					&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "inet6-address"}, inet6Address)
+			}
+		}
 	}
 	dnsHijack := mappingValue(tun, "dns-hijack")
 	if dnsHijack == nil || dnsHijack.Kind != yaml.SequenceNode {
@@ -402,13 +425,13 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "route-exclude-address"}, routeExclude)
 		}
 	}
-	// Remove legacy public DNS bypasses from persisted/custom TUN exclusions.
-	// These addresses were previously excluded to reach bootstrap resolvers, but
-	// doing so lets plaintext DNS escape the TUN. Proxy endpoint exclusions are
-	// added separately above and remain intact.
-	legacyDNSBypasses := map[string]bool{
+	// Remove legacy public DNS bypasses and the broad ULA exclusion from
+	// persisted/custom TUN exclusions. The latter also captures the Fake-IP /64.
+	// Keep operator-specified, narrower LAN/WireGuard prefixes intact.
+	legacyRouteExclusions := map[string]bool{
 		"223.5.5.5/32": true,
 		"119.29.29.29/32": true,
+		"fc00::/7": true,
 	}
 	filteredRouteExcludes := routeExclude.Content[:0]
 	for _, item := range routeExclude.Content {
@@ -417,7 +440,7 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 		if item == nil {
 			continue
 		}
-		if !legacyDNSBypasses[item.Value] {
+		if !legacyRouteExclusions[item.Value] {
 			filteredRouteExcludes = append(filteredRouteExcludes, item)
 		}
 	}
