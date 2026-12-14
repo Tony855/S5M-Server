@@ -1397,7 +1397,18 @@ html, body, #app {
   .device-smartdns-toggle{width:100%;justify-content:space-between}
 }
 
-/* Proxy resource search controls */
-.proxy-filter-controls .el-input{flex:1 1 280px;min-width:220px}
+/* Compact proxy search: avoid the oversized flex container on narrow mobile browsers. */
+.proxy-filter-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 14px;min-width:0}
+.proxy-filter-controls .el-input{flex:1 1 260px;width:min(100%,420px);min-width:0}
+.proxy-filter-controls .el-input__wrapper{min-height:40px;height:40px;padding:0 12px}
+.proxy-filter-controls .el-input__inner{height:38px;line-height:38px}
 .proxy-filter-controls>.section-hint{white-space:nowrap}
-@media(max-width:760px){.proxy-filter-controls .el-input{width:100%;min-width:0}}
+.config-quick-switch{--el-switch-on-color:#2563eb;--el-switch-off-color:#94a3b8;flex:0 0 auto}
+.config-quick-switch .el-switch__core{min-width:48px;height:26px;border-radius:999px}
+.config-quick-switch .el-switch__action{width:20px;height:20px}
+.config-quick-switch .el-switch__label{font-size:11px}
+@media(max-width:760px){
+  .proxy-filter-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:0;border:0;background:transparent}
+  .proxy-filter-controls .el-input{width:100%;min-width:0}
+  .proxy-filter-controls>.section-hint{font-size:11px}
+}

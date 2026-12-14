@@ -1,7 +1,9 @@
 package app
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,7 +20,7 @@ func isInternalSettingKey(key string) bool {
 			return true
 		}
 	}
-	return key == "agent_token" || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
+	return key == "agent_token" || key == "sub_token" || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
 }
 
 func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -27,14 +29,37 @@ func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "读取设置失败")
 		return
 	}
+	// The subscription token is a bearer credential. Create it once on first
+	// authenticated settings access, persist it, and never expose the raw setting.
+	subscriptionToken := strings.TrimSpace(settings["sub_token"])
+	if subscriptionToken == "" {
+		random := make([]byte, 32)
+		if _, err := rand.Read(random); err != nil {
+			writeErr(w, http.StatusInternalServerError, "生成订阅凭据失败")
+			return
+		}
+		candidate := base64.RawURLEncoding.EncodeToString(random)
+		if _, err := a.store.CreateSettingIfAbsent("sub_token", candidate); err != nil {
+			writeErr(w, http.StatusInternalServerError, "保存订阅凭据失败")
+			return
+		}
+		// Concurrent first-time settings reads may race; always use the single
+		// value that won the insert rather than returning a stale candidate.
+		subscriptionToken, err = a.store.GetSetting("sub_token")
+		if err != nil || strings.TrimSpace(subscriptionToken) == "" {
+			writeErr(w, http.StatusInternalServerError, "读取订阅凭据失败")
+			return
+		}
+	}
 	// Do not return credentials, queued commands, or runtime telemetry through the
-	// generic settings endpoint. Dedicated Agent endpoints expose only necessary fields.
+	// generic settings endpoint. Return only the ready-to-use URL to authenticated admins.
 	publicSettings := make(map[string]string, len(settings))
 	for key, value := range settings {
 		if !isInternalSettingKey(key) {
 			publicSettings[key] = value
 		}
 	}
+	publicSettings["subscribe_url"] = "/api/v1/subscribe?token=" + subscriptionToken
 	writeJSON(w, http.StatusOK, publicSettings)
 }
 
