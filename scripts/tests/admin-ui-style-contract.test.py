@@ -76,10 +76,10 @@ assert re.search(r"\.proxy-json-input textarea[^}]*font-family:\s*ui-monospace",
 
 
 # Instance management cards expose meaningful semantic groups without changing actions.
-assert 'role="list" aria-label="已注册节点实例"' in html, "instance list needs an accessible list label"
-assert 'role="listitem" :aria-label="\'节点实例 \' + item.code' in html, "each instance card needs an accessible name"
-assert 'role="group" aria-label="实例授权与连接状态"' in html, "instance authorization and connectivity statuses need a group label"
-assert 'role="group" :aria-label="\'实例操作 \' + item.code' in html, "instance actions need a per-instance group label"
+assert 'role="list" aria-label="已注册节点设备"' in html, "instance list needs an accessible list label"
+assert 'role="listitem" :aria-label="\'节点设备 \' + item.code' in html, "each instance card needs an accessible name"
+assert 'role="group" aria-label="设备授权与连接状态"' in html, "instance authorization and connectivity statuses need a group label"
+assert 'role="group" :aria-label="\'设备操作 \' + item.code' in html, "instance actions need a per-instance group label"
 assert 'role="group" aria-label="当前设备代理模式"' in html and 'class="device-smartdns-toggle"' in html, "device mode and SmartDNS controls must be available in device details"
 assert "@media(max-width:600px)" in css and ".machine-proxy-mode{display:grid!important" in css, "instance proxy mode controls must stack on mobile"
 assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal", css), "instance action labels must wrap rather than overflow"
