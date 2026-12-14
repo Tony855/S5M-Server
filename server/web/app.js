@@ -213,6 +213,7 @@ createApp({
     const allFilteredProxiesSelected = computed(() => filteredProxies.value.length > 0 && filteredProxies.value.every(row => selectedProxyIds.value.includes(Number(row.id))));
     const bulkMachineCode = ref('');
     const bulkProxyBusy = ref(false);
+    const proxySearch = ref('');
 
     // ======== 分组管理逻辑 ========
     const activeGroup = ref('ALL');
@@ -240,8 +241,11 @@ createApp({
     };
     const machineCodeStatus = (code) => {
       const item = agentEntryByCode.value[code];
-      if (!item) return '未找到已授权的节点实例';
-      return (item.online ? '在线' : '离线') + (item.hostname ? ' · ' + item.hostname : '');
+      if (!item) return '设备未注册或状态未知';
+      const mihomo = !item.online ? 'Mihomo 状态未知'
+        : (item.mihomoRunning && item.mihomoApiHealthy ? 'Mihomo 正常'
+          : (item.mihomoRunning ? 'Mihomo API 异常' : (item.runtimeReported ? 'Mihomo 未运行/异常' : 'Mihomo 状态未上报')));
+      return (item.online ? 'Agent 在线' : 'Agent 离线') + ' · ' + mihomo + (item.hostname ? ' · ' + item.hostname : '');
     };
     const getMachineProxyCount = (code) => {
       const machineCode = String(code || '').trim();
@@ -270,9 +274,16 @@ createApp({
     };
 
     const filteredProxies = computed(() => {
-      if (activeGroup.value === 'ALL') return proxies.value;
-      if (activeGroup.value === 'UNBOUND') return proxies.value.filter(p => !p.machine_code);
-      return proxies.value.filter(p => String(p.machine_code || '').trim() === String(activeGroup.value || '').trim());
+      let list = proxies.value;
+      if (activeGroup.value === 'UNBOUND') list = list.filter(p => !p.machine_code);
+      else if (activeGroup.value !== 'ALL') {
+        list = list.filter(p => String(p.machine_code || '').trim() === String(activeGroup.value || '').trim());
+      }
+      const query = String(proxySearch.value || '').trim().toLowerCase();
+      if (!query) return list;
+      return list.filter(proxy => [
+        proxy.name, proxy.type, proxy.server, proxy.port, proxy.source_cidr, proxy.machine_code
+      ].some(value => String(value ?? '').toLowerCase().includes(query)));
     });
 
     const getUnboundCount = () => proxies.value.filter(p => !p.machine_code).length;
@@ -1046,7 +1057,7 @@ createApp({
     const bulkDeleteProxies = async () => {
       const ids = selectedProxyIds.value.slice();
       if (!ids.length || bulkProxyBusy.value) return;
-      try { await ElementPlus.ElMessageBox.confirm('确定批量删除已选择的 ' + ids.length + ' 个代理？删除后会从关联实例配置中同步移除。', '确认批量删除', { type: 'warning', confirmButtonText: '删除 ' + ids.length + ' 个', cancelButtonText: '取消' }); }
+      try { await ElementPlus.ElMessageBox.confirm('确定批量删除已选择的 ' + ids.length + ' 个代理？删除后会从所属设备配置中同步移除。', '确认批量删除', { type: 'warning', confirmButtonText: '删除 ' + ids.length + ' 个', cancelButtonText: '取消' }); }
       catch (_) { return; }
       bulkProxyBusy.value = true;
       try {
@@ -1058,7 +1069,7 @@ createApp({
         showMsg(data.message || ('已删除 ' + (data.deleted || ids.length) + ' 个代理'), 'success');
       } catch (e) {
         const message = e.message || '批量删除失败';
-        if (message.includes('已批量删除')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在配置管理重试同步。', 'warning'); }
+        if (message.includes('已批量删除')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在设备详情的“配置同步与诊断”页重试同步。', 'warning'); }
         else showMsg(message, 'error');
       } finally { bulkProxyBusy.value = false; }
     };
@@ -1066,7 +1077,7 @@ createApp({
       const ids = selectedProxyIds.value.slice();
       const machineCode = String(bulkMachineCode.value || '').trim();
       if (!ids.length) return showMsg('请先选择代理', 'warning');
-      if (!machineCode) return showMsg('请先选择要关联的实例', 'warning');
+      if (!machineCode) return showMsg('请先选择目标设备', 'warning');
       if (bulkProxyBusy.value) return;
       bulkProxyBusy.value = true;
       try {
@@ -1075,17 +1086,17 @@ createApp({
         const data = await response.json();
         selectedProxyIds.value = [];
         await loadProxies();
-        showMsg(data.message || ('已将 ' + ids.length + ' 个代理关联到 ' + machineCode), 'success');
+        showMsg(data.message || ('已将 ' + ids.length + ' 个代理绑定到设备 ' + machineCode), 'success');
       } catch (e) {
         const message = e.message || '批量关联失败';
-        if (message.includes('已关联')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在配置管理重试同步。', 'warning'); }
+        if (message.includes('已关联')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在设备详情的“配置同步与诊断”页重试同步。', 'warning'); }
         else showMsg(message, 'error');
       } finally { bulkProxyBusy.value = false; }
     };
 
     const deleteProxy = async (row) => {
-      if (!row.id) return showMsg('该节点无 id，无法删除', 'warning');
-      if (!confirm('确定删除节点 "' + (row.name || row.proxy_name || row.id) + '" ？')) return;
+      if (!row.id) return showMsg('该代理资源无 ID，无法删除', 'warning');
+      if (!confirm('确定删除代理资源 "' + (row.name || row.proxy_name || row.id) + '" ？')) return;
       try {
         await sendBrowserWSControl({ type: 'proxy.delete', proxy_id: String(row.id) });
         // Reflect the committed deletion immediately, then reload the authoritative list.
@@ -1098,7 +1109,7 @@ createApp({
         if (message.includes('代理已删除')) {
           proxies.value = proxies.value.filter(p => String(p.id) !== String(row.id));
           await loadProxies();
-          showMsg(message + '。请进入配置管理点击“立即重试同步所有节点”。', 'warning');
+          showMsg(message + '。请进入节点设备详情的“配置同步与诊断”页重试同步。', 'warning');
           return;
         }
         showMsg(message, 'error');
@@ -1355,7 +1366,7 @@ createApp({
         const success = Number(data.success) || 0;
         const fail = Number(data.fail) || 0;
         if (data.sync_failed) {
-          showMsg(`代理导入已完成：成功 ${success} 条，失败 ${fail} 条。${data.message || ''}。请进入配置管理点击“立即重试同步所有节点”。`, 'warning');
+          showMsg(`代理导入已完成：成功 ${success} 条，失败 ${fail} 条。${data.message || ''}。请进入节点设备详情的“配置同步与诊断”页重试同步。`, 'warning');
         } else if (success === 0) {
           showMsg(data.message || '没有成功导入节点，请检查格式和服务端日志', 'warning');
         } else if (fail > 0) {
@@ -2139,7 +2150,7 @@ createApp({
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
       systemLogs, loadingSystemLogs, restoringBackup, loadSystemLogs, downloadBackup, restoreBackup,
-      proxyDialog, proxyForm, savingProxy,
+      proxyDialog, proxyForm, savingProxy, proxySearch,
       machineProxyModes, savingMachineProxyMode, saveMachineProxyMode,
       savingMachineSmartDNS, setMachineSmartDNS,
       showImport, importTab, importText, importing, importMachineCode, selectedProxyIds, proxyTableRef, allFilteredProxiesSelected, toggleSelectAllFilteredProxies, bulkMachineCode, bulkProxyBusy, onProxySelectionChange, toggleMobileProxySelection, bulkDeleteProxies, bulkBindProxies,

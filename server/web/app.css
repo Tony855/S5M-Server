@@ -1400,3 +1400,8 @@ html, body, #app {
   .device-detail-actions .el-button{width:100%;margin-left:0}
   .device-smartdns-toggle{width:100%;justify-content:space-between}
 }
+
+/* Proxy resource search controls */
+.proxy-filter-controls .el-input{flex:1 1 280px;min-width:220px}
+.proxy-filter-controls>.section-hint{white-space:nowrap}
+@media(max-width:760px){.proxy-filter-controls .el-input{width:100%;min-width:0}}
