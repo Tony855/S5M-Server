@@ -218,6 +218,24 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 		transaction.AppliedSHA256 != transaction.DesiredSHA256 {
 		return fmt.Errorf("Host Egress ACK 与当前已激活配置事务不匹配")
 	}
+	// An exact ACK already persisted by the Server remains idempotent after
+	// the short evidence freshness window. This is essential when the Server
+	// committed the ACK but the WebSocket confirmation was lost.
+	if msg.HostEgressGeneration == lastGeneration {
+		if transaction.HostEgressGeneration == msg.HostEgressGeneration &&
+			transaction.HostEgressTransactionID == msg.HostEgressTransactionID &&
+			transaction.HostEgressState == msg.HostEgressState &&
+			transaction.HostAttestationSHA256 == msg.HostAttestationSHA256 &&
+			transaction.NetworkIdentitySHA256 == msg.NetworkIdentitySHA256 &&
+			transaction.RuntimeConfigSHA256 == msg.RuntimeConfigSHA256 &&
+			transaction.NFTExpectedSHA256 == msg.NFTExpectedSHA256 &&
+			transaction.NFTReadbackSHA256 == msg.NFTReadbackSHA256 &&
+			transaction.HostEgressObservedAt == msg.HostEgressObservedAt &&
+			transaction.HostEgressExpiresAt == msg.HostEgressExpiresAt {
+			return nil
+		}
+		return fmt.Errorf("同一 Host Egress generation 收到冲突的重复 ACK")
+	}
 	validHash := func(value string) bool {
 		decoded, decodeErr := hex.DecodeString(value)
 		return decodeErr == nil && len(decoded) == 32 && value == strings.ToLower(value)
@@ -238,21 +256,6 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 			msg.HostEgressExpiresAt-msg.HostEgressObservedAt > 300 || now-msg.HostEgressObservedAt > 120 {
 			return fmt.Errorf("Host Egress ACK 证据已过期、未来时间或超出 freshness 窗口")
 		}
-	}
-	if msg.HostEgressGeneration == lastGeneration {
-		if transaction.HostEgressGeneration == msg.HostEgressGeneration &&
-			transaction.HostEgressTransactionID == msg.HostEgressTransactionID &&
-			transaction.HostEgressState == msg.HostEgressState &&
-			transaction.HostAttestationSHA256 == msg.HostAttestationSHA256 &&
-			transaction.NetworkIdentitySHA256 == msg.NetworkIdentitySHA256 &&
-			transaction.RuntimeConfigSHA256 == msg.RuntimeConfigSHA256 &&
-			transaction.NFTExpectedSHA256 == msg.NFTExpectedSHA256 &&
-			transaction.NFTReadbackSHA256 == msg.NFTReadbackSHA256 &&
-			transaction.HostEgressObservedAt == msg.HostEgressObservedAt &&
-			transaction.HostEgressExpiresAt == msg.HostEgressExpiresAt {
-			return nil
-		}
-		return fmt.Errorf("同一 Host Egress generation 收到冲突的重复 ACK")
 	}
 	if msg.HostEgressGeneration != lastGeneration+1 ||
 		msg.HostEgressTransactionID == transaction.HostEgressTransactionID ||
