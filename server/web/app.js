@@ -239,6 +239,10 @@ createApp({
       if (!item) return code + '（未注册/待核对）';
       return code + (item.hostname ? ' · ' + item.hostname : '') + (item.online ? '（在线）' : '（离线）');
     };
+    const proxyGroupLabel = (code) => {
+      const item = agentEntryByCode.value[code];
+      return item && item.hostname ? `设备: ${item.hostname} · ${code}` : `设备: ${code}`;
+    };
     const machineCodeStatus = (code) => {
       const item = agentEntryByCode.value[code];
       if (!item) return '设备未注册或状态未知';
@@ -2007,17 +2011,22 @@ createApp({
     };
 
     const loadSettings = async () => {
-      // Always show a usable absolute subscription URL. Older servers may omit
-      // subscribe_url, and settings may contain an empty/whitespace value.
-      const fallback = new URL('/api/v1/subscribe', window.location.href).toString();
-      subUrl.value = fallback;
+      // The server returns a persistent bearer-token URL. Scope the link to the
+      // selected device so its subscription cannot include another device's proxies.
+      const code = String(selectedConfigNode.value || '').trim();
+      subUrl.value = '';
+      if (!code) return;
       try {
         const result = await sendBrowserWSControl({ type: 'settings.get' });
-        const s = result.data || {};
-        const configured = String(s.subscribe_url || s.sub_url || '').trim();
-        subUrl.value = configured || fallback;
+        const settings = result.data || {};
+        const configured = String(settings.subscribe_url || settings.sub_url || '').trim();
+        if (!configured) throw new Error('主控端尚未生成订阅链接');
+        const url = new URL(configured, window.location.href);
+        url.searchParams.set('machine_code', code);
+        subUrl.value = url.toString();
       } catch (e) {
-        subUrl.value = fallback;
+        subUrl.value = '';
+        console.warn('生成当前设备订阅链接失败', e);
       }
       // Node-specific routing is loaded by the selected-node watcher.
     }; 
@@ -2140,7 +2149,7 @@ createApp({
       page, deviceDetailTab, token, loginUser, loginPass, loggingIn, currentUser,
       pwdDialog, pwdForceRequired, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
-      getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
+      getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
       retryingNodeConfigSync, retryNodeConfigSync,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
