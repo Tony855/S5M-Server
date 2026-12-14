@@ -74,7 +74,11 @@ func TestNormalizeRouterOSRuntimeYAMLAddsDisabledTUNWhenMissing(t *testing.T) {
 func TestNormalizeRouterOSRuntimeYAMLForcesAgentControlPlaneDNS(t *testing.T) {
 	input := []byte(`dns:
   enable: false
+  ipv6: true
   listen: 0.0.0.0:53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: fd42:6b7c:8d9e::1/64
   nameserver-policy:
     bind.v2net.cc:
       - tls://223.5.5.5
