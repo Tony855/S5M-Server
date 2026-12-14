@@ -2,7 +2,7 @@
 
 ## Decision
 
-The S5M-Agent-SmartDNS management server uses PostgreSQL 17+ as its only supported application database.
+The `Tony855/S5M-Server` controller uses PostgreSQL 17+ as its only supported application database. Server and Agent source code share this repository; Agent runtime processes do not connect directly to the Server database.
 
 - Driver: pgx v5 through database/sql.
 - Migrations: repository-owned embedded SQL files, applied in ascending version order by a forward-only runner.
@@ -12,9 +12,9 @@ The S5M-Agent-SmartDNS management server uses PostgreSQL 17+ as its only support
 
 ## Product isolation
 
-S5M-Master and S5M-Agent-SmartDNS are independent products. They may use the same PostgreSQL server, but never share a database, database role, schema history, product identity, data directory, or backup directory.
+S5M-Master and S5M-Server are independent products. They may use the same PostgreSQL server, but never share a database, database role, schema history, product identity, data directory, or backup directory.
 
-| Setting | S5M-Master | S5M-Agent-SmartDNS |
+| Setting | S5M-Master | S5M-Server |
 | --- | --- | --- |
 | Database | `s5m_master` | `s5m_agent_smartdns` |
 | Application role | `s5m_master_app` | `s5m_agent_smartdns_app` |
