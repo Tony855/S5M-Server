@@ -406,7 +406,7 @@ class ControllerLockConcurrencyTests(unittest.TestCase):
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
              patch.object(guard, "invalidate_current_attestation") as invalidate, \
-             patch.object(guard, "reuse_current_attestation"), return_value=None), \
+             patch.object(guard, "reuse_current_attestation", return_value=None), \
              patch.object(guard, "inspect_container_identity", side_effect=[identity, identity, identity, identity]), \
              patch.object(guard, "require_same_container_identity"), \
              patch.object(guard, "owned_table_exists", return_value=True), \
@@ -434,7 +434,7 @@ class ControllerLockConcurrencyTests(unittest.TestCase):
         with patch.object(guard, "controller_lock", return_value=nullcontext()), \
              patch.object(guard, "load_config", return_value=cfg), \
              patch.object(guard, "invalidate_current_attestation"), \
-             patch.object(guard, "reuse_current_attestation"), return_value=None), \
+             patch.object(guard, "reuse_current_attestation", return_value=None), \
              patch.object(guard, "inspect_container_identity", side_effect=[identity, identity, identity, identity]), \
              patch.object(guard, "require_same_container_identity"), \
              patch.object(guard, "owned_table_exists", return_value=True), \
