@@ -844,7 +844,7 @@ jobs:
             ```bash
             # Exact immutable release
             docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
-            # Current stable release (updated only after a successful non-prerelease release)
+            # Explicitly selected stable release (promoted manually)
             docker pull ghcr.io/tony855/s5m-agent-no-smartdns:stable
             ```
             [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
