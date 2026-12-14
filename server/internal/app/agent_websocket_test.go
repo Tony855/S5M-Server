@@ -3160,3 +3160,34 @@ func TestAgentWSHostEgressGenerationSurvivesNewConfigTransaction(t *testing.T) {
 	settings,err:=app.store.GetSettings();if err!=nil{t.Fatal(err)}
 	if settings["host_egress_generation_"+code]!="2"{t.Fatalf("persisted host generation=%q want 2",settings["host_egress_generation_"+code])}
 }
+
+
+func TestAgentWebSocketDoesNotTreatAgentLocalSmartDNSHashAsManaged(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	configYAML := "allow-lan: true\\nmixed-port: 7890\\nsecret: test-secret\\ntun:\\n  enable: true\\ndns:\\n  enable: true\\n"
+	if err := app.store.SaveNodeConfig(code, configYAML); err != nil {
+		t.Fatalf("save node config: %v", err)
+	}
+	status, err := json.Marshal(map[string]any{"smartdns_available": true, "smartdns_control_supported": true, "smartdns_enabled": true})
+	if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{"agent_status_" + code: string(status)}); err != nil { t.Fatal(err) }
+
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+	if err != nil { t.Fatalf("dial authenticated WebSocket: %v", err) }
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" { t.Fatalf("read welcome: %#v, err=%v", welcome, err) }
+
+	localSmartDNSHash := strings.Repeat("a", 64)
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"agent-local-smartdns", "config_sha256":"", "smartdns_config_sha256":localSmartDNSHash}); err != nil { t.Fatal(err) }
+	var response map[string]any
+	if err := conn.ReadJSON(&response); err != nil { t.Fatalf("read config response: %v", err) }
+	if response["type"] != "config.sync" { t.Fatalf("expected config.sync, got %#v", response) }
+	if _, exists := response["smartdns_yaml"]; exists { t.Fatalf("Master unexpectedly sent a SmartDNS snapshot: %#v", response) }
+	if _, exists := response["smartdns_sha256"]; exists { t.Fatalf("Master unexpectedly assigned a Managed SmartDNS digest: %#v", response) }
+}
