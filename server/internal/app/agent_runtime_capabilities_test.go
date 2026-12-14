@@ -24,6 +24,11 @@ tun:
   inet6-address:
     - fd42:6b7c:8d9e:1::1/126
   strict-route: true
+dns:
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: fd42:6b7c:8d9e::1/64
 rules:
   - MATCH,DIRECT
 `
@@ -42,7 +47,7 @@ rules:
 	if !ok || tun["enable"] != false {
 		t.Fatalf("RouterOS TUN must be disabled: %#v", cfg["tun"])
 	}
-	for _, key := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "dns-hijack", "route-exclude-address", "route-exclude-address6"} {
+	for _, key := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "dns-hijack", "route-exclude-address", "route-exclude-address6", "inet4-address", "inet6-address", "strict-route"} {
 		if _, exists := tun[key]; exists {
 			t.Errorf("unsafe RouterOS TUN option %q remains", key)
 		}
@@ -53,7 +58,7 @@ rules:
 	var projected map[string]any
 	if err := yaml.Unmarshal([]byte(got), &projected); err != nil { t.Fatalf("decode projected YAML: %v", err) }
 	dns, ok := projected["dns"].(map[string]any)
-	if !ok || dns["enhanced-mode"] != "redir-host" {
+	if !ok || dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true {
 		t.Fatalf("RouterOS DNS must use real-IP redir-host mode: %#v", projected["dns"])
 	}
 	for _, key := range []string{"fake-ip-range", "fake-ip-range6"} {
