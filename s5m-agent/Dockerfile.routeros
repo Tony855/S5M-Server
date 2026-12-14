@@ -77,7 +77,16 @@ ARG S6_OVERLAY_VERSION
 ARG S6_OVERLAY_NOARCH_SHA256
 ARG S6_OVERLAY_AMD64_SHA256
 ARG S6_OVERLAY_ARM64_SHA256
-RUN apk add --no-cache ca-certificates python3 xz
+RUN set -eux; \
+    for attempt in 1 2 3 4 5; do \
+      if apk add --no-cache ca-certificates python3 xz; then \
+        exit 0; \
+      fi; \
+      echo "Alpine package index/install failed (attempt ${attempt}/5); retrying" >&2; \
+      sleep "$((attempt * 3))"; \
+    done; \
+    echo "Unable to install s6-overlay build dependencies after 5 attempts" >&2; \
+    exit 1
 COPY scripts/lib/https-allowlist-download.py /usr/local/bin/https-allowlist-download.py
 RUN set -eux; \
     case "${TARGETARCH}" in \
