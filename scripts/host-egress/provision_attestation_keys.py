@@ -74,7 +74,7 @@ def _publish_public_anchor(parent: Path, public_bytes: bytes, fingerprint: str, 
     target = parent / "attestation-public"
     expected = {
         "ed25519-public.pem": public_bytes,
-        "ed25519-public-fingerprint.sha256": (fingerprint + "\\n").encode("ascii"),
+        "ed25519-public-fingerprint.sha256": (fingerprint + "\n").encode("ascii"),
     }
     if target.exists() or target.is_symlink():
         info = target.lstat()
