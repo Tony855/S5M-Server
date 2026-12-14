@@ -160,6 +160,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 			if lastSeen > 0 {
 				updatedAt = time.Unix(lastSeen, 0).Format(time.RFC3339)
 			}
+			hostEgressTx := hostEgressTransaction(settings, code)
 			remoteNodes = append(remoteNodes, map[string]any{
 				"machine_code":      code,
 				"hostname":          status["hostname"],
@@ -182,9 +183,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"updated_at":        updatedAt,
 				"last_error":        status["last_error"],
 				"host_egress_ack_state": settingsHostEgressState(settings, code),
-				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgressTransaction(settings, code), now),
-				"host_egress_generation": hostEgressTransaction(settings, code).HostEgressGeneration,
-				"host_egress_expires_at": hostEgressTransaction(settings, code).HostEgressExpiresAt,
+				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgressTx, now),
+				"host_egress_ready": remoteAgentHostEgressReady(online, healthy, status, hostEgressTx, now),
+				"host_egress_generation": hostEgressTx.HostEgressGeneration,
+				"host_egress_expires_at": hostEgressTx.HostEgressExpiresAt,
 			})
 		}
 	}
@@ -245,6 +247,38 @@ func remoteAgentHostEgressAcknowledged(transaction agentWSConfigTransaction, now
 		transaction.HostEgressExpiresAt > current &&
 		transaction.HostEgressExpiresAt-transaction.HostEgressObservedAt <= 300 &&
 		current-transaction.HostEgressObservedAt <= 120
+}
+
+// remoteAgentHostEgressReady publishes readiness only when the persisted
+// Server ACK still matches the Agent's latest heartbeat verification evidence
+// and the same currently active runtime generation.
+func remoteAgentHostEgressReady(online, apiHealthy bool, status map[string]any, transaction agentWSConfigTransaction, now time.Time) bool {
+	if !remoteAgentHostEgressAcknowledged(transaction, now) ||
+		!remoteAgentMihomoHealthy(online, apiHealthy, status) {
+		return false
+	}
+	verified, ok := status["host_egress_attestation_verified"].(bool)
+	if !ok || !verified {
+		return false
+	}
+	if status["host_egress_transaction_id"] != transaction.HostEgressTransactionID ||
+		status["host_attestation_sha256"] != transaction.HostAttestationSHA256 ||
+		status["runtime_config_sha256"] != transaction.RuntimeConfigSHA256 {
+		return false
+	}
+	runtimeGeneration, ok := status["runtime_config_generation"].(float64)
+	if !ok || math.IsNaN(runtimeGeneration) || math.IsInf(runtimeGeneration, 0) ||
+		runtimeGeneration <= 0 || math.Trunc(runtimeGeneration) != runtimeGeneration ||
+		runtimeGeneration != float64(transaction.Generation) {
+		return false
+	}
+	hostGeneration, ok := status["host_egress_generation"].(float64)
+	if !ok || math.IsNaN(hostGeneration) || math.IsInf(hostGeneration, 0) ||
+		hostGeneration <= 0 || math.Trunc(hostGeneration) != hostGeneration ||
+		hostGeneration != float64(transaction.HostEgressGeneration) {
+		return false
+	}
+	return true
 }
 
 func hostEgressTransaction(settings map[string]string, machineCode string) agentWSConfigTransaction {
