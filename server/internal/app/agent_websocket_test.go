@@ -2985,6 +2985,39 @@ func TestAgentWSHostEgressACKPersistsIdempotentlyAndRejectsConflicts(t *testing.
 	}
 }
 
+func TestAgentWSHostEgressACKExactReplayRemainsIdempotentAfterExpiry(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	configHash := strings.Repeat("a", 64)
+	now := time.Now().Unix()
+	msg := agentWSMessage{
+		ID: "request-expired-replay", ConfigGeneration: 5,
+		HostEgressTransactionID: "heg-1-expired-replay", HostEgressGeneration: 1,
+		HostEgressState: "acknowledged", HostAttestationSHA256: strings.Repeat("b",64),
+		NetworkIdentitySHA256: strings.Repeat("c",64), RuntimeConfigSHA256: configHash,
+		NFTExpectedSHA256: strings.Repeat("d",64), NFTReadbackSHA256: strings.Repeat("d",64),
+		HostEgressObservedAt: now-600, HostEgressExpiresAt: now-300,
+	}
+	transaction := agentWSConfigTransaction{
+		ID: msg.ID, Generation: msg.ConfigGeneration, DesiredSHA256: configHash,
+		State: "activated", ApplyState: "applied", AppliedSHA256: configHash,
+		HostEgressTransactionID: msg.HostEgressTransactionID,
+		HostEgressGeneration: msg.HostEgressGeneration, HostEgressState: msg.HostEgressState,
+		HostAttestationSHA256: msg.HostAttestationSHA256, NetworkIdentitySHA256: msg.NetworkIdentitySHA256,
+		RuntimeConfigSHA256: msg.RuntimeConfigSHA256, NFTExpectedSHA256: msg.NFTExpectedSHA256,
+		NFTReadbackSHA256: msg.NFTReadbackSHA256, HostEgressObservedAt: msg.HostEgressObservedAt,
+		HostEgressExpiresAt: msg.HostEgressExpiresAt,
+	}
+	raw, err := json.Marshal(transaction)
+	if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{
+		"agent_config_transaction_"+code: string(raw),
+		"host_egress_generation_"+code: "1",
+	}); err != nil { t.Fatal(err) }
+	if err := app.ackAgentWSHostEgress(code,msg); err != nil {
+		t.Fatalf("exact persisted ACK replay must remain idempotent after expiry: %v",err)
+	}
+}
+
 func TestAgentWSHostEgressACKFailsClosedOnStaleMismatchAndRecovery(t *testing.T) {
 	newFixture := func(t *testing.T) (*App, string, agentWSMessage) {
 		t.Helper()
