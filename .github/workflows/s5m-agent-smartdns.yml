@@ -463,10 +463,13 @@ jobs:
           grep -q '127.0.0.1:6053' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q '^ipv6: true' s5m-agent/default-config.yaml
           grep -q '^  ipv6: true' s5m-agent/default-config.yaml
-          grep -q '^  fake-ip-range6: fdfe:dcba:9876::1/64' s5m-agent/default-config.yaml
+          grep -q '^  fake-ip-range6: fd42:6b7c:8d9e::1/64' s5m-agent/default-config.yaml
+          grep -q 'fd42:6b7c:8d9e:1::1/126' s5m-agent/default-config.yaml
+          grep -q 'SKIP_SYSTEM_IPV6_CHECK=1' s5m-agent/services/mihomo/run
           grep -q '^ipv6: true' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q '^  ipv6: true' s5m-agent/smartdns/default-config-smartdns.yaml
-          grep -q '^  fake-ip-range6: fdfe:dcba:9876::1/64' s5m-agent/smartdns/default-config-smartdns.yaml
+          grep -q '^  fake-ip-range6: fd42:6b7c:8d9e::1/64' s5m-agent/smartdns/default-config-smartdns.yaml
+          grep -q 'fd42:6b7c:8d9e:1::1/126' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'enable: true' s5m-agent/default-config.yaml
           grep -q 'enable: true' s5m-agent/smartdns/default-config-smartdns.yaml
           docker run --rm --entrypoint /bin/sh s5m-agent-smartdns:test -ec '
@@ -570,6 +573,7 @@ jobs:
           fi
           docker exec "$container" pidof mihomo >/dev/null
           docker exec "$container" pidof smartdns >/dev/null
+          docker exec "$container" sh -ec 'ip -6 addr show dev Meta | grep -q "fd42:6b7c:8d9e:1:"; ip -6 route get fd42:6b7c:8d9e::1234 | grep -q "dev Meta"'
           # The Agent system resolver must resolve the controller through TUN DNS hijack,
           # and the Mihomo listener must answer the same v2net.cc-specific DoT policy.
           if ! docker exec "$container" sh -ec '
@@ -691,7 +695,7 @@ jobs:
           # Ensure IPv6 is enabled in this container namespace before testing Fake-IP v6.
           docker exec "$container" sh -ec 'test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 0; ip -6 addr show dev eth0 | grep -q "fd42:534d:5:1:"'
           # Test the loopback-only resolver from a helper sharing the Agent network namespace.
-          docker exec "$container" sh -ec 'printf "%s\n" "mode: rule" "log-level: debug" "ipv6: true" "dns:" "  enable: true" "  ipv6: true" "  listen: 127.0.0.1:5354" "  enhanced-mode: fake-ip" "  fake-ip-range: 198.18.0.1/16" "  fake-ip-range6: fdfe:dcba:9876::1/64" "  nameserver:" "    - 127.0.0.1:6053" "tun:" "  enable: false" "rules:" "  - MATCH,DIRECT" > /tmp/mihomo-ipv6-smoke.yaml; mkdir -p /tmp/mihomo-ipv6-smoke; /usr/local/bin/mihomo -t -d /tmp/mihomo-ipv6-smoke -f /tmp/mihomo-ipv6-smoke.yaml'
+          docker exec "$container" sh -ec 'printf "%s\n" "mode: rule" "log-level: debug" "ipv6: true" "dns:" "  enable: true" "  ipv6: true" "  listen: 127.0.0.1:5354" "  enhanced-mode: fake-ip" "  fake-ip-range: 198.18.0.1/16" "  fake-ip-range6: fd42:6b7c:8d9e::1/64" "  nameserver:" "    - 127.0.0.1:6053" "tun:" "  enable: false" "rules:" "  - MATCH,DIRECT" > /tmp/mihomo-ipv6-smoke.yaml; mkdir -p /tmp/mihomo-ipv6-smoke; /usr/local/bin/mihomo -t -d /tmp/mihomo-ipv6-smoke -f /tmp/mihomo-ipv6-smoke.yaml'
           docker exec -d "$container" sh -c '/usr/local/bin/mihomo -d /tmp/mihomo-ipv6-smoke -f /tmp/mihomo-ipv6-smoke.yaml > /tmp/mihomo-ipv6-smoke.log 2>&1'
           if ! docker exec "$container" sh -ec '
             dig +short +time=4 +tries=1 @127.0.0.1 -p 6053 example.com A | grep -Eq "^[0-9]{1,3}(\.[0-9]{1,3}){3}$"
@@ -938,7 +942,7 @@ jobs:
           curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${agent_port}/api/config" >/dev/null
 
           # Exercise real UDP and TCP DNS queries through SmartDNS in ARM64 too.
-          docker exec "$container" sh -ec 'printf "%s\n" "mode: rule" "log-level: info" "ipv6: true" "dns:" "  enable: true" "  ipv6: true" "  listen: 127.0.0.1:5354" "  enhanced-mode: fake-ip" "  fake-ip-range: 198.18.0.1/16" "  fake-ip-range6: fdfe:dcba:9876::1/64" "  nameserver:" "    - 127.0.0.1:6053" "tun:" "  enable: false" "rules:" "  - MATCH,DIRECT" > /tmp/mihomo-ipv6-smoke.yaml; mkdir -p /tmp/mihomo-ipv6-smoke; /usr/local/bin/mihomo -t -d /tmp/mihomo-ipv6-smoke -f /tmp/mihomo-ipv6-smoke.yaml'
+          docker exec "$container" sh -ec 'printf "%s\n" "mode: rule" "log-level: info" "ipv6: true" "dns:" "  enable: true" "  ipv6: true" "  listen: 127.0.0.1:5354" "  enhanced-mode: fake-ip" "  fake-ip-range: 198.18.0.1/16" "  fake-ip-range6: fd42:6b7c:8d9e::1/64" "  nameserver:" "    - 127.0.0.1:6053" "tun:" "  enable: false" "rules:" "  - MATCH,DIRECT" > /tmp/mihomo-ipv6-smoke.yaml; mkdir -p /tmp/mihomo-ipv6-smoke; /usr/local/bin/mihomo -t -d /tmp/mihomo-ipv6-smoke -f /tmp/mihomo-ipv6-smoke.yaml'
           docker exec -d "$container" sh -c '/usr/local/bin/mihomo -d /tmp/mihomo-ipv6-smoke -f /tmp/mihomo-ipv6-smoke.yaml > /tmp/mihomo-ipv6-smoke.log 2>&1'
           if ! docker exec "$container" sh -ec '
             dig +short +time=4 +tries=1 @127.0.0.1 -p 6053 example.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
