@@ -14,6 +14,84 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedAttestation, verificationErr error) error {
+	path := hostEgressAckPath()
+	pending, err := readPendingHostEgressAck(path)
+	if err != nil {
+		return fmt.Errorf("读取持久化 Host Egress ACK 失败: %w", err)
+	}
+	if pending == nil {
+		if verificationErr != nil {
+			return nil
+		}
+		candidate := pendingHostEgressAckFromVerified(verified)
+		last, err := readPendingHostEgressAck(lastHostEgressAckPath())
+		if err != nil {
+			return fmt.Errorf("读取最近一次已确认 Host Egress ACK 失败: %w", err)
+		}
+		if last != nil && *last == candidate {
+			return nil
+		}
+		if err := persistPendingHostEgressAck(path, candidate); err != nil {
+			return fmt.Errorf("持久化 Host Egress ACK 失败，拒绝发送: %w", err)
+		}
+		pending = &candidate
+	}
+	lifecycle, err := readAgentRuntimeLifecycleState()
+	if err != nil {
+		return fmt.Errorf("读取 Host Egress ACK 关联的 Agent 生命周期失败: %w", err)
+	}
+	if lifecycle.Mode != agentRuntimeManaged || !lifecycle.PolicyActivated ||
+		pending.ID != lifecycle.LastActivatedRequestID ||
+		pending.ConfigGeneration != lifecycle.ActivatedGeneration ||
+		pending.RuntimeConfigSHA256 != lifecycle.PolicySHA256 ||
+		pending.RuntimeConfigSHA256 != lifecycle.LastKnownGoodSHA256 {
+		return fmt.Errorf("待确认 Host Egress ACK 与当前 Activated 配置代际不匹配；保留原记录并阻止发送")
+	}
+	if err := writeAgentWSJSON(conn, map[string]any{
+		"type": "host_egress.ack",
+		"id": pending.ID,
+		"config_generation": pending.ConfigGeneration,
+		"host_egress_transaction_id": pending.HostEgressTransactionID,
+		"host_egress_generation": pending.HostEgressGeneration,
+		"host_egress_state": pending.HostEgressState,
+		"host_attestation_sha256": pending.HostAttestationSHA256,
+		"network_identity_sha256": pending.NetworkIdentitySHA256,
+		"runtime_config_sha256": pending.RuntimeConfigSHA256,
+		"nft_expected_sha256": pending.NFTExpectedSHA256,
+		"nft_readback_sha256": pending.NFTReadbackSHA256,
+		"host_egress_observed_at": pending.HostEgressObservedAt,
+		"host_egress_expires_at": pending.HostEgressExpiresAt,
+	}); err != nil {
+		return fmt.Errorf("发送 Host Egress ACK 失败，持久化记录保留用于精确重放: %w", err)
+	}
+	var ack struct {
+		Type string `json:"type"`
+		ID string `json:"id"`
+		ConfigGeneration uint64 `json:"config_generation"`
+		HostEgressGeneration uint64 `json:"host_egress_generation"`
+		State string `json:"state"`
+		OK bool `json:"ok"`
+		Message string `json:"message"`
+	}
+	if err := readAgentWSJSONStrict(conn, &ack, 30*time.Second); err != nil {
+		return fmt.Errorf("读取 Host Egress ACK 确认失败，持久化记录保留用于精确重放: %w", err)
+	}
+	if ack.Type != "host_egress.acknowledged" || ack.ID != pending.ID ||
+		ack.ConfigGeneration != pending.ConfigGeneration ||
+		ack.HostEgressGeneration != pending.HostEgressGeneration ||
+		ack.State != pending.HostEgressState || !ack.OK {
+		return fmt.Errorf("主控端 Host Egress ACK 确认无效，持久化记录保留: %s", ack.Message)
+	}
+	if err := persistPendingHostEgressAck(lastHostEgressAckPath(), *pending); err != nil {
+		return fmt.Errorf("主控端已确认 Host Egress ACK，但保存最近确认记录失败: %w", err)
+	}
+	if err := clearPendingHostEgressAck(path); err != nil {
+		return fmt.Errorf("主控端已确认 Host Egress ACK，但清理本地待确认记录失败: %w", err)
+	}
+	return nil
+}
+
 func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
 	if err != nil || base.Host == "" {
@@ -103,9 +181,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	for {
 		// 1. Status/heartbeat is WebSocket-only.
 		status := collectMihomoStatus()
-		// This is verification telemetry only. It does not acknowledge host
-		// enforcement or promote readiness; the durable ACK is a later stage.
-		applyHostEgressAttestationStatus(status, time.Now())
+		verifiedHostEgress, hostEgressVerifyErr := applyHostEgressAttestationStatus(status, time.Now())
 		configSyncError, routeSyncError := agentControlSyncErrors()
 		controlError := configSyncError
 		if routeSyncError != "" {
@@ -132,6 +208,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		}
 		if heartbeatAck.Type != "heartbeat.ack" || heartbeatAck.ID != heartbeatID || !heartbeatAck.OK {
 			return fmt.Errorf("主控端状态心跳确认无效: %s", heartbeatAck.Message)
+		}
+		if err := sendPendingHostEgressAck(conn, verifiedHostEgress, hostEgressVerifyErr); err != nil {
+			return err
 		}
 
 		// 2. Fetch config on the same socket. A hash prevents needless YAML transfers.
