@@ -1,6 +1,7 @@
 package main
 
-import (\n\t"strings"
+import (
+	"strings"
 	"os"
 	"path/filepath"
 	"testing"
@@ -307,14 +308,14 @@ func TestAgentPendingPolicyTransactionResumesOnlyExactIdentityAfterReconnect(t *
 
 
 func TestAgentManagedSmartDNSDigestExcludesAgentLocalConfig(t *testing.T) {
-	localConfig := "bind :6053\\ncache-size 4096\\n"
+	localConfig := "bind :6053\ncache-size 4096\n"
 	if strings.TrimSpace(localConfig) == "" {
 		t.Fatal("fixture must represent an existing Agent-local SmartDNS config")
 	}
 	if got := agentManagedSmartDNSTargetDigest("", "", true); got != "" {
 		t.Fatalf("omitted controller SmartDNS snapshot must have empty Managed digest, got %q", got)
 	}
-	managed := "bind :6054\\ncache-size 8192\\n"
+	managed := "bind :6054\ncache-size 8192\n"
 	managedDigest := controllerConfigHash([]byte(managed))
 	if got := agentManagedSmartDNSTargetDigest(managed, managedDigest, true); got != managedDigest {
 		t.Fatalf("controller-managed SmartDNS snapshot digest=%q want %q", got, managedDigest)
