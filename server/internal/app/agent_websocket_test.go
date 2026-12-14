@@ -1057,6 +1057,7 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "config-request-2", "config_sha256": expectedHash,
+		"active_config_generation": uint64(generation),
 	}); err != nil {
 		t.Fatalf("request unchanged config: %v", err)
 	}
@@ -2383,11 +2384,12 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 		t.Fatalf("read welcome: %#v, err=%v", welcome, err)
 	}
 
-	request := func(id, mihomoHash, smartDNSHash string) map[string]any {
+	request := func(id, mihomoHash, smartDNSHash string, activeGeneration uint64) map[string]any {
 		t.Helper()
-		if err := conn.WriteJSON(map[string]string{
+		if err := conn.WriteJSON(map[string]any{
 			"type": "config.request", "id": id,
 			"config_sha256": mihomoHash, "smartdns_config_sha256": smartDNSHash,
+			"active_config_generation": activeGeneration,
 		}); err != nil {
 			t.Fatalf("send %s: %v", id, err)
 		}
@@ -2398,7 +2400,7 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 		return response
 	}
 
-	first := request("managed-config-1", "", "")
+	first := request("managed-config-1", "", "", 0)
 	if first["type"] != "config.sync" || first["smartdns_yaml"] != smartDNSYAML {
 		t.Fatalf("managed SmartDNS payload missing: %#v", first)
 	}
@@ -2415,13 +2417,13 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 
 	// Matching Mihomo alone must not produce unchanged while the managed
 	// SmartDNS document is missing or stale on the Agent.
-	second := request("managed-config-2", mihomoHash, "")
+	second := request("managed-config-2", mihomoHash, "", uint64(first["config_generation"].(float64)))
 	if second["type"] != "config.sync" || second["smartdns_yaml"] != smartDNSYAML {
 		t.Fatalf("Mihomo-only match incorrectly skipped SmartDNS sync: %#v", second)
 	}
 	acknowledgeConfigSyncForTest(t, conn, second)
 
-	third := request("managed-config-3", mihomoHash, smartHash)
+	third := request("managed-config-3", mihomoHash, smartHash, uint64(second["config_generation"].(float64)))
 	if third["type"] != "config.unchanged" || third["smartdns_sha256"] != smartHash {
 		t.Fatalf("both matching hashes should be unchanged: %#v", third)
 	}
@@ -2760,6 +2762,7 @@ func TestAgentWebSocketProjectsRouterOSCapabilitiesWithoutMutatingSavedYAML(t *t
 	acknowledgeConfigSyncForTest(t, conn, response)
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "routeros-capability-unchanged", "config_sha256": response["sha256"],
+		"active_config_generation": uint64(response["config_generation"].(float64)),
 	}); err != nil {
 		t.Fatalf("request unchanged RouterOS config: %v", err)
 	}
