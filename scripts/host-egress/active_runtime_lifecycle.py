@@ -65,9 +65,11 @@ def read_active_runtime_lifecycle(
         raise ActiveLifecycleError("active config must be a validated provenance snapshot")
     state_path = Path(active_config.host_path).parent / ".s5m-runtime-state.json"
     try:
-        raw, _info = _read_protected_file(
+        raw, info = _read_protected_file(
             state_path, max_bytes=_MAX_STATE_BYTES, require_root=require_root
         )
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            raise ActiveLifecycleError("Agent lifecycle state must not be readable or writable by group/other")
         state = json.loads(raw, object_pairs_hook=_unique_object)
     except (OSError, RuntimeConfigError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ActiveLifecycleError(f"Agent lifecycle state is unavailable or unsafe: {exc}") from exc
