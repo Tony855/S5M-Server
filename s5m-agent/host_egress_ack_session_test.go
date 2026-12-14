@@ -49,6 +49,21 @@ func TestSendPendingHostEgressAckReplaysExactPersistedTuple(t *testing.T) {
 	pending,err:=readPendingHostEgressAck(hostEgressAckPath())
 	if err!=nil { t.Fatal(err) }
 	if pending!=nil { t.Fatalf("pending ACK was not cleared after matching server confirmation: %+v",pending) }
+	last,err:=readPendingHostEgressAck(lastHostEgressAckPath())
+	if err!=nil { t.Fatal(err) }
+	if last==nil || *last!=want { t.Fatalf("last acknowledged tuple was not persisted: %+v",last) }
+	verified:=hostEgressVerifiedAttestation{
+		Payload:hostEgressAttestationPayload{
+			TransactionID:want.HostEgressTransactionID,HostEgressGeneration:want.HostEgressGeneration,
+			ConfigRequestID:want.ID,ConfigGeneration:want.ConfigGeneration,
+			RuntimeConfigSHA256:want.RuntimeConfigSHA256,NetworkIdentitySHA256:want.NetworkIdentitySHA256,
+			NFTExpectedSHA256:want.NFTExpectedSHA256,NFTReadbackSHA256:want.NFTReadbackSHA256,
+			ObservedAt:want.HostEgressObservedAt,ExpiresAt:want.HostEgressExpiresAt,
+		},
+		PayloadSHA256:want.HostAttestationSHA256,
+	}
+	// The same proof must not be sent again on every heartbeat after confirmation.
+	if err:=sendPendingHostEgressAck(nil,verified,nil);err!=nil { t.Fatalf("already acknowledged proof should be skipped: %v",err) }
 }
 
 func TestSendPendingHostEgressAckKeepsRecordWhenConfigGenerationChanges(t *testing.T) {
