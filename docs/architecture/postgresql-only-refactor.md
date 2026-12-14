@@ -19,9 +19,9 @@ S5M-Master and S5M-Server are independent products. They may use the same Postgr
 | Database | `s5m_master` | `s5m_agent_smartdns` |
 | Application role | `s5m_master_app` | `s5m_agent_smartdns_app` |
 | Maintenance role | `s5m_master_maintenance` | `s5m_agent_smartdns_maintenance` |
-| Native data root | `/var/lib/s5m-master-server` | `/var/lib/s5m-agent-smartdns-server` |
-| Environment file | `/etc/s5m-master-server.env` | `/etc/s5m-agent-smartdns-server.env` |
-| Mihomo update lock root | `/run/lock/s5m-master-server` | `/run/lock/s5m-agent-smartdns-server` |
+| Native data root | `/var/lib/s5m-master-server` | `/var/lib/s5m-server` |
+| Environment file | `/etc/s5m-master-server.env` | `/etc/s5m-server/config.env` |
+| Mihomo update lock root | `/run/lock/s5m-master-server` | Agent-side lock is managed on each node; no Server-host Mihomo lock directory |
 
 Each repository creates and manages only its own database and roles. No cross-database joins or runtime dependencies are introduced.
 
@@ -38,7 +38,7 @@ Each repository creates and manages only its own database and roles. No cross-da
 - Backups use PostgreSQL custom-format `pg_dump` archives with ownership and privilege metadata excluded.
 - Restore first loads the archive into a product-scoped temporary database.
 - The candidate database must pass migration, connection, product-identity, security-state invalidation, and enabled-admin checks before it can replace the active database.
-- The pre-restore database is retained for rollback.
+- The pre-restore database is retained until restore validation completes; this is a database safety boundary, not a general user-facing rollback feature.
 - Temporary and retained database names are derived from the product's configured target database, preventing collisions between the two products.
 
 ## Verification and merge gates
