@@ -207,18 +207,6 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"message": "完整节点配置已保存为独立配置；Agent 将在下一次拉取时应用"})
 }
 
-// handleRetryNodeConfigSync regenerates cached node YAML for all authorized Agents.
-
-func (a *App) handleRetryNodeConfigSync(w http.ResponseWriter, _ *http.Request) {
-	if err := a.syncAuthorizedNodeConfigs(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "节点策略复核标记失败: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"message": "已重新检查所有已授权 Agent 的候选配置；有变化的策略已标记待复核，未自动覆盖或 Apply",
-	})
-}
 
 
 // agentIfNoneMatch implements the weak comparison required by If-None-Match
