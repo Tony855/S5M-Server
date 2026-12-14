@@ -54,6 +54,13 @@ assert 'dashboard-node-metrics' in html and 'dashboard-traffic-metrics' in html,
 assert re.search(r"\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,1fr\)\)", css), "dashboard desktop metric grid is missing"
 assert re.search(r"@media\s*\(max-width:\s*380px\)[^{]*\{[^}]*\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\)", css), "dashboard narrow mobile layout is missing"
 
+# Navigation order and compact device-scoped controls remain explicit UI contracts.
+assert html.index('index="instances">节点设备管理') < html.index('index="proxies">代理资源管理'), "node device management must precede proxy resource management"
+assert 'proxyGroupLabel(code)' in html, "proxy group labels should show the registered device hostname when available"
+assert '刷新节点状态' not in html[html.index('label="Mihomo 配置"'):html.index('label="DNS 配置"')], "Mihomo config tab must not duplicate the device status refresh action"
+assert html.count('class="config-quick-switch"') == 2, "TUN and Mihomo DNS switches must share the compact switch style"
+assert 'inline-prompt active-text="开" inactive-text="关"' in html, "quick switches must use the compact 开/关 labels"
+
 # Proxy group filters are native keyboard-operable buttons with an exposed selected state.
 assert 'role="group" aria-label="代理资源设备筛选"' in html, "proxy group filters need an accessible group label"
 assert 'class="group-tab"' in html and ':aria-pressed="activeGroup ===' in html, "proxy group filters must expose their selected state"
