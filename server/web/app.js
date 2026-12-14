@@ -104,6 +104,7 @@ createApp({
       });
     });
     const subUrl = ref('');
+    let subscriptionLoadGeneration = 0;
     const configYaml = ref('');
     const configTunEnabled = ref(false);
     const configDnsEnabled = ref(false);
@@ -175,6 +176,8 @@ createApp({
       smartdnsStatus.value = { available:false, running:false, dnsHealthy:false, version:'', configHash:'', lastError:'' };
       configYaml.value = '';
       syncConfigQuickSettingsFromYaml();
+      // The subscription URL is device-scoped and must follow every selection.
+      loadSettings();
       if (code && String(code).trim()) {
         // Both editors follow the same node selection; load immediately on every change.
         loadNodeConfig();
@@ -1998,6 +2001,7 @@ createApp({
     const loadSettings = async () => {
       // The server returns a persistent bearer-token URL. Scope the link to the
       // selected device so its subscription cannot include another device's proxies.
+      const generation = ++subscriptionLoadGeneration;
       const code = String(selectedConfigNode.value || '').trim();
       subUrl.value = '';
       if (!code) return;
@@ -2008,10 +2012,13 @@ createApp({
         if (!configured) throw new Error('主控端尚未生成订阅链接');
         const url = new URL(configured, window.location.href);
         url.searchParams.set('machine_code', code);
+        if (generation !== subscriptionLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
         subUrl.value = url.toString();
       } catch (e) {
-        subUrl.value = '';
-        console.warn('生成当前设备订阅链接失败', e);
+        if (generation === subscriptionLoadGeneration) {
+          subUrl.value = '';
+          console.warn('生成当前设备订阅链接失败', e);
+        }
       }
       // Node-specific routing is loaded by the selected-node watcher.
     }; 
