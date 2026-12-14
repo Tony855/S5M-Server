@@ -75,6 +75,7 @@ func TestDecodeLimitedRejectsOversizedAndTrailingJSON(t *testing.T) {
 func TestIsInternalSettingKey(t *testing.T) {
 	internal := []string{
 		"agent_token",
+		"sub_token",
 		"agent_machine_abc",
 		"agent_mihomo_secret_abc",
 		"agent_secret_abc",
