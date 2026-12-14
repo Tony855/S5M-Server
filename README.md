@@ -2,6 +2,10 @@
 
 This repository is the unified source of truth for the **S5M platform Server controller and Agent node runtime**. Server and Agent are maintained together here; they are not split into separate source repositories.
 
+## Architecture and documentation
+
+The current architecture, device-scoped proxy ownership, Mihomo DNS / SmartDNS boundaries, and administration UI are documented in [the current architecture baseline](docs/CURRENT-ARCHITECTURE-BASELINE_CN.md). Browse the [documentation index](docs/README.md) before relying on historical design or audit documents.
+
 ## Components
 
 - **S5M-Server controller:** Go service, web administration UI, PostgreSQL 17 schema/migrations, Agent registration and WebSocket control plane, proxy configuration, backup/restore, and health endpoints under `server/`.

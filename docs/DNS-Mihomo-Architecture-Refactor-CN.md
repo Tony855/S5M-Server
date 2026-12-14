@@ -1,7 +1,9 @@
 # Mihomo 与 DNS 安全架构重构方案
 
-状态：Draft / implementation contract  
-目标仓库：`Tony855/S5M-Agent-SmartDNS`
+状态：历史设计合同 / implementation notes（按章节区分当前实现、提案与待验收）  
+目标仓库：`Tony855/S5M-Server`（Server 与 Agent 在同一仓库维护）
+
+> 当前架构提示（2026-12-15）：本文件保留 DNS/Mihomo 专项设计记录，不覆盖 [当前架构与文档统一基线](CURRENT-ARCHITECTURE-BASELINE_CN.md)。S5M 五种业务模式中的 `global` 仍是设备级业务路由模式，不是 `__GLOBAL__` 代理资源归属；代理资源只属于单台设备，未绑定资源不进入 Mihomo/SmartDNS 配置。Mihomo DNS 与 SmartDNS 分别配置、分别呈现能力/开关/进程/健康状态。本文中涉及自动回滚、跨设备或全局代理池的历史设计，不应被解释为当前新增需求或当前实现承诺。
 
 > 2026-12-05 更新：默认/生成/runtime DNS 配置审计的代码阶段已随 PR #371 于 2026-12-04 合并，精确 head 的 Server/Agent、AMD64/ARM64 构建与运行检查通过。本文件仍是架构合同，不表示全出口策略已应用或完成真实主机抓包验收。
 

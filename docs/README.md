@@ -1,8 +1,19 @@
-# S5M-Server / S5M-Agent-SmartDNS 文档索引
+# S5M-Server 文档索引
+
+本仓库统一维护 Server 控制器和 Agent 节点运行时。当前架构与术语以 [当前架构与文档统一基线](CURRENT-ARCHITECTURE-BASELINE_CN.md) 为准。旧项目名 S5M-Agent-SmartDNS 仅在历史镜像、兼容数据库/目录名或历史记录语境中保留，不再代表独立源码仓库。
 
 本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；具体行为以当前 main 的脚本、配置、源码和 CI 为准。
 
-| [DNS egress domain separation ADR](adr/ADR-DNS-EGRESS-DOMAIN-SEPARATION.md) | Proposed architecture separating business routing from DNS transport policy; implementation and packet-level acceptance remain outstanding |
+| 文档 | 状态 |
+|---|---|
+| [DNS egress domain separation ADR](adr/ADR-DNS-EGRESS-DOMAIN-SEPARATION.md) | 提案/架构决策；实现和现场验收以 ADR 状态说明为准 |
+
+## 0. 当前架构与 UI
+
+| 文档 | 用途 / 状态 |
+|---|---|
+| [当前架构与文档统一基线](CURRENT-ARCHITECTURE-BASELINE_CN.md) | 当前仓库边界、节点设备、代理资源归属、业务模式、Mihomo DNS/SmartDNS 和 UI 结构 |
+| [主控端架构与 UI 优化基线](ADMIN_UI_REFACTOR_CN.md) | 已实施的导航、设备详情和代理资源 UI 基线 |
 
 ## 1. 安装、部署与运维
 
@@ -21,9 +32,9 @@
 
 ## 2. 架构、接口与数据库
 
-| [完整架构审计与精简重构方案](ARCHITECTURE-REFACTORING-PLAN_CN.md) | **后续架构精简、代码整理和功能裁剪的统一执行基线** |
-
 | 文档 | 用途 / 状态 |
+|---|---|
+| [完整架构审计与精简重构方案](ARCHITECTURE-REFACTORING-PLAN_CN.md) | 历史架构审计；当前基线见上文 |
 |---|---|
 | [Agent API 契约](AGENT_API_CONTRACT.md) | **当前控制器/Agent API 与能力行为的权威接口说明** |
 | [WebSocket 迁移记录](AGENT_WEBSOCKET_MIGRATION_CN.md) | 历史迁移设计；当前协议以 API 契约和 main 实现为准 |
@@ -55,9 +66,34 @@
 | [Agent 构建矩阵](S5M_AGENT_BUILD_MATRIX_CN.md) | Linux 与 RouterOS 产物、架构及用途区分 |
 | [SmartDNS 组合镜像](../s5m-agent/smartdns/README.md) | Agent + Mihomo + SmartDNS 可选组合镜像 |
 | [Docker SmartDNS 说明](../docker/smartdns/README.md) | SmartDNS 镜像/Compose 说明 |
-| [Admin UI 重构基线](ADMIN_UI_REFACTOR_CN.md) | UI 维护原则和待办基线，不代表视觉验收已完成 |
+| [Admin UI 重构基线](ADMIN_UI_REFACTOR_CN.md) | 已实施的 UI 结构和维护原则，不代表人工视觉验收已完成 |
 
-## 5. 文档治理规则
+## 5. 其他专项文档
+
+| 文档 | 用途 / 状态 |
+|---|---|
+| [Host egress ACK recovery contract](HOST-EGRESS-ACK-RECOVERY-CONTRACT-CN.md) | 恢复 ACK 语义合同 |
+| [Host egress Agent readiness contract](HOST-EGRESS-AGENT-READINESS-CONTRACT-CN.md) | Agent readiness 数据合同 |
+| [Host egress capability gating](HOST-EGRESS-CAPABILITY-GATING-CN.md) | 能力门控设计说明 |
+| [Host egress signed attestation](HOST-EGRESS-SIGNED-ATTESTATION-V1-CN.md) | 签名证明协议说明 |
+| [Native / Compose WebSocket write-path audit](NATIVE-COMPOSE-AGENT-WEBSOCKET-WRITE-PATH-AUDIT_CN.md) | 写入路径审计记录 |
+| [Native / Compose control-plane write audit](NATIVE-COMPOSE-MIGRATION-CONTROL-PLANE-WRITE-AUDIT_CN.md) | 控制面写入审计记录 |
+| [Native / Compose PostgreSQL maintenance isolation](NATIVE-COMPOSE-POSTGRES-MAINTENANCE-ISOLATION_CN.md) | 数据库维护连接隔离设计 |
+| [Native / Compose PostgreSQL write-path audit](NATIVE-COMPOSE-POSTGRES-WRITE-PATH-AUDIT_CN.md) | PostgreSQL 写入路径审计 |
+| [Native / Compose write-barrier acceptance matrix](NATIVE-COMPOSE-WRITE-BARRIER-ACCEPTANCE-MATRIX_CN.md) | 写入屏障验收矩阵 |
+| [Native / Compose write-barrier design](NATIVE-COMPOSE-WRITE-BARRIER-DESIGN_CN.md) | 写入屏障设计记录 |
+| [Native / Compose write-path inventory](NATIVE-COMPOSE-WRITE-PATH-INVENTORY_CN.md) | 写入路径盘点 |
+| [Native / Compose write-surface audit](NATIVE-COMPOSE-WRITE-SURFACE-AUDIT_CN.md) | 写入面审计 |
+| [Server source migration audit](SERVER-SOURCE-MIGRATION-AUDIT.md) | Server 源码迁移审计记录 |
+| [RouterOS install transaction recovery contract](ROUTEROS-INSTALL-TRANSACTION-ROLLBACK-CONTRACT.md) | RouterOS 安装事务安全合同 |
+| [Host ingress](../scripts/host-ingress/README.md) | 宿主机 ingress 生命周期和网络边界 |
+| [Agent runtime lifecycle](../s5m-agent/docs/AGENT-RUNTIME-LIFECYCLE.md) | Agent 运行生命周期说明 |
+| [Agent policy identity/apply contract](../s5m-agent/docs/AGENT-POLICY-IDENTITY-APPLY.md) | 跨项目身份与 Apply 合同，不定义代理 N:M 关系 |
+| [GeoIP MMDB bootstrap](../s5m-agent/docs/GEOIP-MMDB-BOOTSTRAP.md) | MMDB 引导与更新边界 |
+| [Server Release](../server/RELEASE.md) | Server 发布资产和版本说明 |
+| [SmartDNS ingress lab data](../scripts/lab/smartdns-dns-ingress/domestic-domains.txt) | 实验数据清单，不是用户手册 |
+
+## 6. 文档治理规则
 
 - 本页和根目录 README 只负责导航，不复制安装命令。
 - 安装、升级、备份、恢复步骤只在规范运行手册维护；脚本参数说明留在 Agent 部署参考。
