@@ -859,4 +859,5 @@ jobs:
             ## Release channel
             This GitHub Release is marked as the latest stable release only when it is not a prerelease. Prerelease versions (Alpha/Beta/RC) do not move either GHCR `stable` tag.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.prerelease != 'true' }}
           fail_on_unmatched_files: true
