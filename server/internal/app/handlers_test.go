@@ -1912,6 +1912,47 @@ func TestHandleSetMachineSmartDNSRoutingRejectsPerClientUntilFieldAcceptance(t *
 	if _, err := store.GetSetting("smartdns_routing_config_node-a"); err == nil { t.Fatal("rejected per-client policy was persisted") }
 }
 
+func TestRemoteAgentHostEgressReadinessRequiresCurrentAgentProofAndRuntime(t *testing.T) {
+	now:=time.Unix(1_800_000_000,0)
+	hash:=strings.Repeat("a",64)
+	tx:=agentWSConfigTransaction{
+		ID:"config-request",Generation:8,DesiredSHA256:hash,AppliedSHA256:hash,
+		State:"activated",ApplyState:"applied",
+		HostEgressTransactionID:"heg-1-0123456789abcdef0123456789abcdef",
+		HostEgressGeneration:1,HostEgressState:"acknowledged",
+		HostAttestationSHA256:strings.Repeat("b",64),NetworkIdentitySHA256:strings.Repeat("c",64),
+		RuntimeConfigSHA256:hash,NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+		HostEgressObservedAt:now.Unix()-30,HostEgressExpiresAt:now.Unix()+90,
+	}
+	status:=map[string]any{
+		"mihomo_runtime_rules_verified":true,"runtime_config_sha256":hash,
+		"runtime_config_generation":float64(8),
+		"host_egress_attestation_verified":true,
+		"host_egress_transaction_id":tx.HostEgressTransactionID,
+		"host_egress_generation":float64(1),
+		"host_attestation_sha256":tx.HostAttestationSHA256,
+	}
+	if !remoteAgentHostEgressReady(true,true,status,tx,now) {
+		t.Fatal("matching current heartbeat proof and persisted ACK should publish readiness")
+	}
+	cases:=[]struct{name string;online,apiHealthy bool;mutate func(map[string]any)}{
+		{"agent offline",false,true,func(map[string]any){}},
+		{"mihomo unhealthy",true,false,func(map[string]any){}},
+		{"attestation not verified",true,true,func(s map[string]any){s["host_egress_attestation_verified"]=false}},
+		{"transaction mismatch",true,true,func(s map[string]any){s["host_egress_transaction_id"]="heg-1-other"}},
+		{"host generation mismatch",true,true,func(s map[string]any){s["host_egress_generation"]=float64(2)}},
+		{"attestation digest mismatch",true,true,func(s map[string]any){s["host_attestation_sha256"]=strings.Repeat("f",64)}},
+		{"runtime digest mismatch",true,true,func(s map[string]any){s["runtime_config_sha256"]=strings.Repeat("f",64)}},
+		{"runtime generation mismatch",true,true,func(s map[string]any){s["runtime_config_generation"]=float64(9)}},
+	}
+	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
+		candidate:=map[string]any{}
+		for key,value:=range status{candidate[key]=value}
+		tc.mutate(candidate)
+		if remoteAgentHostEgressReady(tc.online,tc.apiHealthy,candidate,tx,now){t.Fatal("mismatched or stale heartbeat evidence published readiness")}
+	})}
+}
+
 func TestRemoteAgentHostEgressAcknowledgementRequiresFreshBoundEvidence(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	hash := strings.Repeat("a",64)
