@@ -2598,8 +2598,12 @@ func TestClearRevokedAgentBindingRemovesOnlyLocalCredential(t *testing.T) {
 		agentBindingGeneration.Store(previousGeneration)
 		agentConnectionFailed.Store(previousFailed)
 	})
-	if err := clearRevokedAgentBinding(); err != nil {
+	cleared, err := clearRevokedAgentBinding(previousGeneration)
+	if err != nil {
 		t.Fatalf("clear revoked binding: %v", err)
+	}
+	if !cleared {
+		t.Fatal("current revoked binding was unexpectedly treated as stale")
 	}
 	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
 		t.Fatalf("revoked credential file still exists, stat error = %v", err)
