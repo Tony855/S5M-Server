@@ -32,9 +32,9 @@
 
 ## 2. 架构、接口与数据库
 
-| [完整架构审计与精简重构方案](ARCHITECTURE-REFACTORING-PLAN_CN.md) | 历史架构审计；当前基线见上文 |
-
 | 文档 | 用途 / 状态 |
+|---|---|---|
+| [完整架构审计与精简重构方案](ARCHITECTURE-REFACTORING-PLAN_CN.md) | 历史架构审计；当前基线见上文 |
 |---|---|
 | [Agent API 契约](AGENT_API_CONTRACT.md) | **当前控制器/Agent API 与能力行为的权威接口说明** |
 | [WebSocket 迁移记录](AGENT_WEBSOCKET_MIGRATION_CN.md) | 历史迁移设计；当前协议以 API 契约和 main 实现为准 |
@@ -85,6 +85,8 @@
 | [Native / Compose write-path inventory](NATIVE-COMPOSE-WRITE-PATH-INVENTORY_CN.md) | 写入路径盘点 |
 | [Native / Compose write-surface audit](NATIVE-COMPOSE-WRITE-SURFACE-AUDIT_CN.md) | 写入面审计 |
 | [Server source migration audit](SERVER-SOURCE-MIGRATION-AUDIT.md) | Server 源码迁移审计记录 |
+| [RouterOS install transaction recovery contract](ROUTEROS-INSTALL-TRANSACTION-ROLLBACK-CONTRACT.md) | RouterOS 安装事务安全合同 |
+| [Host ingress](../scripts/host-ingress/README.md) | 宿主机 ingress 生命周期和网络边界 |
 | [Agent runtime lifecycle](../s5m-agent/docs/AGENT-RUNTIME-LIFECYCLE.md) | Agent 运行生命周期说明 |
 | [Agent policy identity/apply contract](../s5m-agent/docs/AGENT-POLICY-IDENTITY-APPLY.md) | 跨项目身份与 Apply 合同，不定义代理 N:M 关系 |
 | [GeoIP MMDB bootstrap](../s5m-agent/docs/GEOIP-MMDB-BOOTSTRAP.md) | MMDB 引导与更新边界 |
