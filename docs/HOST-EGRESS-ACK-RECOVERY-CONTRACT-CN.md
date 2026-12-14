@@ -1,6 +1,6 @@
 # Host Egress Attestation ACK 与恢复关联契约（5D）
 
-状态：服务端 ACK 接收与持久化已实现；Agent 发送端和 Host attestation 签名/采集仍需后续接入，不代表生产 readiness 已启用。
+状态：Host Ed25519 签名/采集、Agent 验证、ACK 本地持久化与精确重放、Server 接收持久化及 readiness 关联均已接入（#241–#255）；#256 覆盖端到端 ACK 与 readiness 回归。ACK/readiness 仅表示当前证据链匹配，不代表 DNS 零泄漏或未验收路径已受保护。
 
 ## 目标
 将每次 host-egress attestation、Agent readiness、nft transaction 和服务端确认绑定为可重放、可去重、可恢复的单一 generation 事务。
@@ -31,9 +31,9 @@
 - Server WebSocket host_egress.ack 使用已认证 Agent 会话身份及现有 per-Agent 锁/授权复核。
 - ACK 与现有持久化 agent_config_transaction 记录同一 JSON 状态，避免内存 map 作为真相源。
 - Server 接收端已实现严格验证、持久化、幂等重放及恢复状态撤销；完全相同的已持久化 ACK 即使在证据 freshness 窗口结束后重放，也按原已验证事务幂等确认。
-- Agent verifier 与 WebSocket ACK 发送端分阶段接入：Agent 先将完整 ACK tuple 原子持久化到数据卷，再发送；只有收到 ID、config generation、host generation、state 全部匹配的确认后才删除本地记录。断线、写入失败或确认不匹配均保留原 tuple 供精确重放。
+- Agent verifier 与 WebSocket ACK 发送端已接入：Agent 先将完整 ACK tuple 原子持久化到数据卷，再发送；只有收到 ID、config generation、host generation、state 全部匹配的确认后才删除本地记录。断线、写入失败或确认不匹配均保留原 tuple 供精确重放。
 - 配置代际变化时不把旧证明冒充新配置的成功 ACK；待确认记录保留并阻止错误发送，需显式恢复处理。
-- Server 收到 ACK 不等同于真实主机强制执行证明；readiness publisher 仍需后续接入。
+- Server 收到 ACK 不等同于真实主机强制执行证明；readiness publisher 已按持久 ACK 与最新 Agent heartbeat/verifier 证据匹配结果发布有限范围的 `host_egress_ready`，负向 verifier heartbeat 会撤销 ready。
 - 不证明任意 TCP/443 DoH 覆盖、Docker embedded DNS 上游隔离、DNS 零泄漏或跳过的 Linux 双栈/RouterOS 实机验收。
 
 ## 必需测试
