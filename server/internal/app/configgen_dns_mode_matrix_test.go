@@ -27,7 +27,7 @@ func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T)
 			}
 			if err := store.CreateProxy(&Proxy{
 				Name: "global-egress", Type: "socks5", Server: "192.0.2.10",
-				Port: 1080, MachineCode: "__GLOBAL__", Enabled: true,
+				Port: 1080, MachineCode: machine, Enabled: true,
 			}); err != nil {
 				t.Fatalf("CreateProxy: %v", err)
 			}
@@ -71,7 +71,7 @@ func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T)
 			}
 
 			expected, err := buildConfigFromProxiesWithMode(
-				[]Proxy{{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true}},
+				[]Proxy{{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: machine, Enabled: true}},
 				machine, secret, mode, "",
 			)
 			if err != nil {
@@ -92,5 +92,32 @@ func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T)
 				t.Fatalf("no-SmartDNS projection changed %s business rules:\nactual: %#v\nexpected: %#v", mode, actualDoc["rules"], expectedDoc["rules"])
 			}
 		})
+	}
+}
+
+
+func TestGlobalBusinessModeUsesOnlyTheSelectedDevicesBoundProxies(t *testing.T) {
+	proxies := []Proxy{
+		{Name:"node-a-egress",Type:"socks5",Server:"192.0.2.10",Port:1080,MachineCode:"node-a",Enabled:true},
+		{Name:"node-b-egress",Type:"socks5",Server:"192.0.2.11",Port:1080,MachineCode:"node-b",Enabled:true},
+		{Name:"staged-egress",Type:"socks5",Server:"192.0.2.12",Port:1080,MachineCode:"",Enabled:true},
+	}
+	for _, tc := range []struct{ machine, own, other string }{
+		{machine:"node-a",own:"node-a-egress",other:"node-b-egress"},
+		{machine:"node-b",own:"node-b-egress",other:"node-a-egress"},
+	} {
+		got, err := buildConfigFromProxiesWithMode(proxies, tc.machine, "test-secret", "global", "")
+		if err != nil { t.Fatalf("%s config: %v", tc.machine, err) }
+		if !strings.Contains(got, tc.own) || !strings.Contains(got, "MATCH,PROXY") {
+			t.Fatalf("%s global business mode omitted its bound proxy: %s", tc.machine, got)
+		}
+		for _, forbidden := range []string{tc.other,"staged-egress"} {
+			if strings.Contains(got, forbidden) { t.Fatalf("%s global business mode leaked %q",tc.machine,forbidden) }
+		}
+	}
+	got, err := buildConfigFromProxiesWithMode(proxies, "node-c", "test-secret", "global", "")
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(got,"MATCH,REJECT") || strings.Contains(got,"MATCH,DIRECT") {
+		t.Fatalf("global mode without a device-owned proxy must remain fail-closed: %s",got)
 	}
 }

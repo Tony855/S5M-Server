@@ -97,8 +97,9 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 		refs := make([]SmartDNSProxyRef, 0, len(proxies))
 		for _, p := range proxies {
 			machine := strings.TrimSpace(p.MachineCode)
-			matches := machine == "__GLOBAL__" || (machineCode != "" && machine == machineCode)
-			if matches { refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled}) }
+			if machineCode != "" && machine == strings.TrimSpace(machineCode) {
+				refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled})
+			}
 		}
 		hasEnabledProxy := false
 		for _, ref := range refs { if ref.Enabled { hasEnabledProxy = true; break } }

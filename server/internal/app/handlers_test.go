@@ -142,8 +142,9 @@ func TestValidateProxyRejectsUnknownModeAndInvalidPorts(t *testing.T) {
 			proxy: Proxy{Name: "proxy-a", Type: "socks5", Server: "example.com", Port: 1080, MachineCode: ""},
 		},
 		{
-			name:  "explicit global association is valid",
+			name:  "retired global association is rejected",
 			proxy: Proxy{Name: "proxy-a", Type: "socks5", Server: "example.com", Port: 1080, MachineCode: "__GLOBAL__"},
+			want:  "关联机器码格式错误",
 		},
 		{
 			name:  "valid machine association is trimmed",
@@ -1099,9 +1100,9 @@ func TestImportProxiesPersistsAndFeedsGeneratedConfig(t *testing.T) {
 		}
 	}
 	for i := range proxies {
-		proxies[i].MachineCode = "__GLOBAL__"
+		proxies[i].MachineCode = "node-a"
 	}
-	generated, err := buildConfigFromProxies(proxies, "", "test-secret")
+	generated, err := buildConfigFromProxies(proxies, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies: %v", err)
 	}
@@ -1777,30 +1778,31 @@ func TestValidateNewPasswordPolicy(t *testing.T) {
 }
 
 
-func TestValidateSmartDNSRoutingConfigUsesOnlyNodeAndGlobalProxies(t *testing.T) {
+func TestValidateSmartDNSRoutingConfigUsesOnlyDeviceOwnedProxies(t *testing.T) {
 	proxies := []Proxy{
 		{Name:"proxy-a", MachineCode:"node-a", Enabled:true},
-		{Name:"proxy-global", MachineCode:"__GLOBAL__", Enabled:true},
+		{Name:"proxy-unbound", MachineCode:"", Enabled:true},
 		{Name:"proxy-b", MachineCode:"node-b", Enabled:true},
 	}
 	for _, strategy := range []string{"fallback", "url-test", "select"} {
 		raw := `{"mode":"shared","strategy":"`+strategy+`"}`
 		if _, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a"); err != nil {
-			t.Fatalf("node A should accept %s with its own/global proxies: %v", strategy, err)
+			t.Fatalf("node A should accept %s with its own proxy: %v", strategy, err)
 		}
 	}
-	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback"}`, []Proxy{{Name:"proxy-b",MachineCode:"node-b",Enabled:true}}, "node-a"); err == nil {
-		t.Fatal("node A must not use a proxy exclusively bound to node B")
-	}
-	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback"}`, []Proxy{{Name:"disabled",MachineCode:"node-a",Enabled:false}}, "node-a"); err == nil {
-		t.Fatal("disabled node proxy must not be accepted as a DNS egress")
+	for _, unavailable := range [][]Proxy{
+		{{Name:"proxy-b",MachineCode:"node-b",Enabled:true}},
+		{{Name:"proxy-unbound",MachineCode:"",Enabled:true}},
+		{{Name:"disabled",MachineCode:"node-a",Enabled:false}},
+	} {
+		if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback"}`, unavailable, "node-a"); err == nil {
+			t.Fatalf("node A accepted a proxy not enabled and owned by node A: %#v", unavailable)
+		}
 	}
 	if got, err := validateSmartDNSRoutingConfig("", proxies, "node-a"); err != nil || got != "" {
 		t.Fatalf("legacy mode should be preserved: got=%q err=%v", got, err)
 	}
 }
-
-
 
 func TestHandleGetMachineSmartDNSRoutingDistinguishesDefaultFromLegacyOverride(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "get-node-smartdns-routing.db"))

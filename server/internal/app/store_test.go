@@ -630,9 +630,47 @@ func TestPostgresMigrationRunnerIsIdempotent(t *testing.T) {
 	if err := store.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&applied); err != nil {
 		t.Fatalf("count applied migrations: %v", err)
 	}
-	if applied != 4 {
-		t.Fatalf("applied migration count=%d, want 4", applied)
+	if applied != 5 {
+		t.Fatalf("applied migration count=%d, want 5", applied)
 	}
+}
+
+func TestLegacyGlobalProxyMigrationPreservesRowsAndStagesUnbound(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "legacy-global-proxy-migration"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
+	defer store.db.Close()
+
+	var id int64
+	err = store.db.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled)
+		VALUES('legacy-global-proxy','rule','socks5','192.0.2.80',1080,'192.168.80.0/24','__GLOBAL__','{"uuid":"keep-this-uuid","tls":true}'::jsonb,TRUE) RETURNING id`).Scan(&id)
+	if err != nil { t.Fatalf("seed legacy proxy: %v",err) }
+	if _, err := store.db.Exec("DELETE FROM schema_migrations WHERE version=5"); err != nil {
+		t.Fatalf("mark ownership migration pending: %v",err)
+	}
+	if err := store.migrate(); err != nil { t.Fatalf("apply ownership migration: %v",err) }
+	if err := store.migrate(); err != nil { t.Fatalf("repeat migration pass: %v",err) }
+
+	var gotID int64
+	var name, mode, typ, server, cidr, machineCode, uuid string
+	var port int
+	var enabled bool
+	err = store.db.QueryRow(`SELECT id,name,mode,type,server,port,source_cidr,machine_code,config_json->>'uuid',enabled
+		FROM proxies WHERE id=?`,id).Scan(&gotID,&name,&mode,&typ,&server,&port,&cidr,&machineCode,&uuid,&enabled)
+	if err != nil { t.Fatalf("read migrated proxy: %v",err) }
+	if gotID!=id || name!="legacy-global-proxy" || mode!="rule" || typ!="socks5" ||
+		server!="192.0.2.80" || port!=1080 || cidr!="192.168.80.0/24" ||
+		machineCode!="" || uuid!="keep-this-uuid" || !enabled {
+		t.Fatalf("migration did not preserve proxy fields or stage ownership: id=%d name=%q mode=%q type=%q server=%q port=%d cidr=%q machine_code=%q uuid=%q enabled=%v",
+			gotID,name,mode,typ,server,port,cidr,machineCode,uuid,enabled)
+	}
+	var legacyCount int
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM proxies WHERE machine_code='__GLOBAL__'").Scan(&legacyCount); err != nil {
+		t.Fatal(err)
+	}
+	if legacyCount!=0 { t.Fatalf("legacy global proxy rows remaining=%d",legacyCount) }
+	var rowCount int
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM proxies WHERE name='legacy-global-proxy'").Scan(&rowCount); err != nil { t.Fatal(err) }
+	if rowCount!=1 { t.Fatalf("migration duplicated proxy row: count=%d",rowCount) }
 }
 
 func TestOpenStoreRejectsFilesystemDatabasePath(t *testing.T) {

@@ -18,7 +18,7 @@ func TestBindProxiesToMachineUpdatesOnlySelectedRows(t *testing.T) {
 	defer store.db.Close()
 
 	first := seedBulkProxy(t, store, "proxy-a", "")
-	second := seedBulkProxy(t, store, "proxy-b", "__GLOBAL__")
+	second := seedBulkProxy(t, store, "proxy-b", "")
 	other := seedBulkProxy(t, store, "proxy-c", "node-other")
 
 	if err := store.BindProxiesToMachine([]int64{first, second}, "node-target"); err != nil {

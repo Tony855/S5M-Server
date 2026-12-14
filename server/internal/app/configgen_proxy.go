@@ -23,10 +23,8 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		proxies[i].MachineCode = strings.TrimSpace(proxies[i].MachineCode)
 	}
 	matchesMachine := func(p Proxy) bool {
-		// Global proxies are explicitly marked; an empty machine code stays unbound.
-		if p.MachineCode == "__GLOBAL__" {
-			return true
-		}
+		// Only proxies explicitly bound to this device are eligible.
+		// Empty machine_code is a staging state and is never distributed.
 		return machineCode != "" && p.MachineCode == machineCode
 	}
 	// Proxy rows describe outbound nodes only. Their legacy mode column is
