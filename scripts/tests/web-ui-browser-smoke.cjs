@@ -27,9 +27,16 @@ async function freePort() {
   assert.ok(html.includes('index="proxies">代理资源管理</el-menu-item>'), 'Primary navigation must use the proxy resource label');
   assert.ok(html.includes('index="instances">节点设备管理</el-menu-item>'), 'Primary navigation must use the node device label');
   assert.doesNotMatch(html, /index="config">配置管理/, 'Standalone configuration navigation must be removed');
-  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理', '配置同步与诊断']) {
+  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理']) {
     assert.ok(html.includes('label="' + label + '"'), 'Device detail tab must exist: ' + label);
   }
+  assert.doesNotMatch(html, /label="配置同步与诊断"|name="diagnostics"/,
+    'Duplicate diagnostics tab must be removed');
+  const mihomoTabStart = html.indexOf('<el-tab-pane label="Mihomo 配置"');
+  const mihomoTabEnd = html.indexOf('</el-tab-pane>', mihomoTabStart);
+  const mihomoTab = html.slice(mihomoTabStart, mihomoTabEnd);
+  assert.ok(mihomoTab.includes('@click="retryNodeConfigSync"'), 'Mihomo tab must own proxy config sync retry');
+  assert.ok(mihomoTab.includes('aria-label="当前设备运行诊断"'), 'Mihomo tab must show current device runtime diagnostics');
   const listStart = html.indexOf('v-if="page === \'instances\'"');
   const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
   assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
