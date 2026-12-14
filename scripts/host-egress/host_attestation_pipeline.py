@@ -132,9 +132,12 @@ def issue_after_verified_apply(
     if lifecycle.runtime_config_sha256 != active_config.sha256 or lifecycle.generation <= 0 or not lifecycle.request_id:
         raise HostAttestationPipelineError("active Agent lifecycle does not bind the inspected config generation")
 
-    require_matching_readback(table, expected_nft_listing, readback_nft_listing)
-    expected = normalize_nft_listing(table, expected_nft_listing).encode("utf-8")
-    readback = normalize_nft_listing(table, readback_nft_listing).encode("utf-8")
+    try:
+        require_matching_readback(table, expected_nft_listing, readback_nft_listing)
+        expected = normalize_nft_listing(table, expected_nft_listing).encode("utf-8")
+        readback = normalize_nft_listing(table, readback_nft_listing).encode("utf-8")
+    except ValueError as exc:
+        raise HostAttestationPipelineError(f"nft kernel readback is not verified: {exc}") from exc
     expected_sha = hashlib.sha256(expected).hexdigest()
     readback_sha = hashlib.sha256(readback).hexdigest()
     identity_bytes = json.dumps(
