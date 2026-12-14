@@ -136,9 +136,9 @@ createApp({
         programLabel: !knownImage ? (node.online ? '等待能力上报' : '离线') : (!hasImage ? '不适用' : (!node.smartdnsCapabilityReported ? '能力未上报' : (node.smartdnsBinaryAvailable ? (version || '已安装 · 版本未上报') : '程序不可用'))),
         controlLabel: !hasImage ? (knownImage ? '不支持' : '未确认') : (!node.smartdnsControlSupportedReported ? '未上报' : (node.smartdnsControlSupported ? '支持远程管理' : 'Agent 版本不支持')),
         enabledLabel: !hasImage ? '不适用' : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (node.smartdnsStatePending ? `Agent ${node.smartdnsEnabled ? '已启用' : '已禁用'} · 主控目标 ${node.smartdnsDesiredEnabled ? '启用' : '禁用'}（待同步）` : (node.smartdnsEnabled ? '已启用' : '已禁用'))),
-        processLabel: !capable ? (!hasImage && knownImage ? '不适用' : (node.online ? '未确认' : '离线')) : value(node.smartdnsRunningReported, node.smartdnsRunning, '运行中', '未运行'),
-        listenerLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDomesticReported, node.smartdnsDomesticListener, '正常', '缺失'),
-        healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, '检查通过', '检查失败')
+        processLabel: !capable ? (!hasImage && knownImage ? '不适用' : (node.online ? '未确认' : '离线')) : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (!node.smartdnsEnabled ? '未启用' : value(node.smartdnsRunningReported, node.smartdnsRunning, '运行中', '未运行'))),
+        listenerLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (!node.smartdnsEnabled ? '未启用' : (!node.smartdnsRunningReported ? '未上报' : (!node.smartdnsRunning ? '未运行' : value(node.smartdnsDomesticReported, node.smartdnsDomesticListener, '正常', '缺失'))))),
+        healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (!node.smartdnsEnabled ? '未启用' : (!node.smartdnsRunningReported ? '未上报' : (!node.smartdnsRunning ? '未运行' : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, '检查通过', '检查失败')))))
       };
       if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'当前状态不可确认；历史上报仅供参考，恢复连接后会自动刷新。' };
       if (!node.runtimeReported) return { ...base, label:'等待状态上报', type:'warning', detail:'Agent 已连接，等待第一份有效运行状态。' };
