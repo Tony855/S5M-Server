@@ -481,4 +481,35 @@ rollback_reprovision_line="$(grep -n 'network-lifecycle.py provision' "$DEPLOY_S
   exit 1
 }
 
+
+# The optional public Host Egress trust directory is mounted read-only.
+# The host-only private signing key directory is never mounted into the Agent.
+host_egress_mount_fn="$(mktemp)"
+awk '/^prepare_host_egress_attestation_mount\(\)/ { copy=1 } copy { print } copy && /^}/ { exit }' "$DEPLOY_SCRIPT" >"$host_egress_mount_fn"
+[[ -s "$host_egress_mount_fn" ]]
+source "$host_egress_mount_fn"
+S5M_HOST_EGRESS_ATTESTATION_DIR="$TMP/host-egress-public"
+prepare_host_egress_attestation_mount
+[[ \${#HOST_EGRESS_ATTESTATION_MOUNT[@]} -eq 0 ]]
+sudo install -d -o root -g root -m 0755 "$S5M_HOST_EGRESS_ATTESTATION_DIR"
+printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'fixture' '-----END PUBLIC KEY-----' | sudo tee "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem" >/dev/null
+printf '%064d\n' 0 | sudo tee "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public-fingerprint.sha256" >/dev/null
+sudo chmod 0644 "$S5M_HOST_EGRESS_ATTESTATION_DIR/"*
+prepare_host_egress_attestation_mount
+[[ "\${HOST_EGRESS_ATTESTATION_MOUNT[*]}" == "-v $S5M_HOST_EGRESS_ATTESTATION_DIR:/run/s5m-host-egress:ro" ]]
+sudo mv "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem" "$TMP/public.pem.saved"
+sudo ln -s "$TMP/public.pem.saved" "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem"
+if prepare_host_egress_attestation_mount; then
+  echo "Host Egress public-key symlink must be rejected" >&2
+  exit 1
+fi
+sudo rm "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem"
+sudo mv "$TMP/public.pem.saved" "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem"
+sudo chmod 0775 "$S5M_HOST_EGRESS_ATTESTATION_DIR"
+if prepare_host_egress_attestation_mount; then
+  echo "group-writable Host Egress trust directory must be rejected" >&2
+  exit 1
+fi
+rm -f "$host_egress_mount_fn"
+
 echo "Agent full-reset data and container rollback paths verified."
