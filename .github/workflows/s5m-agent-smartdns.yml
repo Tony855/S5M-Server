@@ -272,7 +272,8 @@ jobs:
         run: |
           ! grep -q 'proxyForm.mode' server/web/app.js
           ! grep -q 'label="代理模式"' server/web/index.html
-          grep -q 'machineProxyModes\[item.code\]' server/web/index.html
+          grep -q 'machineProxyModes\[selectedConfigNode\]' server/web/index.html
+          grep -q 'aria-label="当前设备代理模式"' server/web/index.html
           grep -q 'handleSetMachineProxyMode' server/internal/app/router.go
           grep -q 'handleListMachineProxyModes' server/internal/app/router.go
           grep -q 'ListMachineProxyModes' server/internal/app/store_proxies.go
