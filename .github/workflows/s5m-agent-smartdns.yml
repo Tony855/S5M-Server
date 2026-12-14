@@ -144,21 +144,10 @@ on:
       - ".github/workflows/installer-validation.yml"
       - ".github/workflows/release.yml"
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish multi-architecture image to GHCR"
-        required: true
-        default: false
-        type: boolean
-
-# Validation jobs may run concurrently across commits. Only GHCR publication
-# is serialized because all main-branch runs update the shared image tags.
-
 permissions:
   contents: read
 
 env:
-  IMAGE_NAME: ghcr.io/tony855/s5m-agent-smartdns
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
@@ -322,26 +311,15 @@ jobs:
           ! grep -q "tun_enable', 'true'" server/internal/app/store.go
           grep -A1 '^tun:' server/internal/app/configgen*.go | grep -q 'enable: true'
           ! grep -q '回国模式（大陆直连' server/web/index.html
-          # Every official Release must publish both multi-arch GHCR images before creation.
-          ! grep -q 'inputs.publish' .github/workflows/release.yml
-          ! grep -Eq '^  push:' .github/workflows/release.yml
-          [[ "$(grep -Fc "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" .github/workflows/release.yml)" == "2" ]]
-          grep -Fq 'needs: [prepare, publish, publish-no-smartdns]' .github/workflows/release.yml
-          grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags]' .github/workflows/release.yml
-          grep -Fq 'routeros-amd64.tar.gz' .github/workflows/release.yml
-          grep -Fq 'routeros-arm64.tar.gz' .github/workflows/release.yml
+          # S5M-Server builds and tests Agent images but never publishes them to GHCR.
+          bash scripts/tests/ghcr-agent-publication-serialization.sh
+          ! grep -Eq '^[[:space:]]*packages:[[:space:]]*write' .github/workflows/release.yml .github/workflows/s5m-agent.yml .github/workflows/s5m-agent-smartdns.yml
+          ! grep -Eq '^[[:space:]]*push:[[:space:]]*true' .github/workflows/release.yml .github/workflows/s5m-agent.yml .github/workflows/s5m-agent-smartdns.yml
+          ! grep -Eq '^  publish(-no-smartdns)?:' .github/workflows/release.yml .github/workflows/s5m-agent.yml .github/workflows/s5m-agent-smartdns.yml
+          grep -Fq 'type=docker,dest=dist/' .github/workflows/release.yml
           grep -Fq 'RouterOS images are Release attachments only' .github/workflows/release.yml
-          ! grep -q 'ghcr.io/tony855/s5m-agent-routeros' .github/workflows/s5m-agent-smartdns.yml
-          grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-smartdns:' .github/workflows/release.yml
-          grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-no-smartdns:' .github/workflows/release.yml
-          grep -Fq '/users/Tony855/packages/container/package/s5m-agent-smartdns' .github/workflows/release.yml
-          grep -Fq '/users/Tony855/packages/container/package/s5m-agent-no-smartdns' .github/workflows/release.yml
-          grep -q 'packages: write' .github/workflows/release.yml
-          # Every published Agent image must identify this unified source repository.
-          grep -Fq 'org.opencontainers.image.source=https://github.com/Tony855/S5M-Server' .github/workflows/release.yml
-          grep -Fq 'org.opencontainers.image.source=https://github.com/Tony855/S5M-Server' .github/workflows/s5m-agent.yml
-          ! grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' .github/workflows/release.yml
-          ! grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' .github/workflows/s5m-agent.yml
+          ! grep -q 'ghcr.io/tony855/s5m-agent-smartdns' .github/workflows/release.yml
+          ! grep -q 'ghcr.io/tony855/s5m-agent-no-smartdns' .github/workflows/release.yml
           grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile
           grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile.smartdns
           grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile.routeros
@@ -995,48 +973,3 @@ jobs:
             exit 1
           fi
 
-  publish:
-    name: Publish multi-arch image to GHCR
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
-    needs: [test-amd64, build-arm64, build-routeros, agent-go-validation]
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Log in to GHCR
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
-      - name: Prepare image tags
-        id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=dev
-            type=sha,prefix=sha-
-      - name: Build and push AMD64 + ARM64
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: s5m-agent/Dockerfile.smartdns
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            SMARTDNS_COMMIT=${{ env.SMARTDNS_COMMIT }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: true
-          sbom: true
