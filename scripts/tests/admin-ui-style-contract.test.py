@@ -126,7 +126,7 @@ assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当
 assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
 assert 'class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置"' in html, "SmartDNS YAML editor needs an accessible label"
 assert 'role="group" aria-label="SmartDNS 运行状态详情"' in html, "SmartDNS status summary needs a semantic group"
-assert 'role="group" aria-label="节点配置保存与同步操作"' in html, "node config save and sync actions need a semantic group"
+assert 'class="node-config-actions" role="group" aria-label="当前节点配置保存操作"' in html, "current node config save action needs a semantic group"
 assert 'role="group" aria-label="SmartDNS 配置操作"' in html, "SmartDNS actions need a semantic group"
 assert '@media(max-width:640px)' in css and '.device-detail-tabs .el-tabs__nav-wrap{overflow-x:auto}' in css, "device detail tabs must remain horizontally navigable on mobile"
 assert '@media(max-width:600px)' in css and '.node-config-actions{display:grid!important' in css, "node config actions must stack on mobile"
