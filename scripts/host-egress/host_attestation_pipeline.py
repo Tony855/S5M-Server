@@ -6,12 +6,14 @@ This module never runs Docker or nft and never changes routing policy.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
 import secrets
 import stat
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -19,7 +21,7 @@ from typing import Any
 
 from active_runtime_config import ActiveRuntimeConfig
 from active_runtime_lifecycle import ActiveRuntimeLifecycle
-from attestation import issue_attestation, validate_payload
+from attestation import PAYLOAD_KEYS, SIGNING_PREFIX, canonical_payload, issue_attestation, validate_payload
 from container_identity import ContainerIdentity, require_same_container_identity
 from nft_transaction import normalize_nft_listing, require_matching_readback
 
@@ -98,6 +100,121 @@ def _next_generation(path: Path, *, require_root: bool) -> int:
     value = current + 1
     _atomic_write(path, f"{value}\n".encode("ascii"), 0o600, require_root=require_root)
     return value
+
+
+
+def _unique_json_members(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate JSON member: {key}")
+        value[key] = item
+    return value
+
+
+def _read_protected_public_file(path: Path, *, require_root: bool, limit: int = 16 * 1024) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit or info.st_mode & 0o022:
+            raise HostAttestationPipelineError("published host evidence/key must be a bounded non-writable regular file")
+        if require_root and info.st_uid != 0:
+            raise HostAttestationPipelineError("published host evidence/key must be root-owned")
+        data = os.read(fd, limit + 1)
+        if len(data) > limit:
+            raise HostAttestationPipelineError("published host evidence/key exceeds size limit")
+        return data
+    finally:
+        os.close(fd)
+
+
+def reuse_current_attestation(
+    *, before_identity: ContainerIdentity, after_identity: ContainerIdentity,
+    active_config: ActiveRuntimeConfig, lifecycle: ActiveRuntimeLifecycle,
+    table: str, expected_nft_listing: str, readback_nft_listing: str,
+    public_key_path: Path, output_path: Path, now: int | None = None,
+    require_root: bool = True,
+) -> dict[str, Any] | None:
+    """Reuse only a fresh signed proof whose complete live bindings still match."""
+    if not isinstance(before_identity, ContainerIdentity) or not isinstance(after_identity, ContainerIdentity):
+        raise HostAttestationPipelineError("validated Docker identity snapshots are required")
+    try:
+        require_same_container_identity(before_identity, after_identity)
+        require_matching_readback(table, expected_nft_listing, readback_nft_listing)
+        expected = normalize_nft_listing(table, expected_nft_listing).encode("utf-8")
+        readback = normalize_nft_listing(table, readback_nft_listing).encode("utf-8")
+    except ValueError:
+        return None
+    if not isinstance(active_config, ActiveRuntimeConfig) or not isinstance(lifecycle, ActiveRuntimeLifecycle):
+        return None
+    if active_config.container_id != before_identity.container_id or lifecycle.container_id != before_identity.container_id:
+        return None
+    if lifecycle.runtime_config_sha256 != active_config.sha256 or lifecycle.generation <= 0 or not lifecycle.request_id:
+        return None
+    observed = int(time.time()) if now is None else now
+    if type(observed) is not int or observed <= 0:
+        raise HostAttestationPipelineError("attestation reuse time is invalid")
+    try:
+        raw = _read_protected_public_file(Path(output_path), require_root=require_root)
+        envelope = json.loads(raw, object_pairs_hook=_unique_json_members)
+        if not isinstance(envelope, dict) or tuple(envelope) != ("schema", "payload", "signature_ed25519"):
+            return None
+        if envelope["schema"] != "s5m.host-egress.attestation.v1" or not isinstance(envelope["payload"], dict):
+            return None
+        payload = envelope["payload"]
+        if tuple(payload) != PAYLOAD_KEYS:
+            return None
+        payload_bytes = canonical_payload(payload)
+        validate_payload(payload, now=observed)
+        identity_bytes = json.dumps(before_identity.as_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+        bindings = {
+            "config_request_id": lifecycle.request_id,
+            "config_generation": lifecycle.generation,
+            "runtime_config_sha256": active_config.sha256,
+            "container_id": before_identity.container_id,
+            "network_identity_sha256": hashlib.sha256(identity_bytes).hexdigest(),
+            "nft_expected_sha256": hashlib.sha256(expected).hexdigest(),
+            "nft_readback_sha256": hashlib.sha256(readback).hexdigest(),
+        }
+        if any(payload.get(key) != value for key, value in bindings.items()):
+            return None
+        signature_text = envelope["signature_ed25519"]
+        if not isinstance(signature_text, str):
+            return None
+        signature = base64.b64decode(signature_text, validate=True)
+        if len(signature) != 64:
+            return None
+        public_key = _read_protected_public_file(Path(public_key_path), require_root=require_root)
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError):
+        return None
+    with tempfile.TemporaryDirectory(prefix="s5m-host-egress-verify-") as directory:
+        root = Path(directory)
+        key_file, input_file, signature_file = root / "public.pem", root / "signed-input", root / "signature"
+        key_file.write_bytes(public_key)
+        input_file.write_bytes(SIGNING_PREFIX + payload_bytes)
+        signature_file.write_bytes(signature)
+        for path in (key_file, input_file, signature_file):
+            os.chmod(path, 0o600)
+        try:
+            result = subprocess.run(
+                ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(key_file),
+                 "-rawin", "-in", str(input_file), "-sigfile", str(signature_file)],
+                text=True, capture_output=True, timeout=5, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if result.returncode != 0:
+            return None
+    return {
+        "transaction_id": payload["transaction_id"],
+        "host_egress_generation": payload["host_egress_generation"],
+        "config_request_id": lifecycle.request_id,
+        "config_generation": lifecycle.generation,
+        "host_attestation_sha256": hashlib.sha256(payload_bytes).hexdigest(),
+        "output_path": str(output_path),
+        "reused": True,
+    }
 
 
 def issue_after_verified_apply(
