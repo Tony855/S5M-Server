@@ -187,6 +187,11 @@ func applyAgentRuntimeCapabilities(yml string, status map[string]any) (string, e
 	if dns.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("RouterOS DNS configuration must be a mapping")
 	}
+	// Keep the Agent control-plane resolver available on loopback and dual-stack.
+	setScalar(dns, "enable", "true", "!!bool")
+	setScalar(dns, "listen", "127.0.0.1:5353", "!!str")
+	setScalar(dns, "ipv6", "true", "!!bool")
+	setScalar(root, "ipv6", "true", "!!bool")
 	dnsFiltered := make([]*yaml.Node, 0, len(dns.Content))
 	for i := 0; i+1 < len(dns.Content); i += 2 {
 		key := dns.Content[i]
