@@ -809,6 +809,11 @@ func runAgentConnectionAttempt(cfg Config, generation uint64, probe func(Config)
 	// responses, so the status API never reports an unperformed probe as success.
 	// This remains diagnostic only and never gates the next WebSocket attempt.
 	probeErr := probe(cfg)
+	// A rebind may commit while the diagnostic request is in flight. Drop the
+	// stale attempt before publishing its error or propagating a revoked token.
+	if agentBindingGeneration.Load() != generation {
+		return false, nil
+	}
 	if probeErr != nil {
 		fmt.Printf("主控 HTTP 连通性探测失败（仅诊断）: %s\n", safeMihomoValidationDiagnostic([]byte(probeErr.Error())))
 	}
