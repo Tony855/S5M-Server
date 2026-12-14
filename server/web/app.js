@@ -135,7 +135,7 @@ createApp({
         imageLabel: knownImage ? (hasImage ? 'SmartDNS 镜像' : '无 SmartDNS 镜像') : (node.online ? '未上报' : '离线'),
         programLabel: !knownImage ? (node.online ? '等待能力上报' : '离线') : (!hasImage ? '不适用' : (!node.smartdnsCapabilityReported ? '能力未上报' : (node.smartdnsBinaryAvailable ? (version || '已安装 · 版本未上报') : '程序不可用'))),
         controlLabel: !hasImage ? (knownImage ? '不支持' : '未确认') : (!node.smartdnsControlSupportedReported ? '未上报' : (node.smartdnsControlSupported ? '支持远程管理' : 'Agent 版本不支持')),
-        enabledLabel: !hasImage ? '不适用' : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (node.smartdnsStatePending ? `Agent ${node.smartdnsEnabled ? '已启用' : '已禁用'} · 主控目标 ${node.smartdnsDesiredEnabled ? '启用' : '禁用'}（待同步）` : (node.smartdnsEnabled ? '已启用' : '已禁用')),
+        enabledLabel: !hasImage ? '不适用' : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (node.smartdnsStatePending ? `Agent ${node.smartdnsEnabled ? '已启用' : '已禁用'} · 主控目标 ${node.smartdnsDesiredEnabled ? '启用' : '禁用'}（待同步）` : (node.smartdnsEnabled ? '已启用' : '已禁用'))),
         processLabel: !capable ? (!hasImage && knownImage ? '不适用' : (node.online ? '未确认' : '离线')) : value(node.smartdnsRunningReported, node.smartdnsRunning, '运行中', '未运行'),
         listenerLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDomesticReported, node.smartdnsDomesticListener, '正常', '缺失'),
         healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, '检查通过', '检查失败')
