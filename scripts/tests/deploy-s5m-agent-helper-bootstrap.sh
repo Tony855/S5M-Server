@@ -49,4 +49,27 @@ if S5M_DEPLOY_LIB_ONLY=1 bash "$TMP/symlink-case/deploy-s5m-agent.sh" >/dev/null
   echo "expected symlink helper directory rejection" >&2
   exit 1
 fi
+# wget-only hosts must also be able to bootstrap the standalone helper.
+WGET_BIN="$TMP/wget-bin"
+mkdir -p "$WGET_BIN" "$TMP/wget-single"
+for tool in bash dirname install mktemp chmod mv rm grep; do
+  ln -s "$(command -v "$tool")" "$WGET_BIN/$tool"
+done
+cat >"$WGET_BIN/wget" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+out=""
+while (($#)); do
+  case "$1" in
+    --output-document=*) out="${1#*=}"; shift ;;
+    *) shift ;;
+  esac
+done
+[[ -n "$out" ]]
+printf '%s\\n' 's5m_export_agent_image() { :; }' >"$out"
+MOCK
+chmod +x "$WGET_BIN/wget"
+cp "$ROOT/scripts/deploy-s5m-agent.sh" "$TMP/wget-single/deploy-s5m-agent.sh"
+PATH="$WGET_BIN" S5M_DEPLOY_LIB_ONLY=1 /bin/bash "$TMP/wget-single/deploy-s5m-agent.sh"
+[[ -f "$TMP/wget-single/lib/agent-image-export.sh" ]]
 echo "deploy-s5m-agent helper bootstrap tests passed"
