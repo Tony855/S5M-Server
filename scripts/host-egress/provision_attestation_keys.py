@@ -163,7 +163,7 @@ def provision(directory: Path, *, require_root: bool = True) -> str:
             os.fsync(parent_fd)
         finally:
             os.close(parent_fd)
-        _publish_public_anchor(parent, public.read_bytes(), fingerprint, require_root=require_root)
+        _publish_public_anchor(parent, (target / "ed25519-public.pem").read_bytes(), fingerprint, require_root=require_root)
         return fingerprint
     finally:
         if stage.exists():
