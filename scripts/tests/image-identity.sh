@@ -64,6 +64,11 @@ for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh
       [[ -n "$output" ]] || return 2
       cp "$ROOT/scripts/lib/image-identity.sh" "$output"
     }
+    # deploy-s5m-agent.sh shares this downloader with its earlier helper
+    # bootstrap; the extracted identity-only loader supplies the same contract.
+    s5m_download_helper() {
+      curl --fail --location --silent --show-error "$1" -o "$2"
+    }
     # shellcheck disable=SC1090
     source "$work/loader.sh"
     declare -F s5m_validate_image_identity >/dev/null
