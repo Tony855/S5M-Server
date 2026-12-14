@@ -104,7 +104,6 @@ createApp({
       });
     });
     const subUrl = ref('');
-    const retryingNodeConfigSync = ref(false);
     const configYaml = ref('');
     const configTunEnabled = ref(false);
     const configDnsEnabled = ref(false);
@@ -1995,20 +1994,6 @@ createApp({
       }
     };
 
-    const retryNodeConfigSync = async () => {
-      if (retryingNodeConfigSync.value) return;
-      retryingNodeConfigSync.value = true;
-      try {
-        const result = await sendBrowserWSControl({ type: 'nodes.config-sync.retry' });
-        const data = result.data || {};
-        if (!result.ok || data.ok === false) throw new Error(result.error || data.error || data.message || '节点配置同步失败');
-        showMsg(data.message || '节点配置已重新生成', 'success');
-      } catch (e) {
-        showMsg(e.message || '节点配置同步失败', 'error');
-      } finally {
-        retryingNodeConfigSync.value = false;
-      }
-    };
 
     const loadSettings = async () => {
       // The server returns a persistent bearer-token URL. Scope the link to the
@@ -2151,7 +2136,6 @@ createApp({
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
-      retryingNodeConfigSync, retryNodeConfigSync,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
