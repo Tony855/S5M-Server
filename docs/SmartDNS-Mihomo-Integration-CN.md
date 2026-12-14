@@ -46,6 +46,17 @@ dns:
     - https://dns.alidns.com/dns-query
   nameserver:
     - 127.0.0.1:6053
+
+tun:
+  enable: true
+  stack: system
+  inet6-address:
+    - "fd42:6b7c:8d9e:1::1/126"
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+    - "any:53"
+    - "tcp://any:53"
 ```
 
 这是集成示例，不应不经验证直接覆盖现有生产配置。保留当前 `tun.dns-hijack`、`inet6-address`、`auto-route`、`strict-route` 设置，并确认节点域名解析在代理启动前可用，避免 DNS/代理互相依赖。
