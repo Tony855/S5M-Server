@@ -89,7 +89,7 @@ assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal
 assert 'device-detail-header' in html and 'el-tabs v-model="deviceDetailTab"' in html, "per-device detail header and tabs must replace the global configuration selector"
 assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
-assert 'class="device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
+assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
 assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
 assert 'class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置"' in html, "SmartDNS YAML editor needs an accessible label"
 assert 'role="group" aria-label="SmartDNS 运行状态详情"' in html, "SmartDNS status summary needs a semantic group"
