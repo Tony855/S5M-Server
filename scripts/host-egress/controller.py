@@ -342,7 +342,7 @@ def apply(config_path: Path) -> None:
                 f"nft apply/read-back failed; previous policy restored: {apply_error}"
             ) from apply_error
 
-        if cfg["attestation_enabled"]:
+        if cfg.get("attestation_enabled", False):
             try:
                 # Re-inspect after the kernel readback, not merely before mutation.
                 after = inspect_container_identity(cfg["container"])
