@@ -33,7 +33,7 @@
 ## 2. 架构、接口与数据库
 
 | 文档 | 用途 / 状态 |
-|---|---|---|
+|---|---|
 | [完整架构审计与精简重构方案](ARCHITECTURE-REFACTORING-PLAN_CN.md) | 历史架构审计；当前基线见上文 |
 |---|---|
 | [Agent API 契约](AGENT_API_CONTRACT.md) | **当前控制器/Agent API 与能力行为的权威接口说明** |
