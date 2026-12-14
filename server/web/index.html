@@ -445,7 +445,6 @@
             <div class="card-panel">
               <div class="card-title">设备快捷操作</div>
               <div class="device-detail-actions">
-                <el-button type="primary" @click="openProxiesForMachine(selectedConfigNode)">管理本设备代理资源（{{ getMachineProxyCount(selectedConfigNode) }}）</el-button>
                 <el-button @click="openAgentKernelUpdate(selectedConfigNode)" :disabled="!selectedConfigNode">更新 Mihomo</el-button>
                 <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新设备状态</el-button>
               </div>
