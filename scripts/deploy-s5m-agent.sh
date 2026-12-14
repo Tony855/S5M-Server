@@ -12,6 +12,20 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER_DIR="${SCRIPT_DIR}/lib"
 HELPER_FILE="${HELPER_DIR}/agent-image-export.sh"
 
+# Download helper files with either supported HTTPS client. Prefer curl, but
+# keep single-file installs working on minimal systems that only ship wget.
+s5m_download_helper() {
+  local url="$1" destination="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --location --silent --show-error "$url" -o "$destination"
+  elif command -v wget >/dev/null 2>&1; then
+    wget --quiet --output-document="$destination" "$url"
+  else
+    printf '[S5M-Agent][ERROR] 缺少 curl/wget，无法下载辅助库：%s\n' "$url" >&2
+    return 127
+  fi
+}
+
 # Reject unsafe helper paths instead of sourcing an unexpected file.
 if [[ -L "${HELPER_DIR}" || ( -e "${HELPER_DIR}" && ! -d "${HELPER_DIR}" ) ]]; then
   printf '[S5M-Agent][ERROR] 辅助库目录不安全：%s\n' "${HELPER_DIR}" >&2
@@ -26,10 +40,6 @@ fi
 # not include scripts/lib. Bootstrap the matching helper atomically so the
 # documented one-file download remains a supported installation method.
 if [[ ! -f "${HELPER_FILE}" ]]; then
-  command -v curl >/dev/null 2>&1 || {
-    printf '[S5M-Agent][ERROR] 缺少辅助库且未安装 curl，无法自动下载：%s\n' "${HELPER_FILE}" >&2
-    exit 1
-  }
   SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
   if [[ ! "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ||
         "${SCRIPT_REF}" == *..* || "${SCRIPT_REF}" == */ || "${SCRIPT_REF}" == *//* ]]; then
@@ -45,7 +55,7 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
     exit 1
   }
   HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/agent-image-export.sh"
-  if ! curl --fail --location --silent --show-error "${HELPER_URL}" -o "${HELPER_TMP}" ||
+  if ! s5m_download_helper "${HELPER_URL}" "${HELPER_TMP}" ||
      ! bash -n "${HELPER_TMP}" ||
      ! grep -Fq 's5m_export_agent_image()' "${HELPER_TMP}"; then
     rm -f -- "${HELPER_TMP}"
@@ -169,14 +179,13 @@ if [[ -L "${IDENTITY_HELPER_FILE}" || ( -e "${IDENTITY_HELPER_FILE}" && ! -f "${
   identity_die "镜像身份辅助库不是安全的普通文件：${IDENTITY_HELPER_FILE}"
 fi
 if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
-  command -v curl >/dev/null 2>&1 || identity_die "缺少镜像身份辅助库且未安装 curl。"
   SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
   [[ "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${SCRIPT_REF}" != *..* && "${SCRIPT_REF}" != */ && "${SCRIPT_REF}" != *//* ]] ||
     identity_die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
   install -d -m 0755 -- "${IDENTITY_HELPER_DIR}" || identity_die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
   IDENTITY_HELPER_TMP="$(mktemp "${IDENTITY_HELPER_DIR}/.image-identity.XXXXXX")" || identity_die "无法创建镜像身份辅助库临时文件。"
   IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
-  if ! curl --fail --location --silent --show-error "${IDENTITY_HELPER_URL}" -o "${IDENTITY_HELPER_TMP}" ||
+  if ! s5m_download_helper "${IDENTITY_HELPER_URL}" "${IDENTITY_HELPER_TMP}" ||
      ! bash -n "${IDENTITY_HELPER_TMP}" ||
      ! grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_TMP}"; then
     rm -f -- "${IDENTITY_HELPER_TMP}"
