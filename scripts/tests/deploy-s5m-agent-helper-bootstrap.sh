@@ -66,7 +66,7 @@ while (($#)); do
   esac
 done
 [[ -n "$out" ]]
-printf '%s\\n' 's5m_export_agent_image() { :; }' >"$out"
+printf '%s\n' 's5m_export_agent_image() { :; }' >"$out"
 MOCK
 chmod +x "$WGET_BIN/wget"
 cp "$ROOT/scripts/deploy-s5m-agent.sh" "$TMP/wget-single/deploy-s5m-agent.sh"
