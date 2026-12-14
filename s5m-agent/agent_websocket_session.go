@@ -92,6 +92,28 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 	return nil
 }
 
+// agentManagedSmartDNSTargetDigest binds only a controller-managed SmartDNS
+// snapshot to the Managed policy generation. An Agent-local SmartDNS config is
+// intentionally preserved when the controller omits the optional snapshot, but
+// it is not part of the controller's desired digest and must not be ACKed as such.
+func agentManagedSmartDNSTargetDigest(managedYAML, managedSHA256 string, featureSupported bool) string {
+	if !featureSupported || strings.TrimSpace(managedYAML) == "" {
+		return ""
+	}
+	return strings.TrimSpace(managedSHA256)
+}
+
+// agentManagedRollbackDigestsMatch verifies the active Mihomo LKG digest and,
+// when one exists, the SmartDNS digest tracked by the Managed lifecycle. An
+// empty SmartDNS LKG digest means SmartDNS is Agent-local/unmanaged and must not
+// participate in the rollback comparison.
+func agentManagedRollbackDigestsMatch(appliedHash, observedSmartDNSHash, lastKnownGoodHash, lastKnownGoodSmartDNSHash string) bool {
+	if appliedHash != lastKnownGoodHash {
+		return false
+	}
+	return lastKnownGoodSmartDNSHash == "" || observedSmartDNSHash == lastKnownGoodSmartDNSHash
+}
+
 func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
 	if err != nil || base.Host == "" {
@@ -423,10 +445,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				smartDNSConfig = []byte(configResponse.SmartDNSYAML)
 				updateSmartDNS = true
 			}
-			smartDNSTargetHash := ""
-			if smartDNSFeatureSupported() && len(smartDNSConfig) > 0 {
-				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
-			}
+			// Only the optional SmartDNS snapshot delivered by Master belongs to
+			// this Managed generation. Preserve Agent-local bytes without claiming
+			// that Master requested or owns their digest.
+			smartDNSTargetHash := agentManagedSmartDNSTargetDigest(
+				configResponse.SmartDNSYAML, configResponse.SmartDNSSHA256, smartDNSFeatureSupported(),
+			)
 			if hasPerClientSmartDNSDirectives(smartDNSConfig) {
 				if configResponse.IngressContract == nil {
 					return recordAgentConfigSyncFailure(fmt.Errorf("per-client SmartDNS config lacks generation-bound mapping artifact"))
@@ -460,9 +484,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				if currentConfig, readErr := configHashSource(); readErr == nil && len(currentConfig) > 0 {
 					appliedHash = controllerConfigHash(currentConfig)
 				}
-				smartDNSAppliedHash := ""
+				smartDNSObservedHash := ""
 				if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
-					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
+					smartDNSObservedHash = controllerConfigHash(currentSmartDNS)
+				}
+				// The failure ACK reports a SmartDNS digest only when this transaction
+				// attempted to apply a controller-managed SmartDNS snapshot. LKG
+				// verification still observes the untouched local file independently.
+				smartDNSAppliedHash := ""
+				if updateSmartDNS {
+					smartDNSAppliedHash = smartDNSObservedHash
 				}
 				rollbackState := configTransactionRollbackState(applyErr)
 				rollbackVerified := rollbackState == "succeeded"
@@ -472,7 +503,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					if stateErr != nil {
 						rollbackVerified = false
 					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-						if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
+						if !agentManagedRollbackDigestsMatch(appliedHash, smartDNSObservedHash, lifecycleState.LastKnownGoodSHA256, lifecycleState.LastKnownGoodSmartDNSSHA256) {
 							rollbackVerified = false
 						} else {
 							restoredDigest = appliedHash

@@ -177,7 +177,24 @@
         if (msg) msg.style.display = 'none';
       } else if (data.connection_error) {
         btn.innerText = '重新绑定主控';
-        setStatus('error', '主控端暂时无法连接，Agent 将自动重试；请检查网络和主控服务');
+        const messages = {
+          dns: '主控域名解析失败，Agent 将自动重试；请检查 DNS。',
+          tls: '主控 TLS 证书或握手异常，Agent 将自动重试；请检查 HTTPS/TLS 配置。',
+          network: '无法连接主控服务器，Agent 将自动重试；请检查网络、防火墙和主控服务。',
+          authorization: '主控端拒绝 Agent WebSocket 授权，请检查设备授权状态。',
+          websocket_endpoint: '主控 HTTP 服务可达，但 WebSocket 接口异常；请检查反向代理的 WebSocket 转发。',
+          controller_upstream: '主控 HTTP 服务可达，但 WebSocket 上游服务异常；请检查主控服务。',
+          websocket_protocol: 'WebSocket 已连接，但协议握手无效；请检查 Agent 与主控版本兼容性。',
+          websocket: '主控 HTTP 服务可达，但 Agent WebSocket 会话失败；请检查 WebSocket 服务和反向代理。'
+        };
+        const stage = data.connection_stage || 'websocket';
+        let message = messages[stage] || messages.websocket;
+        if (data.http_probe_checked && data.http_probe_reachable) {
+          message += '（HTTP 连通性探测成功）';
+        } else if (data.http_probe_checked && !data.http_probe_reachable) {
+          message += '（HTTP 连通性探测也失败）';
+        }
+        setStatus('error', message);
       } else {
         btn.innerText = '重新绑定主控';
         setStatus('', '已保存绑定信息，正在建立主控连接…');

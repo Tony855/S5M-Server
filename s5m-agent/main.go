@@ -492,6 +492,79 @@ func probeControllerHTTP(cfg Config) error {
 	return nil
 }
 
+
+type agentConnectionDiagnosticState struct {
+	mu sync.RWMutex
+	stage string
+	detail string
+	httpProbeChecked bool
+	httpProbeReachable bool
+}
+
+var agentConnectionDiagnostic agentConnectionDiagnosticState
+
+func setAgentConnectionDiagnostic(stage, detail string, probeChecked, probeReachable bool) {
+	agentConnectionDiagnostic.mu.Lock()
+	agentConnectionDiagnostic.stage = strings.TrimSpace(stage)
+	agentConnectionDiagnostic.detail = strings.TrimSpace(detail)
+	agentConnectionDiagnostic.httpProbeChecked = probeChecked
+	agentConnectionDiagnostic.httpProbeReachable = probeReachable
+	agentConnectionDiagnostic.mu.Unlock()
+}
+
+func readAgentConnectionDiagnostic() (string, string, bool, bool) {
+	agentConnectionDiagnostic.mu.RLock()
+	defer agentConnectionDiagnostic.mu.RUnlock()
+	return agentConnectionDiagnostic.stage, agentConnectionDiagnostic.detail,
+		agentConnectionDiagnostic.httpProbeChecked, agentConnectionDiagnostic.httpProbeReachable
+}
+
+func classifyAgentTransportError(err error) string {
+	if err == nil { return "" }
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "no such host"), strings.Contains(message, "server misbehaving"), strings.Contains(message, "lookup "):
+		return "dns"
+	case strings.Contains(message, "tls"), strings.Contains(message, "x509"), strings.Contains(message, "certificate"):
+		return "tls"
+	case strings.Contains(message, "timeout"), strings.Contains(message, "i/o timeout"), strings.Contains(message, "connection refused"), strings.Contains(message, "network is unreachable"), strings.Contains(message, "no route to host"):
+		return "network"
+	default:
+		return "network"
+	}
+}
+
+func classifyAgentConnectionFailure(sessionErr, probeErr error) (string, string, bool, bool) {
+	if sessionErr == nil { return "", "", false, false }
+	message := strings.ToLower(sessionErr.Error())
+	// An explicit WebSocket HTTP status is stronger evidence than a separate
+	// health-probe failure: preserve authorization/route/upstream diagnostics.
+	switch {
+	case strings.Contains(message, "http 401"), strings.Contains(message, "http 403"), strings.Contains(message, "authorization revoked"):
+		return "authorization", "主控端拒绝 WebSocket 授权", true, probeErr == nil
+	case strings.Contains(message, "http 404"):
+		return "websocket_endpoint", "主控 HTTP 可达，但 WebSocket 接口不存在", true, probeErr == nil
+	case strings.Contains(message, "http 5"):
+		return "controller_upstream", "主控 HTTP 可达，但 WebSocket 上游服务异常", true, probeErr == nil
+	}
+	if probeErr != nil {
+		stage := classifyAgentTransportError(probeErr)
+		return stage, "主控 HTTP 连通性探测失败", true, false
+	}
+	switch {
+	case strings.Contains(message, "tls"), strings.Contains(message, "x509"), strings.Contains(message, "certificate"):
+		return "tls", "WebSocket TLS 握手失败", true, true
+	case strings.Contains(message, "no such host"), strings.Contains(message, "lookup "):
+		return "dns", "主控域名解析失败", true, true
+	case strings.Contains(message, "timeout"), strings.Contains(message, "connection refused"), strings.Contains(message, "network is unreachable"), strings.Contains(message, "no route to host"):
+		return "network", "WebSocket 网络连接失败", true, true
+	case strings.Contains(message, "欢迎消息"), strings.Contains(message, "协议版本"):
+		return "websocket_protocol", "WebSocket 已连接，但协议握手无效", true, true
+	default:
+		return "websocket", "主控 HTTP 可达，但 WebSocket 会话建立或运行失败", true, true
+	}
+}
+
 func nextReconnectDelay(current time.Duration) time.Duration {
 	if current < 2*time.Second {
 		return 2 * time.Second
@@ -701,6 +774,7 @@ func markAgentBindingCommitted() {
 	agentConnected.Store(false)
 	agentConnectionFailed.Store(false)
 	agentActiveWSMu.Unlock()
+	setAgentConnectionDiagnostic("", "", false, false)
 	closeAgentWebSocketForRebind(conn)
 }
 
@@ -727,13 +801,24 @@ func runAgentConnectionAttempt(cfg Config, generation uint64, probe func(Config)
 	if agentBindingGeneration.Load() != generation {
 		return false, nil
 	}
-	if sessionErr != nil && !isAgentAuthorizationRevoked(sessionErr) {
-		// Probe only after the authenticated WebSocket attempt has failed. This
-		// preserves HTTP diagnostics without delaying or gating control-plane recovery.
-		if probeErr := probe(cfg); probeErr != nil {
-			fmt.Printf("主控 HTTP 连通性探测失败（仅诊断）: %s\n", safeMihomoValidationDiagnostic([]byte(probeErr.Error())))
-		}
+	if sessionErr == nil {
+		setAgentConnectionDiagnostic("", "", false, false)
+		return true, nil
 	}
+	// Probe after every failed WebSocket attempt, including authorization
+	// responses, so the status API never reports an unperformed probe as success.
+	// This remains diagnostic only and never gates the next WebSocket attempt.
+	probeErr := probe(cfg)
+	// A rebind may commit while the diagnostic request is in flight. Drop the
+	// stale attempt before publishing its error or propagating a revoked token.
+	if agentBindingGeneration.Load() != generation {
+		return false, nil
+	}
+	if probeErr != nil {
+		fmt.Printf("主控 HTTP 连通性探测失败（仅诊断）: %s\n", safeMihomoValidationDiagnostic([]byte(probeErr.Error())))
+	}
+	stage, detail, checked, reachable := classifyAgentConnectionFailure(sessionErr, probeErr)
+	setAgentConnectionDiagnostic(stage, detail, checked, reachable)
 	return true, sessionErr
 }
 
@@ -744,15 +829,21 @@ func isAgentAuthorizationRevoked(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "agent authorization revoked")
 }
 
-func clearRevokedAgentBinding() error {
+func clearRevokedAgentBinding(expectedGeneration uint64) (bool, error) {
 	unlock := lockAgentBind()
 	defer unlock()
+	// Fence destructive cleanup while holding the bind lock used by binding commits.
+	if agentBindingGeneration.Load() != expectedGeneration {
+		return false, nil
+	}
 	agentBindingGeneration.Add(1)
 	closeAgentActiveWebSocketForRebind()
 	err := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
-	if err != nil && !os.IsNotExist(err) { return fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err) }
+	if err != nil && !os.IsNotExist(err) {
+		return false, fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err)
+	}
 	agentConnectionFailed.Store(false)
-	return nil
+	return true, nil
 }
 
 func agentConfigHandler(w http.ResponseWriter, r *http.Request) {
@@ -770,15 +861,20 @@ func agentConfigHandler(w http.ResponseWriter, r *http.Request) {
 			configValid = false
 		}
 	}
+	connectionStage, connectionDetail, httpProbeChecked, httpProbeReachable := readAgentConnectionDiagnostic()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"has_token":       strings.TrimSpace(cfg.Token) != "",
-		"central_url":     cfg.CentralURL,
-		"connected":       agentConnected.Load(),
+		"has_token": strings.TrimSpace(cfg.Token) != "",
+		"central_url": cfg.CentralURL,
+		"connected": agentConnected.Load(),
 		"connection_error": agentConnectionFailed.Load(),
-		"config_exists":   configExists,
+		"connection_stage": connectionStage,
+		"connection_detail": connectionDetail,
+		"http_probe_checked": httpProbeChecked,
+		"http_probe_reachable": httpProbeReachable,
+		"config_exists": configExists,
 		"config_readable": configReadable,
-		"config_valid":    configValid,
+		"config_valid": configValid,
 	})
 }
 
@@ -1093,12 +1189,15 @@ func main() {
 		}
 		if err := sessionErr; err != nil {
 			if isAgentAuthorizationRevoked(err) {
-				if clearErr := clearRevokedAgentBinding(); clearErr != nil {
+				cleared, clearErr := clearRevokedAgentBinding(bindingGeneration)
+				if clearErr != nil {
 					fmt.Printf("撤销授权后清除本地凭证失败: %s\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
-				} else {
+				} else if cleared {
 					fmt.Println("主控端已撤销 Agent 授权，本地绑定凭证已清除")
+					setAgentConnectionDiagnostic("authorization", "主控端已撤销 Agent 授权", false, false)
+					backoff = 2 * time.Second
 				}
-				backoff = 2 * time.Second
+				// A newer binding won the race: retain its credentials and reload it.
 				continue
 			}
 			markAgentConnectionFailed(bindingGeneration)

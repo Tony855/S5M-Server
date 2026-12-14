@@ -2598,8 +2598,12 @@ func TestClearRevokedAgentBindingRemovesOnlyLocalCredential(t *testing.T) {
 		agentBindingGeneration.Store(previousGeneration)
 		agentConnectionFailed.Store(previousFailed)
 	})
-	if err := clearRevokedAgentBinding(); err != nil {
+	cleared, err := clearRevokedAgentBinding(previousGeneration)
+	if err != nil {
 		t.Fatalf("clear revoked binding: %v", err)
+	}
+	if !cleared {
+		t.Fatal("current revoked binding was unexpectedly treated as stale")
 	}
 	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
 		t.Fatalf("revoked credential file still exists, stat error = %v", err)
@@ -3359,5 +3363,115 @@ func TestValidateMihomoRouteConfigStopsHungValidator(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("hung validator was not stopped promptly: %s", elapsed)
+	}
+}
+
+
+func TestClassifyAgentConnectionFailureSeparatesHTTPAndWebSocket(t *testing.T) {
+	cases := []struct {
+		name string
+		sessionErr error
+		probeErr error
+		wantStage string
+		wantChecked bool
+		wantReachable bool
+	}{
+		{name: "DNS failure", sessionErr: errors.New("WebSocket 连接失败: lookup central.example: no such host"), probeErr: errors.New("lookup central.example: no such host"), wantStage: "dns", wantChecked: true},
+		{name: "TLS failure", sessionErr: errors.New("TLS handshake: x509: certificate signed by unknown authority"), probeErr: errors.New("TLS handshake failed"), wantStage: "tls", wantChecked: true},
+		{name: "network failure", sessionErr: errors.New("dial tcp: i/o timeout"), probeErr: errors.New("dial tcp: i/o timeout"), wantStage: "network", wantChecked: true},
+		{name: "HTTP reachable but websocket route missing", sessionErr: errors.New("WebSocket 握手失败：HTTP 404"), wantStage: "websocket_endpoint", wantChecked: true, wantReachable: true},
+		{name: "authorization rejected", sessionErr: errors.New("WebSocket 握手失败：HTTP 403"), wantStage: "authorization", wantChecked: true, wantReachable: true},
+		{name: "authorization status outranks health probe failure", sessionErr: errors.New("WebSocket 握手失败：HTTP 403"), probeErr: errors.New("health probe timeout"), wantStage: "authorization", wantChecked: true},
+		{name: "controller upstream error", sessionErr: errors.New("WebSocket 握手失败：HTTP 502"), wantStage: "controller_upstream", wantChecked: true, wantReachable: true},
+		{name: "protocol failure", sessionErr: errors.New("WebSocket 协议版本或欢迎消息无效"), wantStage: "websocket_protocol", wantChecked: true, wantReachable: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stage, _, checked, reachable := classifyAgentConnectionFailure(tc.sessionErr, tc.probeErr)
+			if stage != tc.wantStage || checked != tc.wantChecked || reachable != tc.wantReachable {
+				t.Fatalf("classification=(%q,%v,%v), want (%q,%v,%v)", stage, checked, reachable, tc.wantStage, tc.wantChecked, tc.wantReachable)
+			}
+		})
+	}
+}
+
+
+func TestAgentManagedRollbackDigestsMatchSkipsUnmanagedSmartDNS(t *testing.T) {
+	mihomoHash := strings.Repeat("a", 64)
+	localSmartDNSHash := strings.Repeat("b", 64)
+	managedSmartDNSHash := strings.Repeat("c", 64)
+	cases := []struct {
+		name string
+		observedSmartDNS string
+		lastKnownGoodSmartDNS string
+		want bool
+	}{
+		{name: "Agent-local SmartDNS is not part of LKG", observedSmartDNS: localSmartDNSHash, lastKnownGoodSmartDNS: "", want: true},
+		{name: "managed SmartDNS LKG must match", observedSmartDNS: managedSmartDNSHash, lastKnownGoodSmartDNS: managedSmartDNSHash, want: true},
+		{name: "managed SmartDNS mismatch fails verification", observedSmartDNS: localSmartDNSHash, lastKnownGoodSmartDNS: managedSmartDNSHash, want: false},
+		{name: "missing managed SmartDNS bytes fail verification", observedSmartDNS: "", lastKnownGoodSmartDNS: managedSmartDNSHash, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := agentManagedRollbackDigestsMatch(mihomoHash, tc.observedSmartDNS, mihomoHash, tc.lastKnownGoodSmartDNS)
+			if got != tc.want { t.Fatalf("rollback digest match=%v, want %v", got, tc.want) }
+		})
+	}
+}
+
+func TestRunAgentConnectionAttemptDropsFailureWhenBindingChangesDuringProbe(t *testing.T) {
+	previousGeneration := agentBindingGeneration.Load()
+	defer agentBindingGeneration.Store(previousGeneration)
+	const generation = uint64(9001)
+	agentBindingGeneration.Store(generation)
+	setAgentConnectionDiagnostic("", "", false, false)
+	keep, err := runAgentConnectionAttempt(
+		Config{}, generation,
+		func(Config) error {
+			agentBindingGeneration.Store(generation + 1)
+			return nil
+		},
+		func(Config, uint64) error { return errors.New("agent authorization revoked") },
+	)
+	if keep || err != nil {
+		t.Fatalf("stale connection attempt result=(%v,%v), want (false,nil)", keep, err)
+	}
+	stage, _, checked, _ := readAgentConnectionDiagnostic()
+	if stage != "" || checked {
+		t.Fatalf("stale diagnostic was published: stage=%q checked=%v", stage, checked)
+	}
+}
+
+
+func TestClearRevokedAgentBindingPreservesNewerBinding(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	configPath := filepath.Join(home, "agent.json")
+	config := []byte(`{"central_url":"https://new-controller.example","token":"new-binding-token"}`)
+	if err := os.WriteFile(configPath, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	previousGeneration := agentBindingGeneration.Load()
+	defer agentBindingGeneration.Store(previousGeneration)
+	const staleGeneration = uint64(9100)
+	agentBindingGeneration.Store(staleGeneration + 1)
+
+	cleared, err := clearRevokedAgentBinding(staleGeneration)
+	if err != nil {
+		t.Fatalf("stale cleanup returned error: %v", err)
+	}
+	if cleared {
+		t.Fatal("stale cleanup unexpectedly reported credentials cleared")
+	}
+	got, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("new binding credentials were removed: %v", err)
+	}
+	if string(got) != string(config) {
+		t.Fatalf("new binding credentials changed: got %q, want %q", got, config)
+	}
+	if gotGeneration := agentBindingGeneration.Load(); gotGeneration != staleGeneration+1 {
+		t.Fatalf("binding generation changed during stale cleanup: got %d", gotGeneration)
 	}
 }
