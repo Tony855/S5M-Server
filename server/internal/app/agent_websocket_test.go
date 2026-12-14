@@ -777,10 +777,16 @@ func TestAgentWebSocketHostEgressAckRoundTripPersistsExactTuple(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	var saved agentWSConfigTransaction
 	if err:=json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&saved);err!=nil { t.Fatal(err) }
-	if saved.HostEgressTransactionID!=message["host_egress_transaction_id"] ||
-		saved.HostEgressGeneration!=1 || saved.HostEgressState!="acknowledged" ||
-		saved.HostAttestationSHA256!=message["host_attestation_sha256"] {
-		t.Fatalf("Server did not persist the exact ACK tuple: %+v",saved)
+	if saved.HostEgressTransactionID != message["host_egress_transaction_id"] ||
+		saved.HostEgressGeneration != 1 || saved.HostEgressState != "acknowledged" ||
+		saved.HostAttestationSHA256 != message["host_attestation_sha256"] ||
+		saved.NetworkIdentitySHA256 != message["network_identity_sha256"] ||
+		saved.RuntimeConfigSHA256 != message["runtime_config_sha256"] ||
+		saved.NFTExpectedSHA256 != message["nft_expected_sha256"] ||
+		saved.NFTReadbackSHA256 != message["nft_readback_sha256"] ||
+		saved.HostEgressObservedAt != message["host_egress_observed_at"] ||
+		saved.HostEgressExpiresAt != message["host_egress_expires_at"] {
+		t.Fatalf("Server did not persist the exact ACK tuple: %+v", saved)
 	}
 }
 
