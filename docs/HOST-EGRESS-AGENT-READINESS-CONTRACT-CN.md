@@ -12,6 +12,8 @@
 - 活动配置 SHA-256、文件大小、容器内配置路径、挂载类型。
 - Agent runtime_config_sha256、正整数 runtime_config_generation、mihomo_runtime_rules_verified。
 - nft owned table 的预期摘要、内核 readback 摘要及事务状态。
+- Host Ed25519 attestation 的 payload SHA、network identity SHA、host generation 和 Agent 已验证状态。
+- Server 已持久化的 ACK tuple，以及最新 Agent heartbeat 中与 ACK 精确匹配的 transaction ID、host generation、attestation SHA、runtime config SHA 和 runtime generation。
 
 ## 交叉验证规则
 1. Controller 在同一锁保护范围内采集 container/network identity、活动配置来源和 nft 状态。
@@ -21,6 +23,7 @@
 5. Agent 规则回读、活动配置摘要和 generation 必须属于同一采样窗口；配置变化则拒绝。
 6. nft apply 后读取内核 owned table 并比较摘要；失败时沿用既有事务恢复并验证恢复结果。
 7. 证明过期、容器/网络重建、配置摘要变化、Agent 断连或 runtime generation 变化时，立即撤销 readiness。
+8. Server 只有在 ACK 已持久化、ACK 仍在 freshness 窗口内，且最新 heartbeat 的 verifier 状态、Host transaction ID/generation/attestation SHA、runtime config SHA/generation 全部与 ACK 一致，同时 Agent 在线且 Mihomo runtime rules 健康时，才发布 `host_egress_ready=true`。任一字段缺失或不一致立即为 false。
 
 ## 状态边界
 分别表达 identity_verified、active_config_provenance_verified、agent_runtime_verified、nft_readback_verified 和聚合 host_egress_ready。任何单项成功都不能提升为聚合成功。
