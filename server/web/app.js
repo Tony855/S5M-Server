@@ -1912,6 +1912,9 @@ createApp({
       if (!selectedSmartDNSNode.value || !selectedSmartDNSNode.value.smartdnsAvailable) {
         return showMsg('当前 Agent 不支持 SmartDNS 远程管理', 'warning');
       }
+      if (!String(smartdnsYaml.value || '').trim()) {
+        return showMsg('请先读取当前 SmartDNS 配置，再更新上游 DNS', 'warning');
+      }
       const entries = String(smartdnsUpstreamInput.value || '').split(/\r?\n/)
         .map(line => line.trim()).filter(Boolean);
       if (!entries.length) return showMsg('至少填写一条加密上游 DNS', 'warning');
