@@ -200,9 +200,14 @@ configuration should omit it and use the default `s5m_agent_dns_egress` table.
 Signed Host Egress Attestation is opt-in. Set `"attestation_enabled": true` only
 after the host keypair has been provisioned and the Agent-side public-key mount
 and verifier rollout is ready. When enabled, the controller invalidates any
-previous proof before reconciliation, then signs only after nft apply and
+previous proof before a policy mutation, then signs only after nft apply and
 kernel readback plus a post-readback Docker identity check and active Agent
-lifecycle/config binding. If signing fails, the successfully applied nft policy
+lifecycle/config binding. A still-valid proof is reused only after the
+controller re-reads Docker identity, active config/lifecycle and kernel nft
+state, verifies the Ed25519 signature, and enforces the 120-second freshness
+window. The 15-second reconciliation timer therefore does not increment host
+generation when nothing has changed. Expired, malformed, mismatched, or
+unverifiable evidence is revoked before a fresh transaction. If signing fails, the successfully applied nft policy
 is retained while readiness remains blocked. The controller does not mount
 attestation files into the Agent or send Server ACKs in this stage. The default
 is false, preserving existing deployments.
