@@ -7,6 +7,7 @@ on:
       - "scripts/host-egress/**"
       - "docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md"
       - "docs/HOST-EGRESS-PLAN-V2-CONTROLLER-APPLY-CONTRACT.md"
+      - "docs/HOST-EGRESS-SIGNED-ATTESTATION-V1-CN.md"
       - ".github/workflows/host-egress-validation.yml"
   push:
     branches:
