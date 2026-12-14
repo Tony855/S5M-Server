@@ -413,7 +413,7 @@
                     <el-switch class="machine-smartdns-switch"
                       :model-value="item.smartdnsEnabled"
                       :aria-label="'切换 ' + item.code + ' 的 SmartDNS'"
-                      :disabled="!item.online || !item.smartdnsEnabledReported || item.smartdnsStatePending || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
+                      :disabled="!item.online || !item.smartdnsEnabledReported || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
                       @change="enabled => setMachineSmartDNS(item.code, enabled)"></el-switch>
                     <span class="machine-smartdns-state" :class="item.smartdnsEnabled ? 'is-enabled' : 'is-disabled'">
                       {{ item.smartdnsEnabled ? 'Agent 已启用' : 'Agent 已禁用' }}
