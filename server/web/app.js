@@ -1075,7 +1075,7 @@ createApp({
         showMsg(data.message || ('已删除 ' + (data.deleted || ids.length) + ' 个代理'), 'success');
       } catch (e) {
         const message = e.message || '批量删除失败';
-        if (message.includes('已批量删除')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在设备详情的“Mihomo 配置”页重试同步。', 'warning'); }
+        if (message.includes('已批量删除')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请进入设备详情的“Mihomo 配置”页检查当前设备配置。', 'warning'); }
         else showMsg(message, 'error');
       } finally { bulkProxyBusy.value = false; }
     };
@@ -1095,7 +1095,7 @@ createApp({
         showMsg(data.message || ('已将 ' + ids.length + ' 个代理绑定到设备 ' + machineCode), 'success');
       } catch (e) {
         const message = e.message || '批量关联失败';
-        if (message.includes('已关联')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在设备详情的“Mihomo 配置”页重试同步。', 'warning'); }
+        if (message.includes('已关联')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请进入设备详情的“Mihomo 配置”页检查当前设备配置。', 'warning'); }
         else showMsg(message, 'error');
       } finally { bulkProxyBusy.value = false; }
     };
@@ -1115,7 +1115,7 @@ createApp({
         if (message.includes('代理已删除')) {
           proxies.value = proxies.value.filter(p => String(p.id) !== String(row.id));
           await loadProxies();
-          showMsg(message + '。请进入节点设备详情的“Mihomo 配置”页重试同步。', 'warning');
+          showMsg(message + '。请进入节点设备详情的“Mihomo 配置”页检查当前设备配置。', 'warning');
           return;
         }
         showMsg(message, 'error');
@@ -1372,7 +1372,7 @@ createApp({
         const success = Number(data.success) || 0;
         const fail = Number(data.fail) || 0;
         if (data.sync_failed) {
-          showMsg(`代理导入已完成：成功 ${success} 条，失败 ${fail} 条。${data.message || ''}。请进入节点设备详情的“Mihomo 配置”页重试同步。`, 'warning');
+          showMsg(`代理导入已完成：成功 ${success} 条，失败 ${fail} 条。${data.message || ''}。请进入节点设备详情的“Mihomo 配置”页检查当前设备配置。`, 'warning');
         } else if (success === 0) {
           showMsg(data.message || '没有成功导入节点，请检查格式和服务端日志', 'warning');
         } else if (fail > 0) {
