@@ -490,13 +490,13 @@ awk '/^prepare_host_egress_attestation_mount\(\)/ { copy=1 } copy { print } copy
 source "$host_egress_mount_fn"
 S5M_HOST_EGRESS_ATTESTATION_DIR="$TMP/host-egress-public"
 prepare_host_egress_attestation_mount
-[[ \${#HOST_EGRESS_ATTESTATION_MOUNT[@]} -eq 0 ]]
+[[ ${#HOST_EGRESS_ATTESTATION_MOUNT[@]} -eq 0 ]]
 sudo install -d -o root -g root -m 0755 "$S5M_HOST_EGRESS_ATTESTATION_DIR"
 printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'fixture' '-----END PUBLIC KEY-----' | sudo tee "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem" >/dev/null
 printf '%064d\n' 0 | sudo tee "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public-fingerprint.sha256" >/dev/null
 sudo chmod 0644 "$S5M_HOST_EGRESS_ATTESTATION_DIR/"*
 prepare_host_egress_attestation_mount
-[[ "\${HOST_EGRESS_ATTESTATION_MOUNT[*]}" == "-v $S5M_HOST_EGRESS_ATTESTATION_DIR:/run/s5m-host-egress:ro" ]]
+[[ "${HOST_EGRESS_ATTESTATION_MOUNT[*]}" == "-v $S5M_HOST_EGRESS_ATTESTATION_DIR:/run/s5m-host-egress:ro" ]]
 sudo mv "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem" "$TMP/public.pem.saved"
 sudo ln -s "$TMP/public.pem.saved" "$S5M_HOST_EGRESS_ATTESTATION_DIR/ed25519-public.pem"
 if prepare_host_egress_attestation_mount; then
