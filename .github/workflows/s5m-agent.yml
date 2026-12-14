@@ -46,19 +46,10 @@ on:
       - "scripts/tests/ghcr-agent-publication-serialization.sh"
       - ".github/workflows/s5m-agent.yml"
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish only after production validation"
-        required: true
-        default: false
-        type: boolean
-
 permissions:
   contents: read
 
 env:
-  IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns
-
 jobs:
   agent-go-validation:
     name: Agent Go validation
@@ -203,66 +194,3 @@ jobs:
           sudo rm -rf "$legacy_data"
 
 
-  publish:
-    name: Publish multi-architecture no-SmartDNS image (manual opt-in)
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
-    needs: [test]
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Log in to GHCR
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish AMD64 + ARM64
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: s5m-agent/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:dev
-            ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
-          labels: |
-            org.opencontainers.image.title=S5M Agent without SmartDNS
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
-            org.opencontainers.image.revision=${{ github.sha }}
-          provenance: true
-          sbom: true
-      # A successful authenticated push does not prove that Docker hosts can
-      # pull the package anonymously. Use an isolated empty Docker config so
-      # cached runner credentials cannot hide a private-package regression.
-      - name: Verify anonymous GHCR pull and multi-architecture manifest
-        shell: bash
-        env:
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
-          IMAGE_TAG: sha-${{ github.sha }}
-        run: |
-          set -euo pipefail
-          anonymous_config="$(mktemp -d)"
-          cleanup() { rm -rf "$anonymous_config"; }
-          trap cleanup EXIT
-          export DOCKER_CONFIG="$anonymous_config"
-
-          docker buildx imagetools inspect --raw "$IMAGE_NAME:dev" |
-            jq -e '
-              [.manifests[]?.platform
-                | select(.os == "linux")
-                | .architecture] as $architectures
-              | ($architectures | index("amd64") != null)
-                and ($architectures | index("arm64") != null)
-            ' >/dev/null
-
-          docker pull "$IMAGE_NAME:dev"
-          docker pull "$IMAGE_NAME:$IMAGE_TAG"
