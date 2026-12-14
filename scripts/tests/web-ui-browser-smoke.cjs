@@ -49,6 +49,14 @@ async function freePort() {
   const deviceListMarkup = html.slice(listStart, detailStart);
   assert.doesNotMatch(deviceListMarkup, /machine-proxy-mode|machine-smartdns/, 'Per-device settings must live in the detail view, not the list rows');
   assert.ok(appJS.includes("const PAGES = ['dashboard','proxies','instances','device-detail','system'];"), 'Device detail must be a supported internal route');
+  const selectedNodeWatcherStart = appJS.indexOf('watch(selectedConfigNode');
+  const selectedNodeWatcherEnd = appJS.indexOf('});', selectedNodeWatcherStart);
+  assert.ok(selectedNodeWatcherStart >= 0 && selectedNodeWatcherEnd > selectedNodeWatcherStart &&
+    appJS.slice(selectedNodeWatcherStart, selectedNodeWatcherEnd).includes('loadSettings();'),
+    'Changing the selected device must refresh its subscription URL');
+  assert.ok(appJS.includes('subscriptionLoadGeneration') &&
+    appJS.includes('generation !== subscriptionLoadGeneration'),
+    'Late subscription responses must not overwrite the currently selected device URL');
   assert.ok(appJS.includes("page.value === 'device-detail'"), 'Live SmartDNS command updates must refresh the device detail view');
   assert.ok(appCSS.includes('device-detail-tabs'), 'Device detail tabs must have responsive styling');
   const port = await freePort();
