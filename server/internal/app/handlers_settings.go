@@ -43,8 +43,11 @@ func (a *App) ensureSubscriptionToken() (string, error) {
 	// Concurrent first-time registration/settings reads may race; always use
 	// the single value that won the insert rather than returning a stale candidate.
 	token, err = a.store.GetSetting("sub_token")
-	if err != nil || strings.TrimSpace(token) == "" {
+	if err != nil {
 		return "", fmt.Errorf("读取订阅凭据失败: %w", err)
+	}
+	if strings.TrimSpace(token) == "" {
+		return "", fmt.Errorf("读取订阅凭据失败: 保存后凭据为空")
 	}
 	return token, nil
 }
