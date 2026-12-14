@@ -92,6 +92,17 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 	return nil
 }
 
+// agentManagedSmartDNSTargetDigest binds only a controller-managed SmartDNS
+// snapshot to the Managed policy generation. An Agent-local SmartDNS config is
+// intentionally preserved when the controller omits the optional snapshot, but
+// it is not part of the controller's desired digest and must not be ACKed as such.
+func agentManagedSmartDNSTargetDigest(managedYAML, managedSHA256 string, featureSupported bool) string {
+	if !featureSupported || strings.TrimSpace(managedYAML) == "" {
+		return ""
+	}
+	return strings.TrimSpace(managedSHA256)
+}
+
 func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
 	if err != nil || base.Host == "" {
@@ -423,10 +434,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				smartDNSConfig = []byte(configResponse.SmartDNSYAML)
 				updateSmartDNS = true
 			}
-			smartDNSTargetHash := ""
-			if smartDNSFeatureSupported() && len(smartDNSConfig) > 0 {
-				smartDNSTargetHash = controllerConfigHash(smartDNSConfig)
-			}
+			// Only the optional SmartDNS snapshot delivered by Master belongs to
+			// this Managed generation. Preserve Agent-local bytes without claiming
+			// that Master requested or owns their digest.
+			smartDNSTargetHash := agentManagedSmartDNSTargetDigest(
+				configResponse.SmartDNSYAML, configResponse.SmartDNSSHA256, smartDNSFeatureSupported(),
+			)
 			if hasPerClientSmartDNSDirectives(smartDNSConfig) {
 				if configResponse.IngressContract == nil {
 					return recordAgentConfigSyncFailure(fmt.Errorf("per-client SmartDNS config lacks generation-bound mapping artifact"))
@@ -461,8 +474,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					appliedHash = controllerConfigHash(currentConfig)
 				}
 				smartDNSAppliedHash := ""
-				if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
-					smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
+				if updateSmartDNS {
+					if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
+						smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
+					}
 				}
 				rollbackState := configTransactionRollbackState(applyErr)
 				rollbackVerified := rollbackState == "succeeded"
