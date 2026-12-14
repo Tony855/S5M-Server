@@ -10,6 +10,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// setAgentRuntimeYAMLScalar inserts or replaces a scalar mapping entry.
+func setAgentRuntimeYAMLScalar(mapping *yaml.Node, key, value, tag string) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content[i+1].Kind = yaml.ScalarNode
+			mapping.Content[i+1].Tag = tag
+			mapping.Content[i+1].Value = value
+			mapping.Content[i+1].Content = nil
+			return
+		}
+	}
+	mapping.Content = append(mapping.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value},
+	)
+}
+
 // validateAgentRuntimeYAMLKeys rejects duplicate mapping keys before
 // capability rewriting. yaml.v3's Node decoder preserves duplicates, so
 // checking them here prevents ambiguous input from being normalized silently.
@@ -188,10 +205,10 @@ func applyAgentRuntimeCapabilities(yml string, status map[string]any) (string, e
 		return "", fmt.Errorf("RouterOS DNS configuration must be a mapping")
 	}
 	// Keep the Agent control-plane resolver available on loopback and dual-stack.
-	setScalar(dns, "enable", "true", "!!bool")
-	setScalar(dns, "listen", "127.0.0.1:5353", "!!str")
-	setScalar(dns, "ipv6", "true", "!!bool")
-	setScalar(root, "ipv6", "true", "!!bool")
+	setAgentRuntimeYAMLScalar(dns, "enable", "true", "!!bool")
+	setAgentRuntimeYAMLScalar(dns, "listen", "127.0.0.1:5353", "!!str")
+	setAgentRuntimeYAMLScalar(dns, "ipv6", "true", "!!bool")
+	setAgentRuntimeYAMLScalar(root, "ipv6", "true", "!!bool")
 	dnsFiltered := make([]*yaml.Node, 0, len(dns.Content))
 	for i := 0; i+1 < len(dns.Content); i += 2 {
 		key := dns.Content[i]
