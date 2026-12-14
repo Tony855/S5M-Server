@@ -38,9 +38,16 @@ func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "生成订阅凭据失败")
 			return
 		}
-		subscriptionToken = base64.RawURLEncoding.EncodeToString(random)
-		if err := a.store.UpdateSettings(map[string]string{"sub_token": subscriptionToken}); err != nil {
+		candidate := base64.RawURLEncoding.EncodeToString(random)
+		if _, err := a.store.CreateSettingIfAbsent("sub_token", candidate); err != nil {
 			writeErr(w, http.StatusInternalServerError, "保存订阅凭据失败")
+			return
+		}
+		// Concurrent first-time settings reads may race; always use the single
+		// value that won the insert rather than returning a stale candidate.
+		subscriptionToken, err = a.store.GetSetting("sub_token")
+		if err != nil || strings.TrimSpace(subscriptionToken) == "" {
+			writeErr(w, http.StatusInternalServerError, "读取订阅凭据失败")
 			return
 		}
 	}
