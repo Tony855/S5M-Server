@@ -23,6 +23,26 @@ When the optional systemd event and timer units are not installed, re-run
 units are installed, they reconcile on lifecycle events and every 15 seconds,
 but this is eventual reconciliation rather than a readiness guarantee.
 
+### Host-only Ed25519 trust anchor provisioning
+
+Before enabling signed Host Egress Attestation, provision a per-install Ed25519
+keypair on the Docker host:
+
+```sh
+sudo python3 scripts/host-egress/provision_attestation_keys.py
+sudo stat -c '%U:%G %a %n' /etc/s5m-agent-egress/attestation-keys/*
+sudo cat /etc/s5m-agent-egress/attestation-keys/ed25519-public-fingerprint.sha256
+```
+
+The command creates the dedicated `attestation-keys` directory atomically and
+is idempotent: an existing valid keypair is verified and retained; malformed,
+partial, symlinked, or permission-weakened material is rejected. The private
+key is root-owned mode 0600 and remains on the host. Only the public PEM and
+its SHA-256 fingerprint may later be mounted read-only into the Agent after
+the runtime integration is implemented. Never mount or copy the private key
+into the Agent container. This step provisions a trust anchor only; it does
+not yet issue attestations, configure a Docker mount, or establish readiness.
+
 ### Optional systemd reconciliation
 
 The opt-in host controller can be installed with `install-host-controller.sh`
