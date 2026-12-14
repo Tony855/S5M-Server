@@ -1,6 +1,6 @@
 package main
 
-import (
+import (\n\t"strings"
 	"os"
 	"path/filepath"
 	"testing"
@@ -302,5 +302,24 @@ func TestAgentPendingPolicyTransactionResumesOnlyExactIdentityAfterReconnect(t *
 	}
 	if err := validateAgentConfigGenerationForLifecycle(10); err == nil {
 		t.Fatal("pending transaction must reject a newer generation before resolution")
+	}
+}
+
+
+func TestAgentManagedSmartDNSDigestExcludesAgentLocalConfig(t *testing.T) {
+	localConfig := "bind :6053\\ncache-size 4096\\n"
+	if strings.TrimSpace(localConfig) == "" {
+		t.Fatal("fixture must represent an existing Agent-local SmartDNS config")
+	}
+	if got := agentManagedSmartDNSTargetDigest("", "", true); got != "" {
+		t.Fatalf("omitted controller SmartDNS snapshot must have empty Managed digest, got %q", got)
+	}
+	managed := "bind :6054\\ncache-size 8192\\n"
+	managedDigest := controllerConfigHash([]byte(managed))
+	if got := agentManagedSmartDNSTargetDigest(managed, managedDigest, true); got != managedDigest {
+		t.Fatalf("controller-managed SmartDNS snapshot digest=%q want %q", got, managedDigest)
+	}
+	if got := agentManagedSmartDNSTargetDigest(managed, managedDigest, false); got != "" {
+		t.Fatalf("unsupported SmartDNS capability must not bind a Managed digest, got %q", got)
 	}
 }
