@@ -260,9 +260,10 @@ def read_owned_table_snapshot(table: str) -> str:
         raise GuardError(f"refusing to snapshot an invalid owned table: {exc}") from exc
 
 
-ATTESTATION_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-keys")
+ATTESTATION_KEY_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-keys")
+ATTESTATION_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-public")
 ATTESTATION_OUTPUT = ATTESTATION_DIRECTORY / "current-attestation.json"
-ATTESTATION_PRIVATE_KEY = ATTESTATION_DIRECTORY / "ed25519-private.pem"
+ATTESTATION_PRIVATE_KEY = ATTESTATION_KEY_DIRECTORY / "ed25519-private.pem"
 HOST_GENERATION_PATH = Path("/var/lib/s5m-agent-egress/attestation-generation")
 
 
@@ -272,7 +273,7 @@ def invalidate_current_attestation(path: Path = ATTESTATION_OUTPUT) -> None:
         parent = path.parent.lstat()
     except FileNotFoundError:
         return
-    if not stat.S_ISDIR(parent.st_mode) or stat.S_ISLNK(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o077:
+    if not stat.S_ISDIR(parent.st_mode) or stat.S_ISLNK(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
         raise GuardError("attestation directory must be a root-owned private real directory")
     try:
         info = path.lstat()
