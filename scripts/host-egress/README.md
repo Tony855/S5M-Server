@@ -37,9 +37,10 @@ sudo cat /etc/s5m-agent-egress/attestation-keys/ed25519-public-fingerprint.sha25
 The command creates the dedicated `attestation-keys` directory atomically and
 is idempotent: an existing valid keypair is verified and retained; malformed,
 partial, symlinked, or permission-weakened material is rejected. The private
-key is root-owned mode 0600 and remains on the host. Only the public PEM and
-its SHA-256 fingerprint may later be mounted read-only into the Agent after
-the runtime integration is implemented. Never mount or copy the private key
+key is root-owned mode 0600 and remains on the host. A separate root-owned 0755 `attestation-public` directory exports only the
+public PEM and SHA-256 fingerprint; the host controller writes the signed
+attestation there. That public-only directory may later be mounted read-only
+into the Agent. The private-key directory is never mounted. Never mount or copy the private key
 into the Agent container. This step provisions a trust anchor only; it does
 not yet issue attestations, configure a Docker mount, or establish readiness.
 
