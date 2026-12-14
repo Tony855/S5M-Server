@@ -40,7 +40,7 @@ def _require_safe_directory(path: Path, *, require_root: bool) -> None:
             raise HostAttestationPipelineError(f"unsafe attestation directory: {current}")
         if require_root and info.st_uid != 0:
             raise HostAttestationPipelineError(f"attestation directory is not root-owned: {current}")
-        if info.st_mode & 0o022:
+        if require_root and info.st_mode & 0o022:
             raise HostAttestationPipelineError(f"attestation directory is group/world writable: {current}")
 
 
