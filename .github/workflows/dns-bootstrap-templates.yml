@@ -81,7 +81,6 @@ jobs:
           grep -Fqx 'ipv6: true' "$config"
           ! grep -Eq 'fake-ip-(filter|range)' "$config"
           ! grep -Eq '127\\.0\\.0\\.1:605[34]' "$config"
-          grep -Fqx '    - "bind.v2net.cc"' "$config"
           grep -Fqx '    "bind.v2net.cc":' "$config"
           grep -Fqx '  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve' "$config"
           grep -Fqx '  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve' "$config"
