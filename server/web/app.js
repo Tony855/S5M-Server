@@ -3,6 +3,7 @@ const { createApp, ref, reactive, onMounted, onUnmounted, computed, watch, nextT
 createApp({
   setup() {
     const page = ref('dashboard');
+    const deviceDetailTab = ref('overview');
     const token = ref(localStorage.getItem('s5m_next_token') || '');
     const loginUser = ref('admin');
     const loginPass = ref('');
@@ -248,14 +249,15 @@ createApp({
     };
     // Do not infer whether a dedicated YAML exists from the proxy count.
     // The node-config GET endpoint may initialize a default YAML on first access.
-    const nodeConfigState = () => '可在配置管理中查看/编辑';
+    const nodeConfigState = () => '可在设备详情中查看/编辑';
     const openProxiesForMachine = (code) => {
       activeGroup.value = code;
       switchPage('proxies');
     };
     const openNodeConfigForMachine = (code) => {
-      switchPage('config');
-      selectedConfigNode.value = code;
+      selectedConfigNode.value = String(code || '').trim();
+      deviceDetailTab.value = 'overview';
+      switchPage('device-detail');
     };
 
     const filteredProxies = computed(() => {
@@ -694,7 +696,7 @@ createApp({
             // another read command (which would create a read/refresh loop).
             if (message.type === 'agent.command.updated'
                 && message.status === 'success'
-                && page.value === 'config'
+                && page.value === 'device-detail'
                 && String(selectedConfigNode.value || '').trim() === code) {
               loadSmartDNSSavedConfigAfterCommand(code);
             }
@@ -809,14 +811,14 @@ createApp({
       loggingIn.value = false;
     };
 
-    const PAGES = ['dashboard','proxies','instances','config','system'];
+    const PAGES = ['dashboard','proxies','instances','device-detail','system'];
     const switchPage = (v) => {
       if (!PAGES.includes(v)) v = 'dashboard';
       page.value = v;
       if (v === 'dashboard') loadOverview();
       if (v === 'proxies') { loadProxies(); loadAgentsData(); }
       if (v === 'instances') { loadAgentsData(); loadProxies(); }
-      if (v === 'config') { loadAgentsData(); loadSettings(); }
+      if (v === 'device-detail') { loadAgentsData(); loadSettings(); }
       if (v === 'system') { loadSystemLogs(); }
     };
 
@@ -2115,7 +2117,7 @@ createApp({
     });
 
     return {
-      page, token, loginUser, loginPass, loggingIn, currentUser,
+      page, deviceDetailTab, token, loginUser, loginPass, loggingIn, currentUser,
       pwdDialog, pwdForceRequired, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,

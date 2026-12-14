@@ -21,11 +21,10 @@
   <el-container v-else class="layout">
     <el-aside class="aside" aria-label="后台侧边栏">
       <div class="logo">S5M Proxy</div>
-      <el-menu :default-active="page" aria-label="后台主导航" @select="switchPage">
+      <el-menu :default-active="page === 'device-detail' ? 'instances' : page" aria-label="后台主导航" @select="switchPage">
         <el-menu-item index="dashboard">系统概览</el-menu-item>
-        <el-menu-item index="proxies">代理管理</el-menu-item>
-        <el-menu-item index="instances">节点实例管理</el-menu-item>
-        <el-menu-item index="config">配置管理</el-menu-item>
+        <el-menu-item index="proxies">代理资源管理</el-menu-item>
+        <el-menu-item index="instances">节点设备管理</el-menu-item>
         <el-menu-item index="system">系统运维</el-menu-item>
       </el-menu>
     </el-aside>
@@ -309,7 +308,7 @@
 
         <!-- Unified instance area: registration, status and proxy/config association. -->
         <div class="card-panel instance-panel">
-          <div class="card-title"><span>节点实例管理</span><el-button size="small" type="primary" :loading="agentLoading || agentRefreshing" :disabled="agentLoading || agentRefreshing" @click="loadAgentsData">刷新节点实例</el-button></div>
+          <div class="card-title"><span>节点设备管理</span><el-button size="small" type="primary" :loading="agentLoading || agentRefreshing" :disabled="agentLoading || agentRefreshing" @click="loadAgentsData">刷新设备列表</el-button></div>
           <p class="import-note">在这里统一管理已注册节点实例，并直接查看该实例关联的代理节点和独立 Mihomo 配置。代理管理只维护代理节点资料；每台机器的路由模式在下方独立设置，互不影响。节点配置中的 DNS、TUN、端口等其他设置会保留。</p>
 
           <div class="subsection-heading"><span>已注册实例</span><span class="section-hint">共 {{ agentEntries.length }} 个，当前显示 {{ filteredAgentEntries.length }} 个</span></div>
@@ -381,67 +380,86 @@
                 </div>
               </div>
               <div class="instance-actions" role="group" :aria-label="'实例操作 ' + item.code">
-                <el-button size="small" type="primary" plain @click="openProxiesForMachine(item.code)">关联代理（{{ getMachineProxyCount(item.code) }}）</el-button>
-                <el-button size="small" @click="openNodeConfigForMachine(item.code)">独立配置</el-button>
+                <el-button size="small" type="primary" plain @click="openProxiesForMachine(item.code)">代理资源（{{ getMachineProxyCount(item.code) }}）</el-button>
+                <el-button size="small" @click="openNodeConfigForMachine(item.code)">设备详情</el-button>
                 <el-button size="small" type="warning" plain @click="openAgentKernelUpdate(item.code)">更新 Mihomo</el-button>
                 <el-button size="small" type="danger" plain @click="deleteAgent(item.code)">撤销绑定</el-button>
               </div>
-              <div class="machine-proxy-mode" role="group" aria-label="代理模式管理" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--border,#e5e7eb);">
-                <strong>代理模式管理</strong>
-                <el-select v-model="machineProxyModes[item.code]" style="width:240px" aria-label="机器代理模式">
-                  <el-option label="规则模式（未命中规则拒绝）" value="rule"></el-option>
-                  <el-option label="分流模式（未匹配流量直连）" value="split"></el-option>
-                  <el-option label="全局模式（全部走代理）" value="global"></el-option>
-                  <el-option label="回国模式（大陆流量走代理回国，境外流量直连）" value="return"></el-option>
-                  <el-option label="游戏模式（游戏域名走代理）" value="game"></el-option>
-                </el-select>
-                <el-button size="small" type="primary" :loading="savingMachineProxyMode[item.code]" @click="saveMachineProxyMode(item.code)">保存模式</el-button>
-                <span class="section-hint">仅影响此机器；代理节点的增删、禁用或重新绑定不会改变此设置</span>
-              </div>
-              <div class="machine-smartdns" role="group" aria-label="SmartDNS 管理">
-                <div class="machine-smartdns-title">
-                  <strong>SmartDNS</strong>
-                  <span class="section-hint">{{ !item.online ? 'Agent 离线' : (!item.runtimeReported ? '等待状态上报' : (!item.smartdnsImageIncludedReported ? '镜像能力未上报' : (!item.smartdnsImageIncluded ? '此镜像不包含 SmartDNS' : (!item.smartdnsCapabilityReported ? '能力未上报' : (!item.smartdnsBinaryAvailable ? '程序不可用' : (!item.smartdnsEnabledReported ? 'Agent 开关状态未上报' : (item.smartdnsStatePending ? '主控目标与 Agent 状态不一致' : (item.smartdnsEnabled ? (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行正常 · DNS 健康' : '进程运行中 · DNS 待检查') : '已启用 · 服务未运行') : '已禁用')))))))) }}</span>
-                </div>
-                <template v-if="item.smartdnsAvailable">
-                  <div class="machine-smartdns-control">
-                    <el-switch class="machine-smartdns-switch"
-                      :model-value="item.smartdnsEnabled"
-                      :aria-label="'切换 ' + item.code + ' 的 SmartDNS'"
-                      :disabled="!item.online || !item.smartdnsEnabledReported || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
-                      @change="enabled => setMachineSmartDNS(item.code, enabled)"></el-switch>
-                    <span class="machine-smartdns-state" :class="!item.smartdnsEnabledReported ? '' : (item.smartdnsEnabled ? 'is-enabled' : 'is-disabled')">
-                      {{ !item.online ? 'Agent 离线' : (!item.smartdnsEnabledReported ? '状态未上报' : (item.smartdnsEnabled ? 'Agent 已启用' : 'Agent 已禁用')) }}
-                    </span>
-                    <span v-if="item.smartdnsStatePending" class="section-hint">主控目标：{{ item.smartdnsDesiredEnabled ? '启用' : '禁用' }}；Agent 实际：{{ item.smartdnsEnabled ? '启用' : '禁用' }}，等待状态同步</span>
-                    <span v-else-if="!item.online" class="section-hint">Agent 离线，实际开关状态未知</span>
-                    <span v-else-if="!item.smartdnsEnabledReported" class="section-hint">Agent 尚未上报实际开关状态</span>
-                  </div>
-                  <span v-if="item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled'" class="section-hint">启停命令执行中</span>
-                </template>
-                <span v-else-if="item.smartdnsImageIncludedReported && !item.smartdnsImageIncluded" class="section-hint">无需配置 · 当前为无 SmartDNS 镜像</span>
-                <span v-else-if="item.smartdnsBinaryAvailable && !item.smartdnsAvailable" class="section-hint">程序存在，但当前 Agent 不支持远程管理，请升级 Agent</span>
-                <span v-else class="section-hint">当前不可操作</span>
-                <span v-if="item.smartdnsLastError" class="instance-summary-error">{{ item.smartdnsLastError }}</span>
-                <span v-if="item.commandResult && item.commandResult.type === 'set_smartdns_enabled'" class="section-hint">最近操作：{{ item.commandResult.status === 'success' ? '成功' : '失败' }} · {{ item.commandResult.message || '' }}</span>
-              </div>
+
             </article>
           </div>
 
         </div>
       </div>
 
-      <div v-if="page === 'config'">
-        <div class="card-panel">
-          <div class="card-title">当前配置节点</div>
-          <div class="config-node-selector" role="group" aria-label="选择配置目标节点" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <el-select v-model="selectedConfigNode" aria-label="当前配置节点" filterable clearable placeholder="选择节点实例（两个配置区域共用）" style="flex:1;min-width:240px;">
-              <el-option v-for="node in agentEntries" :key="node.code" :label="machineCodeOptionLabel(node.code)" :value="node.code"></el-option>
-            </el-select>
-            <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点列表</el-button>
+      <div v-if="page === 'device-detail'">
+        <div class="card-panel device-detail-header">
+          <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <span>节点设备详情</span>
+            <el-button size="small" @click="switchPage('instances')">返回节点设备管理</el-button>
           </div>
-          <p class="section-hint">下方节点独立 YAML 与 Agent SmartDNS 配置/状态始终使用此处选中的同一个节点。</p>
+          <div class="device-detail-identity">
+            <strong>{{ selectedConfigNode || '未选择设备' }}</strong>
+            <el-tag v-if="selectedSmartDNSNode" :type="selectedSmartDNSNode.online ? 'success' : 'info'" effect="light">{{ selectedSmartDNSNode.online ? 'Agent 在线' : 'Agent 离线' }}</el-tag>
+            <span v-if="selectedSmartDNSNode">{{ selectedSmartDNSNode.hostname || '主机未知' }} · {{ selectedSmartDNSNode.os || '系统未知' }}{{ selectedSmartDNSNode.arch ? '/' + selectedSmartDNSNode.arch : '' }}</span>
+          </div>
         </div>
+        <el-tabs v-model="deviceDetailTab" class="device-detail-tabs">
+          <el-tab-pane label="设备概览" name="overview">
+            <div class="card-panel">
+              <div class="card-title">设备运行状态</div>
+              <div v-if="!selectedSmartDNSNode" class="empty-state">正在读取设备状态…</div>
+              <template v-else>
+                <div class="device-detail-status-grid">
+                  <div><span>授权状态</span><strong>{{ selectedSmartDNSNode.authorized ? '已授权' : '未授权' }}</strong></div>
+                  <div><span>Agent 连接</span><strong>{{ selectedSmartDNSNode.online ? '在线' : '离线' }}</strong></div>
+                  <div><span>Mihomo</span><strong>{{ selectedSmartDNSNode.online ? (selectedSmartDNSNode.mihomoRunning ? (selectedSmartDNSNode.mihomoApiHealthy ? '运行正常' : 'API 异常') : '未运行/异常') : '状态未知' }}</strong></div>
+                  <div><span>Mihomo 版本</span><strong>{{ selectedSmartDNSNode.mihomoVersion ? 'v' + selectedSmartDNSNode.mihomoVersion : '未上报' }}</strong></div>
+                  <div><span>代理资源</span><strong>{{ getMachineProxyCount(selectedConfigNode) }} 条</strong></div>
+                  <div><span>最后上报</span><strong>{{ selectedSmartDNSNode.updated_at || '暂无记录' }}</strong></div>
+                </div>
+                <div v-if="selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError" class="instance-summary-error device-detail-error">
+                  {{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}
+                </div>
+              </template>
+            </div>
+            <div class="card-panel">
+              <div class="card-title">设备业务模式</div>
+              <div class="machine-proxy-mode device-detail-mode" role="group" aria-label="当前设备代理模式">
+                <el-select v-model="machineProxyModes[selectedConfigNode]" aria-label="设备代理模式" style="width:min(100%,420px)">
+                  <el-option label="规则模式（未命中规则拒绝）" value="rule"></el-option>
+                  <el-option label="分流模式（未匹配流量直连）" value="split"></el-option>
+                  <el-option label="全局模式（全部走代理）" value="global"></el-option>
+                  <el-option label="回国模式（大陆流量走代理回国，境外流量直连）" value="return"></el-option>
+                  <el-option label="游戏模式（游戏域名走代理）" value="game"></el-option>
+                </el-select>
+                <el-button type="primary" :loading="savingMachineProxyMode[selectedConfigNode]" :disabled="!selectedConfigNode" @click="saveMachineProxyMode(selectedConfigNode)">保存业务模式</el-button>
+                <span class="section-hint">只影响当前设备；global 业务模式仍只使用本设备绑定的代理资源。</span>
+              </div>
+            </div>
+            <div class="card-panel">
+              <div class="card-title">设备快捷操作</div>
+              <div class="device-detail-actions">
+                <el-button type="primary" @click="openProxiesForMachine(selectedConfigNode)">管理本设备代理资源（{{ getMachineProxyCount(selectedConfigNode) }}）</el-button>
+                <el-button @click="openAgentKernelUpdate(selectedConfigNode)" :disabled="!selectedConfigNode">更新 Mihomo</el-button>
+                <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新设备状态</el-button>
+              </div>
+            </div>
+            <div class="card-panel">
+              <div class="card-title">客户端订阅链接</div>
+              <el-input v-model="subUrl" readonly style="margin-bottom:0;"><template #prepend>订阅地址</template></el-input>
+            </div>
+          </el-tab-pane>
+          <el-tab-pane label="代理管理" name="proxies">
+            <div class="card-panel">
+              <div class="card-title">本设备代理资源</div>
+              <p class="import-note">每条代理资源只绑定一台设备。此处只显示当前设备已绑定资源；未绑定资源保留在代理资源管理的暂存分组中。</p>
+              <div class="device-detail-actions">
+                <el-button type="primary" @click="openProxiesForMachine(selectedConfigNode)">打开本设备代理资源（{{ getMachineProxyCount(selectedConfigNode) }}）</el-button>
+              </div>
+            </div>
+          </el-tab-pane>
+          <el-tab-pane label="Mihomo 配置" name="mihomo">
         <div class="card-panel node-yaml-panel">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <span>节点独立配置</span>
@@ -449,14 +467,14 @@
               {{ selectedSmartDNSNode && selectedSmartDNSNode.online ? '节点在线' : '节点离线 / 状态未知' }}
             </el-tag>
           </div>
-          <p class="import-note">当前配置只属于上方选中的机器码。代理管理自动维护此节点 YAML 的 proxies / proxy-groups / rules；基础设置只修改本节点 TUN 与 DNS，不会改动其他节点。</p>
+          <p class="import-note">当前编辑的是本设备专属 Mihomo YAML。代理管理自动维护本设备的 proxies / proxy-groups / rules；其他自定义配置保持独立。</p>
           <div class="node-config-toolbar" role="group" aria-label="节点配置读取与刷新操作" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
             <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本节点配置</el-button>
             <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点状态</el-button>
             <span class="section-hint" v-if="selectedConfigNode">机器码：{{ selectedConfigNode }}</span>
             <span class="section-hint" v-else>请先在上方选择节点</span>
           </div>
-          <div class="subsection-heading"><span>基础网络设置</span><span class="section-hint">先更新 YAML 草稿，再单独保存</span></div>
+          <div class="subsection-heading"><span>Mihomo 运行设置</span><span class="section-hint">仅管理当前设备</span></div>
           <div class="config-network-grid" role="group" aria-label="基础网络设置" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0;">
             <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
@@ -464,20 +482,6 @@
                 <el-switch v-model="configTunEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" />
               </div>
               <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo TUN 接口。RouterOS 容器默认保持关闭，除非设备能力已单独验证。</p>
-            </div>
-            <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-                <strong>DNS 接管</strong>
-                <el-switch v-model="configDnsEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" />
-              </div>
-              <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo DNS 模块，不影响其他节点的 DNS 配置。</p>
-            </div>
-          </div>
-          <div style="margin:12px 0;">
-            <div style="font-weight:600;margin-bottom:8px;">DNS 上游服务器</div>
-            <el-input class="config-dns-input" aria-label="DNS 上游服务器，每行一个地址" v-model="configDnsNameservers" type="textarea" :rows="3" :disabled="!selectedConfigNode" placeholder="每行一个 DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
-            <div style="display:flex;justify-content:flex-end;margin-top:8px;">
-              <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用基础设置到 YAML 草稿</el-button>
             </div>
           </div>
           <details class="smartdns-section" style="margin-top:16px;">
@@ -499,11 +503,35 @@
             </div>
           </details>
         </div>
+          </el-tab-pane>
+          <el-tab-pane label="DNS 配置" name="dns">
+            <div class="card-panel">
+              <div class="card-title">Mihomo DNS 设置</div>
+              <p class="import-note">以下设置只修改当前设备的 Mihomo DNS。SmartDNS 作为独立服务，在“SmartDNS 管理”页单独配置和查看状态。</p>
+              <div class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置">
+                <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><strong>DNS 接管</strong><el-switch v-model="configDnsEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" /></div>
+                  <p class="section-hint" style="margin:8px 0 0;">控制当前设备 Mihomo DNS 模块，不影响其他设备。</p>
+                </div>
+              </div>
+              <div style="margin:12px 0;">
+                <div style="font-weight:600;margin-bottom:8px;">DNS 上游服务器</div>
+                <el-input class="config-dns-input" aria-label="DNS 上游服务器，每行一个地址" v-model="configDnsNameservers" type="textarea" :rows="4" :disabled="!selectedConfigNode" placeholder="每行一个 DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
+                <div style="display:flex;justify-content:flex-end;margin-top:8px;"><el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用 DNS 设置到 YAML 草稿</el-button></div>
+              </div>
+              <p class="section-hint">Fake-IP、DNS 上游和 DNS 规则等高级参数保留在本设备 Mihomo YAML 中；常用 DNS 开关与上游入口位于独立的“DNS 配置”标签。</p>
+            </div>
+          </el-tab-pane>
+          <el-tab-pane label="SmartDNS 管理" name="smartdns">
         <div class="card-panel smartdns-console">
           <div class="smartdns-console-header">
             <div>
               <div class="card-title">SmartDNS 管理</div>
               <p class="import-note">配置与状态均属于当前选中的节点；切换节点后自动加载对应设置。</p>
+            </div>
+            <div class="device-smartdns-toggle" v-if="selectedSmartDNSNode && selectedSmartDNSNode.smartdnsAvailable">
+              <span>设备 SmartDNS 开关</span>
+              <el-switch :model-value="selectedSmartDNSNode.smartdnsEnabled" :disabled="!selectedSmartDNSNode.online || !selectedSmartDNSNode.smartdnsEnabledReported || !!(selectedSmartDNSNode.pendingCommand && selectedSmartDNSNode.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[selectedConfigNode] === true" @change="enabled => setMachineSmartDNS(selectedConfigNode, enabled)" />
             </div>
             <el-tag :type="smartdnsRuntimeView.type" effect="light">{{ smartdnsRuntimeView.label }}</el-tag>
           </div>
@@ -614,11 +642,18 @@
             </div>
           </details>
         </div>
-        <div class="card-panel">
-          <div class="card-title">客户端订阅链接</div>
-          <el-input v-model="subUrl" readonly style="margin-bottom: 0;"><template #prepend>订阅地址</template></el-input>
-        </div>
-        
+          </el-tab-pane>
+          <el-tab-pane label="配置同步与诊断" name="diagnostics">
+            <div class="card-panel">
+              <div class="card-title">设备配置同步</div>
+              <p class="import-note">代理资源变更后，主控端会按设备绑定关系生成该设备的 Mihomo 配置。此操作仅重新生成并同步代理相关配置，不会将当前设备 YAML 复制到其他设备。</p>
+              <div class="device-detail-actions"><el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">重试同步已授权设备的代理规则</el-button><el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本设备配置</el-button></div>
+              <p class="section-hint">如设备离线，命令会等待 Agent 重新连接；不能把主控端排队成功视为 Agent 已应用。</p>
+              <div v-if="selectedSmartDNSNode && (selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError)" class="instance-summary-error device-detail-error">{{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}</div>
+              <div v-if="smartdnsRuntimeView.lastError" class="instance-summary-error device-detail-error">SmartDNS：{{ smartdnsRuntimeView.lastError }}</div>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
 
       </div>
 
