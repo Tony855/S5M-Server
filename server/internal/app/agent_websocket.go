@@ -316,7 +316,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			switch msg.Type {
 			case "config.request":
-				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash)
+				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration)
 			case "config.ack":
 				err = a.ackAgentWSConfig(machineCode, msg)
 			case "config.activated":
