@@ -4,7 +4,9 @@
 
 本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；具体行为以当前 main 的脚本、配置、源码和 CI 为准。
 
-| 文档 | 状态 |\n|---|---|\n| [DNS egress domain separation ADR](adr/ADR-DNS-EGRESS-DOMAIN-SEPARATION.md) | 提案/架构决策；实现和现场验收以 ADR 状态说明为准 |
+| 文档 | 状态 |
+|---|---|
+| [DNS egress domain separation ADR](adr/ADR-DNS-EGRESS-DOMAIN-SEPARATION.md) | 提案/架构决策；实现和现场验收以 ADR 状态说明为准 |
 
 ## 0. 当前架构与 UI
 
