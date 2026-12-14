@@ -6,9 +6,11 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 CSS_PATH = ROOT / "server/web/app.css"
 HTML_PATH = ROOT / "server/web/index.html"
+APP_JS_PATH = ROOT / "server/web/app.js"
 
 css = CSS_PATH.read_text(encoding="utf-8")
 html = HTML_PATH.read_text(encoding="utf-8")
+app_js = APP_JS_PATH.read_text(encoding="utf-8")
 
 # Theme tokens must have one authoritative declaration, not late overrides.
 assert len(re.findall(r"(?m)^\s*:root\s*\{", css)) == 1, "expected exactly one :root theme block"
