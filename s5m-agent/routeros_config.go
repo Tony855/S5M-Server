@@ -123,7 +123,9 @@ func normalizeRouterOSRuntimeYAML(data []byte) ([]byte, error) {
 	dns["enhanced-mode"] = "redir-host"
 	delete(dns, "fake-ip-range")
 	delete(dns, "fake-ip-range6")
+	dns["ipv6"] = true
 	config["dns"] = dns
+	config["ipv6"] = true
 
 	if _, err := ensureV2NetDNSBootstrap(config); err != nil {
 		return nil, fmt.Errorf("强制启用 RouterOS v2net.cc DNS 引导失败: %w", err)
