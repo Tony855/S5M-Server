@@ -29,6 +29,10 @@ func hostEgressAckPath() string {
 	return filepath.Join(filepath.Dir(agentRuntimeLifecycleStatePath()), ".s5m-host-egress-ack.json")
 }
 
+func lastHostEgressAckPath() string {
+	return filepath.Join(filepath.Dir(agentRuntimeLifecycleStatePath()), ".s5m-host-egress-acknowledged.json")
+}
+
 func validatePendingHostEgressAck(ack pendingHostEgressAck) error {
 	if strings.TrimSpace(ack.ID)=="" || ack.ConfigGeneration==0 || ack.HostEgressGeneration==0 ||
 		ack.HostEgressState!="acknowledged" || ack.HostEgressObservedAt<=0 ||
