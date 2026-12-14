@@ -68,6 +68,16 @@ class ConfigTests(unittest.TestCase):
     def test_valid_config(self):
         cfg = guard.load_config(self.write(self.valid()), require_root=False)
         self.assertEqual(cfg["container"], "s5m-agent")
+        self.assertFalse(cfg["attestation_enabled"])
+
+    def test_attestation_flag_requires_explicit_boolean(self):
+        cfg = self.valid()
+        cfg["attestation_enabled"] = True
+        parsed = guard.load_config(self.write(cfg), require_root=False)
+        self.assertTrue(parsed["attestation_enabled"])
+        cfg["attestation_enabled"] = "true"
+        with self.assertRaises(guard.GuardError):
+            guard.load_config(self.write(cfg), require_root=False)
         self.assertEqual([str(x) for x in cfg["bootstrap"][4]], ["223.5.5.5", "223.6.6.6"])
 
     def test_scoped_lab_table_is_validated_and_used(self):
