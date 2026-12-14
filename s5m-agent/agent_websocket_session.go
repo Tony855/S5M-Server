@@ -25,6 +25,13 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 			return nil
 		}
 		candidate := pendingHostEgressAckFromVerified(verified)
+		last, err := readPendingHostEgressAck(lastHostEgressAckPath())
+		if err != nil {
+			return fmt.Errorf("读取最近一次已确认 Host Egress ACK 失败: %w", err)
+		}
+		if last != nil && *last == candidate {
+			return nil
+		}
 		if err := persistPendingHostEgressAck(path, candidate); err != nil {
 			return fmt.Errorf("持久化 Host Egress ACK 失败，拒绝发送: %w", err)
 		}
@@ -75,6 +82,9 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 		ack.HostEgressGeneration != pending.HostEgressGeneration ||
 		ack.State != pending.HostEgressState || !ack.OK {
 		return fmt.Errorf("主控端 Host Egress ACK 确认无效，持久化记录保留: %s", ack.Message)
+	}
+	if err := persistPendingHostEgressAck(lastHostEgressAckPath(), *pending); err != nil {
+		return fmt.Errorf("主控端已确认 Host Egress ACK，但保存最近确认记录失败: %w", err)
 	}
 	if err := clearPendingHostEgressAck(path); err != nil {
 		return fmt.Errorf("主控端已确认 Host Egress ACK，但清理本地待确认记录失败: %w", err)
