@@ -32,6 +32,11 @@ async function freePort() {
   }
   assert.doesNotMatch(html, /label="配置同步与诊断"|name="diagnostics"/,
     'Duplicate diagnostics tab must be removed');
+  const overviewStart = html.indexOf('<el-tab-pane label="设备概览"');
+  const overviewEnd = html.indexOf('</el-tab-pane>', overviewStart);
+  const overviewTab = html.slice(overviewStart, overviewEnd);
+  assert.ok(!overviewTab.includes('管理本设备代理资源') && !overviewTab.includes('openProxiesForMachine(selectedConfigNode)'),
+    'Device overview must not contain the proxy resource management shortcut');
   const mihomoTabStart = html.indexOf('<el-tab-pane label="Mihomo 配置"');
   const mihomoTabEnd = html.indexOf('</el-tab-pane>', mihomoTabStart);
   const mihomoTab = html.slice(mihomoTabStart, mihomoTabEnd);
