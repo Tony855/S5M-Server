@@ -1836,7 +1836,7 @@ createApp({
       smartdnsYaml.value = config;
       smartdnsUpstreamInput.value = config.split(/\r?\n/)
         .map(line => line.trim())
-        .filter(line => /^(server-tls|server-https|server-quic)\s/.test(line) && !/\s-group\s/.test(line))
+        .filter(line => /^(server-tls|server-https)\s/.test(line) && !/\s-group\s/.test(line))
         .join('\n');
       smartdnsResult.value = config
         ? '已显示该节点最近一次从 Agent 确认保存的 SmartDNS 配置'
@@ -1917,7 +1917,7 @@ createApp({
       if (!entries.length) return showMsg('至少填写一条加密上游 DNS', 'warning');
       for (const [index, line] of entries.entries()) {
         const fields = line.split(/\s+/);
-        if (!/^(server-tls|server-https|server-quic)$/.test(fields[0] || '') || fields.length < 3
+        if (!/^(server-tls|server-https)$/.test(fields[0] || '') || fields.length < 3
             || /[\x00-\x1f\x7f$\x60]/.test(line)
             || fields.includes('-group') || fields.includes('-proxy')
             || fields.includes('-exclude-default-group')
@@ -1933,7 +1933,7 @@ createApp({
       const currentLines = String(smartdnsYaml.value || '').split(/\r?\n/);
       const retained = currentLines.filter(line => {
         const trimmed = line.trim();
-        return !(/^(server-tls|server-https|server-quic)\s/.test(trimmed) && !/\s-group\s/.test(trimmed));
+        return !(/^(server-tls|server-https)\s/.test(trimmed) && !/\s-group\s/.test(trimmed));
       });
       const next = retained.filter(line => line.trim() !== '# 主控端默认加密上游');
       next.push('', '# 主控端默认加密上游', ...entries);
