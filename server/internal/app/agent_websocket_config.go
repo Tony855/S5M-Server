@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -24,6 +25,17 @@ type agentWSConfigTransaction struct {
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
 	ActivatedAt int64 `json:"activated_at,omitempty"`
+	HostEgressTransactionID string `json:"host_egress_transaction_id,omitempty"`
+	HostEgressGeneration uint64 `json:"host_egress_generation,omitempty"`
+	HostEgressState string `json:"host_egress_state,omitempty"`
+	HostAttestationSHA256 string `json:"host_attestation_sha256,omitempty"`
+	NetworkIdentitySHA256 string `json:"network_identity_sha256,omitempty"`
+	RuntimeConfigSHA256 string `json:"runtime_config_sha256,omitempty"`
+	NFTExpectedSHA256 string `json:"nft_expected_sha256,omitempty"`
+	NFTReadbackSHA256 string `json:"nft_readback_sha256,omitempty"`
+	HostEgressObservedAt int64 `json:"host_egress_observed_at,omitempty"`
+	HostEgressExpiresAt int64 `json:"host_egress_expires_at,omitempty"`
+	HostEgressReceivedAt int64 `json:"host_egress_received_at,omitempty"`
 }
 
 func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
@@ -172,6 +184,106 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 		"generation": transaction.Generation, "request_id": transaction.ID,
 		"state": "activated", "desired_sha256": transaction.DesiredSHA256,
 		"applied_sha256": transaction.AppliedSHA256, "activated_at": transaction.ActivatedAt,
+	})
+	return nil
+}
+
+
+func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error {
+	if strings.TrimSpace(msg.ID) == "" || msg.ConfigGeneration == 0 ||
+		strings.TrimSpace(msg.HostEgressTransactionID) == "" || len(msg.HostEgressTransactionID) > 128 ||
+		msg.HostEgressGeneration == 0 {
+		return fmt.Errorf("Host Egress ACK 缺少事务 ID 或 generation")
+	}
+	if msg.HostEgressState != "acknowledged" && msg.HostEgressState != "recovery_required" &&
+		msg.HostEgressState != "recovered" && msg.HostEgressState != "rejected" && msg.HostEgressState != "expired" {
+		return fmt.Errorf("Host Egress ACK 状态无效")
+	}
+	settings, err := a.store.GetSettings()
+	if err != nil { return err }
+	key := "agent_config_transaction_" + machineCode
+	generationKey := "host_egress_generation_" + machineCode
+	lastGeneration := uint64(0)
+	if rawGeneration := strings.TrimSpace(settings[generationKey]); rawGeneration != "" {
+		parsed, parseErr := strconv.ParseUint(rawGeneration, 10, 64)
+		if parseErr != nil { return fmt.Errorf("持久化 Host Egress generation 已损坏") }
+		lastGeneration = parsed
+	}
+	var transaction agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
+		return fmt.Errorf("当前 Agent 没有有效的配置事务")
+	}
+	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration ||
+		transaction.State != "activated" || transaction.ApplyState != "applied" ||
+		transaction.AppliedSHA256 != transaction.DesiredSHA256 {
+		return fmt.Errorf("Host Egress ACK 与当前已激活配置事务不匹配")
+	}
+	validHash := func(value string) bool {
+		decoded, decodeErr := hex.DecodeString(value)
+		return decodeErr == nil && len(decoded) == 32 && value == strings.ToLower(value)
+	}
+	if msg.HostEgressState == "acknowledged" {
+		if !validHash(msg.HostAttestationSHA256) || !validHash(msg.NetworkIdentitySHA256) ||
+			!validHash(msg.RuntimeConfigSHA256) || !validHash(msg.NFTExpectedSHA256) ||
+			!validHash(msg.NFTReadbackSHA256) {
+			return fmt.Errorf("Host Egress ACK 证据摘要无效")
+		}
+		if msg.RuntimeConfigSHA256 != transaction.AppliedSHA256 ||
+			msg.NFTExpectedSHA256 != msg.NFTReadbackSHA256 {
+			return fmt.Errorf("Host Egress ACK 配置摘要或 nft readback 不匹配")
+		}
+		now := time.Now().Unix()
+		if msg.HostEgressObservedAt <= 0 || msg.HostEgressExpiresAt <= msg.HostEgressObservedAt ||
+			msg.HostEgressObservedAt > now || msg.HostEgressExpiresAt <= now ||
+			msg.HostEgressExpiresAt-msg.HostEgressObservedAt > 300 || now-msg.HostEgressObservedAt > 120 {
+			return fmt.Errorf("Host Egress ACK 证据已过期、未来时间或超出 freshness 窗口")
+		}
+	}
+	if msg.HostEgressGeneration == lastGeneration {
+		if transaction.HostEgressGeneration == msg.HostEgressGeneration &&
+			transaction.HostEgressTransactionID == msg.HostEgressTransactionID &&
+			transaction.HostEgressState == msg.HostEgressState &&
+			transaction.HostAttestationSHA256 == msg.HostAttestationSHA256 &&
+			transaction.NetworkIdentitySHA256 == msg.NetworkIdentitySHA256 &&
+			transaction.RuntimeConfigSHA256 == msg.RuntimeConfigSHA256 &&
+			transaction.NFTExpectedSHA256 == msg.NFTExpectedSHA256 &&
+			transaction.NFTReadbackSHA256 == msg.NFTReadbackSHA256 &&
+			transaction.HostEgressObservedAt == msg.HostEgressObservedAt &&
+			transaction.HostEgressExpiresAt == msg.HostEgressExpiresAt {
+			return nil
+		}
+		return fmt.Errorf("同一 Host Egress generation 收到冲突的重复 ACK")
+	}
+	if msg.HostEgressGeneration != lastGeneration+1 ||
+		msg.HostEgressTransactionID == transaction.HostEgressTransactionID ||
+		!strings.HasPrefix(msg.HostEgressTransactionID, fmt.Sprintf("heg-%d-", msg.HostEgressGeneration)) {
+		return fmt.Errorf("Host Egress generation 非单调递增或事务 ID 未绑定 generation")
+	}
+	transaction.HostEgressTransactionID = msg.HostEgressTransactionID
+	transaction.HostEgressGeneration = msg.HostEgressGeneration
+	transaction.HostEgressState = msg.HostEgressState
+	transaction.HostAttestationSHA256 = msg.HostAttestationSHA256
+	transaction.NetworkIdentitySHA256 = msg.NetworkIdentitySHA256
+	transaction.RuntimeConfigSHA256 = msg.RuntimeConfigSHA256
+	transaction.NFTExpectedSHA256 = msg.NFTExpectedSHA256
+	transaction.NFTReadbackSHA256 = msg.NFTReadbackSHA256
+	transaction.HostEgressObservedAt = msg.HostEgressObservedAt
+	transaction.HostEgressExpiresAt = msg.HostEgressExpiresAt
+	transaction.HostEgressReceivedAt = time.Now().Unix()
+	encoded, err := json.Marshal(transaction)
+	if err != nil { return err }
+	if err := a.store.UpdateSettings(map[string]string{
+		key: string(encoded), generationKey: strconv.FormatUint(msg.HostEgressGeneration, 10),
+	}); err != nil {
+		return fmt.Errorf("持久化 Host Egress ACK 失败: %w", err)
+	}
+	a.publishBrowserEvent(map[string]any{
+		"type": "agent.host_egress.updated", "machine_code": machineCode,
+		"config_generation": transaction.Generation,
+		"host_egress_generation": transaction.HostEgressGeneration,
+		"transaction_id": transaction.HostEgressTransactionID,
+		"state": transaction.HostEgressState,
+		"received_at": transaction.HostEgressReceivedAt,
 	})
 	return nil
 }
