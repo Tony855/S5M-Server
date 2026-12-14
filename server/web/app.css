@@ -1412,3 +1412,42 @@ html, body, #app {
   .proxy-filter-controls .el-input{width:100%;min-width:0}
   .proxy-filter-controls>.section-hint{font-size:11px}
 }
+
+
+/* Compact, device-scoped search controls: keep the desktop search field from stretching across the card. */
+.instance-search-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.instance-search-controls .instance-search-input {
+  flex: 0 1 260px;
+  width: 260px;
+  max-width: 100%;
+}
+.instance-search-controls .el-select {
+  flex: 0 0 150px;
+  width: 150px;
+  max-width: 170px;
+}
+@media (max-width: 760px) {
+  .instance-panel .instance-search-controls {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  .instance-panel .instance-search-controls .instance-search-input {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+  }
+  .instance-panel .instance-search-controls .el-select {
+    flex: 0 1 150px;
+    width: 150px;
+    max-width: 100%;
+  }
+}

@@ -143,6 +143,9 @@ if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
   source "${CONFIG_FILE}"
 fi
 
+# Report the host OS name rather than Docker's generated container hostname.
+S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
+
 # Migrate the previous default loopback Web mapping in existing saved configs.
 # Preserve all other custom mappings and keep Mihomo ports loopback-only.
 LEGACY_PORTS_MIGRATED="false"
@@ -1221,6 +1224,7 @@ do_recreate() {
       -v "/run/s5m-agent-ingress:/run/s5m-agent-ingress:ro" \
       "${HOST_EGRESS_ATTESTATION_MOUNT[@]}" \
       -e TZ="${TZ_VAL}" \
+      -e "S5M_HOSTNAME=${S5M_HOSTNAME}" \
       "${EXTRA_ENVS[@]}" \
       "${image_id}" >/dev/null; then
     err "启动新容器失败"

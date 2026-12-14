@@ -313,12 +313,12 @@
         <!-- Registered node devices. Detailed settings live in each device detail view. -->
         <div class="card-panel instance-panel">
           <div class="card-title"><span>节点设备管理</span><el-button size="small" type="primary" :loading="agentLoading || agentRefreshing" :disabled="agentLoading || agentRefreshing" @click="loadAgentsData">刷新设备列表</el-button></div>
-          <p class="import-note">这里管理已注册节点设备。打开设备详情后，可按设备分别管理代理资源、业务模式、Mihomo、DNS、SmartDNS 和配置同步诊断；设备之间的配置互相隔离。</p>
+          <p class="import-note">这里管理已注册节点设备。打开设备详情后，可按设备分别管理代理资源、业务模式、Mihomo、DNS、SmartDNS 和运行诊断；设备之间的配置互相隔离。</p>
 
           <div class="subsection-heading"><span>已注册设备</span><span class="section-hint">共 {{ agentEntries.length }} 台，当前显示 {{ filteredAgentEntries.length }} 台</span></div>
-          <div class="docker-controls" style="margin:10px 0 14px">
-            <el-input v-model="agentSearch" clearable placeholder="搜索设备机器码、主机名或系统" />
-            <el-select v-model="agentStatusFilter" style="max-width:170px" aria-label="筛选实例状态">
+          <div class="docker-controls instance-search-controls" role="search" aria-label="节点设备搜索与筛选" style="margin:10px 0 14px">
+            <el-input class="instance-search-input" v-model="agentSearch" clearable placeholder="搜索机器码、主机名或系统" aria-label="搜索节点设备" />
+            <el-select v-model="agentStatusFilter" style="max-width:170px" aria-label="筛选设备状态">
               <el-option label="全部实例" value="all" />
               <el-option label="仅在线" value="online" />
               <el-option label="仅离线" value="offline" />
