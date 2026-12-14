@@ -693,7 +693,9 @@ jobs:
             ghcr.io/tony855/s5m-agent-no-smartdns; do
             docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
           done
-          # Do not move latest/major.minor until both immutable images exist.
+          # Normal releases update rolling convenience tags, but never move
+          # the explicitly selected stable channel. Stable is promoted by
+          # the separate promote-stable workflow.
           for image in \
             ghcr.io/tony855/s5m-agent-smartdns \
             ghcr.io/tony855/s5m-agent-no-smartdns; do
@@ -831,14 +833,24 @@ jobs:
 
             **S5M Agent + SmartDNS**
             ```bash
+            # Exact immutable release
             docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
+            # Explicitly selected stable release (promoted manually)
+            docker pull ghcr.io/tony855/s5m-agent-smartdns:stable
             ```
             [Open SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-smartdns)
 
             **S5M Agent without SmartDNS**
             ```bash
+            # Exact immutable release
             docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
+            # Explicitly selected stable release (promoted manually)
+            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:stable
             ```
             [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
+
+            ## Release channel
+            The stable channel is promoted manually by the `Promote S5M Agent Stable Release` workflow using an exact existing release version. Ordinary releases do not move the `stable` image tags or change the GitHub Latest Release selection. Alpha/Beta/RC releases cannot be promoted.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          make_latest: false
           fail_on_unmatched_files: true
