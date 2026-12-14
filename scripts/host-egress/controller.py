@@ -263,6 +263,7 @@ def read_owned_table_snapshot(table: str) -> str:
 ATTESTATION_KEY_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-keys")
 ATTESTATION_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-public")
 ATTESTATION_OUTPUT = ATTESTATION_DIRECTORY / "current-attestation.json"
+IDENTITY_OUTPUT = ATTESTATION_DIRECTORY / "current-identity.json"
 ATTESTATION_PRIVATE_KEY = ATTESTATION_KEY_DIRECTORY / "ed25519-private.pem"
 HOST_GENERATION_PATH = Path("/var/lib/s5m-agent-egress/attestation-generation")
 
@@ -314,6 +315,7 @@ def apply(config_path: Path) -> None:
                     readback_nft_listing=previous,
                     public_key_path=ATTESTATION_KEY_DIRECTORY / "ed25519-public.pem",
                     output_path=ATTESTATION_OUTPUT,
+                    identity_output_path=IDENTITY_OUTPUT,
                 )
                 if cached is not None:
                     return
@@ -324,6 +326,7 @@ def apply(config_path: Path) -> None:
         # Revoke old proof before policy mutation; signing failure afterwards
         # blocks readiness but never rolls back a successfully applied policy.
         invalidate_current_attestation()
+        invalidate_current_attestation(IDENTITY_OUTPUT)
         transaction = (f"delete table inet {cfg['table']}\n" if exists else "") + rules
         run_nft(transaction, check_only=True)
         # Docker may replace the container/network while nft check is running.
@@ -384,6 +387,7 @@ def apply(config_path: Path) -> None:
                     private_key_path=ATTESTATION_PRIVATE_KEY,
                     generation_path=HOST_GENERATION_PATH,
                     output_path=ATTESTATION_OUTPUT,
+                    identity_output_path=IDENTITY_OUTPUT,
                     transaction_state="applied",
                 )
             except Exception as attestation_error:
