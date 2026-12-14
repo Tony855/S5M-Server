@@ -535,19 +535,23 @@ func classifyAgentTransportError(err error) string {
 }
 
 func classifyAgentConnectionFailure(sessionErr, probeErr error) (string, string, bool, bool) {
+	if sessionErr == nil { return "", "", false, false }
+	message := strings.ToLower(sessionErr.Error())
+	// An explicit WebSocket HTTP status is stronger evidence than a separate
+	// health-probe failure: preserve authorization/route/upstream diagnostics.
+	switch {
+	case strings.Contains(message, "http 401"), strings.Contains(message, "http 403"), strings.Contains(message, "authorization revoked"):
+		return "authorization", "主控端拒绝 WebSocket 授权", true, probeErr == nil
+	case strings.Contains(message, "http 404"):
+		return "websocket_endpoint", "主控 HTTP 可达，但 WebSocket 接口不存在", true, probeErr == nil
+	case strings.Contains(message, "http 5"):
+		return "controller_upstream", "主控 HTTP 可达，但 WebSocket 上游服务异常", true, probeErr == nil
+	}
 	if probeErr != nil {
 		stage := classifyAgentTransportError(probeErr)
 		return stage, "主控 HTTP 连通性探测失败", true, false
 	}
-	if sessionErr == nil { return "", "", true, true }
-	message := strings.ToLower(sessionErr.Error())
 	switch {
-	case strings.Contains(message, "http 401"), strings.Contains(message, "http 403"), strings.Contains(message, "authorization revoked"):
-		return "authorization", "主控端拒绝 WebSocket 授权", true, true
-	case strings.Contains(message, "http 404"):
-		return "websocket_endpoint", "主控 HTTP 可达，但 WebSocket 接口不存在", true, true
-	case strings.Contains(message, "http 5"):
-		return "controller_upstream", "主控 HTTP 可达，但 WebSocket 上游服务异常", true, true
 	case strings.Contains(message, "tls"), strings.Contains(message, "x509"), strings.Contains(message, "certificate"):
 		return "tls", "WebSocket TLS 握手失败", true, true
 	case strings.Contains(message, "no such host"), strings.Contains(message, "lookup "):
@@ -848,19 +852,20 @@ func agentConfigHandler(w http.ResponseWriter, r *http.Request) {
 			configValid = false
 		}
 	}
+	connectionStage, connectionDetail, httpProbeChecked, httpProbeReachable := readAgentConnectionDiagnostic()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"has_token":       strings.TrimSpace(cfg.Token) != "",
-		"central_url":     cfg.CentralURL,
-		"connected":       agentConnected.Load(),
+		"has_token": strings.TrimSpace(cfg.Token) != "",
+		"central_url": cfg.CentralURL,
+		"connected": agentConnected.Load(),
 		"connection_error": agentConnectionFailed.Load(),
-		"connection_stage": func() string { stage, _, _, _ := readAgentConnectionDiagnostic(); return stage }(),
-		"connection_detail": func() string { _, detail, _, _ := readAgentConnectionDiagnostic(); return detail }(),
-		"http_probe_checked": func() bool { _, _, checked, _ := readAgentConnectionDiagnostic(); return checked }(),
-		"http_probe_reachable": func() bool { _, _, _, reachable := readAgentConnectionDiagnostic(); return reachable }(),
-		"config_exists":   configExists,
+		"connection_stage": connectionStage,
+		"connection_detail": connectionDetail,
+		"http_probe_checked": httpProbeChecked,
+		"http_probe_reachable": httpProbeReachable,
+		"config_exists": configExists,
 		"config_readable": configReadable,
-		"config_valid":    configValid,
+		"config_valid": configValid,
 	})
 }
 
