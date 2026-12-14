@@ -83,8 +83,8 @@ func (a *App) validateProxy(p *Proxy) string {
 		return "代理名称与 Mihomo 内置策略或托管分组名称冲突"
 	}
 	p.MachineCode = strings.TrimSpace(p.MachineCode)
-	if p.MachineCode != "" && p.MachineCode != "__GLOBAL__" && (len(p.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(p.MachineCode)) {
-		return "关联机器码格式错误；留空表示未绑定，或选择全局节点"
+	if p.MachineCode == "__GLOBAL__" || (p.MachineCode != "" && (len(p.MachineCode) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(p.MachineCode))) {
+		return "关联机器码格式错误；留空表示暂存未绑定，绑定后仅供对应节点设备使用"
 	}
 	// Per-proxy routing mode is deprecated; routing is configured once per machine.
 	p.Mode = "rule"

@@ -595,21 +595,21 @@ func TestBuildConfigMapsDisabledCIDRToEnabledEndpoint(t *testing.T) {
 		{
 			ID: 5, Name: "S5M-23049", Mode: "proxy",
 			Type: "socks5", Server: "151.242.11.70", Port: 23049,
-			MachineCode: "__GLOBAL__", SourceCIDR: "192.168.1.250/32", Enabled: false,
+			MachineCode: "node-a", SourceCIDR: "192.168.1.250/32", Enabled: false,
 		},
 		{
 			ID: 7, Name: "socks5-151.242.11.70:23049", Mode: "proxy",
 			Type: "socks5", Server: "151.242.11.70", Port: 23049,
-			MachineCode: "__GLOBAL__", SourceCIDR: "0.0.0.0/0", Enabled: true,
+			MachineCode: "node-a", SourceCIDR: "0.0.0.0/0", Enabled: true,
 		},
 		{
 			ID: 8, Name: "socks5-2401:b60:e00e:7244:::23050", Mode: "proxy",
 			Type: "socks5", Server: "2401:b60:e00e:7244::", Port: 23050,
-			MachineCode: "__GLOBAL__", SourceCIDR: "0.0.0.0/0", Enabled: true,
+			MachineCode: "node-a", SourceCIDR: "0.0.0.0/0", Enabled: true,
 		},
 	}
 
-	got, err := buildConfigFromProxies(proxies, "", "test-secret")
+	got, err := buildConfigFromProxies(proxies, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("生成配置失败：%v", err)
 	}
@@ -642,16 +642,16 @@ func TestBuildConfigRejectsDuplicateCIDR(t *testing.T) {
 		{
 			Name: "proxy-a", Mode: "proxy", Type: "socks5",
 			Server: "192.0.2.10", Port: 1080,
-			MachineCode: "__GLOBAL__", SourceCIDR: "192.168.1.250/32", Enabled: true,
+			MachineCode: "node-a", SourceCIDR: "192.168.1.250/32", Enabled: true,
 		},
 		{
 			Name: "proxy-b", Mode: "proxy", Type: "socks5",
 			Server: "192.0.2.11", Port: 1080,
-			MachineCode: "__GLOBAL__", SourceCIDR: "192.168.1.250/32", Enabled: true,
+			MachineCode: "node-a", SourceCIDR: "192.168.1.250/32", Enabled: true,
 		},
 	}
 
-	if _, err := buildConfigFromProxies(proxies, "", "test-secret"); err == nil {
+	if _, err := buildConfigFromProxies(proxies, "node-a", "test-secret"); err == nil {
 		t.Fatal("重复客户端网段应返回错误")
 	}
 }
@@ -661,11 +661,11 @@ func TestBuildConfigRejectsInvalidCIDR(t *testing.T) {
 		{
 			Name: "proxy-a", Mode: "proxy", Type: "socks5",
 			Server: "192.0.2.10", Port: 1080,
-			MachineCode: "__GLOBAL__", SourceCIDR: "not-a-cidr", Enabled: true,
+			MachineCode: "node-a", SourceCIDR: "not-a-cidr", Enabled: true,
 		},
 	}
 
-	if _, err := buildConfigFromProxies(proxies, "", "test-secret"); err == nil {
+	if _, err := buildConfigFromProxies(proxies, "node-a", "test-secret"); err == nil {
 		t.Fatal("无效 CIDR 应返回错误")
 	}
 }
@@ -675,15 +675,15 @@ func TestBuildConfigRejectsInvalidPersistedProxy(t *testing.T) {
 		name  string
 		proxy Proxy
 	}{
-		{name: "empty name", proxy: Proxy{Mode: "proxy", Type: "socks5", Server: "proxy.example", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true}},
-		{name: "unsupported type", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "vmess+ws", Server: "proxy.example", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true}},
-		{name: "empty server", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "socks5", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true}},
-		{name: "server contains whitespace", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "socks5", Server: "proxy example", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true}},
-		{name: "invalid port", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "socks5", Server: "proxy.example", Port: 65536, MachineCode: "__GLOBAL__", Enabled: true}},
+		{name: "empty name", proxy: Proxy{Mode: "proxy", Type: "socks5", Server: "proxy.example", Port: 1080, MachineCode: "node-a", Enabled: true}},
+		{name: "unsupported type", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "vmess+ws", Server: "proxy.example", Port: 1080, MachineCode: "node-a", Enabled: true}},
+		{name: "empty server", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "socks5", Port: 1080, MachineCode: "node-a", Enabled: true}},
+		{name: "server contains whitespace", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "socks5", Server: "proxy example", Port: 1080, MachineCode: "node-a", Enabled: true}},
+		{name: "invalid port", proxy: Proxy{Name: "proxy-a", Mode: "proxy", Type: "socks5", Server: "proxy.example", Port: 65536, MachineCode: "node-a", Enabled: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := buildConfigFromProxies([]Proxy{tt.proxy}, "", "test-secret"); err == nil {
+			if _, err := buildConfigFromProxies([]Proxy{tt.proxy}, "node-a", "test-secret"); err == nil {
 				t.Fatal("invalid persisted proxy should be rejected")
 			}
 		})
@@ -693,9 +693,9 @@ func TestBuildConfigRejectsInvalidPersistedProxy(t *testing.T) {
 func TestBuildConfigNormalizesPersistedProxyFields(t *testing.T) {
 	proxy := Proxy{
 		Name: " proxy-a ", Mode: " proxy ", Type: " SOCKS5 ",
-		Server: " proxy.example ", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true,
+		Server: " proxy.example ", Port: 1080, MachineCode: "node-a", Enabled: true,
 	}
-	got, err := buildConfigFromProxies([]Proxy{proxy}, "", "test-secret")
+	got, err := buildConfigFromProxies([]Proxy{proxy}, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies() error = %v", err)
 	}
@@ -844,40 +844,34 @@ func TestBuildConfigForMachineExcludesUnboundProxy(t *testing.T) {
 	}
 }
 
-func TestBuildConfigSupportsExplicitGlobalAndUnboundProxies(t *testing.T) {
+func TestBuildConfigSupportsOnlyDeviceBoundAndUnboundProxies(t *testing.T) {
 	proxies := []Proxy{
-		{Name: "global-proxy", Mode: "proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true},
-		{Name: "bound-proxy", Mode: "proxy", Type: "socks5", Server: "192.0.2.11", Port: 1081, MachineCode: "node-a", Enabled: true},
+		{Name: "node-a-proxy", Mode: "proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true},
+		{Name: "node-b-proxy", Mode: "proxy", Type: "socks5", Server: "192.0.2.11", Port: 1081, MachineCode: "node-b", Enabled: true},
 		{Name: "unbound-proxy", Mode: "proxy", Type: "socks5", Server: "192.0.2.12", Port: 1082, Enabled: true},
 	}
 	nodeConfig, err := buildConfigFromProxies(proxies, "node-a", "test-secret")
-	if err != nil {
-		t.Fatalf("node config error = %v", err)
+	if err != nil { t.Fatalf("node-a config error = %v", err) }
+	if !strings.Contains(nodeConfig, "node-a-proxy") { t.Fatal("node-a config omitted its bound proxy") }
+	for _, forbidden := range []string{"node-b-proxy", "unbound-proxy"} {
+		if strings.Contains(nodeConfig, forbidden) { t.Fatalf("node-a config leaked %q", forbidden) }
 	}
-	for _, want := range []string{"global-proxy", "bound-proxy"} {
-		if !strings.Contains(nodeConfig, want) {
-			t.Errorf("node config missing %q", want)
-		}
+	otherConfig, err := buildConfigFromProxies(proxies, "node-b", "test-secret")
+	if err != nil { t.Fatalf("node-b config error = %v", err) }
+	if !strings.Contains(otherConfig, "node-b-proxy") || strings.Contains(otherConfig, "node-a-proxy") || strings.Contains(otherConfig, "unbound-proxy") {
+		t.Fatalf("node-b config is not isolated: %s", otherConfig)
 	}
-	if strings.Contains(nodeConfig, "unbound-proxy") {
-		t.Fatal("node config must exclude unbound proxy")
-	}
-	globalConfig, err := buildConfigFromProxies(proxies, "", "test-secret")
-	if err != nil {
-		t.Fatalf("global config error = %v", err)
-	}
-	if !strings.Contains(globalConfig, "global-proxy") {
-		t.Fatal("global config must include explicitly global proxy")
-	}
-	if strings.Contains(globalConfig, "bound-proxy") || strings.Contains(globalConfig, "unbound-proxy") {
-		t.Fatal("global/default config must exclude machine-bound and unbound proxies")
+	controllerConfig, err := buildConfigFromProxies(proxies, "", "test-secret")
+	if err != nil { t.Fatalf("unscoped config error = %v", err) }
+	for _, forbidden := range []string{"node-a-proxy", "node-b-proxy", "unbound-proxy"} {
+		if strings.Contains(controllerConfig, forbidden) { t.Fatalf("unscoped config included %q", forbidden) }
 	}
 }
 
 func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 	proxies := []Proxy{
-		{Name: "proxy-a", Mode: "proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true},
-		{Name: "game-a", Mode: "game", Type: "socks5", Server: "192.0.2.11", Port: 1081, MachineCode: "__GLOBAL__", Enabled: true},
+		{Name: "proxy-a", Mode: "proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true},
+		{Name: "game-a", Mode: "game", Type: "socks5", Server: "192.0.2.11", Port: 1081, MachineCode: "node-a", Enabled: true},
 	}
 	tests := []struct {
 		mode string
@@ -891,7 +885,7 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.mode, func(t *testing.T) {
-			got, err := buildConfigFromProxiesWithMode(proxies, "", "test-secret", tt.mode, "controller.example.com")
+			got, err := buildConfigFromProxiesWithMode(proxies, "node-a", "test-secret", tt.mode, "controller.example.com")
 			if err != nil {
 				t.Fatalf("build config: %v", err)
 			}
@@ -924,7 +918,7 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 			}
 		})
 	}
-	ipConfig, err := buildConfigFromProxiesWithMode(proxies, "", "test-secret", "global", "203.0.113.10")
+	ipConfig, err := buildConfigFromProxiesWithMode(proxies, "node-a", "test-secret", "global", "203.0.113.10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1048,9 +1042,9 @@ func TestNormalizeProxyRoutingModePreservesHistoricalAliases(t *testing.T) {
 func TestBuildConfigRoutesConfiguredDoHThroughProxy(t *testing.T) {
 	proxies := []Proxy{{
 		Name: "proxy-a", Mode: "proxy", Type: "socks5",
-		Server: "192.0.2.10", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true,
+		Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true,
 	}}
-	got, err := buildConfigFromProxies(proxies, "", "test-secret")
+	got, err := buildConfigFromProxies(proxies, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies() error = %v", err)
 	}
@@ -1122,14 +1116,14 @@ func TestBuildConfigIncludesTUNDNSDefaults(t *testing.T) {
 
 func TestBuildConfigUsesSharedYAMLAnchorForSameProtocolAndServer(t *testing.T) {
 	proxies := []Proxy{
-		{Name: "node-443", Mode: "proxy", Type: "vless", Server: "1.2.3.4", Port: 443, MachineCode: "__GLOBAL__", Enabled: true,
+		{Name: "node-443", Mode: "proxy", Type: "vless", Server: "1.2.3.4", Port: 443, MachineCode: "node-a", Enabled: true,
 			Extra: map[string]any{"uuid": "test-uuid", "network": "tcp", "tls": true, "servername": "example.com"}},
-		{Name: "node-8443", Mode: "proxy", Type: "vless", Server: "1.2.3.4", Port: 8443, MachineCode: "__GLOBAL__", Enabled: true,
+		{Name: "node-8443", Mode: "proxy", Type: "vless", Server: "1.2.3.4", Port: 8443, MachineCode: "node-a", Enabled: true,
 			Extra: map[string]any{"uuid": "test-uuid", "network": "tcp", "tls": true, "servername": "example.com"}},
-		{Name: "node-2053", Mode: "proxy", Type: "vless", Server: "1.2.3.4", Port: 2053, MachineCode: "__GLOBAL__", Enabled: true,
+		{Name: "node-2053", Mode: "proxy", Type: "vless", Server: "1.2.3.4", Port: 2053, MachineCode: "node-a", Enabled: true,
 			Extra: map[string]any{"uuid": "test-uuid", "network": "tcp", "tls": true, "servername": "example.com"}},
 	}
-	got, err := buildConfigFromProxies(proxies, "", "test-secret")
+	got, err := buildConfigFromProxies(proxies, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("build config: %v", err)
 	}
@@ -1168,7 +1162,7 @@ func TestBuildConfigUsesSharedYAMLAnchorForSameProtocolAndServer(t *testing.T) {
 func TestBuildConfigPreservesVMessTransportOptions(t *testing.T) {
 	proxies := []Proxy{{
 		Name: "vmess-http", Type: "vmess", Server: "vmess.example.test", Port: 443,
-		Enabled: true, MachineCode: "__GLOBAL__",
+		Enabled: true, MachineCode: "node-a",
 		Extra: map[string]any{
 			"uuid": "vmess-uuid", "network": "tcp", "tls": true,
 			"servername": "sni.example.test", "client-fingerprint": "chrome",
@@ -1179,7 +1173,7 @@ func TestBuildConfigPreservesVMessTransportOptions(t *testing.T) {
 			},
 		},
 	}}
-	got, err := buildConfigFromProxiesWithMode(proxies, "", "test-secret", "global", "")
+	got, err := buildConfigFromProxiesWithMode(proxies, "node-a", "test-secret", "global", "")
 	if err != nil { t.Fatalf("build config: %v", err) }
 	var decoded map[string]any
 	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil { t.Fatalf("decode config: %v", err) }
@@ -1225,8 +1219,8 @@ func TestSyncAuthorizedNodeConfigsExpandsSharedProxyAnchors(t *testing.T) {
 	const existingYAML="mixed-port: 7899\nsecret: keep-this-secret\ntun:\n  enable: false\n"
 	if err:=store.SaveNodeConfig("node-a",existingYAML);err!=nil{t.Fatal(err)}
 	for _,p:=range []Proxy{
-		{Name:"same-vless-443",Mode:"proxy",Type:"vless",Server:"192.0.2.10",Port:443,MachineCode:"__GLOBAL__",Enabled:true,Extra:map[string]any{"uuid":"123e4567-e89b-12d3-a456-426614174000","network":"tcp","tls":true,"servername":"example.com"}},
-		{Name:"same-vless-8443",Mode:"proxy",Type:"vless",Server:"192.0.2.10",Port:8443,MachineCode:"__GLOBAL__",Enabled:true,Extra:map[string]any{"uuid":"123e4567-e89b-12d3-a456-426614174000","network":"tcp","tls":true,"servername":"example.com"}},
+		{Name:"same-vless-443",Mode:"proxy",Type:"vless",Server:"192.0.2.10",Port:443,MachineCode:"node-a",Enabled:true,Extra:map[string]any{"uuid":"123e4567-e89b-12d3-a456-426614174000","network":"tcp","tls":true,"servername":"example.com"}},
+		{Name:"same-vless-8443",Mode:"proxy",Type:"vless",Server:"192.0.2.10",Port:8443,MachineCode:"node-a",Enabled:true,Extra:map[string]any{"uuid":"123e4567-e89b-12d3-a456-426614174000","network":"tcp","tls":true,"servername":"example.com"}},
 	}{proxy:=p;if err:=store.CreateProxy(&proxy);err!=nil{t.Fatal(err)}}
 	app:=&App{store:store}
 	if err:=app.syncAuthorizedNodeConfigs();err!=nil{t.Fatal(err)}
@@ -1510,11 +1504,11 @@ func TestRestoreAgentDNSNameserverIsIdempotentAndRejectsMalformedYAML(t *testing
 func TestSmartDNSProcessRoutingRulePrecedesAllTerminalPolicies(t *testing.T) {
 	proxies := []Proxy{{
 		Name: "dns-egress", Type: "socks5", Server: "192.0.2.53",
-		Port: 1080, MachineCode: "__GLOBAL__", Enabled: true,
+		Port: 1080, MachineCode: "node-a", Enabled: true,
 	}}
 	for _, mode := range []string{"global", "split", "rule", "return", "game"} {
 		t.Run(mode, func(t *testing.T) {
-			got, err := buildConfigFromProxiesWithMode(proxies, "", "test-secret", mode, "")
+			got, err := buildConfigFromProxiesWithMode(proxies, "node-a", "test-secret", mode, "")
 			if err != nil {
 				t.Fatalf("build config: %v", err)
 			}
@@ -1635,7 +1629,7 @@ func TestSmartDNSProcessRoutingRuleOmittedWithoutUsableProxy(t *testing.T) {
 
 func TestSmartDNSSharedFallbackPipelineKeepsMachineProxyScopeAndClientRules(t *testing.T) {
 	proxies := []Proxy{
-		{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "__GLOBAL__", Enabled: true},
+		{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true},
 		{Name: "node-a-egress", Type: "socks5", Server: "192.0.2.11", Port: 1081, MachineCode: "node-a", Enabled: true, SourceCIDR: "192.168.18.23/32"},
 		{Name: "node-b-private", Type: "socks5", Server: "192.0.2.12", Port: 1082, MachineCode: "node-b", Enabled: true},
 		{Name: "disabled-node-a", Type: "socks5", Server: "192.0.2.13", Port: 1083, MachineCode: "node-a", Enabled: false},
@@ -1646,7 +1640,7 @@ func TestSmartDNSSharedFallbackPipelineKeepsMachineProxyScopeAndClientRules(t *t
 
 	refs := make([]SmartDNSProxyRef, 0, len(proxies))
 	for _, p := range proxies {
-		if p.MachineCode == "__GLOBAL__" || p.MachineCode == machine {
+		if p.MachineCode == machine {
 			refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled})
 		}
 	}
@@ -1709,11 +1703,11 @@ func TestSmartDNSSharedFallbackPipelineFailsClosedWithoutMachineProxy(t *testing
 	proxies := []Proxy{
 		{Name: "node-b-only", Type: "socks5", Server: "192.0.2.20", Port: 1080, MachineCode: "node-b", Enabled: true},
 	}
-	// Match BuildConfigForMachine's exact eligibility filter: only global and
-	// current-machine rows may be used to populate this Agent's fallback group.
+	// Match BuildConfigForMachine's exact eligibility filter: only rows owned
+	// by the current device may populate this Agent's fallback group.
 	refs := make([]SmartDNSProxyRef, 0, len(proxies))
 	for _, p := range proxies {
-		if p.MachineCode == "__GLOBAL__" || p.MachineCode == "node-a" {
+		if p.MachineCode == "node-a" {
 			refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled})
 		}
 	}
@@ -1869,11 +1863,11 @@ func TestBuildConfigForMachineFailsClosedForPerClientRouting(t *testing.T) {
 
 func TestBuildConfigGeneratesSelectableProxyGroup(t *testing.T) {
 	proxies := []Proxy{
-		{Name: "Mihomo-IPv6-24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "__GLOBAL__", Enabled: true},
-		{Name: "Mihomo-IPv6-24588", Type: "vmess", Server: "192.0.2.10", Port: 24588, MachineCode: "__GLOBAL__", Enabled: true},
-		{Name: "disabled-node", Type: "vmess", Server: "192.0.2.10", Port: 24589, MachineCode: "__GLOBAL__", Enabled: false},
+		{Name: "Mihomo-IPv6-24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "node-a", Enabled: true},
+		{Name: "Mihomo-IPv6-24588", Type: "vmess", Server: "192.0.2.10", Port: 24588, MachineCode: "node-a", Enabled: true},
+		{Name: "disabled-node", Type: "vmess", Server: "192.0.2.10", Port: 24589, MachineCode: "node-a", Enabled: false},
 	}
-	got, err := buildConfigFromProxies(proxies, "", "test-secret")
+	got, err := buildConfigFromProxies(proxies, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies: %v", err)
 	}
@@ -1916,8 +1910,8 @@ func TestBuildConfigRejectsMihomoReservedProxyNames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := buildConfigFromProxies([]Proxy{{
 				Name: name, Type: "socks5", Server: "192.0.2.10", Port: 1080,
-				MachineCode: "__GLOBAL__", Enabled: true,
-			}}, "", "test-secret")
+				MachineCode: "node-a", Enabled: true,
+			}}, "node-a", "test-secret")
 			if err == nil || !strings.Contains(err.Error(), "内置策略或托管分组名称冲突") {
 				t.Fatalf("reserved proxy name %q should be rejected, got %v", name, err)
 			}
@@ -1930,8 +1924,8 @@ func TestBuildConfigRejectsUnsafeProxyNames(t *testing.T) {
 	for _, name := range unsafe {
 		_, err := buildConfigFromProxies([]Proxy{{
 			Name: name, Type: "socks5", Server: "192.0.2.10", Port: 1080,
-			MachineCode: "__GLOBAL__", Enabled: true,
-		}}, "", "test-secret")
+			MachineCode: "node-a", Enabled: true,
+		}}, "node-a", "test-secret")
 		if err == nil || !strings.Contains(err.Error(), "代理名称不能包含逗号或控制字符") {
 			t.Errorf("unsafe proxy name %q should be rejected, got %v", name, err)
 		}
@@ -1940,7 +1934,7 @@ func TestBuildConfigRejectsUnsafeProxyNames(t *testing.T) {
 
 
 // TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest verifies
-// that the opt-in policy contains only enabled global and machine-bound nodes.
+// that the opt-in policy contains only enabled proxies owned by this device.
 func TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-default-fallback.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
@@ -1948,7 +1942,7 @@ func TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest(t *testing.
 	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
 	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
 	proxies := []Proxy{
-		{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "__GLOBAL__", Enabled: true},
+		{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "node-a", Enabled: true},
 		{Name: "24588", Type: "vmess", Server: "192.0.2.11", Port: 24588, MachineCode: "node-a", Enabled: true},
 		{Name: "foreign-node", Type: "vmess", Server: "192.0.2.12", Port: 24589, MachineCode: "node-b", Enabled: true},
 		{Name: "disabled-node", Type: "vmess", Server: "192.0.2.13", Port: 24590, MachineCode: "node-a", Enabled: false},
@@ -1974,7 +1968,7 @@ func TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest(t *testing.
 	}
 	members := smart["proxies"].([]any)
 	if len(members) != 2 || members[0] != "24587" || members[1] != "24588" {
-		t.Fatalf("fallback must contain only sorted enabled global + node-a proxies: %#v", members)
+		t.Fatalf("fallback must contain only sorted enabled node-a proxies: %#v", members)
 	}
 	for _, forbidden := range []string{"DIRECT", "foreign-node", "disabled-node"} {
 		for _, member := range members { if member == forbidden { t.Fatalf("fallback contains forbidden member %q: %#v", forbidden, members) } }
@@ -2015,7 +2009,7 @@ func TestBuildConfigForMachineExplicitlyDisablesSmartDNSRouting(t *testing.T) {
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
 	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
-	p := Proxy{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "__GLOBAL__", Enabled: true}
+	p := Proxy{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "node-a", Enabled: true}
 	if err := store.CreateProxy(&p); err != nil { t.Fatal(err) }
 	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": ""}); err != nil { t.Fatal(err) }
 	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
@@ -2203,8 +2197,8 @@ rules:
 func TestGeneratedNodeConfigDefaultsTUNEnabled(t *testing.T) {
 	got, err := buildConfigFromProxies([]Proxy{{
 		Name: "node-a", Type: "socks5", Server: "192.0.2.10", Port: 1080,
-		MachineCode: "__GLOBAL__", Enabled: true,
-	}}, "", "test-secret")
+		MachineCode: "node-a", Enabled: true,
+	}}, "node-a", "test-secret")
 	if err != nil { t.Fatalf("build node config: %v", err) }
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
@@ -2222,7 +2216,7 @@ func TestBuildConfigWithoutEligibleProxiesOmitsEmptyPROXYGroup(t *testing.T) {
 		{name: "no proxy records"},
 		{name: "only disabled proxies", proxies: []Proxy{{
 			Name: "disabled-node", Type: "socks5", Server: "192.0.2.10",
-			Port: 1080, MachineCode: "__GLOBAL__", Enabled: false,
+			Port: 1080, MachineCode: "node-a", Enabled: false,
 		}}},
 		{name: "proxy belongs to another machine", machineCode: "node-a", proxies: []Proxy{{
 			Name: "foreign-node", Type: "socks5", Server: "192.0.2.11",
@@ -2334,8 +2328,8 @@ func TestBuildConfigFromSocks5HImportGeneratesCanonicalMihomoProxy(t *testing.T)
 	if err != nil {
 		t.Fatalf("parseProxyLine: %v", err)
 	}
-	proxy.MachineCode = "__GLOBAL__"
-	configYAML, err := buildConfigFromProxies([]Proxy{*proxy}, "", "test-secret")
+	proxy.MachineCode = "node-a"
+	configYAML, err := buildConfigFromProxies([]Proxy{*proxy}, "node-a", "test-secret")
 	if err != nil {
 		t.Fatalf("buildConfigFromProxies: %v", err)
 	}

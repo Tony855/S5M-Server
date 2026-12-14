@@ -12,27 +12,34 @@ must implement the same identity and wire semantics before either side is merged
 - Every policy draft, validation result, immutable snapshot, apply request, and
   ACK is scoped to that same `agent_id`.
 
-## 2. Proxy authorization is not policy editing
+## 2. Proxy ownership is a single-device binding
 
-- Proxy-to-Agent authorization is an explicit many-to-many relation.
-- An Agent may be authorized for multiple proxies; one proxy may be authorized
-  for multiple Agents.
-- Existing `proxies.machine_code` and `__GLOBAL__` semantics are legacy input
-  to be audited and migrated explicitly; do not silently reinterpret or delete
-  them.
-- Authorization controls the candidate resource set. It does not mutate the
-  currently active policy or silently rewrite an Agent's stored YAML.
-- A grant/revoke marks affected Agent policies as requiring revalidation.
-- A revoked proxy cannot be referenced by a newly validated/published snapshot.
-  Emergency revocation is a separate immediate safety control.
+- Every proxy row is owned by at most one node device through
+  `proxies.machine_code`.
+- A node device may own multiple proxy rows.
+- An empty `machine_code` means staged/unbound. Staged proxies are visible to
+  administrators but are excluded from every device's Mihomo and SmartDNS
+  candidate set.
+- A bound proxy is available only to the device whose machine code is stored
+  on that row.
+- There is no proxy-to-device many-to-many relation, proxy-level grant/revoke
+  model, association version, or cross-device broadcast.
+- The retired `__GLOBAL__` marker is migrated to the empty unbound state. The
+  migration preserves the proxy row and every other field; it never copies or
+  automatically binds a proxy.
+- If multiple devices need the same upstream endpoint, create independent
+  proxy rows and bind each row to its own device.
 
-## 3. Policy editor inherits the selected Agent
+Ownership controls the candidate resource set. It does not mutate the
+currently active policy or silently rewrite an Agent's stored YAML. A binding
+change marks the affected device policy for administrator review.
 
-After an administrator selects an Agent once, the editor loads that Agent's
-identity, image capabilities, current lifecycle state, authorized proxies,
-policy draft, and current generation. The proxy selector is populated from the
-authorization relation. The editor must not accept arbitrary proxy IDs outside
-that set.
+## 3. Policy editor inherits the selected device
+
+After an administrator selects a node device, the editor loads that device's
+identity, image capabilities, current lifecycle state, bound proxies, policy
+draft, and current generation. The proxy selector is populated only from that
+device's bound proxy rows. Unbound and other-device proxy IDs are not eligible.
 
 The selected `agent_id` is carried server-side through save and validation;
 client-supplied machine codes are never trusted as authorization proof.

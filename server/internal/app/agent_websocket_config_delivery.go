@@ -174,7 +174,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		refs := make([]SmartDNSProxyRef, 0, len(proxies))
 		for _, proxy := range proxies {
 			owner := strings.TrimSpace(proxy.MachineCode)
-			if owner == "__GLOBAL__" || owner == machineCode {
+			if strings.TrimSpace(machineCode) != "" && owner == strings.TrimSpace(machineCode) {
 				refs = append(refs, SmartDNSProxyRef{Name: proxy.Name, Enabled: proxy.Enabled})
 			}
 		}

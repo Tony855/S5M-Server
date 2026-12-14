@@ -165,7 +165,7 @@
             <button type="button" class="group-tab danger" :class="{ active: activeGroup === 'UNBOUND' }" :aria-pressed="activeGroup === 'UNBOUND'" @click="activeGroup = 'UNBOUND'">未绑定 ({{ getUnboundCount() }})</button>
             <button v-for="code in proxyGroupCodes" :key="code" type="button" class="group-tab success"
                     :class="{ active: activeGroup === code }" :aria-pressed="activeGroup === code" @click="activeGroup = code">
-              {{ code === '__GLOBAL__' ? '全局节点' : '机器: ' + code }} ({{ getMachineProxyCount(code) }})
+              {{ '设备: ' + code }} ({{ getMachineProxyCount(code) }})
             </button>
           </div>
 
@@ -187,11 +187,7 @@
             </el-table-column>
             <el-table-column label="关联节点实例" min-width="190">
               <template #default="scope">
-                <div v-if="scope.row.machine_code === '__GLOBAL__'">
-                  <span style="color:var(--sub);">全局节点</span>
-                  <div class="section-hint" style="margin-top:4px;">同步至所有已授权节点</div>
-                </div>
-                <div v-else-if="scope.row.machine_code">
+                <div v-if="scope.row.machine_code">
                   <span class="machine-tag">{{ scope.row.machine_code }}</span>
                   <div class="section-hint" style="margin-top:4px;">{{ machineCodeStatus(scope.row.machine_code) }}</div>
                 </div>
@@ -217,7 +213,7 @@
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">源 IP (CIDR)</div><div class="proxy-mobile-value">{{ item.source_cidr || '0.0.0.0/0' }}</div></div>
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">启用状态</div><div class="proxy-mobile-value"><el-tag :type="item.enabled === true ? 'success' : 'danger'" effect="light">{{ item.enabled === true ? '已启用' : '已禁用' }}</el-tag></div></div>
               <div class="proxy-mobile-row">
-                <div class="proxy-mobile-label">关联实例</div><div class="proxy-mobile-value"><span v-if="item.machine_code === '__GLOBAL__'">全局节点</span><span v-else-if="item.machine_code" class="machine-tag">{{ item.machine_code }}</span><span v-else>未绑定</span><div class="section-hint">{{ item.machine_code === '__GLOBAL__' ? '同步至所有已授权节点' : (item.machine_code ? machineCodeStatus(item.machine_code) : '未关联节点实例，不会同步到节点配置') }}</div></div>
+                <div class="proxy-mobile-label">关联实例</div><div class="proxy-mobile-value"><span v-if="item.machine_code" class="machine-tag">{{ item.machine_code }}</span><span v-else>未绑定</span><div class="section-hint">{{ item.machine_code ? machineCodeStatus(item.machine_code) : '未绑定代理仅暂存，不会同步到任何节点设备' }}</div></div>
               </div>
               <div class="proxy-mobile-actions">
                 <el-button size="small" class="btn-action-edit" @click="openEditProxy(item)">编辑</el-button>
@@ -232,11 +228,10 @@
         <el-dialog v-model="proxyDialog" class="proxy-editor-dialog" :title="proxyForm.id ? '编辑节点' : '新增节点'" width="90%" style="max-width: 520px;">
           <el-form class="proxy-editor-form" :model="proxyForm" label-width="90px">
             <el-form-item label="关联节点实例">
-              <el-select v-model="proxyForm.machine_code" placeholder="留空为未绑定；选择全局节点可同步到所有已授权节点" clearable filterable style="width:100%">
-                <el-option label="全局节点（同步到所有已授权节点）" value="__GLOBAL__"></el-option>
+              <el-select v-model="proxyForm.machine_code" placeholder="留空暂存未绑定；选择一个节点设备进行绑定" clearable filterable style="width:100%">
                 <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
               </el-select>
-              <div class="section-hint proxy-field-help" id="proxy-machine-help">选择具体实例后仅进入该实例配置；选择“全局节点”会同步到所有已授权节点；留空则为未绑定，仅保留在主控列表。保存后自动同步 proxies/rules，不覆盖节点其他自定义设置。</div>
+              <div class="section-hint proxy-field-help" id="proxy-machine-help">每条代理资源只能绑定一台节点设备。留空表示暂存，不会进入任何设备配置；绑定后仅供该设备使用。保存后更新该设备代理规则，不覆盖其他自定义设置。</div>
             </el-form-item>
             <el-form-item label="启用代理">
               <el-switch v-model="proxyForm.enabled" active-text="启用" inactive-text="禁用"></el-switch>

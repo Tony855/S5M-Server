@@ -101,7 +101,7 @@ func TestBuildConfigForMachineNodeSmartDNSRoutingIsAgentOnly(t *testing.T) {
 	})
 	if err := app.store.CreateProxy(&Proxy{
 		Name: "global-out", Mode: "rule", Type: "socks5",
-		Server: "192.0.2.20", Port: 1080, MachineCode: "__GLOBAL__",
+		Server: "192.0.2.20", Port: 1080, MachineCode: "node-a",
 		SourceCIDR: "0.0.0.0/0", Enabled: true,
 	}); err != nil { t.Fatalf("CreateProxy: %v", err) }
 
