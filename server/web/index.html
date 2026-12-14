@@ -333,17 +333,18 @@
               <div class="instance-main">
                 <div class="instance-identity">
                   <div class="instance-identity-top">
-                    <div class="agent-code">{{ item.code }}</div>
+                    <div class="agent-code">{{ item.hostname || '主机名未上报' }}</div>
                     <el-button size="small" plain class="instance-copy-button" @click="safeCopy(item.code)">复制机器码</el-button>
                   </div>
+                  <div class="section-hint">机器码：{{ item.code }}</div>
                 </div>
                 <div class="instance-statuses" role="group" aria-label="设备授权与连接状态">
                   <span :class="item.authorized ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.authorized ? '已授权' : '未授权' }}</span>
                   <span :class="item.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.online ? 'Agent 在线' : 'Agent 离线' }}</span>
                 </div>
                 <div class="instance-host-system">
-                  <span class="instance-host-label">主机与系统</span>
-                  <strong>{{ item.hostname || '主机未知' }} · {{ item.os || '系统未知' }}{{ item.arch ? '/' + item.arch : '' }}</strong>
+                  <span class="instance-host-label">操作系统</span>
+                  <strong>{{ item.os || '系统未知' }}{{ item.arch ? '/' + item.arch : '' }}</strong>
                 </div>
                 <div class="instance-host-system instance-runtime-capabilities">
                   <span class="instance-host-label">运行环境与能力</span>
