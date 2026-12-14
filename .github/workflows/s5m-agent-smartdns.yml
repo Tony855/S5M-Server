@@ -297,6 +297,11 @@ jobs:
           grep -q 'https://dns.cloudflare.com/dns-query' s5m-agent/default-config.yaml
           grep -q 'respect-rules: true' s5m-agent/default-config.yaml
           grep -q 'COPY s5m-agent/default-config-routeros.yaml /app/default-config.yaml' s5m-agent/Dockerfile.routeros
+          grep -q '^  enhanced-mode: redir-host' s5m-agent/default-config-routeros.yaml
+          ! grep -Eq 'fake-ip-range(6)?:' s5m-agent/default-config-routeros.yaml
+          grep -q '^ipv6: true' s5m-agent/default-config-routeros.yaml
+          grep -q '^  ipv6: true' s5m-agent/default-config-routeros.yaml
+          grep -q '^  enable: false' s5m-agent/default-config-routeros.yaml
           ! grep -q 'smartdns-builder' s5m-agent/Dockerfile.routeros
           grep -q '"geosite:cn": 127.0.0.1:6054' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'bind 127.0.0.1:6054 -group china-dot' s5m-agent/smartdns/smartdns.conf
