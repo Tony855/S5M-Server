@@ -111,6 +111,10 @@ assert '.config-node-selector' not in css, "removed global configuration selecto
 assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
 assert 'label="配置同步与诊断"' not in html and 'name="diagnostics"' not in html, "duplicate device diagnostics tab must be removed"
 assert 'label="SmartDNS 管理"' in html, "SmartDNS management must remain a separate device tab"
+overview_start = html.index('<el-tab-pane label="设备概览"')
+overview_end = html.index('</el-tab-pane>', overview_start)
+overview_tab = html[overview_start:overview_end]
+assert '管理本设备代理资源' not in overview_tab and 'openProxiesForMachine(selectedConfigNode)' not in overview_tab, "proxy resource management must remain in the dedicated proxy management tab, not device overview"
 mihomo_start = html.index('<el-tab-pane label="Mihomo 配置"')
 mihomo_end = html.index('</el-tab-pane>', mihomo_start)
 mihomo_tab = html[mihomo_start:mihomo_end]
