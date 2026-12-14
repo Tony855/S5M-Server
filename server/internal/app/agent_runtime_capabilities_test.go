@@ -21,6 +21,9 @@ tun:
     - any:53
   route-exclude-address:
     - 192.168.0.0/16
+  inet6-address:
+    - fd42:6b7c:8d9e:1::1/126
+  strict-route: true
 rules:
   - MATCH,DIRECT
 `
@@ -46,6 +49,15 @@ rules:
 	}
 	if !strings.Contains(got, "MATCH,DIRECT") {
 		t.Fatalf("unrelated routing rules were lost: %s", got)
+	}
+	var projected map[string]any
+	if err := yaml.Unmarshal([]byte(got), &projected); err != nil { t.Fatalf("decode projected YAML: %v", err) }
+	dns, ok := projected["dns"].(map[string]any)
+	if !ok || dns["enhanced-mode"] != "redir-host" {
+		t.Fatalf("RouterOS DNS must use real-IP redir-host mode: %#v", projected["dns"])
+	}
+	for _, key := range []string{"fake-ip-range", "fake-ip-range6"} {
+		if _, exists := dns[key]; exists { t.Errorf("RouterOS projection retained unsupported Fake-IP pool %q", key) }
 	}
 	if !strings.Contains(input, "enable: true") {
 		t.Fatal("test input unexpectedly mutated")
