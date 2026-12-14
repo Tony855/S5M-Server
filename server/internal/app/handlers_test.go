@@ -60,6 +60,41 @@ func TestHandleGetSettingsGeneratesPersistentDeviceSubscriptionURL(t *testing.T)
 	}
 }
 
+func TestHandleSubscribeFiltersToSelectedDevice(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	const token = "test-subscription-bearer-token"
+	if err := app.store.UpdateSettings(map[string]string{"sub_token": token}); err != nil {
+		t.Fatalf("save subscription token: %v", err)
+	}
+	for _, proxy := range []Proxy{
+		{Name: "device-a-proxy", Type: "socks5", Server: "a.example", Port: 1080, SourceCIDR: "0.0.0.0/0", MachineCode: "device_a", Enabled: true, Extra: map[string]any{}},
+		{Name: "device-b-proxy", Type: "socks5", Server: "b.example", Port: 1080, SourceCIDR: "0.0.0.0/0", MachineCode: "device_b", Enabled: true, Extra: map[string]any{}},
+		{Name: "unbound-proxy", Type: "socks5", Server: "staging.example", Port: 1080, SourceCIDR: "0.0.0.0/0", MachineCode: "", Enabled: true, Extra: map[string]any{}},
+	} {
+		if err := app.store.CreateProxy(&proxy); err != nil {
+			t.Fatalf("create proxy %q: %v", proxy.Name, err)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/subscribe?token="+token+"&machine_code=device_a", nil)
+	recorder := httptest.NewRecorder()
+	app.handleSubscribe(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("handleSubscribe status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	var payload struct {
+		Proxies []struct {
+			Name string `yaml:"name"`
+		} `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode subscription YAML: %v", err)
+	}
+	if len(payload.Proxies) != 1 || payload.Proxies[0].Name != "device-a-proxy" {
+		t.Fatalf("device A subscription proxies = %+v; want only device-a-proxy", payload.Proxies)
+	}
+}
+
 func TestDecodeErrorStatus(t *testing.T) {
 	tests := []struct {
 		name string
