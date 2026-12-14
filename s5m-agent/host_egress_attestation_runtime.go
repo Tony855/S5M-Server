@@ -102,18 +102,18 @@ func verifyCurrentHostEgressAttestation(now time.Time) (hostEgressVerifiedAttest
 	return verified, nil
 }
 
-func applyHostEgressAttestationStatus(status map[string]any, now time.Time) {
+func applyHostEgressAttestationStatus(status map[string]any, now time.Time) (hostEgressVerifiedAttestation, error) {
 	verified, err := verifyCurrentHostEgressAttestation(now)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return
+		if !errors.Is(err, os.ErrNotExist) {
+			status["host_egress_attestation_verified"] = false
+			status["host_egress_attestation_error"] = "Host Egress signed evidence is unavailable or failed verification"
 		}
-		status["host_egress_attestation_verified"] = false
-		status["host_egress_attestation_error"] = "Host Egress signed evidence is unavailable or failed verification"
-		return
+		return hostEgressVerifiedAttestation{}, err
 	}
 	status["host_egress_attestation_verified"] = true
 	status["host_egress_transaction_id"] = verified.Payload.TransactionID
 	status["host_egress_generation"] = verified.Payload.HostEgressGeneration
 	status["host_attestation_sha256"] = verified.PayloadSHA256
+	return verified, nil
 }
