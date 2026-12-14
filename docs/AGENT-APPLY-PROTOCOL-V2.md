@@ -1,6 +1,6 @@
 # Agent Apply Protocol v2
 
-This document defines the wire contract shared by S5M-Master and S5M-Agent-SmartDNS. It is a protocol contract, not a claim that both implementations are complete.
+This document records a proposed/versioned cross-project wire contract between the independent `Tony855/S5M-Master` project and the Agent runtime maintained in `Tony855/S5M-Server`. It is a protocol contract, not a claim that the complete protocol is implemented in this repository or that the two projects have completed paired acceptance. Current Server-to-Agent runtime behavior is defined by [the Agent API contract](AGENT_API_CONTRACT.md) and the current source code.
 
 ## Identity and target binding
 
