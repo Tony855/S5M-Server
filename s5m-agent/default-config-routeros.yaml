@@ -8,23 +8,12 @@ external-controller: 127.0.0.1:8088
 secret: __S5M_GENERATED_SECRET__
 profile:
   store-selected: true
-  store-fake-ip: true
 dns:
   enable: true
   ipv6: true
   listen: 127.0.0.1:5353
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  fake-ip-range6: fd42:6b7c:8d9e::1/64
-  fake-ip-filter-mode: blacklist
-  fake-ip-filter:
-    - "*.lan"
-    - "*.local"
-    - "v2net.cc"
-    - "*.v2net.cc"
-    - '+.v2net.cc'
-    - "bind.v2net.cc"
-    - "geosite:private"
+  # RouterOS has no TUN/transparent routing; return real DNS A/AAAA answers.
+  enhanced-mode: redir-host
   # Bootstrap resolvers are encrypted and independent of the proxy being built.
   default-nameserver:
     - tls://223.5.5.5
