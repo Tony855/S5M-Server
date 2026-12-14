@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,6 +20,45 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"gopkg.in/yaml.v3"
 )
+
+func TestHandleGetSettingsGeneratesPersistentDeviceSubscriptionURL(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
+
+	readURL := func() string {
+		recorder := httptest.NewRecorder()
+		app.handleGetSettings(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("handleGetSettings status = %d, body=%s", recorder.Code, recorder.Body.String())
+		}
+		var settings map[string]string
+		if err := json.Unmarshal(recorder.Body.Bytes(), &settings); err != nil {
+			t.Fatalf("decode settings response: %v", err)
+		}
+		if _, leaked := settings["sub_token"]; leaked {
+			t.Fatal("raw subscription bearer token must not be exposed as a setting")
+		}
+		return settings["subscribe_url"]
+	}
+
+	first := readURL()
+	second := readURL()
+	if first == "" || first != second {
+		t.Fatalf("subscription URL should be generated and stable; first=%q second=%q", first, second)
+	}
+	parsed, err := url.Parse(first)
+	if err != nil {
+		t.Fatalf("parse subscription URL: %v", err)
+	}
+	token := parsed.Query().Get("token")
+	if len(token) < 40 {
+		t.Fatalf("subscription URL token is missing or too short: %q", token)
+	}
+	stored, err := app.store.GetSetting("sub_token")
+	if err != nil || stored != token {
+		t.Fatalf("persisted subscription token = %q, err=%v; want token from URL", stored, err)
+	}
+}
 
 func TestDecodeErrorStatus(t *testing.T) {
 	tests := []struct {
