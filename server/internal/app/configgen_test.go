@@ -116,6 +116,8 @@ tun:
   enable: true
   route-exclude-address:
     - 10.1.2.0/24
+    - fc00::/7
+    - fd12:3456:789a::/48
     - 223.5.5.5/32
     - 119.29.29.29/32
 proxies:
@@ -177,8 +179,8 @@ proxies:
 	if config["ipv6"] != true {
 		t.Errorf("ipv6 = %#v, want true for dual-stack TUN routing", config["ipv6"])
 	}
-	if dns["fake-ip-range6"] != "fdfe:dcba:9876::1/64" {
-		t.Errorf("dns.fake-ip-range6 = %#v, want fdfe:dcba:9876::1/64", dns["fake-ip-range6"])
+	if dns["fake-ip-range6"] != "fd42:6b7c:8d9e::1/64" {
+		t.Errorf("dns.fake-ip-range6 = %#v, want fd42:6b7c:8d9e::1/64", dns["fake-ip-range6"])
 	}
 	if dns["ipv6"] != true {
 		t.Errorf("dns.ipv6 = %#v, want true to preserve AAAA answers", dns["ipv6"])
@@ -187,6 +189,9 @@ proxies:
 	if !ok { t.Fatalf("tun is not a mapping: %#v", config["tun"]) }
 	if tun["enable"] != true {
 		t.Errorf("TUN enable was not preserved: %#v", tun["enable"])
+	}
+	if addresses, ok := tun["inet6-address"].([]any); !ok || len(addresses) == 0 || addresses[0] != "fd42:6b7c:8d9e:1::1/126" {
+		t.Errorf("TUN inet6-address = %#v, want [fd42:6b7c:8d9e:1::1/126]", tun["inet6-address"])
 	}
 	dnsHijack, ok := tun["dns-hijack"].([]any)
 	if !ok { t.Fatalf("tun dns-hijack is not a sequence: %#v", tun["dns-hijack"]) }
@@ -198,13 +203,13 @@ proxies:
 	if !foundTCPDNSHijack { t.Errorf("tun dns-hijack missing tcp://any:53: %#v", dnsHijack) }
 	addresses, ok := tun["route-exclude-address"].([]any)
 	if !ok { t.Fatalf("route-exclude-address is not a sequence: %#v", tun["route-exclude-address"]) }
-	for _, want := range []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "203.0.113.10/32", "2001:db8::20/128", "10.1.2.0/24"} {
+	for _, want := range []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "203.0.113.10/32", "2001:db8::20/128", "10.1.2.0/24", "fd12:3456:789a::/48"} {
 		found := false
 		for _, item := range addresses { if item == want { found = true; break } }
 		if !found { t.Errorf("route-exclude-address missing %q: %#v", want, addresses) }
 	}
 	for _, item := range addresses {
-		if item == "198.18.0.0/16" { t.Fatalf("fake-IP range must remain routed through TUN: %#v", addresses) }
+		if item == "198.18.0.0/16" || item == "fd42:6b7c:8d9e::1/64" || item == "fc00::/7" { t.Fatalf("Fake-IP ranges and broad ULA must remain routed through TUN: %#v", addresses) }
 		if item == "223.5.5.5/32" || item == "119.29.29.29/32" {
 			t.Fatalf("legacy public DNS bypass %v must be removed from persisted TUN exclusions: %#v", item, addresses)
 		}
@@ -266,10 +271,18 @@ tun:
 	}
 	tun := config["tun"].(map[string]any)
 	excluded := tun["route-exclude-address"].([]any)
-	for _, required := range []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"} {
+	for _, required := range []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fe80::/10"} {
 		found := false
 		for _, raw := range excluded { if raw == required { found = true; break } }
 		if !found { t.Errorf("TUN route exclusions missing %s: %#v", required, excluded) }
+	}
+	for _, raw := range excluded {
+		if raw == "fc00::/7" || raw == "fd42:6b7c:8d9e::1/64" {
+			t.Errorf("broad ULA/Fake-IP range must not be excluded from TUN: %#v", excluded)
+		}
+	}
+	if inet6, ok := tun["inet6-address"].([]any); !ok || len(inet6) == 0 || inet6[0] != "fd42:6b7c:8d9e:1::1/126" {
+		t.Errorf("TUN IPv6 interface address missing: %#v", tun["inet6-address"])
 	}
 	for _, forbidden := range []string{"223.5.5.5/32", "119.29.29.29/32"} {
 		for _, raw := range excluded {
@@ -1044,7 +1057,7 @@ func TestBuildConfigRoutesConfiguredDoHThroughProxy(t *testing.T) {
 	for _, want := range []string{
 		"listen: 127.0.0.1:5353",
 		"fake-ip-range: 198.18.0.1/16",
-		"fake-ip-range6: fdfe:dcba:9876::1/64",
+		"fake-ip-range6: fd42:6b7c:8d9e::1/64",
 				"DOMAIN-SUFFIX,dns.alidns.com,PROXY",
 		"DOMAIN-SUFFIX,doh.pub,PROXY",
 		"DOMAIN-SUFFIX,dns.cloudflare.com,PROXY",
@@ -1081,6 +1094,8 @@ func TestBuildConfigIncludesTUNDNSDefaults(t *testing.T) {
 		"stack: system",
 		"auto-route: true",
 		"auto-detect-interface: true",
+		"inet6-address:",
+		"fd42:6b7c:8d9e:1::1/126",
 		"enhanced-mode: fake-ip",
 		"listen: 127.0.0.1:5353",
 		"fake-ip-filter:",

@@ -1,6 +1,6 @@
 # SmartDNS 缓存接入说明（S5M / Mihomo）
 
-本方案把 SmartDNS 作为可选的本地缓存上游；Mihomo 仍然是客户端 DNS 入口和 Fake-IP/TUN 路由控制器。主控默认配置必须同时启用顶层 `ipv6: true`、`dns.ipv6: true`，并设置 `dns.fake-ip-range6` IPv6 地址池，并由 TUN 自动路由接管 IPv6 流量；只在 SmartDNS 上启用 AAAA 不代表客户端链路支持 IPv6。
+本方案把 SmartDNS 作为可选的本地缓存上游；Mihomo 仍然是客户端 DNS 入口和 Fake-IP/TUN 路由控制器。主控默认配置同时启用顶层 `ipv6: true`、`dns.ipv6: true`，使用独立 ULA Fake-IP IPv6 `/64`，并为 TUN 设备配置独立的 `inet6-address` `/126`。容器没有任何系统接口 IPv6 地址时，服务启动脚本按 Mihomo 官方要求设置 `SKIP_SYSTEM_IPV6_CHECK=1`，使 TUN IPv6 不因启动检查被关闭。只在 SmartDNS 上启用 AAAA 不代表客户端链路支持 IPv6。
 
 ## 推荐拓扑
 
@@ -40,15 +40,26 @@ dns:
   listen: 127.0.0.1:5353
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  fake-ip-range6: fdfe:dcba:9876::1/64
+  fake-ip-range6: fd42:6b7c:8d9e::1/64
   respect-rules: true
   proxy-server-nameserver:
     - https://dns.alidns.com/dns-query
   nameserver:
     - 127.0.0.1:6053
+
+tun:
+  enable: true
+  stack: system
+  inet6-address:
+    - "fd42:6b7c:8d9e:1::1/126"
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+    - "any:53"
+    - "tcp://any:53"
 ```
 
-这是集成示例，不应不经验证直接覆盖现有生产配置。保留当前 `tun.dns-hijack`、`auto-route`、`strict-route` 设置，并确认节点域名解析在代理启动前可用，避免 DNS/代理互相依赖。
+这是集成示例，不应不经验证直接覆盖现有生产配置。保留当前 `tun.dns-hijack`、`inet6-address`、`auto-route`、`strict-route` 设置，并确认节点域名解析在代理启动前可用，避免 DNS/代理互相依赖。
 
 ## 防泄露必须满足的条件
 

@@ -22,6 +22,9 @@ tun:
     - 192.168.0.0/16
   route-exclude-address6:
     - fc00::/7
+  inet6-address:
+    - fd42:6b7c:8d9e:1::1/126
+  strict-route: true
 rules:
   - MATCH,DIRECT
 `)
@@ -40,7 +43,7 @@ rules:
 	if tun["enable"] != false {
 		t.Fatalf("tun.enable = %#v, want false; YAML: %s", tun["enable"], got)
 	}
-	for _, key := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "dns-hijack", "route-exclude-address", "route-exclude-address6"} {
+	for _, key := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "dns-hijack", "route-exclude-address", "route-exclude-address6", "inet4-address", "inet6-address", "strict-route"} {
 		if _, exists := tun[key]; exists {
 			t.Errorf("unsafe RouterOS TUN option %q remains: %s", key, got)
 		}
@@ -69,9 +72,14 @@ func TestNormalizeRouterOSRuntimeYAMLAddsDisabledTUNWhenMissing(t *testing.T) {
 }
 
 func TestNormalizeRouterOSRuntimeYAMLForcesAgentControlPlaneDNS(t *testing.T) {
-	input := []byte(`dns:
+	input := []byte(`ipv6: false
+dns:
   enable: false
+  ipv6: true
   listen: 0.0.0.0:53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: fd42:6b7c:8d9e::1/64
   nameserver-policy:
     bind.v2net.cc:
       - tls://223.5.5.5
@@ -101,6 +109,12 @@ tun:
 	}
 	if dns["listen"] != "127.0.0.1:5353" {
 		t.Fatalf("dns.listen = %#v, want 127.0.0.1:5353", dns["listen"])
+	}
+	if dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true || config["ipv6"] != true {
+		t.Fatalf("RouterOS DNS must preserve real IPv6 answers in redir-host mode: %#v", dns)
+	}
+	for _, key := range []string{"fake-ip-range", "fake-ip-range6"} {
+		if _, exists := dns[key]; exists { t.Errorf("RouterOS DNS must not advertise an unroutable Fake-IP pool: %s", key) }
 	}
 	if dns["fake-ip-filter-mode"] != "blacklist" {
 		t.Fatalf("dns.fake-ip-filter-mode = %#v, want blacklist", dns["fake-ip-filter-mode"])

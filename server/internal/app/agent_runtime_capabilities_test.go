@@ -11,6 +11,7 @@ import (
 
 func TestApplyAgentRuntimeCapabilitiesDisablesTUNOnlyForRouterOS(t *testing.T) {
 	input := `mode: rule
+ipv6: false
 tun:
   enable: true
   stack: system
@@ -21,6 +22,14 @@ tun:
     - any:53
   route-exclude-address:
     - 192.168.0.0/16
+  inet6-address:
+    - fd42:6b7c:8d9e:1::1/126
+  strict-route: true
+dns:
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: fd42:6b7c:8d9e::1/64
 rules:
   - MATCH,DIRECT
 `
@@ -39,13 +48,22 @@ rules:
 	if !ok || tun["enable"] != false {
 		t.Fatalf("RouterOS TUN must be disabled: %#v", cfg["tun"])
 	}
-	for _, key := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "dns-hijack", "route-exclude-address", "route-exclude-address6"} {
+	for _, key := range []string{"auto-route", "auto-redirect", "auto-detect-interface", "dns-hijack", "route-exclude-address", "route-exclude-address6", "inet4-address", "inet6-address", "strict-route"} {
 		if _, exists := tun[key]; exists {
 			t.Errorf("unsafe RouterOS TUN option %q remains", key)
 		}
 	}
 	if !strings.Contains(got, "MATCH,DIRECT") {
 		t.Fatalf("unrelated routing rules were lost: %s", got)
+	}
+	var projected map[string]any
+	if err := yaml.Unmarshal([]byte(got), &projected); err != nil { t.Fatalf("decode projected YAML: %v", err) }
+	dns, ok := projected["dns"].(map[string]any)
+	if !ok || dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true || dns["enable"] != true || dns["listen"] != "127.0.0.1:5353" || projected["ipv6"] != true {
+		t.Fatalf("RouterOS DNS must use real-IP redir-host mode: %#v", projected["dns"])
+	}
+	for _, key := range []string{"fake-ip-range", "fake-ip-range6"} {
+		if _, exists := dns[key]; exists { t.Errorf("RouterOS projection retained unsupported Fake-IP pool %q", key) }
 	}
 	if !strings.Contains(input, "enable: true") {
 		t.Fatal("test input unexpectedly mutated")

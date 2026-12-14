@@ -230,10 +230,10 @@ test -s /data/config.yaml
 
 ## 7. 节点 YAML、DNS 与 TUN 设置
 
-RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Mihomo YAML；按节点分别配置，不会因为修改一个节点就自动复制到其他节点。
+RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Mihomo YAML；按节点分别配置，不会因为修改一个节点就自动复制到其他节点。RouterOS Container 不具备本项目 Linux TUN 能力，因此运行配置强制使用 `redir-host`，DNS 返回真实 A/AAAA 地址，不生成需要 TUN 承接的 Fake-IP。
 
 首次上线建议：
-- RouterOS Agent 在配置事务入口会再次强制关闭 TUN，并清除 `auto-route`、`auto-redirect`、`auto-detect-interface`、`dns-hijack` 和路由排除项；即使主控下发的通用 YAML 含 `tun.enable: true`，实际写入并交给 Mihomo 校验/重载的运行配置仍保持 TUN 关闭；
+- RouterOS Agent 在配置事务入口会再次强制关闭 TUN，并清除 `inet4-address`、`inet6-address`、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route`、`dns-hijack` 和路由排除项；DNS 同时强制为 `redir-host` 并移除 Fake-IP 地址池。即使主控下发的通用 YAML 含 `tun.enable: true` 或 Fake-IP 地址池，实际写入并交给 Mihomo 校验/重载的运行配置仍不会启用 TUN 或产生合成 Fake-IP；
 - Agent 保留主控原始 YAML 的 SHA-256 协议载荷，运行时安全副本单独处理；
 
 - \`tun.enable: false\`；
@@ -246,7 +246,7 @@ RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Miho
 
 RouterOS Agent 不依赖容器继承的系统 DNS 来解析主控域名。Agent 的 Go DNS 解析器固定查询 Mihomo 本地监听 `127.0.0.1:5353`；每次主控配置同步时，运行时安全规范化都会重新确保：
 
-- Mihomo DNS 已启用，且只在容器 loopback 的 `127.0.0.1:5353` 监听；
+- Mihomo DNS 已启用，且只在容器 loopback 的 `127.0.0.1:5353` 监听，使用 `redir-host` 返回真实 A/AAAA；
 - `+.v2net.cc` 使用 `tls://223.5.5.5` 和 `tls://223.6.6.6`；
 - v2net.cc 域名不走 fake-ip，DoT 上游 IP 使用 DIRECT 规则；
 - Agent 的 WebSocket、主控 HTTP 和主控地址排除路由解析都使用这条本地 DNS 路径。

@@ -96,6 +96,9 @@ func normalizeRouterOSRuntimeYAML(data []byte) ([]byte, error) {
 		"dns-hijack": true,
 		"route-exclude-address": true,
 		"route-exclude-address6": true,
+		"inet4-address": true,
+		"inet6-address": true,
+		"strict-route": true,
 	}
 	for key := range blockedTUNKeys {
 		delete(tun, key)
@@ -115,7 +118,14 @@ func normalizeRouterOSRuntimeYAML(data []byte) ([]byte, error) {
 	// enabled and stable even when the controller sends a different DNS bind.
 	dns["enable"] = true
 	dns["listen"] = "127.0.0.1:5353"
+	// RouterOS has no TUN route to consume synthetic Fake-IP answers. Use
+	// redir-host so IPv4/IPv6 DNS responses contain the real destination IPs.
+	dns["enhanced-mode"] = "redir-host"
+	delete(dns, "fake-ip-range")
+	delete(dns, "fake-ip-range6")
+	dns["ipv6"] = true
 	config["dns"] = dns
+	config["ipv6"] = true
 
 	if _, err := ensureV2NetDNSBootstrap(config); err != nil {
 		return nil, fmt.Errorf("强制启用 RouterOS v2net.cc DNS 引导失败: %w", err)

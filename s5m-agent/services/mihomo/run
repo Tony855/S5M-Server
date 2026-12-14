@@ -1,4 +1,10 @@
 #!/command/with-contenv sh
 set -eu
 MIHOMO_HOME="${MIHOMO_HOME:-/data}"
-exec /usr/local/bin/mihomo -d "$MIHOMO_HOME" -f "$MIHOMO_HOME/config.yaml"
+MIHOMO_CONFIG="${MIHOMO_HOME}/config.yaml"
+# Mihomo otherwise disables TUN IPv6 when the container has no IPv6 address
+# on any system interface. The configured ULA is internal to the TUN device.
+if grep -Eq '^[[:space:]]*inet6-address:' "$MIHOMO_CONFIG"; then
+    export SKIP_SYSTEM_IPV6_CHECK=1
+fi
+exec /usr/local/bin/mihomo -d "$MIHOMO_HOME" -f "$MIHOMO_CONFIG"

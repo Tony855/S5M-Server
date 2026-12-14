@@ -33,7 +33,7 @@ dns:
   listen: 127.0.0.1:5353
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  fake-ip-range6: fdfe:dcba:9876::1/64
+  fake-ip-range6: fd42:6b7c:8d9e::1/64
   fake-ip-filter-mode: blacklist
   fake-ip-filter:
     - "*.lan"
@@ -77,6 +77,8 @@ rules:
 tun:
   enable: true
   stack: system
+  inet6-address:
+    - "fd42:6b7c:8d9e:1::1/126"
   auto-route: true
   auto-detect-interface: true
   dns-hijack:
