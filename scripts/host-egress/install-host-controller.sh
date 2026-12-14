@@ -6,7 +6,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG=/etc/s5m-agent-egress/config.json
 DEST=/usr/local/libexec/s5m-agent-egress
 
-for cmd in python3 docker nft systemctl install; do
+for cmd in python3 docker nft systemctl install openssl; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "缺少宿主机依赖：$cmd" >&2; exit 1; }
 done
 systemctl is-active --quiet docker.service || {
@@ -22,9 +22,13 @@ systemctl is-active --quiet docker.service || {
 python3 "$ROOT/controller.py" check --config "$CONFIG"
 
 install -d -o root -g root -m 0755 "$DEST" /etc/s5m-agent-egress
-install -o root -g root -m 0755 "$ROOT/controller.py" "$DEST/controller.py"
-install -o root -g root -m 0755 "$ROOT/event_monitor.py" "$DEST/event_monitor.py"
-python3 -m py_compile "$DEST/controller.py" "$DEST/event_monitor.py"
+for module in controller.py event_monitor.py container_identity.py nft_transaction.py active_runtime_config.py active_runtime_lifecycle.py attestation.py host_attestation_pipeline.py; do
+  install -o root -g root -m 0755 "$ROOT/$module" "$DEST/$module"
+done
+install -o root -g root -m 0755 "$ROOT/provision_attestation_keys.py" "$DEST/provision_attestation_keys.py"
+install -d -o root -g root -m 0700 /var/lib/s5m-agent-egress
+python3 "$DEST/provision_attestation_keys.py"
+python3 -m py_compile "$DEST"/*.py
 rm -rf "$DEST/__pycache__"
 install -o root -g root -m 0644 "$ROOT/s5m-agent-egress.service" /etc/systemd/system/s5m-agent-egress.service
 install -o root -g root -m 0644 "$ROOT/s5m-agent-egress.timer" /etc/systemd/system/s5m-agent-egress.timer
