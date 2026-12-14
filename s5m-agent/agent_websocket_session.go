@@ -473,11 +473,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				if currentConfig, readErr := configHashSource(); readErr == nil && len(currentConfig) > 0 {
 					appliedHash = controllerConfigHash(currentConfig)
 				}
+				smartDNSObservedHash := ""
+				if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
+					smartDNSObservedHash = controllerConfigHash(currentSmartDNS)
+				}
+				// The failure ACK reports a SmartDNS digest only when this transaction
+				// attempted to apply a controller-managed SmartDNS snapshot. LKG
+				// verification still observes the untouched local file independently.
 				smartDNSAppliedHash := ""
 				if updateSmartDNS {
-					if currentSmartDNS, readErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10); readErr == nil && len(currentSmartDNS) > 0 {
-						smartDNSAppliedHash = controllerConfigHash(currentSmartDNS)
-					}
+					smartDNSAppliedHash = smartDNSObservedHash
 				}
 				rollbackState := configTransactionRollbackState(applyErr)
 				rollbackVerified := rollbackState == "succeeded"
@@ -487,7 +492,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					if stateErr != nil {
 						rollbackVerified = false
 					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-						if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSAppliedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
+						if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSObservedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
 							rollbackVerified = false
 						} else {
 							restoredDigest = appliedHash

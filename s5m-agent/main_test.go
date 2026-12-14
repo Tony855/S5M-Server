@@ -3361,3 +3361,31 @@ func TestValidateMihomoRouteConfigStopsHungValidator(t *testing.T) {
 		t.Fatalf("hung validator was not stopped promptly: %s", elapsed)
 	}
 }
+
+
+func TestClassifyAgentConnectionFailureSeparatesHTTPAndWebSocket(t *testing.T) {
+	cases := []struct {
+		name string
+		sessionErr error
+		probeErr error
+		wantStage string
+		wantChecked bool
+		wantReachable bool
+	}{
+		{name: "DNS failure", sessionErr: errors.New("WebSocket 连接失败: lookup central.example: no such host"), probeErr: errors.New("lookup central.example: no such host"), wantStage: "dns", wantChecked: true},
+		{name: "TLS failure", sessionErr: errors.New("TLS handshake: x509: certificate signed by unknown authority"), probeErr: errors.New("TLS handshake failed"), wantStage: "tls", wantChecked: true},
+		{name: "network failure", sessionErr: errors.New("dial tcp: i/o timeout"), probeErr: errors.New("dial tcp: i/o timeout"), wantStage: "network", wantChecked: true},
+		{name: "HTTP reachable but websocket route missing", sessionErr: errors.New("WebSocket 握手失败：HTTP 404"), wantStage: "websocket_endpoint", wantChecked: true, wantReachable: true},
+		{name: "authorization rejected", sessionErr: errors.New("WebSocket 握手失败：HTTP 403"), wantStage: "authorization", wantChecked: true, wantReachable: true},
+		{name: "controller upstream error", sessionErr: errors.New("WebSocket 握手失败：HTTP 502"), wantStage: "controller_upstream", wantChecked: true, wantReachable: true},
+		{name: "protocol failure", sessionErr: errors.New("WebSocket 协议版本或欢迎消息无效"), wantStage: "websocket_protocol", wantChecked: true, wantReachable: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stage, _, checked, reachable := classifyAgentConnectionFailure(tc.sessionErr, tc.probeErr)
+			if stage != tc.wantStage || checked != tc.wantChecked || reachable != tc.wantReachable {
+				t.Fatalf("classification=(%q,%v,%v), want (%q,%v,%v)", stage, checked, reachable, tc.wantStage, tc.wantChecked, tc.wantReachable)
+			}
+		})
+	}
+}
