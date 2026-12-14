@@ -1,0 +1,91 @@
+name: Promote S5M Agent Stable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "已发布且通过验证的正式版本号，例如 v2.0.6"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: s5m-agent-stable-promotion
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote selected version to Stable
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate selected release
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || {
+            echo "Stable promotion must be started from main." >&2
+            exit 1
+          }
+          [[ "$INPUT_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "Use an exact stable version such as v2.0.6 (no alpha/beta/rc)." >&2
+            exit 1
+          }
+          release_json="$(gh release view "$INPUT_VERSION" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease)"
+          [[ "$(jq -r '.tagName' <<<"$release_json")" == "$INPUT_VERSION" ]] || {
+            echo "The requested GitHub Release does not exist." >&2
+            exit 1
+          }
+          [[ "$(jq -r '.isPrerelease' <<<"$release_json")" == "false" ]] || {
+            echo "A prerelease cannot be promoted to Stable." >&2
+            exit 1
+          }
+          echo "version=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.S5MGHCR }}
+
+      - name: Verify both immutable multi-architecture images
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for image in \
+            ghcr.io/tony855/s5m-agent-smartdns \
+            ghcr.io/tony855/s5m-agent-no-smartdns; do
+            docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
+          done
+
+      - name: Move both stable image aliases
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for image in \
+            ghcr.io/tony855/s5m-agent-smartdns \
+            ghcr.io/tony855/s5m-agent-no-smartdns; do
+            docker buildx imagetools create --tag "${image}:stable" "${image}:${VERSION}"
+          done
+          for image in \
+            ghcr.io/tony855/s5m-agent-smartdns \
+            ghcr.io/tony855/s5m-agent-no-smartdns; do
+            docker buildx imagetools inspect "${image}:stable" >/dev/null
+          done
+
+      - name: Mark selected GitHub Release as latest
+        env:
+          VERSION_TAG: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --latest
