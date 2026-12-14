@@ -107,6 +107,13 @@ assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal
 assert 'device-detail-header' in html and 'el-tabs v-model="deviceDetailTab"' in html, "per-device detail header and tabs must replace the global configuration selector"
 assert '.config-node-selector' not in css, "removed global configuration selector must not leave unused responsive styles"
 assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
+assert 'label="配置同步与诊断"' not in html and 'name="diagnostics"' not in html, "duplicate device diagnostics tab must be removed"
+assert 'label="SmartDNS 管理"' in html, "SmartDNS management must remain a separate device tab"
+mihomo_start = html.index('<el-tab-pane label="Mihomo 配置"')
+mihomo_end = html.index('</el-tab-pane>', mihomo_start)
+mihomo_tab = html[mihomo_start:mihomo_end]
+assert '@click="retryNodeConfigSync"' in mihomo_tab and '@click="loadNodeConfig"' in mihomo_tab, "Mihomo tab must own config sync retry and reload actions"
+assert 'aria-label="当前设备运行诊断"' in mihomo_tab, "current device runtime diagnostics must appear in the Mihomo tab"
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
 assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
 assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
