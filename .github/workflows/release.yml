@@ -693,21 +693,14 @@ jobs:
             ghcr.io/tony855/s5m-agent-no-smartdns; do
             docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
           done
-          # Promote floating tags only after both immutable images exist.
-          # Keep both image variants on the same stable release.
+          # Normal releases update rolling convenience tags, but never move
+          # the explicitly selected stable channel. Stable is promoted by
+          # the separate promote-stable workflow.
           for image in \
             ghcr.io/tony855/s5m-agent-smartdns \
             ghcr.io/tony855/s5m-agent-no-smartdns; do
             docker buildx imagetools create --tag "${image}:${major_minor}" "${image}:${VERSION}"
             docker buildx imagetools create --tag "${image}:latest" "${image}:${VERSION}"
-            docker buildx imagetools create --tag "${image}:stable" "${image}:${VERSION}"
-          done
-
-          # Verify the stable aliases resolve to published multi-architecture images.
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools inspect "${image}:stable" >/dev/null
           done
 
   github-release:
@@ -859,5 +852,5 @@ jobs:
             ## Release channel
             This GitHub Release is marked as the latest stable release only when it is not a prerelease. Prerelease versions (Alpha/Beta/RC) do not move either GHCR `stable` tag.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          make_latest: ${{ needs.prepare.outputs.prerelease != 'true' }}
+          make_latest: false
           fail_on_unmatched_files: true
