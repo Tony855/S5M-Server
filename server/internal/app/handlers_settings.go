@@ -23,33 +23,43 @@ func isInternalSettingKey(key string) bool {
 	return key == "agent_token" || key == "sub_token" || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
 }
 
+func (a *App) ensureSubscriptionToken() (string, error) {
+	settings, err := a.store.GetSettings()
+	if err != nil {
+		return "", fmt.Errorf("读取订阅设置失败: %w", err)
+	}
+	token := strings.TrimSpace(settings["sub_token"])
+	if token != "" {
+		return token, nil
+	}
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return "", fmt.Errorf("生成订阅凭据失败: %w", err)
+	}
+	candidate := base64.RawURLEncoding.EncodeToString(random)
+	if _, err := a.store.CreateSettingIfAbsent("sub_token", candidate); err != nil {
+		return "", fmt.Errorf("保存订阅凭据失败: %w", err)
+	}
+	// Concurrent first-time registration/settings reads may race; always use
+	// the single value that won the insert rather than returning a stale candidate.
+	token, err = a.store.GetSetting("sub_token")
+	if err != nil || strings.TrimSpace(token) == "" {
+		return "", fmt.Errorf("读取订阅凭据失败: %w", err)
+	}
+	return token, nil
+}
+
 func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := a.store.GetSettings()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "读取设置失败")
 		return
 	}
-	// The subscription token is a bearer credential. Create it once on first
-	// authenticated settings access, persist it, and never expose the raw setting.
-	subscriptionToken := strings.TrimSpace(settings["sub_token"])
-	if subscriptionToken == "" {
-		random := make([]byte, 32)
-		if _, err := rand.Read(random); err != nil {
-			writeErr(w, http.StatusInternalServerError, "生成订阅凭据失败")
-			return
-		}
-		candidate := base64.RawURLEncoding.EncodeToString(random)
-		if _, err := a.store.CreateSettingIfAbsent("sub_token", candidate); err != nil {
-			writeErr(w, http.StatusInternalServerError, "保存订阅凭据失败")
-			return
-		}
-		// Concurrent first-time settings reads may race; always use the single
-		// value that won the insert rather than returning a stale candidate.
-		subscriptionToken, err = a.store.GetSetting("sub_token")
-		if err != nil || strings.TrimSpace(subscriptionToken) == "" {
-			writeErr(w, http.StatusInternalServerError, "读取订阅凭据失败")
-			return
-		}
+	// The subscription token is a bearer credential. Create it once and persist it.
+	subscriptionToken, err := a.ensureSubscriptionToken()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	// Do not return credentials, queued commands, or runtime telemetry through the
 	// generic settings endpoint. Return only the ready-to-use URL to authenticated admins.
