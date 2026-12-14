@@ -153,6 +153,7 @@ func applyAgentRuntimeCapabilities(yml string, status map[string]any) (string, e
 		"auto-route": true, "auto-redirect": true,
 		"auto-detect-interface": true, "dns-hijack": true,
 		"route-exclude-address": true, "route-exclude-address6": true,
+		"inet4-address": true, "inet6-address": true, "strict-route": true,
 	}
 	filtered := make([]*yaml.Node, 0, len(tun.Content))
 	for i := 0; i+1 < len(tun.Content); i += 2 {
