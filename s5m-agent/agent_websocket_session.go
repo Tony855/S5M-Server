@@ -103,6 +103,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	for {
 		// 1. Status/heartbeat is WebSocket-only.
 		status := collectMihomoStatus()
+		// This is verification telemetry only. It does not acknowledge host
+		// enforcement or promote readiness; the durable ACK is a later stage.
+		applyHostEgressAttestationStatus(status, time.Now())
 		configSyncError, routeSyncError := agentControlSyncErrors()
 		controlError := configSyncError
 		if routeSyncError != "" {
