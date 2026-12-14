@@ -35,7 +35,8 @@ async function freePort() {
   const mihomoTabStart = html.indexOf('<el-tab-pane label="Mihomo 配置"');
   const mihomoTabEnd = html.indexOf('</el-tab-pane>', mihomoTabStart);
   const mihomoTab = html.slice(mihomoTabStart, mihomoTabEnd);
-  assert.ok(mihomoTab.includes('@click="retryNodeConfigSync"'), 'Mihomo tab must own proxy config sync retry');
+  assert.ok(!mihomoTab.includes('retryNodeConfigSync'), 'Mihomo tab must not expose the retired global config retry action');
+  assert.ok(!html.includes('retryNodeConfigSync') && !html.includes('retryingNodeConfigSync'), 'Global config retry action must be absent from the page');
   assert.ok(mihomoTab.includes('aria-label="当前设备运行诊断"'), 'Mihomo tab must show current device runtime diagnostics');
   const listStart = html.indexOf('v-if="page === \'instances\'"');
   const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
