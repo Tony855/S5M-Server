@@ -77,6 +77,8 @@ rules:
 tun:
   enable: true
   stack: system
+  inet6-address:
+    - "fd42:6b7c:8d9e:1::1/126"
   auto-route: true
   auto-detect-interface: true
   dns-hijack:
