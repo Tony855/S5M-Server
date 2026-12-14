@@ -383,6 +383,11 @@ func (a *App) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "无效 token")
 		return
 	}
+	machineCode := strings.TrimSpace(r.URL.Query().Get("machine_code"))
+	if machineCode == "__GLOBAL__" || len(machineCode) > 64 || (machineCode != "" && !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(machineCode)) {
+		writeErr(w, http.StatusBadRequest, "设备机器码无效")
+		return
+	}
 	proxies, err := a.store.ListProxies()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "读取订阅代理失败")
@@ -390,6 +395,11 @@ func (a *App) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 	var outs []proxyOut
 	for _, p := range proxies {
+		// A device-scoped subscription includes only resources explicitly bound to
+		// that device. Unbound staging resources and other devices never leak into it.
+		if machineCode != "" && strings.TrimSpace(p.MachineCode) != machineCode {
+			continue
+		}
 		if !p.Enabled || p.Mode == "direct" || p.Mode == "reject" {
 			continue
 		}
