@@ -27,7 +27,7 @@ from container_identity import (
 )
 from active_runtime_config import inspect_active_runtime_config
 from active_runtime_lifecycle import read_active_runtime_lifecycle
-from host_attestation_pipeline import issue_after_verified_apply
+from host_attestation_pipeline import issue_after_verified_apply, reuse_current_attestation
 from nft_transaction import (
     TransactionError,
     require_matching_readback,
@@ -287,9 +287,6 @@ def invalidate_current_attestation(path: Path = ATTESTATION_OUTPUT) -> None:
 def apply(config_path: Path) -> None:
     with controller_lock():
         cfg = load_config(config_path)
-        # A prior signed proof must never survive a new reconciliation attempt.
-        # A signing failure blocks readiness but does not undo a successful nft apply.
-        invalidate_current_attestation()
         # Bind candidate rules to a full immutable Docker identity, not merely
         # an IP list that can survive container/network recreation.
         try:
@@ -301,6 +298,32 @@ def apply(config_path: Path) -> None:
         exists = owned_table_exists(cfg["table"])
         # Preserve the exact previous owned table while holding controller_lock.
         previous = read_owned_table_snapshot(cfg["table"]) if exists else None
+
+        # Reuse a still-fresh proof only after re-reading every live binding.
+        # This avoids minting a new host generation on every 15-second timer tick.
+        if cfg.get("attestation_enabled", False) and previous is not None:
+            try:
+                cache_identity = inspect_container_identity(cfg["container"])
+                require_same_container_identity(before, cache_identity)
+                cache_config = inspect_active_runtime_config(cfg["container"])
+                cache_lifecycle = read_active_runtime_lifecycle(cache_config)
+                cached = reuse_current_attestation(
+                    before_identity=before, after_identity=cache_identity,
+                    active_config=cache_config, lifecycle=cache_lifecycle,
+                    table=cfg["table"], expected_nft_listing=rules,
+                    readback_nft_listing=previous,
+                    public_key_path=ATTESTATION_KEY_DIRECTORY / "ed25519-public.pem",
+                    output_path=ATTESTATION_OUTPUT,
+                )
+                if cached is not None:
+                    return
+            except Exception:
+                # Missing, stale or mismatched evidence is never reused.
+                pass
+
+        # Revoke old proof before policy mutation; signing failure afterwards
+        # blocks readiness but never rolls back a successfully applied policy.
+        invalidate_current_attestation()
         transaction = (f"delete table inet {cfg['table']}\n" if exists else "") + rules
         run_nft(transaction, check_only=True)
         # Docker may replace the container/network while nft check is running.

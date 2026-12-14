@@ -94,6 +94,40 @@ class HostAttestationPipelineTests(unittest.TestCase):
         self.assertEqual(self.issue()["host_egress_generation"], 1)
         self.assertEqual(self.issue()["host_egress_generation"], 2)
 
+    def test_reuses_valid_attestation_without_advancing_generation(self):
+        self.assertEqual(self.issue()["host_egress_generation"], 1)
+        reused = pipeline.reuse_current_attestation(
+            before_identity=self.identity, after_identity=self.identity,
+            active_config=self.active, lifecycle=self.lifecycle,
+            table=TABLE, expected_nft_listing=RULES, readback_nft_listing=RULES,
+            public_key_path=self.public, output_path=self.output,
+            now=1_800_000_050, require_root=False,
+        )
+        self.assertIsNotNone(reused)
+        self.assertTrue(reused["reused"])
+        self.assertEqual(reused["host_egress_generation"], 1)
+        self.assertEqual(self.generation.read_text().strip(), "1")
+
+    def test_does_not_reuse_expired_or_changed_evidence(self):
+        self.issue()
+        expired = pipeline.reuse_current_attestation(
+            before_identity=self.identity, after_identity=self.identity,
+            active_config=self.active, lifecycle=self.lifecycle,
+            table=TABLE, expected_nft_listing=RULES, readback_nft_listing=RULES,
+            public_key_path=self.public, output_path=self.output,
+            now=1_800_000_301, require_root=False,
+        )
+        self.assertIsNone(expired)
+        changed = pipeline.reuse_current_attestation(
+            before_identity=self.identity, after_identity=self.identity,
+            active_config=self.active, lifecycle=self.lifecycle,
+            table=TABLE, expected_nft_listing=RULES,
+            readback_nft_listing=RULES.replace("chain output", "chain input"),
+            public_key_path=self.public, output_path=self.output,
+            now=1_800_000_050, require_root=False,
+        )
+        self.assertIsNone(changed)
+
     def test_rejects_unapplied_transaction_and_nft_mismatch(self):
         with self.assertRaises(pipeline.HostAttestationPipelineError):
             self.issue(transaction_state="recovery_required")
