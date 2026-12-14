@@ -103,6 +103,17 @@ func agentManagedSmartDNSTargetDigest(managedYAML, managedSHA256 string, feature
 	return strings.TrimSpace(managedSHA256)
 }
 
+// agentManagedRollbackDigestsMatch verifies the active Mihomo LKG digest and,
+// when one exists, the SmartDNS digest tracked by the Managed lifecycle. An
+// empty SmartDNS LKG digest means SmartDNS is Agent-local/unmanaged and must not
+// participate in the rollback comparison.
+func agentManagedRollbackDigestsMatch(appliedHash, observedSmartDNSHash, lastKnownGoodHash, lastKnownGoodSmartDNSHash string) bool {
+	if appliedHash != lastKnownGoodHash {
+		return false
+	}
+	return lastKnownGoodSmartDNSHash == "" || observedSmartDNSHash == lastKnownGoodSmartDNSHash
+}
+
 func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
 	if err != nil || base.Host == "" {
@@ -492,7 +503,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					if stateErr != nil {
 						rollbackVerified = false
 					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-						if appliedHash != lifecycleState.LastKnownGoodSHA256 || smartDNSObservedHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
+						if !agentManagedRollbackDigestsMatch(appliedHash, smartDNSObservedHash, lifecycleState.LastKnownGoodSHA256, lifecycleState.LastKnownGoodSmartDNSSHA256) {
 							rollbackVerified = false
 						} else {
 							restoredDigest = appliedHash
