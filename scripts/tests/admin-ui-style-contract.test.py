@@ -58,6 +58,8 @@ assert re.search(r"@media\s*\(max-width:\s*380px\)[^{]*\{[^}]*\.dashboard-metric
 
 # Navigation order and compact device-scoped controls remain explicit UI contracts.
 assert html.index('index="instances">节点设备管理') < html.index('index="proxies">代理资源管理'), "node device management must precede proxy resource management"
+assert 'class="docker-controls instance-search-controls"' in html and 'class="instance-search-input"' in html, "registered device search must use compact, scoped controls"
+assert ".instance-search-controls .instance-search-input" in css and "flex: 0 1 260px" in css, "registered device search must not stretch across the full card"
 assert 'proxyGroupLabel(code)' in html, "proxy group labels should show the registered device hostname when available"
 assert '刷新节点状态' not in html[html.index('label="Mihomo 配置"'):html.index('label="DNS 配置"')], "Mihomo config tab must not duplicate the device status refresh action"
 assert html.count('class="config-quick-switch"') == 2, "TUN and Mihomo DNS switches must share the compact switch style"
