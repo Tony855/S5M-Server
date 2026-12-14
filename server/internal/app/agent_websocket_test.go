@@ -1055,9 +1055,32 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	}
 	acknowledgeConfigSyncForTest(t, conn, first)
 
+	// Simulate a full Agent data-volume reset: the controller still has an
+	// Activated transaction, but the new Agent lifecycle is Bootstrap Direct
+	// and therefore reports active generation zero. Matching bytes alone must
+	// not let the controller skip the first Managed Apply.
+	if err := conn.WriteJSON(map[string]any{
+		"type": "config.request", "id": "config-request-after-reset",
+		"config_sha256": expectedHash, "active_config_generation": uint64(0),
+	}); err != nil {
+		t.Fatalf("request config after Agent reset: %v", err)
+	}
+	var afterReset map[string]any
+	if err := conn.ReadJSON(&afterReset); err != nil {
+		t.Fatalf("read config response after Agent reset: %v", err)
+	}
+	if afterReset["type"] != "config.sync" || afterReset["yaml"] != expectedYAML {
+		t.Fatalf("reset Agent must receive a full config.sync despite matching bytes: %#v", afterReset)
+	}
+	resetGeneration, ok := afterReset["config_generation"].(float64)
+	if !ok || resetGeneration <= generation {
+		t.Fatalf("reset Agent must receive a new generation: first=%v reset=%#v", generation, afterReset)
+	}
+	acknowledgeConfigSyncForTest(t, conn, afterReset)
+
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "config-request-2", "config_sha256": expectedHash,
-		"active_config_generation": uint64(generation),
+		"active_config_generation": uint64(resetGeneration),
 	}); err != nil {
 		t.Fatalf("request unchanged config: %v", err)
 	}
@@ -1071,8 +1094,8 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	}
 
 	secondGeneration, ok := second["config_generation"].(float64)
-	if !ok || secondGeneration != generation {
-		t.Fatalf("unchanged response must retain active generation: first=%v second=%#v", generation, second)
+	if !ok || secondGeneration != resetGeneration {
+		t.Fatalf("unchanged response must retain active generation: active=%v second=%#v", resetGeneration, second)
 	}
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.ack", "id": "config-request-2", "config_generation": uint64(secondGeneration),
