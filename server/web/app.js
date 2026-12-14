@@ -135,7 +135,7 @@ createApp({
         imageLabel: knownImage ? (hasImage ? 'SmartDNS 镜像' : '无 SmartDNS 镜像') : (node.online ? '未上报' : '离线'),
         programLabel: !knownImage ? (node.online ? '等待能力上报' : '离线') : (!hasImage ? '不适用' : (!node.smartdnsCapabilityReported ? '能力未上报' : (node.smartdnsBinaryAvailable ? (version || '已安装 · 版本未上报') : '程序不可用'))),
         controlLabel: !hasImage ? (knownImage ? '不支持' : '未确认') : (!node.smartdnsControlSupportedReported ? '未上报' : (node.smartdnsControlSupported ? '支持远程管理' : 'Agent 版本不支持')),
-        enabledLabel: !hasImage ? '不适用' : (!node.smartdnsEnabledReported ? value(false, false, '已启用', '已禁用') : (node.smartdnsStatePending ? `Agent ${node.smartdnsEnabled ? '已启用' : '已禁用'} · 主控目标 ${node.smartdnsDesiredEnabled ? '启用' : '禁用'}（待同步）` : (node.smartdnsEnabled ? '已启用' : '已禁用'))),
+        enabledLabel: !hasImage ? '不适用' : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (node.smartdnsStatePending ? `Agent ${node.smartdnsEnabled ? '已启用' : '已禁用'} · 主控目标 ${node.smartdnsDesiredEnabled ? '启用' : '禁用'}（待同步）` : (node.smartdnsEnabled ? '已启用' : '已禁用')),
         processLabel: !capable ? (!hasImage && knownImage ? '不适用' : (node.online ? '未确认' : '离线')) : value(node.smartdnsRunningReported, node.smartdnsRunning, '运行中', '未运行'),
         listenerLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDomesticReported, node.smartdnsDomesticListener, '正常', '缺失'),
         healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, '检查通过', '检查失败')
@@ -149,7 +149,6 @@ createApp({
       if (!node.smartdnsEnabledReported) return { ...base, label:'Agent 开关状态未上报', type:'warning', detail:'主控端保存的目标状态不能代替 Agent 实际状态；等待 Agent 上报后再操作。' };
       if (node.smartdnsStatePending) return { ...base, label:'主控目标与 Agent 状态不一致', type:'warning', detail:`主控目标为${node.smartdnsDesiredEnabled ? '启用' : '禁用'}，Agent 当前上报为${node.smartdnsEnabled ? '启用' : '禁用'}；等待状态同步完成后再切换。` };
       if (node.smartdnsEnabledReported && !node.smartdnsEnabled) return { ...base, label:node.smartdnsRunning ? '已禁用但进程仍运行' : '已禁用', type:node.smartdnsRunning ? 'warning' : 'info', detail:node.smartdnsRunning ? '配置要求停止服务，但检测到残留进程。' : '该节点已关闭 SmartDNS。' };
-      if (!node.smartdnsEnabledReported) return { ...base, label:'启用配置未上报', type:'warning', detail:'程序存在，但 Agent 尚未报告该节点的启用配置。' };
       if (!node.smartdnsRunningReported) return { ...base, label:'进程状态未上报', type:'warning', detail:'已启用 SmartDNS，等待进程状态上报。' };
       if (!node.smartdnsRunning) return { ...base, label:'已启用但服务未运行', type:'danger', detail:'节点配置要求启用 SmartDNS，但未检测到运行进程。' };
       if (node.smartdnsDomesticReported && !node.smartdnsDomesticListener) return { ...base, label:'国内 DNS 监听异常', type:'danger', detail:'SmartDNS 进程运行中，但国内 DNS 监听未建立。' };
