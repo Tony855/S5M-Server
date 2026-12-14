@@ -72,7 +72,8 @@ func TestNormalizeRouterOSRuntimeYAMLAddsDisabledTUNWhenMissing(t *testing.T) {
 }
 
 func TestNormalizeRouterOSRuntimeYAMLForcesAgentControlPlaneDNS(t *testing.T) {
-	input := []byte(`dns:
+	input := []byte(`ipv6: false
+dns:
   enable: false
   ipv6: true
   listen: 0.0.0.0:53
@@ -109,7 +110,7 @@ tun:
 	if dns["listen"] != "127.0.0.1:5353" {
 		t.Fatalf("dns.listen = %#v, want 127.0.0.1:5353", dns["listen"])
 	}
-	if dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true {
+	if dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true || config["ipv6"] != true {
 		t.Fatalf("RouterOS DNS must preserve real IPv6 answers in redir-host mode: %#v", dns)
 	}
 	for _, key := range []string{"fake-ip-range", "fake-ip-range6"} {
