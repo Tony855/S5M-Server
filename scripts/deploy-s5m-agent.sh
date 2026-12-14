@@ -239,7 +239,7 @@ prepare_ingress_attestation_dir() {
 
 
 prepare_host_egress_attestation_mount() {
-  local path="\${S5M_HOST_EGRESS_ATTESTATION_DIR:-/etc/s5m-agent-egress/attestation-public}"
+  local path="${S5M_HOST_EGRESS_ATTESTATION_DIR:-/etc/s5m-agent-egress/attestation-public}"
   local public_key="$path/ed25519-public.pem"
   local fingerprint="$path/ed25519-public-fingerprint.sha256"
   local current="$path/current-attestation.json"
