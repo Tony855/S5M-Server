@@ -512,7 +512,6 @@ save_config() {
     printf 'CONTAINER_NAME=%q\n' "$CONTAINER_NAME"
     printf 'IMAGE=%q\n' "$IMAGE"
     printf 'DATA_DIR=%q\n' "$DATA_DIR"
-    printf 'S5M_HOSTNAME=%q\n' "$S5M_HOSTNAME"
     printf 'TZ_VAL=%q\n' "$TZ_VAL"
     printf 'RESTART_POLICY=%q\n' "$RESTART_POLICY"
     printf 'ENABLE_PER_CLIENT_INGRESS=%q\n' "$ENABLE_PER_CLIENT_INGRESS"
