@@ -494,11 +494,12 @@
               <el-input class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置" v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
             </div>
           </details>
-          <div class="node-config-actions" role="group" aria-label="节点配置保存与同步操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
+          <div class="node-config-actions" role="group" aria-label="当前节点配置保存操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
             <el-button type="primary" style="flex:1;min-width:180px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim()">保存当前节点配置</el-button>
-            <el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">重试同步所有节点代理规则</el-button>
           </div>
           <p class="section-hint" style="margin-top:10px;">保存会回读校验主控端存储内容；Agent 在下一次配置拉取时应用。每个机器码独立保存，未保存配置的节点不会回退到全局 YAML。</p>
+          <div v-if="selectedSmartDNSNode && (selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError)" class="instance-summary-error device-detail-error" role="status" aria-label="当前设备运行诊断">{{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}</div>
+          <p class="section-hint">设备运行与配置同步诊断集中显示在本页；SmartDNS 专属错误和健康状态仍在 SmartDNS 管理页显示。离线设备的同步命令会等待 Agent 重新连接，排队成功不代表 Agent 已应用。</p>
           <details class="smartdns-section" style="margin-top:10px;">
             <summary><span>同步说明与故障恢复</span><small>仅在代理规则同步失败时使用</small></summary>
             <div class="smartdns-section-body">
@@ -645,16 +646,6 @@
             </div>
           </details>
         </div>
-          </el-tab-pane>
-          <el-tab-pane label="配置同步与诊断" name="diagnostics">
-            <div class="card-panel">
-              <div class="card-title">设备配置同步</div>
-              <p class="import-note">代理资源变更后，主控端会按设备绑定关系生成该设备的 Mihomo 配置。此操作仅重新生成并同步代理相关配置，不会将当前设备 YAML 复制到其他设备。</p>
-              <div class="device-detail-actions"><el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">重试同步已授权设备的代理规则</el-button><el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本设备配置</el-button></div>
-              <p class="section-hint">如设备离线，命令会等待 Agent 重新连接；不能把主控端排队成功视为 Agent 已应用。</p>
-              <div v-if="selectedSmartDNSNode && (selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError)" class="instance-summary-error device-detail-error">{{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}</div>
-              <div v-if="smartdnsRuntimeView.lastError" class="instance-summary-error device-detail-error">SmartDNS：{{ smartdnsRuntimeView.lastError }}</div>
-            </div>
           </el-tab-pane>
         </el-tabs>
 

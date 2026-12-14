@@ -27,15 +27,36 @@ async function freePort() {
   assert.ok(html.includes('index="proxies">代理资源管理</el-menu-item>'), 'Primary navigation must use the proxy resource label');
   assert.ok(html.includes('index="instances">节点设备管理</el-menu-item>'), 'Primary navigation must use the node device label');
   assert.doesNotMatch(html, /index="config">配置管理/, 'Standalone configuration navigation must be removed');
-  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理', '配置同步与诊断']) {
+  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理']) {
     assert.ok(html.includes('label="' + label + '"'), 'Device detail tab must exist: ' + label);
   }
+  assert.doesNotMatch(html, /label="配置同步与诊断"|name="diagnostics"/,
+    'Duplicate diagnostics tab must be removed');
+  const overviewStart = html.indexOf('<el-tab-pane label="设备概览"');
+  const overviewEnd = html.indexOf('</el-tab-pane>', overviewStart);
+  const overviewTab = html.slice(overviewStart, overviewEnd);
+  assert.ok(!overviewTab.includes('管理本设备代理资源') && !overviewTab.includes('openProxiesForMachine(selectedConfigNode)'),
+    'Device overview must not contain the proxy resource management shortcut');
+  const mihomoTabStart = html.indexOf('<el-tab-pane label="Mihomo 配置"');
+  const mihomoTabEnd = html.indexOf('</el-tab-pane>', mihomoTabStart);
+  const mihomoTab = html.slice(mihomoTabStart, mihomoTabEnd);
+  assert.ok(!mihomoTab.includes('retryNodeConfigSync'), 'Mihomo tab must not expose the retired global config retry action');
+  assert.ok(!html.includes('retryNodeConfigSync') && !html.includes('retryingNodeConfigSync'), 'Global config retry action must be absent from the page');
+  assert.ok(mihomoTab.includes('aria-label="当前设备运行诊断"'), 'Mihomo tab must show current device runtime diagnostics');
   const listStart = html.indexOf('v-if="page === \'instances\'"');
   const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
   assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
   const deviceListMarkup = html.slice(listStart, detailStart);
   assert.doesNotMatch(deviceListMarkup, /machine-proxy-mode|machine-smartdns/, 'Per-device settings must live in the detail view, not the list rows');
   assert.ok(appJS.includes("const PAGES = ['dashboard','proxies','instances','device-detail','system'];"), 'Device detail must be a supported internal route');
+  const selectedNodeWatcherStart = appJS.indexOf('watch(selectedConfigNode');
+  const selectedNodeWatcherEnd = appJS.indexOf('});', selectedNodeWatcherStart);
+  assert.ok(selectedNodeWatcherStart >= 0 && selectedNodeWatcherEnd > selectedNodeWatcherStart &&
+    appJS.slice(selectedNodeWatcherStart, selectedNodeWatcherEnd).includes('loadSettings();'),
+    'Changing the selected device must refresh its subscription URL');
+  assert.ok(appJS.includes('subscriptionLoadGeneration') &&
+    appJS.includes('generation !== subscriptionLoadGeneration'),
+    'Late subscription responses must not overwrite the currently selected device URL');
   assert.ok(appJS.includes("page.value === 'device-detail'"), 'Live SmartDNS command updates must refresh the device detail view');
   assert.ok(appCSS.includes('device-detail-tabs'), 'Device detail tabs must have responsive styling');
   const port = await freePort();

@@ -11,7 +11,6 @@ This is a source-level route inventory for the Agent and browser WebSocket code 
 Mutation-capable message types observed in the dispatcher include:
 
 - `auth.password.change` → `handlePassword`
-- `nodes.config-sync.retry` → `handleRetryNodeConfigSync`
 - `agent.binding.generate` → `handleGenerateAgentToken`
 - `agent.binding.revoke` → `handleDeleteAgent`
 - `mihomo.template.publish` → `handlePublishMihomoTemplate`

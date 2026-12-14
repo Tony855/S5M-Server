@@ -6,9 +6,11 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 CSS_PATH = ROOT / "server/web/app.css"
 HTML_PATH = ROOT / "server/web/index.html"
+APP_JS_PATH = ROOT / "server/web/app.js"
 
 css = CSS_PATH.read_text(encoding="utf-8")
 html = HTML_PATH.read_text(encoding="utf-8")
+app_js = APP_JS_PATH.read_text(encoding="utf-8")
 
 # Theme tokens must have one authoritative declaration, not late overrides.
 assert len(re.findall(r"(?m)^\s*:root\s*\{", css)) == 1, "expected exactly one :root theme block"
@@ -107,12 +109,24 @@ assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal
 assert 'device-detail-header' in html and 'el-tabs v-model="deviceDetailTab"' in html, "per-device detail header and tabs must replace the global configuration selector"
 assert '.config-node-selector' not in css, "removed global configuration selector must not leave unused responsive styles"
 assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
+assert 'label="配置同步与诊断"' not in html and 'name="diagnostics"' not in html, "duplicate device diagnostics tab must be removed"
+assert 'label="SmartDNS 管理"' in html, "SmartDNS management must remain a separate device tab"
+overview_start = html.index('<el-tab-pane label="设备概览"')
+overview_end = html.index('</el-tab-pane>', overview_start)
+overview_tab = html[overview_start:overview_end]
+assert '管理本设备代理资源' not in overview_tab and 'openProxiesForMachine(selectedConfigNode)' not in overview_tab, "proxy resource management must remain in the dedicated proxy management tab, not device overview"
+mihomo_start = html.index('<el-tab-pane label="Mihomo 配置"')
+mihomo_end = html.index('</el-tab-pane>', mihomo_start)
+mihomo_tab = html[mihomo_start:mihomo_end]
+assert '@click="retryNodeConfigSync"' not in mihomo_tab and '@click="loadNodeConfig"' in mihomo_tab, "Mihomo tab must expose only current-device config reload, not a global retry action"
+assert 'retryNodeConfigSync' not in app_js and 'retryingNodeConfigSync' not in app_js, "retired global config retry client action must be removed"
+assert 'aria-label="当前设备运行诊断"' in mihomo_tab, "current device runtime diagnostics must appear in the Mihomo tab"
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
 assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
 assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
 assert 'class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置"' in html, "SmartDNS YAML editor needs an accessible label"
 assert 'role="group" aria-label="SmartDNS 运行状态详情"' in html, "SmartDNS status summary needs a semantic group"
-assert 'role="group" aria-label="节点配置保存与同步操作"' in html, "node config save and sync actions need a semantic group"
+assert 'class="node-config-actions" role="group" aria-label="当前节点配置保存操作"' in html, "current node config save action needs a semantic group"
 assert 'role="group" aria-label="SmartDNS 配置操作"' in html, "SmartDNS actions need a semantic group"
 assert '@media(max-width:640px)' in css and '.device-detail-tabs .el-tabs__nav-wrap{overflow-x:auto}' in css, "device detail tabs must remain horizontally navigable on mobile"
 assert '@media(max-width:600px)' in css and '.node-config-actions{display:grid!important' in css, "node config actions must stack on mobile"

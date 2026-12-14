@@ -104,7 +104,7 @@ createApp({
       });
     });
     const subUrl = ref('');
-    const retryingNodeConfigSync = ref(false);
+    let subscriptionLoadGeneration = 0;
     const configYaml = ref('');
     const configTunEnabled = ref(false);
     const configDnsEnabled = ref(false);
@@ -176,6 +176,8 @@ createApp({
       smartdnsStatus.value = { available:false, running:false, dnsHealthy:false, version:'', configHash:'', lastError:'' };
       configYaml.value = '';
       syncConfigQuickSettingsFromYaml();
+      // The subscription URL is device-scoped and must follow every selection.
+      loadSettings();
       if (code && String(code).trim()) {
         // Both editors follow the same node selection; load immediately on every change.
         loadNodeConfig();
@@ -1073,7 +1075,7 @@ createApp({
         showMsg(data.message || ('已删除 ' + (data.deleted || ids.length) + ' 个代理'), 'success');
       } catch (e) {
         const message = e.message || '批量删除失败';
-        if (message.includes('已批量删除')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在设备详情的“配置同步与诊断”页重试同步。', 'warning'); }
+        if (message.includes('已批量删除')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请进入设备详情的“Mihomo 配置”页检查当前设备配置。', 'warning'); }
         else showMsg(message, 'error');
       } finally { bulkProxyBusy.value = false; }
     };
@@ -1093,7 +1095,7 @@ createApp({
         showMsg(data.message || ('已将 ' + ids.length + ' 个代理绑定到设备 ' + machineCode), 'success');
       } catch (e) {
         const message = e.message || '批量关联失败';
-        if (message.includes('已关联')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请在设备详情的“配置同步与诊断”页重试同步。', 'warning'); }
+        if (message.includes('已关联')) { selectedProxyIds.value = []; await loadProxies(); showMsg(message + '，请进入设备详情的“Mihomo 配置”页检查当前设备配置。', 'warning'); }
         else showMsg(message, 'error');
       } finally { bulkProxyBusy.value = false; }
     };
@@ -1113,7 +1115,7 @@ createApp({
         if (message.includes('代理已删除')) {
           proxies.value = proxies.value.filter(p => String(p.id) !== String(row.id));
           await loadProxies();
-          showMsg(message + '。请进入节点设备详情的“配置同步与诊断”页重试同步。', 'warning');
+          showMsg(message + '。请进入节点设备详情的“Mihomo 配置”页检查当前设备配置。', 'warning');
           return;
         }
         showMsg(message, 'error');
@@ -1370,7 +1372,7 @@ createApp({
         const success = Number(data.success) || 0;
         const fail = Number(data.fail) || 0;
         if (data.sync_failed) {
-          showMsg(`代理导入已完成：成功 ${success} 条，失败 ${fail} 条。${data.message || ''}。请进入节点设备详情的“配置同步与诊断”页重试同步。`, 'warning');
+          showMsg(`代理导入已完成：成功 ${success} 条，失败 ${fail} 条。${data.message || ''}。请进入节点设备详情的“Mihomo 配置”页检查当前设备配置。`, 'warning');
         } else if (success === 0) {
           showMsg(data.message || '没有成功导入节点，请检查格式和服务端日志', 'warning');
         } else if (fail > 0) {
@@ -1995,24 +1997,11 @@ createApp({
       }
     };
 
-    const retryNodeConfigSync = async () => {
-      if (retryingNodeConfigSync.value) return;
-      retryingNodeConfigSync.value = true;
-      try {
-        const result = await sendBrowserWSControl({ type: 'nodes.config-sync.retry' });
-        const data = result.data || {};
-        if (!result.ok || data.ok === false) throw new Error(result.error || data.error || data.message || '节点配置同步失败');
-        showMsg(data.message || '节点配置已重新生成', 'success');
-      } catch (e) {
-        showMsg(e.message || '节点配置同步失败', 'error');
-      } finally {
-        retryingNodeConfigSync.value = false;
-      }
-    };
 
     const loadSettings = async () => {
       // The server returns a persistent bearer-token URL. Scope the link to the
       // selected device so its subscription cannot include another device's proxies.
+      const generation = ++subscriptionLoadGeneration;
       const code = String(selectedConfigNode.value || '').trim();
       subUrl.value = '';
       if (!code) return;
@@ -2023,10 +2012,13 @@ createApp({
         if (!configured) throw new Error('主控端尚未生成订阅链接');
         const url = new URL(configured, window.location.href);
         url.searchParams.set('machine_code', code);
+        if (generation !== subscriptionLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
         subUrl.value = url.toString();
       } catch (e) {
-        subUrl.value = '';
-        console.warn('生成当前设备订阅链接失败', e);
+        if (generation === subscriptionLoadGeneration) {
+          subUrl.value = '';
+          console.warn('生成当前设备订阅链接失败', e);
+        }
       }
       // Node-specific routing is loaded by the selected-node watcher.
     }; 
@@ -2151,7 +2143,6 @@ createApp({
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
-      retryingNodeConfigSync, retryNodeConfigSync,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
