@@ -1,10 +1,10 @@
-# S5M-Server / S5M-Agent-SmartDNS 文档索引
+# S5M-Server 文档索引
 
-本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；具体行为以当前 main 的脚本、配置、源码和 CI 为准。
+本仓库统一维护 Server 控制器和 Agent 节点运行时。当前架构与术语以 [当前架构与文档统一基线](CURRENT-ARCHITECTURE-BASELINE_CN.md) 为准。旧项目名 S5M-Agent-SmartDNS 仅在历史镜像、兼容数据库/目录名或历史记录语境中保留，不再代表独立源码仓库。\n\n本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；具体行为以当前 main 的脚本、配置、源码和 CI 为准。
 
 | [DNS egress domain separation ADR](adr/ADR-DNS-EGRESS-DOMAIN-SEPARATION.md) | Proposed architecture separating business routing from DNS transport policy; implementation and packet-level acceptance remain outstanding |
 
-## 1. 安装、部署与运维
+## 0. 当前架构与 UI\n\n| 文档 | 用途 / 状态 |\n|---|---|\n| [当前架构与文档统一基线](CURRENT-ARCHITECTURE-BASELINE_CN.md) | 当前仓库边界、节点设备、代理资源归属、业务模式、Mihomo DNS/SmartDNS 和 UI 结构 |\n| [主控端架构与 UI 优化基线](ADMIN_UI_REFACTOR_CN.md) | 已实施的导航、设备详情和代理资源 UI 基线 |\n\n## 1. 安装、部署与运维
 
 | 文档 | 用途 / 状态 |
 |---|---|
