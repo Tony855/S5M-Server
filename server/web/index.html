@@ -406,18 +406,20 @@
               <div class="machine-smartdns" role="group" aria-label="SmartDNS 管理">
                 <div class="machine-smartdns-title">
                   <strong>SmartDNS</strong>
-                  <span class="section-hint">{{ !item.online ? 'Agent 离线' : (!item.runtimeReported ? '等待状态上报' : (!item.smartdnsImageIncludedReported ? '镜像能力未上报' : (!item.smartdnsImageIncluded ? '此镜像不包含 SmartDNS' : (!item.smartdnsCapabilityReported ? '能力未上报' : (!item.smartdnsBinaryAvailable ? '程序不可用' : (item.smartdnsEnabled ? (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行正常 · DNS 健康' : '进程运行中 · DNS 待检查') : '已启用 · 服务未运行') : '已禁用')))))) }}</span>
+                  <span class="section-hint">{{ !item.online ? 'Agent 离线' : (!item.runtimeReported ? '等待状态上报' : (!item.smartdnsImageIncludedReported ? '镜像能力未上报' : (!item.smartdnsImageIncluded ? '此镜像不包含 SmartDNS' : (!item.smartdnsCapabilityReported ? '能力未上报' : (!item.smartdnsBinaryAvailable ? '程序不可用' : (!item.smartdnsEnabledReported ? 'Agent 开关状态未上报' : (item.smartdnsStatePending ? '主控目标与 Agent 状态不一致' : (item.smartdnsEnabled ? (item.smartdnsRunning ? (item.smartdnsDNSHealthy ? '运行正常 · DNS 健康' : '进程运行中 · DNS 待检查') : '已启用 · 服务未运行') : '已禁用')))))))) }}</span>
                 </div>
                 <template v-if="item.smartdnsAvailable">
                   <div class="machine-smartdns-control">
                     <el-switch class="machine-smartdns-switch"
                       :model-value="item.smartdnsEnabled"
                       :aria-label="'切换 ' + item.code + ' 的 SmartDNS'"
-                      :disabled="!item.online || !item.smartdnsEnabledReported || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
+                      :disabled="!item.online || !item.smartdnsEnabledReported || item.smartdnsStatePending || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
                       @change="enabled => setMachineSmartDNS(item.code, enabled)"></el-switch>
                     <span class="machine-smartdns-state" :class="item.smartdnsEnabled ? 'is-enabled' : 'is-disabled'">
-                      {{ item.smartdnsEnabled ? '已启用' : '已禁用' }}
+                      {{ item.smartdnsEnabled ? 'Agent 已启用' : 'Agent 已禁用' }}
                     </span>
+                    <span v-if="item.smartdnsStatePending" class="section-hint">主控目标：{{ item.smartdnsDesiredEnabled ? '启用' : '禁用' }}；Agent 实际：{{ item.smartdnsEnabled ? '启用' : '禁用' }}，等待状态同步</span>
+                    <span v-else-if="!item.smartdnsEnabledReported" class="section-hint">Agent 尚未上报实际开关状态</span>
                   </div>
                   <span v-if="item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled'" class="section-hint">启停命令执行中</span>
                 </template>
@@ -583,6 +585,21 @@
                 </el-select>
                 <el-button type="primary" :loading="savingSmartDNSRouting" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" @click="saveSmartDNSRoutingStrategy">保存此节点策略</el-button>
               </div>
+            </div>
+          </details>
+
+          <details class="smartdns-section" open>
+            <summary>
+              <span>上游 DNS 服务器</span>
+              <small>每行一条加密 DNS 上游 · 不允许明文 DNS</small>
+            </summary>
+            <div class="smartdns-section-body">
+              <p class="import-note">配置当前节点 SmartDNS 默认组使用的加密上游。每行填写一条 SmartDNS 指令（server-tls、server-https 或 server-quic），必须使用 IP 地址并同时设置 -host-name 与 -tls-host-verify。不能关闭证书校验，也不能在这里设置代理出口；代理出口由上方“上游代理出口”单独管理。国内 china-dot 固定上游会保留，不受此入口覆盖。</p>
+              <el-input v-model="smartdnsUpstreamInput" type="textarea" :rows="5" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable" aria-label="SmartDNS 加密上游 DNS，每行一条指令" placeholder="server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\nserver-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google"></el-input>
+              <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+                <el-button type="primary" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable" @click="applySmartDNSUpstreamDraft">更新 SmartDNS 配置草稿</el-button>
+              </div>
+              <p class="section-hint">此操作只更新下方 YAML 草稿，不会直接修改 Agent。检查后仍需点击上方“校验并应用配置”；Agent 会再次执行完整配置校验。</p>
             </div>
           </details>
 
