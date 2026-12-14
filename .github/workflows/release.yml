@@ -39,8 +39,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/tony855/s5m-agent-smartdns
-  NO_SMARTDNS_IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
@@ -56,8 +54,6 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
-      image_tags: ${{ steps.version.outputs.image_tags }}
-      no_smartdns_image_tags: ${{ steps.version.outputs.no_smartdns_image_tags }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Checkout full history
@@ -122,12 +118,6 @@ jobs:
             }
             version="${tag#v}"
           fi
-          major_minor="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1/')"
-          # Publish immutable version tags first. Floating stable tags are
-          # promoted only after both image variants have been published.
-          image_tags="$IMAGE_NAME:$version"
-          no_smartdns_image_tags="$NO_SMARTDNS_IMAGE_NAME:$version"
-
           git fetch origin main --force
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
@@ -145,12 +135,6 @@ jobs:
           {
             echo "tag=$tag"
             echo "version=$version"
-            echo "image_tags<<EOF"
-            printf '%s\n' "$image_tags"
-            echo "EOF"
-            echo "no_smartdns_image_tags<<EOF"
-            printf '%s\n' "$no_smartdns_image_tags"
-            echo "EOF"
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
@@ -484,160 +468,12 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  publish:
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    name: Publish versioned multi-arch SmartDNS image
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [prepare, test-amd64, test-arm64]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Validate GHCR credentials
-        env:
-          GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
-        run: |
-          set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5MGHCR." >&2; exit 1; }
-      - name: Log in to GHCR with dedicated package token
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets['S5MGHCR'] }}
-      - name: Build and push immutable version tags
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: s5m-agent/Dockerfile.smartdns
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            SMARTDNS_COMMIT=${{ env.SMARTDNS_COMMIT }}
-          tags: |
-            ${{ needs.prepare.outputs.image_tags }}
-          labels: |
-            org.opencontainers.image.title=S5M Agent + SmartDNS
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
-            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          provenance: true
-          sbom: true
-
-
-  publish-no-smartdns:
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    name: Publish versioned no-SmartDNS multi-arch image
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [prepare, test-no-smartdns, agent-go-validation]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Validate GHCR credentials
-        env:
-          GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
-        run: |
-          set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5MGHCR." >&2; exit 1; }
-      - name: Log in to GHCR with dedicated package token
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets['S5MGHCR'] }}
-      - name: Build and push versioned no-SmartDNS image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: s5m-agent/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ needs.prepare.outputs.no_smartdns_image_tags }}
-          labels: |
-            org.opencontainers.image.title=S5M Agent without SmartDNS
-            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
-            org.opencontainers.image.revision=${{ github.sha }}
-          provenance: true
-          sbom: true
-
-  promote-stable-tags:
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    name: Promote stable GHCR tags after both images publish
-    needs: [prepare, publish, publish-no-smartdns]
-    runs-on: ubuntu-latest
-    permissions:
-      packages: write
-    steps:
-      - name: Skip floating tags for prereleases
-        if: needs.prepare.outputs.prerelease == 'true'
-        run: echo "Prerelease images keep immutable version tags only."
-      - name: Set up Buildx
-        if: needs.prepare.outputs.prerelease != 'true'
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Validate GHCR credentials
-        if: needs.prepare.outputs.prerelease != 'true'
-        env:
-          GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
-        run: |
-          set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5MGHCR." >&2; exit 1; }
-      - name: Log in to GHCR with dedicated package token
-        if: needs.prepare.outputs.prerelease != 'true'
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets['S5MGHCR'] }}
-      - name: Promote both image variants together
-        if: needs.prepare.outputs.prerelease != 'true'
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          major_minor="${VERSION%.*}"
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
-          done
-          # Do not move latest/major.minor until both immutable images exist.
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools create --tag "${image}:${major_minor}" "${image}:${VERSION}"
-            docker buildx imagetools create --tag "${image}:latest" "${image}:${VERSION}"
-          done
-
   github-release:
     name: Create GitHub Release
-    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags]
+    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -648,11 +484,14 @@ jobs:
           pattern: s5m-agent-routeros-release-*
           path: dist
           merge-multiple: true
-      - name: Build downloadable deployment assets
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build downloadable deployment and image assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
+          SMARTDNS_COMMIT: ${{ env.SMARTDNS_COMMIT }}
         shell: bash
         run: |
           set -euo pipefail
@@ -669,46 +508,39 @@ jobs:
           ==========================
           This archive contains the interactive deployment script, Docker Compose
           examples, and deployment documentation for this exact source release.
-          
+
           Start with:
             chmod 0755 scripts/deploy-s5m-agent.sh
             sudo ./scripts/deploy-s5m-agent.sh
-          
-          Official multi-architecture container images are published separately
-          to GHCR. See the GitHub Release notes for exact docker pull commands.
+
+          This GitHub Release also includes Docker-loadable image archives for
+          SmartDNS and no-SmartDNS variants on linux/amd64 and linux/arm64.
+          This repository does not publish either Agent image to GHCR.
           EOF
           tar -C dist -czf "dist/${package}.tar.gz" "${package}"
           (cd dist && zip -qr "${package}.zip" "${package}")
 
-          # Export each published architecture as a Docker-loadable archive.
-          sudo apt-get update
-          sudo apt-get install -y skopeo
+          # Build release image archives locally; do not publish to GHCR.
           for variant in smartdns no-smartdns; do
             if [[ "$variant" == smartdns ]]; then
-              image="ghcr.io/tony855/s5m-agent-smartdns"
+              dockerfile="s5m-agent/Dockerfile.smartdns"
+              build_args=(--build-arg "SMARTDNS_COMMIT=${SMARTDNS_COMMIT}")
             else
-              image="ghcr.io/tony855/s5m-agent-no-smartdns"
+              dockerfile="s5m-agent/Dockerfile"
+              build_args=()
             fi
-
-            # Fail the Release if the published tag is not a real two-architecture OCI index.
-            manifest="$(skopeo inspect --raw --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
-            printf '%s' "$manifest" | jq -e '
-              [.manifests[]? | select(.platform.os == "linux") | .platform.architecture] |
-              unique | sort == ["amd64", "arm64"]
-            ' >/dev/null || {
-              echo "Published image ${image}:${VERSION} is missing linux/amd64 or linux/arm64." >&2
-              exit 1
-            }
-
             for arch in amd64 arm64; do
               archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"
-              skopeo copy --override-os linux --override-arch "$arch" \
-                --src-creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
-                "docker://${image}:${VERSION}" \
-                "docker-archive:dist/${archive}:${image}:${VERSION}"
+              docker buildx build \
+                --platform "linux/${arch}" \
+                --file "$dockerfile" \
+                "${build_args[@]}" \
+                --output "type=docker,dest=dist/${archive}" \
+                .
               gzip -9 "dist/${archive}"
             done
           done
+
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
           for required in \
             "dist/${package}.tar.gz" \
@@ -757,18 +589,6 @@ jobs:
 
             ## Container images
 
-            Multi-architecture images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`.
-
-            **S5M Agent + SmartDNS**
-            ```bash
-            docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
-            ```
-            [Open SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-smartdns)
-
-            **S5M Agent without SmartDNS**
-            ```bash
-            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
-            ```
-            [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
+            This repository does not publish Agent images to GHCR. Docker-loadable SmartDNS and no-SmartDNS image archives for both supported Linux architectures are attached directly to this GitHub Release. Import them with `docker load` after decompressing the archive.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
