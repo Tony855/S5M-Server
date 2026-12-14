@@ -76,26 +76,26 @@ assert re.search(r"\.proxy-json-input textarea[^}]*font-family:\s*ui-monospace",
 
 
 # Instance management cards expose meaningful semantic groups without changing actions.
-assert 'role="list" aria-label="已注册节点实例"' in html, "instance list needs an accessible list label"
-assert 'role="listitem" :aria-label="\'节点实例 \' + item.code' in html, "each instance card needs an accessible name"
-assert 'role="group" aria-label="实例授权与连接状态"' in html, "instance authorization and connectivity statuses need a group label"
-assert 'role="group" :aria-label="\'实例操作 \' + item.code' in html, "instance actions need a per-instance group label"
-assert 'role="group" aria-label="代理模式管理"' in html and 'role="group" aria-label="SmartDNS 管理"' in html, "per-instance service controls need semantic groups"
+assert 'role="list" aria-label="已注册节点设备"' in html, "instance list needs an accessible list label"
+assert 'role="listitem" :aria-label="\'节点设备 \' + item.code' in html, "each instance card needs an accessible name"
+assert 'role="group" aria-label="设备授权与连接状态"' in html, "instance authorization and connectivity statuses need a group label"
+assert 'role="group" :aria-label="\'设备操作 \' + item.code' in html, "instance actions need a per-instance group label"
+assert 'role="group" aria-label="当前设备代理模式"' in html and 'class="device-smartdns-toggle"' in html, "device mode and SmartDNS controls must be available in device details"
 assert "@media(max-width:600px)" in css and ".machine-proxy-mode{display:grid!important" in css, "instance proxy mode controls must stack on mobile"
 assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal", css), "instance action labels must wrap rather than overflow"
 
 
 # Per-node YAML and SmartDNS configuration controls retain accessible labels and mobile layouts.
-assert 'class="config-node-selector" role="group" aria-label="选择配置目标节点"' in html, "configuration target selector needs an accessible group"
-assert 'aria-label="当前配置节点"' in html, "selected configuration node needs an accessible label"
+assert 'device-detail-header' in html and 'el-tabs v-model="deviceDetailTab"' in html, "per-device detail header and tabs must replace the global configuration selector"
+assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
-assert 'class="config-network-grid" role="group" aria-label="基础网络设置"' in html, "basic network settings need a semantic group"
+assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
 assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
 assert 'class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置"' in html, "SmartDNS YAML editor needs an accessible label"
 assert 'role="group" aria-label="SmartDNS 运行状态详情"' in html, "SmartDNS status summary needs a semantic group"
 assert 'role="group" aria-label="节点配置保存与同步操作"' in html, "node config save and sync actions need a semantic group"
 assert 'role="group" aria-label="SmartDNS 配置操作"' in html, "SmartDNS actions need a semantic group"
-assert '@media(max-width:600px)' in css and '.config-node-selector{display:grid!important' in css, "node selector must stack on mobile"
+assert '@media(max-width:640px)' in css and '.device-detail-tabs .el-tabs__nav-wrap{overflow-x:auto}' in css, "device detail tabs must remain horizontally navigable on mobile"
 assert '@media(max-width:600px)' in css and '.node-config-actions{display:grid!important' in css, "node config actions must stack on mobile"
 assert '.node-yaml-editor textarea{min-height:360px}' in css, "node YAML editor needs a readable minimum height"
 
@@ -141,7 +141,7 @@ for binding in (
     '@click="loadSystemLogs"',
     '@change="restoreBackup"',
     '@input="syncConfigQuickSettingsFromYaml"',
-    'v-model="selectedConfigNode"',
+    'v-model="deviceDetailTab"',
 ):
     assert binding in html, f"Critical Vue binding must remain unchanged: {binding}"
 

@@ -1371,3 +1371,32 @@ html, body, #app {
   .machine-smartdns-switch .el-switch__action{width:21px;height:21px}
   .machine-smartdns-switch.is-checked .el-switch__action{left:calc(100% - 24px)}
 }
+
+
+/* Node device management and per-device detail navigation */
+.device-detail-header{margin-bottom:12px}
+.device-detail-identity{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--muted,#64748b);font-size:13px}
+.device-detail-identity>strong{color:var(--text,#172033);font-size:15px;overflow-wrap:anywhere}
+.device-detail-tabs{margin-top:8px;min-width:0}
+.device-detail-tabs>.el-tabs__content{overflow:visible}
+.device-detail-tabs .el-tab-pane{min-width:0}
+.device-detail-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.device-detail-status-grid>div{display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px;border:1px solid var(--border,#e5eaf1);border-radius:10px;background:var(--surface,#fff)}
+.device-detail-status-grid span{font-size:12px;color:var(--muted,#64748b)}
+.device-detail-status-grid strong{font-size:14px;overflow-wrap:anywhere}
+.device-detail-error{display:block;margin-top:12px;overflow-wrap:anywhere}
+.device-detail-mode{padding:12px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.device-detail-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.device-smartdns-toggle{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:5px 10px;border:1px solid var(--border,#e5eaf1);border-radius:9px;background:var(--surface,#fff);font-size:13px}
+.device-dns-grid{grid-template-columns:minmax(0,1fr)!important}
+@media(max-width:640px){
+  .device-detail-header{padding:14px}
+  .device-detail-tabs .el-tabs__header{margin-bottom:10px}
+  .device-detail-tabs .el-tabs__nav-wrap{overflow-x:auto}
+  .device-detail-tabs .el-tabs__nav{white-space:nowrap}
+  .device-detail-status-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .device-detail-status-grid>div{padding:10px}
+  .device-detail-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+  .device-detail-actions .el-button{width:100%;margin-left:0}
+  .device-smartdns-toggle{width:100%;justify-content:space-between}
+}
