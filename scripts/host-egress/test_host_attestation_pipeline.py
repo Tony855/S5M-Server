@@ -66,6 +66,7 @@ class HostAttestationPipelineTests(unittest.TestCase):
         self.output_dir = self.root / "published"
         self.output_dir.mkdir(mode=0o700)
         self.output = self.output_dir / "current-attestation.json"
+        self.identity_output = self.output_dir / "current-identity.json"
 
     def tearDown(self):
         self.temp.cleanup()
@@ -77,6 +78,7 @@ class HostAttestationPipelineTests(unittest.TestCase):
             "table": TABLE, "expected_nft_listing": RULES,
             "readback_nft_listing": RULES, "private_key_path": self.private,
             "generation_path": self.generation, "output_path": self.output,
+            "identity_output_path": self.identity_output,
             "transaction_state": "applied", "now": 1_800_000_000,
             "require_root": False,
         }
@@ -88,7 +90,13 @@ class HostAttestationPipelineTests(unittest.TestCase):
         self.assertEqual(result["host_egress_generation"], 1)
         self.assertEqual(result["config_request_id"], "cfg-123456")
         self.assertTrue(self.output.exists())
+        self.assertTrue(self.identity_output.exists())
+        expected_identity = __import__("json").dumps(
+            self.identity.as_dict(), sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        self.assertEqual(self.identity_output.read_bytes(), expected_identity)
         self.assertEqual((self.output.stat().st_mode & 0o777), 0o644)
+        self.assertEqual((self.identity_output.stat().st_mode & 0o777), 0o644)
 
     def test_generation_is_monotonic_across_repeated_issues(self):
         self.assertEqual(self.issue()["host_egress_generation"], 1)
@@ -101,7 +109,7 @@ class HostAttestationPipelineTests(unittest.TestCase):
             active_config=self.active, lifecycle=self.lifecycle,
             table=TABLE, expected_nft_listing=RULES, readback_nft_listing=RULES,
             public_key_path=self.public, output_path=self.output,
-            now=1_800_000_050, require_root=False,
+            identity_output_path=self.identity_output, now=1_800_000_050, require_root=False,
         )
         self.assertIsNotNone(reused)
         self.assertTrue(reused["reused"])
@@ -115,7 +123,7 @@ class HostAttestationPipelineTests(unittest.TestCase):
             active_config=self.active, lifecycle=self.lifecycle,
             table=TABLE, expected_nft_listing=RULES, readback_nft_listing=RULES,
             public_key_path=self.public, output_path=self.output,
-            now=1_800_000_301, require_root=False,
+            identity_output_path=self.identity_output, now=1_800_000_301, require_root=False,
         )
         self.assertIsNone(expired)
         changed = pipeline.reuse_current_attestation(
@@ -124,7 +132,7 @@ class HostAttestationPipelineTests(unittest.TestCase):
             table=TABLE, expected_nft_listing=RULES,
             readback_nft_listing=RULES.replace("chain output", "chain input"),
             public_key_path=self.public, output_path=self.output,
-            now=1_800_000_050, require_root=False,
+            identity_output_path=self.identity_output, now=1_800_000_050, require_root=False,
         )
         self.assertIsNone(changed)
 
@@ -147,6 +155,31 @@ class HostAttestationPipelineTests(unittest.TestCase):
         )
         with self.assertRaises(pipeline.HostAttestationPipelineError):
             self.issue(lifecycle=wrong)
+
+    def test_does_not_reuse_when_identity_snapshot_is_missing_or_changed(self):
+        self.issue()
+        original = self.identity_output.read_bytes()
+        self.identity_output.unlink()
+        missing = pipeline.reuse_current_attestation(
+            before_identity=self.identity, after_identity=self.identity,
+            active_config=self.active, lifecycle=self.lifecycle,
+            table=TABLE, expected_nft_listing=RULES, readback_nft_listing=RULES,
+            public_key_path=self.public, output_path=self.output,
+            identity_output_path=self.identity_output,
+            now=1_800_000_050, require_root=False,
+        )
+        self.assertIsNone(missing)
+        self.identity_output.write_bytes(original + b" ")
+        os.chmod(self.identity_output, 0o644)
+        changed = pipeline.reuse_current_attestation(
+            before_identity=self.identity, after_identity=self.identity,
+            active_config=self.active, lifecycle=self.lifecycle,
+            table=TABLE, expected_nft_listing=RULES, readback_nft_listing=RULES,
+            public_key_path=self.public, output_path=self.output,
+            identity_output_path=self.identity_output,
+            now=1_800_000_050, require_root=False,
+        )
+        self.assertIsNone(changed)
 
     def test_rejects_unsafe_generation_file(self):
         self.generation.write_text("bad\n")

@@ -133,7 +133,7 @@ def reuse_current_attestation(
     *, before_identity: ContainerIdentity, after_identity: ContainerIdentity,
     active_config: ActiveRuntimeConfig, lifecycle: ActiveRuntimeLifecycle,
     table: str, expected_nft_listing: str, readback_nft_listing: str,
-    public_key_path: Path, output_path: Path, now: int | None = None,
+    public_key_path: Path, output_path: Path, identity_output_path: Path, now: int | None = None,
     require_root: bool = True,
 ) -> dict[str, Any] | None:
     """Reuse only a fresh signed proof whose complete live bindings still match."""
@@ -168,6 +168,9 @@ def reuse_current_attestation(
         payload_bytes = canonical_payload(payload)
         validate_payload(payload, now=observed)
         identity_bytes = json.dumps(before_identity.as_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+        published_identity = _read_protected_public_file(Path(identity_output_path), require_root=require_root)
+        if published_identity != identity_bytes:
+            return None
         bindings = {
             "config_request_id": lifecycle.request_id,
             "config_generation": lifecycle.generation,
@@ -229,6 +232,7 @@ def issue_after_verified_apply(
     private_key_path: Path,
     generation_path: Path,
     output_path: Path,
+    identity_output_path: Path,
     transaction_state: str,
     now: int | None = None,
     require_root: bool = True,
@@ -288,6 +292,10 @@ def issue_after_verified_apply(
     encoded = json.dumps(envelope, ensure_ascii=True, separators=(",", ":")).encode("ascii")
     if len(encoded) > 16 * 1024:
         raise HostAttestationPipelineError("signed host attestation exceeds 16 KiB")
+    # Publish the independent Docker identity snapshot before the attestation.
+    # The signed attestation is the commit marker; a partial publication cannot
+    # be acknowledged because the Agent requires both files and the signed digest.
+    _atomic_write(Path(identity_output_path), identity_bytes, 0o644, require_root=require_root)
     _atomic_write(Path(output_path), encoded + b"\n", 0o644, require_root=require_root)
     return {
         "transaction_id": payload["transaction_id"],

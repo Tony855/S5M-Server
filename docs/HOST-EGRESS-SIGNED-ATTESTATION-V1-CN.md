@@ -48,7 +48,7 @@ Agent must verify, before sending ACK:
 2. Ed25519 signature using the pinned public key; never use a key from the envelope.
 3. Payload schema, lowercase digest encodings, positive generations, transaction ID prefix, and freshness window.
 4. Current Agent runtime lifecycle is Managed and activated; config request ID/generation and runtime config SHA exactly match the active applied generation.
-5. Current Docker/host evidence matches the payload binding available to the Agent; if the Agent cannot independently verify a field, it must not claim that field is independently verified.
+5. Host publishes a separate read-only `current-identity.json` beside the attestation. It is the canonical compact JSON serialization of the validated Docker identity snapshot (sorted network names and addresses); Agent reads it with no-follow/bounded-file semantics, hashes the exact bytes, and compares the digest with the signed `network_identity_sha256`. Agent also compares its parsed full container ID with the signed `container_id`. The identity file is not trusted by itself; its digest is trusted only through the Ed25519 signature.
 6. Evidence expiry is still in the future and observed age is at most 120 seconds.
 
 ACK reuses the existing authenticated Agent WebSocket `host_egress.ack` message and 5D server-side persistence. It sends the payload's transaction ID, host generation, config request ID/generation, state, attestation payload SHA-256, network identity SHA-256, runtime config SHA-256, nft expected/readback SHA-256, observed_at and expires_at. Duplicate replay must resend the exact same ACK tuple; it must not mint a new generation.
@@ -57,6 +57,7 @@ ACK reuses the existing authenticated Agent WebSocket `host_egress.ack` message 
 
 - Host generation counter is persisted independently of Agent config generations and survives controller restarts.
 - The signer emits a new generation only after a successful, read-back-verified host transaction.
+- Host atomically publishes `current-identity.json` before atomically publishing `current-attestation.json`; the attestation is the publication commit marker. Before a new reconciliation, both prior proof files are invalidated. A missing, changed, or symlinked identity snapshot blocks reuse/verification.
 - Evidence is short-lived. Expiry, key mismatch, invalid signature, stale generation, identity change, nft mismatch, recovery state, or unavailable key => no acknowledged ACK; emit rejected/recovery_required only when a corresponding real state transition exists.
 - A signer or verifier failure must not change existing DNS routing or nft rules. It must leave the capability gate blocked.
 - Do not expose private keys, bearer tokens, raw config, or full sensitive host paths in logs/API.
