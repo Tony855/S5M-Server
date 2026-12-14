@@ -531,6 +531,32 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
+      - name: Verify published SmartDNS image identity and architectures
+        env:
+          IMAGE_REF: ${{ needs.prepare.outputs.image_tags }}
+          EXPECTED_REVISION: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            expected_arch="${platform#linux/}"
+            docker pull --platform "$platform" "$IMAGE_REF"
+            actual_arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_REF")"
+            [[ "$actual_arch" == "$expected_arch" ]] || {
+              echo "Unexpected architecture: $actual_arch (expected $expected_arch)" >&2
+              exit 1
+            }
+            metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
+            IFS='|' read -r source revision <<< "$metadata"
+            [[ "$source" == "https://github.com/Tony855/S5M-Server" ]] || {
+              echo "Unexpected OCI source: $source" >&2
+              exit 1
+            }
+            [[ "$revision" == "$EXPECTED_REVISION" ]] || {
+              echo "Unexpected OCI revision: $revision (expected $EXPECTED_REVISION)" >&2
+              exit 1
+            }
+          done
 
 
   publish-no-smartdns:
@@ -577,6 +603,32 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
+      - name: Verify published no-SmartDNS image identity and architectures
+        env:
+          IMAGE_REF: ${{ needs.prepare.outputs.no_smartdns_image_tags }}
+          EXPECTED_REVISION: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            expected_arch="${platform#linux/}"
+            docker pull --platform "$platform" "$IMAGE_REF"
+            actual_arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_REF")"
+            [[ "$actual_arch" == "$expected_arch" ]] || {
+              echo "Unexpected architecture: $actual_arch (expected $expected_arch)" >&2
+              exit 1
+            }
+            metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
+            IFS='|' read -r source revision <<< "$metadata"
+            [[ "$source" == "https://github.com/Tony855/S5M-Server" ]] || {
+              echo "Unexpected OCI source: $source" >&2
+              exit 1
+            }
+            [[ "$revision" == "$EXPECTED_REVISION" ]] || {
+              echo "Unexpected OCI revision: $revision (expected $EXPECTED_REVISION)" >&2
+              exit 1
+            }
+          done
 
   promote-stable-tags:
     concurrency:
