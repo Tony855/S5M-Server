@@ -23,8 +23,8 @@
       <div class="logo">S5M Proxy</div>
       <el-menu :default-active="page === 'device-detail' ? 'instances' : page" aria-label="后台主导航" @select="switchPage">
         <el-menu-item index="dashboard">系统概览</el-menu-item>
-        <el-menu-item index="proxies">代理资源管理</el-menu-item>
         <el-menu-item index="instances">节点设备管理</el-menu-item>
+        <el-menu-item index="proxies">代理资源管理</el-menu-item>
         <el-menu-item index="system">系统运维</el-menu-item>
       </el-menu>
     </el-aside>
@@ -148,9 +148,9 @@
             </div>
           </div>
           
-          <div class="docker-controls proxy-filter-controls" role="search" aria-label="代理资源查询" style="margin:10px 0 14px;flex-wrap:wrap">
-            <el-input v-model="proxySearch" clearable placeholder="搜索名称、协议、服务器、设备机器码" aria-label="搜索代理资源" />
-            <span class="section-hint">当前显示 {{ filteredProxies.length }} / {{ proxies.length }} 条</span>
+          <div class="proxy-filter-controls" role="search" aria-label="代理资源查询">
+            <el-input v-model="proxySearch" clearable placeholder="搜索名称、协议、服务器或设备" aria-label="搜索代理资源" />
+            <span class="section-hint">显示 {{ filteredProxies.length }} / {{ proxies.length }} 条</span>
           </div>
           <div class="docker-controls proxy-bulk-controls" role="region" aria-label="已选代理批量操作" style="margin:10px 0 14px;flex-wrap:wrap" v-if="selectedProxyIds.length">
             <span class="section-hint">已选择 {{ selectedProxyIds.length }} 个代理</span>
@@ -168,7 +168,7 @@
             <button type="button" class="group-tab danger" :class="{ active: activeGroup === 'UNBOUND' }" :aria-pressed="activeGroup === 'UNBOUND'" @click="activeGroup = 'UNBOUND'">未绑定 ({{ getUnboundCount() }})</button>
             <button v-for="code in proxyGroupCodes" :key="code" type="button" class="group-tab success"
                     :class="{ active: activeGroup === code }" :aria-pressed="activeGroup === code" @click="activeGroup = code">
-              {{ '设备: ' + code }} ({{ getMachineProxyCount(code) }})
+              {{ proxyGroupLabel(code) }} ({{ getMachineProxyCount(code) }})
             </button>
           </div>
 
@@ -474,7 +474,6 @@
           <p class="import-note">当前编辑的是本设备专属 Mihomo YAML。代理管理自动维护本设备的 proxies / proxy-groups / rules；其他自定义配置保持独立。</p>
           <div class="node-config-toolbar" role="group" aria-label="节点配置读取与刷新操作" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
             <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本节点配置</el-button>
-            <el-button @click="loadAgentsData" :loading="agentLoading || agentRefreshing">刷新节点状态</el-button>
             <span class="section-hint" v-if="selectedConfigNode">机器码：{{ selectedConfigNode }}</span>
             <span class="section-hint" v-else>请先在上方选择节点</span>
           </div>
@@ -483,7 +482,7 @@
             <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
                 <strong>TUN 透明代理</strong>
-                <el-switch v-model="configTunEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" />
+                <el-switch class="config-quick-switch" v-model="configTunEnabled" inline-prompt active-text="开" inactive-text="关" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" />
               </div>
               <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo TUN 接口。RouterOS 容器默认保持关闭，除非设备能力已单独验证。</p>
             </div>
@@ -514,7 +513,7 @@
               <p class="import-note">以下设置只修改当前设备的 Mihomo DNS。SmartDNS 作为独立服务，在“SmartDNS 管理”页单独配置和查看状态。</p>
               <div class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置">
                 <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><strong>DNS 接管</strong><el-switch v-model="configDnsEnabled" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" /></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><strong>DNS 接管</strong><el-switch class="config-quick-switch" v-model="configDnsEnabled" inline-prompt active-text="开" inactive-text="关" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" /></div>
                   <p class="section-hint" style="margin:8px 0 0;">控制当前设备 Mihomo DNS 模块，不影响其他设备。</p>
                 </div>
               </div>
