@@ -9,3 +9,7 @@ grep -Fq '      11) do_pull || warn "最新正式版镜像同步失败" ;;' "$SC
 grep -Fq "do_pull() {" "$SCRIPT"
 grep -Fq "pull_latest_release_image_pair" "$SCRIPT"
 echo "deploy-s5m-agent latest release menu test passed"
+
+grep -Fq 'S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"' "$SCRIPT"
+grep -Fq "printf 'S5M_HOSTNAME=%q\\n' \"\$S5M_HOSTNAME\"" "$SCRIPT"
+grep -Fq -- '-e "S5M_HOSTNAME=${S5M_HOSTNAME}"' "$SCRIPT"
