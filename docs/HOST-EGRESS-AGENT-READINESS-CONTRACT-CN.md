@@ -1,6 +1,6 @@
 # Host Egress 与 Agent Readiness 绑定契约（5C）
 
-状态：实施基线；不是生产 readiness 实现或 DNS 零泄漏证明。
+状态：PR #255 增加 Server 侧有范围的 readiness 投影；仍不构成 DNS 零泄漏证明，也不代表未验证路径已受保护。
 
 ## 目标
 将主机侧可验证事实与 Agent 已激活的 Mihomo 运行状态绑定到同一 Agent、容器身份、配置摘要和 generation。字段缺失、过期或不一致均不得报告 host-egress ready。
