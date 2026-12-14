@@ -384,5 +384,59 @@ class ControllerLockConcurrencyTests(unittest.TestCase):
             self.assertTrue(second_entered.is_set())
 
 
+
+    def test_apply_issues_attestation_only_after_successful_kernel_readback(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}, "attestation_enabled": True}
+        identity = _identity("b", ["172.19.0.9"])
+        previous = f'table inet {guard.TABLE} {{\\n  comment "managed-by:s5m-agent-dns-egress-v1";\\n}}\\n'
+        actual = previous
+        calls = []
+        def capture(script, *, check_only=False):
+            calls.append((script, check_only))
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \\
+             patch.object(guard, "load_config", return_value=cfg), \\
+             patch.object(guard, "invalidate_current_attestation") as invalidate, \\
+             patch.object(guard, "inspect_container_identity", side_effect=[identity, identity, identity]), \\
+             patch.object(guard, "require_same_container_identity"), \\
+             patch.object(guard, "owned_table_exists", return_value=True), \\
+             patch.object(guard, "read_owned_table_snapshot", side_effect=[previous, actual]), \\
+             patch.object(guard, "require_matching_readback"), \\
+             patch.object(guard, "run_nft", side_effect=capture), \\
+             patch.object(guard, "inspect_active_runtime_config", return_value=object()), \\
+             patch.object(guard, "read_active_runtime_lifecycle", return_value=object()), \\
+             patch.object(guard, "issue_after_verified_apply") as issue:
+            guard.apply(Path("/unused/config.json"))
+        invalidate.assert_called_once()
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][1])
+        self.assertFalse(calls[1][1])
+        issue.assert_called_once()
+        self.assertEqual(issue.call_args.kwargs["transaction_state"], "applied")
+
+    def test_attestation_failure_does_not_restore_successfully_applied_policy(self):
+        cfg = {"container": "s5m-agent", "table": guard.TABLE, "bootstrap": {4: [], 6: []}, "attestation_enabled": True}
+        identity = _identity("b", ["172.19.0.9"])
+        previous = f'table inet {guard.TABLE} {{\\n  comment "managed-by:s5m-agent-dns-egress-v1";\\n}}\\n'
+        calls = []
+        def capture(script, *, check_only=False):
+            calls.append((script, check_only))
+        with patch.object(guard, "controller_lock", return_value=nullcontext()), \\
+             patch.object(guard, "load_config", return_value=cfg), \\
+             patch.object(guard, "invalidate_current_attestation"), \\
+             patch.object(guard, "inspect_container_identity", side_effect=[identity, identity, identity]), \\
+             patch.object(guard, "require_same_container_identity"), \\
+             patch.object(guard, "owned_table_exists", return_value=True), \\
+             patch.object(guard, "read_owned_table_snapshot", side_effect=[previous, previous]), \\
+             patch.object(guard, "require_matching_readback"), \\
+             patch.object(guard, "run_nft", side_effect=capture), \\
+             patch.object(guard, "inspect_active_runtime_config", return_value=object()), \\
+             patch.object(guard, "read_active_runtime_lifecycle", return_value=object()), \\
+             patch.object(guard, "issue_after_verified_apply", side_effect=RuntimeError("signer unavailable")):
+            with self.assertRaisesRegex(guard.GuardError, "policy remains applied"):
+                guard.apply(Path("/unused/config.json"))
+        self.assertEqual(len(calls), 2, "attestation failure must not invoke a third rollback transaction")
+        self.assertTrue(calls[0][1])
+        self.assertFalse(calls[1][1])
+
 if __name__ == "__main__":
     unittest.main()
