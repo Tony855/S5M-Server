@@ -11,6 +11,7 @@ import (
 
 func TestApplyAgentRuntimeCapabilitiesDisablesTUNOnlyForRouterOS(t *testing.T) {
 	input := `mode: rule
+ipv6: false
 tun:
   enable: true
   stack: system
@@ -58,7 +59,7 @@ rules:
 	var projected map[string]any
 	if err := yaml.Unmarshal([]byte(got), &projected); err != nil { t.Fatalf("decode projected YAML: %v", err) }
 	dns, ok := projected["dns"].(map[string]any)
-	if !ok || dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true {
+	if !ok || dns["enhanced-mode"] != "redir-host" || dns["ipv6"] != true || dns["enable"] != true || dns["listen"] != "127.0.0.1:5353" || projected["ipv6"] != true {
 		t.Fatalf("RouterOS DNS must use real-IP redir-host mode: %#v", projected["dns"])
 	}
 	for _, key := range []string{"fake-ip-range", "fake-ip-range6"} {
