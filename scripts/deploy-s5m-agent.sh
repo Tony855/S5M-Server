@@ -225,20 +225,6 @@ WIPE_DATA="$(normalize_data_wipe_flag "$WIPE_DATA")" || exit 2
 
 # Resolve the pulled image reference to a content-addressed local image ID.
 # The configured IMAGE remains unchanged for subsequent update/pull operations.
-resolve_image_id() {
-  local image_ref="$1" image_id
-  image_id="$(docker image inspect --format '{{.Id}}' "$image_ref")" || {
-    err "无法解析本地镜像 ID：$image_ref"
-    return 1
-  }
-  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-    err "Docker 返回了无效的镜像 ID：$image_id"
-    return 1
-  }
-  printf '%s\n' "$image_id"
-}
-
-
 prepare_ingress_attestation_dir() {
   local path="/run/s5m-agent-ingress"
   if [[ -L "$path" || ( -e "$path" && ! -d "$path" ) ]]; then
@@ -1103,7 +1089,7 @@ do_recreate() {
   # Resolve and validate the candidate before stopping, renaming or removing
   # the current container/data. Start the candidate by immutable image ID.
   local image_id
-  if ! image_id="$(resolve_image_id "${IMAGE}")"; then
+  if ! image_id="$(s5m_resolve_image_id "${IMAGE}")"; then
     err "镜像校验失败，现有容器和数据保持不变"
     return 1
   fi
