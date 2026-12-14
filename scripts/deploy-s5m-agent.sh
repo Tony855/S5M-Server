@@ -77,6 +77,7 @@ TZ_VAL="Asia/Shanghai"
 RESTART_POLICY="unless-stopped"
 ENABLE_PER_CLIENT_INGRESS="0"
 ENABLE_PER_CLIENT_INGRESS_IPV6="0"
+HOST_EGRESS_ATTESTATION_MOUNT=()
 
 # 端口映射（数组内成对出现：参数 值 参数 值 ...）
 # Publish the Agent web UI on every host IPv4 interface.
@@ -234,6 +235,60 @@ prepare_ingress_attestation_dir() {
   fi
   install -d -o root -g root -m 0755 -- "$path" || return 1
   [[ -d "$path" && ! -L "$path" ]] || { err "无法安全创建 ingress attestation 目录：$path"; return 1; }
+}
+
+
+prepare_host_egress_attestation_mount() {
+  local path="\${S5M_HOST_EGRESS_ATTESTATION_DIR:-/etc/s5m-agent-egress/attestation-public}"
+  local public_key="$path/ed25519-public.pem"
+  local fingerprint="$path/ed25519-public-fingerprint.sha256"
+  local current="$path/current-attestation.json"
+  local mode file
+  HOST_EGRESS_ATTESTATION_MOUNT=()
+  if [[ "$path" != /* || "$path" == "/" ]]; then
+    err "Host Egress 公钥挂载路径必须是绝对目录：$path"
+    return 1
+  fi
+  if [[ -L "$path" || ( -e "$path" && ! -d "$path" ) ]]; then
+    err "Host Egress 公钥挂载路径不安全：$path"
+    return 1
+  fi
+  [[ -d "$path" ]] || return 0
+  [[ "$(stat -c '%u' -- "$path")" == "0" ]] || {
+    err "Host Egress 公钥目录必须由 root 所有：$path"; return 1;
+  }
+  mode="$(stat -c '%a' -- "$path")"
+  (( (8#$mode & 022) == 0 )) || {
+    err "Host Egress 公钥目录不得允许 group/other 写入：$path"; return 1;
+  }
+  for file in "$public_key" "$fingerprint"; do
+    [[ -f "$file" && ! -L "$file" ]] || {
+      err "Host Egress 公钥信任文件缺失或不是普通文件：$file"; return 1;
+    }
+    [[ "$(stat -c '%u' -- "$file")" == "0" ]] || {
+      err "Host Egress 信任文件必须由 root 所有：$file"; return 1;
+    }
+    mode="$(stat -c '%a' -- "$file")"
+    (( (8#$mode & 022) == 0 )) || {
+      err "Host Egress 信任文件不得允许 group/other 写入：$file"; return 1;
+    }
+  done
+  [[ "$(wc -c < "$fingerprint")" -eq 65 ]] &&
+    grep -Eq '^[0-9a-f]{64}$' "$fingerprint" || {
+      err "Host Egress 公钥指纹格式无效"; return 1;
+    }
+  if [[ -e "$current" || -L "$current" ]]; then
+    [[ -f "$current" && ! -L "$current" &&
+       "$(stat -c '%u' -- "$current")" == "0" &&
+       "$(stat -c '%s' -- "$current")" -le 16384 ]] || {
+      err "Host Egress 当前签名证据文件不安全"; return 1;
+    }
+    mode="$(stat -c '%a' -- "$current")"
+    (( (8#$mode & 022) == 0 )) || {
+      err "Host Egress 当前签名证据不得允许 group/other 写入"; return 1;
+    }
+  fi
+  HOST_EGRESS_ATTESTATION_MOUNT=(-v "$path:/run/s5m-host-egress:ro")
 }
 
 validate_data_dir_path() {
@@ -976,6 +1031,7 @@ do_recreate() {
   # Validate every existing path component before mkdir, bind-mount, or deletion.
   validate_data_dir_path || return 1
   prepare_ingress_attestation_dir || return 1
+  prepare_host_egress_attestation_mount || return 1
 
   # Confirm destructive intent before touching the current container or data.
   if [[ "${wipe_data}" == "true" ]] && ! confirm_data_wipe; then
@@ -1154,6 +1210,7 @@ do_recreate() {
       "${CAP_ADD[@]}" \
       -v "${DATA_DIR}:/data" \
       -v "/run/s5m-agent-ingress:/run/s5m-agent-ingress:ro" \
+      "${HOST_EGRESS_ATTESTATION_MOUNT[@]}" \
       -e TZ="${TZ_VAL}" \
       "${EXTRA_ENVS[@]}" \
       "${image_id}" >/dev/null; then
