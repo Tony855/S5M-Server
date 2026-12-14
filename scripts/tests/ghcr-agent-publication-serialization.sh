@@ -31,8 +31,8 @@ fi
 
 # Keep local multi-architecture image archives in GitHub Releases, without GHCR.
 grep -Fq 'type=docker,dest=dist/' .github/workflows/release.yml
-grep -Fq 's5m-agent-${VERSION}-smartdns-linux-${arch}.docker.tar' .github/workflows/release.yml
-grep -Fq 's5m-agent-${VERSION}-no-smartdns-linux-${arch}.docker.tar' .github/workflows/release.yml
+grep -Fq 'for variant in smartdns no-smartdns' .github/workflows/release.yml
+grep -Fq 'archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"' .github/workflows/release.yml
 grep -Fq 'docker load -i' docs/S5M_AGENT_RELEASES.md
 
 echo "PASS: S5M-Server does not publish Agent GHCR images; local Release archives remain enabled"
