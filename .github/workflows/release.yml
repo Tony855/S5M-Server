@@ -840,14 +840,23 @@ jobs:
 
             **S5M Agent + SmartDNS**
             ```bash
+            # Exact immutable release
             docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
+            # Current stable release (updated only after a successful non-prerelease release)
+            docker pull ghcr.io/tony855/s5m-agent-smartdns:stable
             ```
             [Open SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-smartdns)
 
             **S5M Agent without SmartDNS**
             ```bash
+            # Exact immutable release
             docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
+            # Current stable release (updated only after a successful non-prerelease release)
+            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:stable
             ```
             [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
+
+            ## Release channel
+            This GitHub Release is marked as the latest stable release only when it is not a prerelease. Prerelease versions (Alpha/Beta/RC) do not move either GHCR `stable` tag.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
