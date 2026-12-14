@@ -3437,3 +3437,37 @@ func TestRunAgentConnectionAttemptDropsFailureWhenBindingChangesDuringProbe(t *t
 		t.Fatalf("stale diagnostic was published: stage=%q checked=%v", stage, checked)
 	}
 }
+
+
+func TestClearRevokedAgentBindingPreservesNewerBinding(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	configPath := filepath.Join(home, "agent.json")
+	config := []byte(`{"central_url":"https://new-controller.example","token":"new-binding-token"}`)
+	if err := os.WriteFile(configPath, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	previousGeneration := agentBindingGeneration.Load()
+	defer agentBindingGeneration.Store(previousGeneration)
+	const staleGeneration = uint64(9100)
+	agentBindingGeneration.Store(staleGeneration + 1)
+
+	cleared, err := clearRevokedAgentBinding(staleGeneration)
+	if err != nil {
+		t.Fatalf("stale cleanup returned error: %v", err)
+	}
+	if cleared {
+		t.Fatal("stale cleanup unexpectedly reported credentials cleared")
+	}
+	got, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("new binding credentials were removed: %v", err)
+	}
+	if string(got) != string(config) {
+		t.Fatalf("new binding credentials changed: got %q, want %q", got, config)
+	}
+	if gotGeneration := agentBindingGeneration.Load(); gotGeneration != staleGeneration+1 {
+		t.Fatalf("binding generation changed during stale cleanup: got %d", gotGeneration)
+	}
+}
