@@ -1911,3 +1911,27 @@ func TestHandleSetMachineSmartDNSRoutingRejectsPerClientUntilFieldAcceptance(t *
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "现场验收") { t.Fatalf("per-client policy must remain disabled until field acceptance, status=%d body=%s",rec.Code,rec.Body.String()) }
 	if _, err := store.GetSetting("smartdns_routing_config_node-a"); err == nil { t.Fatal("rejected per-client policy was persisted") }
 }
+
+func TestRemoteAgentHostEgressAcknowledgementRequiresFreshBoundEvidence(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	hash := strings.Repeat("a",64)
+	tx := agentWSConfigTransaction{
+		ID:"config-request",Generation:8,DesiredSHA256:hash,AppliedSHA256:hash,
+		State:"activated",ApplyState:"applied",
+		HostEgressTransactionID:"host-proof-1",HostEgressGeneration:1,HostEgressState:"acknowledged",
+		HostAttestationSHA256:strings.Repeat("b",64),NetworkIdentitySHA256:strings.Repeat("c",64),
+		RuntimeConfigSHA256:hash,NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+		HostEgressObservedAt:now.Unix()-30,HostEgressExpiresAt:now.Unix()+90,
+	}
+	if !remoteAgentHostEgressAcknowledged(tx,now) { t.Fatal("valid fresh host egress ACK should be acknowledged") }
+	cases:=[]struct{name string; mutate func(*agentWSConfigTransaction)}{
+		{"not activated",func(v *agentWSConfigTransaction){v.State="applied"}},
+		{"recovery required",func(v *agentWSConfigTransaction){v.HostEgressState="recovery_required"}},
+		{"runtime digest mismatch",func(v *agentWSConfigTransaction){v.RuntimeConfigSHA256=strings.Repeat("e",64)}},
+		{"nft readback mismatch",func(v *agentWSConfigTransaction){v.NFTReadbackSHA256=strings.Repeat("e",64)}},
+		{"expired",func(v *agentWSConfigTransaction){v.HostEgressExpiresAt=now.Unix()-1}},
+		{"stale",func(v *agentWSConfigTransaction){v.HostEgressObservedAt=now.Unix()-121}},
+		{"invalid digest",func(v *agentWSConfigTransaction){v.HostAttestationSHA256="invalid"}},
+	}
+	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){candidate:=tx;tc.mutate(&candidate);if remoteAgentHostEgressAcknowledged(candidate,now){t.Fatal("invalid/stale host egress evidence was acknowledged")}})}
+}
