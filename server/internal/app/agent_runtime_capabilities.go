@@ -168,6 +168,49 @@ func applyAgentRuntimeCapabilities(yml string, status map[string]any) (string, e
 	tun.Content = append(filtered,
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "enable"},
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+
+	// RouterOS has no TUN route to consume synthetic Fake-IP addresses.
+	// Project real A/AAAA answers instead of a Fake-IP pool the host cannot route.
+	var dns *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "dns" {
+			dns = root.Content[i+1]
+			break
+		}
+	}
+	if dns == nil {
+		dns = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		root.Content = append(root.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "dns"}, dns)
+	}
+	if dns.Kind != yaml.MappingNode {
+		return "", fmt.Errorf("RouterOS DNS configuration must be a mapping")
+	}
+	dnsFiltered := make([]*yaml.Node, 0, len(dns.Content))
+	for i := 0; i+1 < len(dns.Content); i += 2 {
+		key := dns.Content[i]
+		if key.Kind != yaml.ScalarNode {
+			return "", fmt.Errorf("RouterOS DNS mapping contains a non-scalar key")
+		}
+		if key.Value == "fake-ip-range" || key.Value == "fake-ip-range6" {
+			continue
+		}
+		dnsFiltered = append(dnsFiltered, key, dns.Content[i+1])
+	}
+	dns.Content = dnsFiltered
+	dnsModeFound := false
+	for i := 0; i+1 < len(dns.Content); i += 2 {
+		if dns.Content[i].Value == "enhanced-mode" {
+			dns.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "redir-host"}
+			dnsModeFound = true
+			break
+		}
+	}
+	if !dnsModeFound {
+		dns.Content = append(dns.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "enhanced-mode"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "redir-host"})
+	}
 	encoded, err := yaml.Marshal(&doc)
 	if err != nil {
 		return "", fmt.Errorf("marshal RouterOS runtime YAML: %w", err)
