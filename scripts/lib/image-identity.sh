@@ -9,18 +9,18 @@ S5M_OFFICIAL_IMAGE_SOURCE="https://github.com/Tony855/S5M-Server"
 s5m_resolve_image_id() {
   local image_ref="${1:-}" image_id
   if [[ -z "$image_ref" ]]; then
-    printf '[S5M-Agent][ERROR] 缺少待固定的镜像引用。\\n' >&2
+    printf '[S5M-Agent][ERROR] 缺少待固定的镜像引用。\n' >&2
     return 1
   fi
   image_id="$(docker image inspect --format '{{.Id}}' "$image_ref")" || {
-    printf '[S5M-Agent][ERROR] 无法解析本地镜像 ID：%s\\n' "$image_ref" >&2
+    printf '[S5M-Agent][ERROR] 无法解析本地镜像 ID：%s\n' "$image_ref" >&2
     return 1
   }
   [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-    printf '[S5M-Agent][ERROR] Docker 返回了无效的镜像 ID：%s\\n' "$image_id" >&2
+    printf '[S5M-Agent][ERROR] Docker 返回了无效的镜像 ID：%s\n' "$image_id" >&2
     return 1
   }
-  printf '%s\\n' "$image_id"
+  printf '%s\n' "$image_id"
 }
 
 s5m_validate_image_identity() {
