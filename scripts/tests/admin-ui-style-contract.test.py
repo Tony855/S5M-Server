@@ -112,7 +112,8 @@ assert 'label="SmartDNS 管理"' in html, "SmartDNS management must remain a sep
 mihomo_start = html.index('<el-tab-pane label="Mihomo 配置"')
 mihomo_end = html.index('</el-tab-pane>', mihomo_start)
 mihomo_tab = html[mihomo_start:mihomo_end]
-assert '@click="retryNodeConfigSync"' in mihomo_tab and '@click="loadNodeConfig"' in mihomo_tab, "Mihomo tab must own config sync retry and reload actions"
+assert '@click="retryNodeConfigSync"' not in mihomo_tab and '@click="loadNodeConfig"' in mihomo_tab, "Mihomo tab must expose only current-device config reload, not a global retry action"
+assert 'retryNodeConfigSync' not in app_js and 'retryingNodeConfigSync' not in app_js, "retired global config retry client action must be removed"
 assert 'aria-label="当前设备运行诊断"' in mihomo_tab, "current device runtime diagnostics must appear in the Mihomo tab"
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
 assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
