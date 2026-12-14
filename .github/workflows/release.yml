@@ -534,20 +534,29 @@ jobs:
       - name: Verify published SmartDNS image identity and architectures
         env:
           IMAGE_REF: ${{ needs.prepare.outputs.image_tags }}
+          GHCR_USERNAME: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
           EXPECTED_REVISION: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          for platform in linux/amd64 linux/arm64; do
-            expected_arch="${platform#linux/}"
-            docker pull --platform "$platform" "$IMAGE_REF"
-            actual_arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_REF")"
+          # Inspect the remote platform-specific manifests directly. Pulling both
+          # platforms into the same local Docker tag can leave the first
+          # platform cached and make docker image inspect report stale metadata.
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          for expected_arch in amd64 arm64; do
+            metadata="$(skopeo inspect \
+              --override-os linux \
+              --override-arch "$expected_arch" \
+              --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
+              --format '{{.Architecture}}|{{ index .Labels "org.opencontainers.image.source" }}|{{ index .Labels "org.opencontainers.image.revision" }}' \
+              "docker://${IMAGE_REF}")"
+            IFS='|' read -r actual_arch source revision <<< "$metadata"
             [[ "$actual_arch" == "$expected_arch" ]] || {
               echo "Unexpected architecture: $actual_arch (expected $expected_arch)" >&2
               exit 1
             }
-            metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
-            IFS='|' read -r source revision <<< "$metadata"
             [[ "$source" == "https://github.com/Tony855/S5M-Server" ]] || {
               echo "Unexpected OCI source: $source" >&2
               exit 1
@@ -606,20 +615,29 @@ jobs:
       - name: Verify published no-SmartDNS image identity and architectures
         env:
           IMAGE_REF: ${{ needs.prepare.outputs.no_smartdns_image_tags }}
+          GHCR_USERNAME: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
           EXPECTED_REVISION: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          for platform in linux/amd64 linux/arm64; do
-            expected_arch="${platform#linux/}"
-            docker pull --platform "$platform" "$IMAGE_REF"
-            actual_arch="$(docker image inspect --format '{{.Architecture}}' "$IMAGE_REF")"
+          # Inspect the remote platform-specific manifests directly. Pulling both
+          # platforms into the same local Docker tag can leave the first
+          # platform cached and make docker image inspect report stale metadata.
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          for expected_arch in amd64 arm64; do
+            metadata="$(skopeo inspect \
+              --override-os linux \
+              --override-arch "$expected_arch" \
+              --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
+              --format '{{.Architecture}}|{{ index .Labels "org.opencontainers.image.source" }}|{{ index .Labels "org.opencontainers.image.revision" }}' \
+              "docker://${IMAGE_REF}")"
+            IFS='|' read -r actual_arch source revision <<< "$metadata"
             [[ "$actual_arch" == "$expected_arch" ]] || {
               echo "Unexpected architecture: $actual_arch (expected $expected_arch)" >&2
               exit 1
             }
-            metadata="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}|{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE_REF")"
-            IFS='|' read -r source revision <<< "$metadata"
             [[ "$source" == "https://github.com/Tony855/S5M-Server" ]] || {
               echo "Unexpected OCI source: $source" >&2
               exit 1
