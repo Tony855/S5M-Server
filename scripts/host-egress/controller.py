@@ -25,6 +25,9 @@ from container_identity import (
     inspect_container_identity,
     require_same_container_identity,
 )
+from active_runtime_config import inspect_active_runtime_config
+from active_runtime_lifecycle import read_active_runtime_lifecycle
+from host_attestation_pipeline import issue_after_verified_apply
 from nft_transaction import (
     TransactionError,
     require_matching_readback,
@@ -78,14 +81,17 @@ def load_config(path: Path, *, require_root: bool = True) -> dict:
         os.close(fd)
     cfg = strict_json(raw)
     required = {"version", "container", "bootstrap_ipv4", "bootstrap_ipv6"}
-    if not required.issubset(cfg) or set(cfg) - (required | {"table"}) or type(cfg["version"]) is not int or cfg["version"] != 1:
+    if not required.issubset(cfg) or set(cfg) - (required | {"table", "attestation_enabled"}) or type(cfg["version"]) is not int or cfg["version"] != 1:
         raise GuardError("unsupported config schema/version")
+    attestation_enabled = cfg.get("attestation_enabled", False)
+    if type(attestation_enabled) is not bool:
+        raise GuardError("attestation_enabled must be a boolean")
     if not isinstance(cfg["container"], str) or not NAME_RE.fullmatch(cfg["container"]):
         raise GuardError("invalid container name")
     table = cfg.get("table", TABLE)
     if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
         raise GuardError("invalid or unsupported nftables table name")
-    result = {"container": cfg["container"], "table": table, "bootstrap": {4: [], 6: []}}
+    result = {"container": cfg["container"], "table": table, "bootstrap": {4: [], 6: []}, "attestation_enabled": attestation_enabled}
     for key, family in (("bootstrap_ipv4", 4), ("bootstrap_ipv6", 6)):
         values = cfg[key]
         if not isinstance(values, list) or len(values) > 16:
@@ -254,9 +260,36 @@ def read_owned_table_snapshot(table: str) -> str:
         raise GuardError(f"refusing to snapshot an invalid owned table: {exc}") from exc
 
 
+ATTESTATION_KEY_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-keys")
+ATTESTATION_DIRECTORY = Path("/etc/s5m-agent-egress/attestation-public")
+ATTESTATION_OUTPUT = ATTESTATION_DIRECTORY / "current-attestation.json"
+ATTESTATION_PRIVATE_KEY = ATTESTATION_KEY_DIRECTORY / "ed25519-private.pem"
+HOST_GENERATION_PATH = Path("/var/lib/s5m-agent-egress/attestation-generation")
+
+
+def invalidate_current_attestation(path: Path = ATTESTATION_OUTPUT) -> None:
+    """Remove stale proof before any new policy reconciliation; never follow symlinks."""
+    try:
+        parent = path.parent.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(parent.st_mode) or stat.S_ISLNK(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+        raise GuardError("attestation directory must be a root-owned private real directory")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_uid != 0:
+        raise GuardError("existing host attestation must be a root-owned regular file")
+    path.unlink()
+
+
 def apply(config_path: Path) -> None:
     with controller_lock():
         cfg = load_config(config_path)
+        # A prior signed proof must never survive a new reconciliation attempt.
+        # A signing failure blocks readiness but does not undo a successful nft apply.
+        invalidate_current_attestation()
         # Bind candidate rules to a full immutable Docker identity, not merely
         # an IP list that can survive container/network recreation.
         try:
@@ -309,6 +342,32 @@ def apply(config_path: Path) -> None:
             raise GuardError(
                 f"nft apply/read-back failed; previous policy restored: {apply_error}"
             ) from apply_error
+
+        if cfg.get("attestation_enabled", False):
+            try:
+                # Re-inspect after the kernel readback, not merely before mutation.
+                after = inspect_container_identity(cfg["container"])
+                require_same_container_identity(before, after)
+                active_config = inspect_active_runtime_config(cfg["container"])
+                lifecycle = read_active_runtime_lifecycle(active_config)
+                issue_after_verified_apply(
+                    before_identity=before,
+                    after_identity=after,
+                    active_config=active_config,
+                    lifecycle=lifecycle,
+                    table=cfg["table"],
+                    expected_nft_listing=rules,
+                    readback_nft_listing=actual,
+                    private_key_path=ATTESTATION_PRIVATE_KEY,
+                    generation_path=HOST_GENERATION_PATH,
+                    output_path=ATTESTATION_OUTPUT,
+                    transaction_state="applied",
+                )
+            except Exception as attestation_error:
+                raise GuardError(
+                    "nft policy is applied and kernel readback matched, but signed host attestation "
+                    f"failed; policy remains applied and readiness must stay blocked: {attestation_error}"
+                ) from attestation_error
 
 
 def remove(config_path: Path) -> None:

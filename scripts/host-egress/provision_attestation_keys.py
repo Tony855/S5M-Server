@@ -70,6 +70,57 @@ def _validate_existing(target: Path, *, require_root: bool) -> str:
     return fingerprint
 
 
+def _publish_public_anchor(parent: Path, public_bytes: bytes, fingerprint: str, *, require_root: bool) -> None:
+    target = parent / "attestation-public"
+    expected = {
+        "ed25519-public.pem": public_bytes,
+        "ed25519-public-fingerprint.sha256": (fingerprint + "\\n").encode("ascii"),
+    }
+    if target.exists() or target.is_symlink():
+        info = target.lstat()
+        if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o755:
+            raise ProvisionError("public attestation directory must be a real 0755 directory")
+        if require_root and info.st_uid != 0:
+            raise ProvisionError("public attestation directory must be root-owned")
+        for name, content in expected.items():
+            path = target / name
+            st = path.lstat()
+            if not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o644:
+                raise ProvisionError(f"published {name} must be a regular 0644 file")
+            if require_root and st.st_uid != 0:
+                raise ProvisionError(f"published {name} must be root-owned")
+            if path.read_bytes() != content:
+                raise ProvisionError(f"published {name} does not match the host trust anchor")
+        return
+    stage = Path(tempfile.mkdtemp(prefix=".attestation-public.", dir=str(parent)))
+    try:
+        os.chmod(stage, 0o755)
+        for name, content in expected.items():
+            path = stage / name
+            path.write_bytes(content)
+            os.chmod(path, 0o644)
+            with path.open("rb") as stream:
+                os.fsync(stream.fileno())
+        dir_fd = os.open(stage, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+        if target.exists() or target.is_symlink():
+            raise ProvisionError("public attestation directory appeared during provisioning; refusing overwrite")
+        os.rename(stage, target)
+        parent_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
+    finally:
+        if stage.exists():
+            for child in stage.iterdir():
+                child.unlink()
+            stage.rmdir()
+
+
 def provision(directory: Path, *, require_root: bool = True) -> str:
     if require_root and os.geteuid() != 0:
         raise ProvisionError("must run as root")
@@ -79,7 +130,9 @@ def provision(directory: Path, *, require_root: bool = True) -> str:
     _check_directory(parent, require_root=require_root)
     target = parent / "attestation-keys"
     if target.exists() or target.is_symlink():
-        return _validate_existing(target, require_root=require_root)
+        fingerprint = _validate_existing(target, require_root=require_root)
+        _publish_public_anchor(parent, (target / "ed25519-public.pem").read_bytes(), fingerprint, require_root=require_root)
+        return fingerprint
 
     stage = Path(tempfile.mkdtemp(prefix=".attestation-keys.", dir=str(parent)))
     try:
@@ -110,6 +163,7 @@ def provision(directory: Path, *, require_root: bool = True) -> str:
             os.fsync(parent_fd)
         finally:
             os.close(parent_fd)
+        _publish_public_anchor(parent, (target / "ed25519-public.pem").read_bytes(), fingerprint, require_root=require_root)
         return fingerprint
     finally:
         if stage.exists():

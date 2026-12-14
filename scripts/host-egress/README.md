@@ -37,9 +37,10 @@ sudo cat /etc/s5m-agent-egress/attestation-keys/ed25519-public-fingerprint.sha25
 The command creates the dedicated `attestation-keys` directory atomically and
 is idempotent: an existing valid keypair is verified and retained; malformed,
 partial, symlinked, or permission-weakened material is rejected. The private
-key is root-owned mode 0600 and remains on the host. Only the public PEM and
-its SHA-256 fingerprint may later be mounted read-only into the Agent after
-the runtime integration is implemented. Never mount or copy the private key
+key is root-owned mode 0600 and remains on the host. A separate root-owned 0755 `attestation-public` directory exports only the
+public PEM and SHA-256 fingerprint; the host controller writes the signed
+attestation there. That public-only directory may later be mounted read-only
+into the Agent. The private-key directory is never mounted. Never mount or copy the private key
 into the Agent container. This step provisions a trust anchor only; it does
 not yet issue attestations, configure a Docker mount, or establish readiness.
 
@@ -195,6 +196,16 @@ resolvers here.
 
 The optional `table` field is reserved for isolated disposable tests. Production
 configuration should omit it and use the default `s5m_agent_dns_egress` table.
+
+Signed Host Egress Attestation is opt-in. Set `"attestation_enabled": true` only
+after the host keypair has been provisioned and the Agent-side public-key mount
+and verifier rollout is ready. When enabled, the controller invalidates any
+previous proof before reconciliation, then signs only after nft apply and
+kernel readback plus a post-readback Docker identity check and active Agent
+lifecycle/config binding. If signing fails, the successfully applied nft policy
+is retained while readiness remains blocked. The controller does not mount
+attestation files into the Agent or send Server ACKs in this stage. The default
+is false, preserving existing deployments.
 The controller rejects arbitrary table names and permits only the production
 name or the dedicated `s5m_agent_dns_egress_lab_*` test namespace.
 
