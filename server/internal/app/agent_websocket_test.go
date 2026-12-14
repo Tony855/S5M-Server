@@ -730,6 +730,66 @@ func TestAgentTelemetrySequenceClearedWhenOfflineBindingIsRevoked(t *testing.T) 
 
 // TestAgentWebSocketCannotPersistHeartbeatAfterAuthorizationRevocation verifies
 // that deleting an Agent binding invalidates its already-open WebSocket session.
+func TestAgentWebSocketHostEgressAckRoundTripPersistsExactTuple(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	configHash := strings.Repeat("a",64)
+	transaction := agentWSConfigTransaction{
+		ID:"config-host-e2e",Generation:3,DesiredSHA256:configHash,AppliedSHA256:configHash,
+		State:"activated",ApplyState:"applied",
+	}
+	raw,err:=json.Marshal(transaction)
+	if err!=nil { t.Fatal(err) }
+	if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil { t.Fatal(err) }
+
+	server:=httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	header:=http.Header{}
+	header.Set("Authorization","Bearer "+token)
+	conn,_,err:=websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):],header)
+	if err!=nil { t.Fatalf("dial Agent WebSocket: %v",err) }
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3*time.Second))
+	var welcome map[string]any
+	if err:=conn.ReadJSON(&welcome);err!=nil || welcome["type"]!="welcome" {
+		t.Fatalf("read welcome: %#v err=%v",welcome,err)
+	}
+	now:=time.Now().Unix()
+	message:=map[string]any{
+		"type":"host_egress.ack","id":transaction.ID,"config_generation":transaction.Generation,
+		"host_egress_transaction_id":"heg-1-0123456789abcdef0123456789abcdef",
+		"host_egress_generation":uint64(1),"host_egress_state":"acknowledged",
+		"host_attestation_sha256":strings.Repeat("b",64),
+		"network_identity_sha256":strings.Repeat("c",64),
+		"runtime_config_sha256":configHash,
+		"nft_expected_sha256":strings.Repeat("d",64),
+		"nft_readback_sha256":strings.Repeat("d",64),
+		"host_egress_observed_at":now-20,"host_egress_expires_at":now+100,
+	}
+	if err:=conn.WriteJSON(message);err!=nil { t.Fatalf("send Host Egress ACK: %v",err) }
+	var response map[string]any
+	if err:=conn.ReadJSON(&response);err!=nil { t.Fatalf("read Host Egress ACK confirmation: %v",err) }
+	if response["type"]!="host_egress.acknowledged" || response["id"]!=transaction.ID ||
+		response["config_generation"]!=float64(transaction.Generation) ||
+		response["host_egress_generation"]!=float64(1) || response["state"]!="acknowledged" || response["ok"]!=true {
+		t.Fatalf("unexpected Host Egress ACK confirmation: %#v",response)
+	}
+	settings,err:=app.store.GetSettings()
+	if err!=nil { t.Fatal(err) }
+	var saved agentWSConfigTransaction
+	if err:=json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&saved);err!=nil { t.Fatal(err) }
+	if saved.HostEgressTransactionID != message["host_egress_transaction_id"] ||
+		saved.HostEgressGeneration != 1 || saved.HostEgressState != "acknowledged" ||
+		saved.HostAttestationSHA256 != message["host_attestation_sha256"] ||
+		saved.NetworkIdentitySHA256 != message["network_identity_sha256"] ||
+		saved.RuntimeConfigSHA256 != message["runtime_config_sha256"] ||
+		saved.NFTExpectedSHA256 != message["nft_expected_sha256"] ||
+		saved.NFTReadbackSHA256 != message["nft_readback_sha256"] ||
+		saved.HostEgressObservedAt != message["host_egress_observed_at"] ||
+		saved.HostEgressExpiresAt != message["host_egress_expires_at"] {
+		t.Fatalf("Server did not persist the exact ACK tuple: %+v", saved)
+	}
+}
+
 func TestAgentWebSocketCannotPersistHeartbeatAfterAuthorizationRevocation(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	app.agentTelemetryPersistAt = map[string]time.Time{code: time.Now()}

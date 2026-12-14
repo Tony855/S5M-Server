@@ -1953,6 +1953,53 @@ func TestRemoteAgentHostEgressReadinessRequiresCurrentAgentProofAndRuntime(t *te
 	})}
 }
 
+func TestOverviewPublishesHostEgressReadyOnlyForMatchingCurrentHeartbeat(t *testing.T) {
+	app,code,_:=websocketTestApp(t)
+	now:=time.Now()
+	hash:=strings.Repeat("a",64)
+	transaction:=agentWSConfigTransaction{
+		ID:"config-overview-e2e",Generation:8,DesiredSHA256:hash,AppliedSHA256:hash,
+		State:"activated",ApplyState:"applied",
+		HostEgressTransactionID:"heg-1-0123456789abcdef0123456789abcdef",
+		HostEgressGeneration:1,HostEgressState:"acknowledged",
+		HostAttestationSHA256:strings.Repeat("b",64),NetworkIdentitySHA256:strings.Repeat("c",64),
+		RuntimeConfigSHA256:hash,NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+		HostEgressObservedAt:now.Unix()-10,HostEgressExpiresAt:now.Unix()+100,
+	}
+	status:=map[string]any{
+		"mihomo_version":"test","mihomo_api_healthy":true,"mihomo_runtime_rules_verified":true,
+		"runtime_config_sha256":hash,"runtime_config_generation":float64(8),
+		"host_egress_attestation_verified":true,
+		"host_egress_transaction_id":transaction.HostEgressTransactionID,
+		"host_egress_generation":float64(1),"host_attestation_sha256":transaction.HostAttestationSHA256,
+	}
+	txRaw,err:=json.Marshal(transaction);if err!=nil{t.Fatal(err)}
+	statusRaw,err:=json.Marshal(status);if err!=nil{t.Fatal(err)}
+	if err:=app.store.UpdateSettings(map[string]string{
+		"agent_config_transaction_"+code:string(txRaw),
+		"agent_status_"+code:string(statusRaw),
+		"agent_lastseen_"+code:strconv.FormatInt(now.Unix(),10),
+	});err!=nil{t.Fatal(err)}
+
+	readReady:=func()bool{
+		req:=httptest.NewRequest(http.MethodGet,"/api/v1/monitor/overview",nil)
+		rec:=httptest.NewRecorder()
+		app.handleOverview(rec,req)
+		if rec.Code!=http.StatusOK{t.Fatalf("overview status=%d body=%s",rec.Code,rec.Body.String())}
+		var response struct{RemoteNodes []map[string]any `json:"remote_nodes"`}
+		if err:=json.Unmarshal(rec.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+		if len(response.RemoteNodes)!=1{t.Fatalf("expected one remote node, got %#v",response.RemoteNodes)}
+		ready,_:=response.RemoteNodes[0]["host_egress_ready"].(bool)
+		return ready
+	}
+	if !readReady(){t.Fatal("overview did not publish ready for matching current heartbeat and persisted ACK")}
+
+	status["host_egress_attestation_verified"]=false
+	statusRaw,err=json.Marshal(status);if err!=nil{t.Fatal(err)}
+	if err:=app.store.UpdateSettings(map[string]string{"agent_status_"+code:string(statusRaw)});err!=nil{t.Fatal(err)}
+	if readReady(){t.Fatal("overview retained readiness after Agent verifier reported invalid evidence")}
+}
+
 func TestRemoteAgentHostEgressAcknowledgementRequiresFreshBoundEvidence(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	hash := strings.Repeat("a",64)
