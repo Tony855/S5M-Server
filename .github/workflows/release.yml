@@ -835,7 +835,7 @@ jobs:
             ```bash
             # Exact immutable release
             docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
-            # Current stable release (updated only after a successful non-prerelease release)
+            # Explicitly selected stable release (promoted manually)
             docker pull ghcr.io/tony855/s5m-agent-smartdns:stable
             ```
             [Open SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-smartdns)
@@ -850,7 +850,7 @@ jobs:
             [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
 
             ## Release channel
-            This GitHub Release is marked as the latest stable release only when it is not a prerelease. Prerelease versions (Alpha/Beta/RC) do not move either GHCR `stable` tag.
+            The stable channel is promoted manually by the `Promote S5M Agent Stable Release` workflow using an exact existing release version. Ordinary releases do not move the `stable` image tags or change the GitHub Latest Release selection. Alpha/Beta/RC releases cannot be promoted.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           make_latest: false
           fail_on_unmatched_files: true
