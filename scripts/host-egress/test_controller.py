@@ -417,7 +417,9 @@ class ControllerLockConcurrencyTests(unittest.TestCase):
              patch.object(guard, "read_active_runtime_lifecycle", return_value=object()), \
              patch.object(guard, "issue_after_verified_apply") as issue:
             guard.apply(Path("/unused/config.json"))
-        invalidate.assert_called_once()
+        self.assertEqual(invalidate.call_count, 2)
+        self.assertEqual(invalidate.call_args_list[0].args, ())
+        self.assertEqual(invalidate.call_args_list[1].args, (guard.IDENTITY_OUTPUT,))
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[0][1])
         self.assertFalse(calls[1][1])
