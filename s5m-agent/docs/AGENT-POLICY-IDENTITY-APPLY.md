@@ -1,6 +1,6 @@
 # Agent Policy Identity, Authorization, and Apply Contract
 
-This contract is shared by S5M-Master and S5M-Agent-SmartDNS. The two repositories
+This contract describes the cross-project identity and Apply boundary between the independent S5M-Master project and the Agent runtime maintained in the `Tony855/S5M-Server` repository. The projects
 must implement the same identity and wire semantics before either side is merged.
 
 ## 1. One stable Agent identity
