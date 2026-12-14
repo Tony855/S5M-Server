@@ -594,7 +594,7 @@
               <small>每行一条加密 DNS 上游 · 不允许明文 DNS</small>
             </summary>
             <div class="smartdns-section-body">
-              <p class="import-note">配置当前节点 SmartDNS 默认组使用的加密上游。每行填写一条 SmartDNS 指令（server-tls、server-https 或 server-quic），必须使用 IP 地址并同时设置 -host-name 与 -tls-host-verify。不能关闭证书校验，也不能在这里设置代理出口；代理出口由上方“上游代理出口”单独管理。国内 china-dot 固定上游会保留，不受此入口覆盖。</p>
+              <p class="import-note">配置当前节点 SmartDNS 默认组使用的加密上游。每行填写一条 SmartDNS 指令（server-tls 或 server-https），必须使用 IP 地址并同时设置 -host-name 与 -tls-host-verify。不能关闭证书校验，也不能在这里设置代理出口；代理出口由上方“上游代理出口”单独管理。国内 china-dot 固定上游会保留，不受此入口覆盖。</p>
               <el-input v-model="smartdnsUpstreamInput" type="textarea" :rows="5" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" aria-label="SmartDNS 加密上游 DNS，每行一条指令" placeholder="每行一条，例如 server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"></el-input>
               <div style="display:flex;justify-content:flex-end;margin-top:8px;">
                 <el-button type="primary" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" @click="applySmartDNSUpstreamDraft">更新 SmartDNS 配置草稿</el-button>
