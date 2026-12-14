@@ -181,6 +181,10 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"last_seen":         lastSeen,
 				"updated_at":        updatedAt,
 				"last_error":        status["last_error"],
+				"host_egress_ack_state": settingsHostEgressState(settings, code),
+				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgressTransaction(settings, code), now),
+				"host_egress_generation": hostEgressTransaction(settings, code).HostEgressGeneration,
+				"host_egress_expires_at": hostEgressTransaction(settings, code).HostEgressExpiresAt,
 			})
 		}
 	}
@@ -209,6 +213,52 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"remote_online":         countRemoteAgentOnline(remoteNodes),
 		"remote_mihomo_healthy": countRemoteMihomoHealthy(remoteNodes),
 	})
+}
+
+
+func remoteAgentHostEgressAcknowledged(transaction agentWSConfigTransaction, now time.Time) bool {
+	if transaction.State != "activated" || transaction.ApplyState != "applied" ||
+		transaction.DesiredSHA256 == "" || transaction.AppliedSHA256 != transaction.DesiredSHA256 ||
+		transaction.HostEgressState != "acknowledged" || transaction.HostEgressGeneration == 0 ||
+		transaction.HostEgressTransactionID == "" {
+		return false
+	}
+	validHash := func(value string) bool {
+		decoded, err := hex.DecodeString(value)
+		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+	}
+	if !validHash(transaction.HostAttestationSHA256) ||
+		!validHash(transaction.NetworkIdentitySHA256) ||
+		!validHash(transaction.RuntimeConfigSHA256) ||
+		!validHash(transaction.NFTExpectedSHA256) ||
+		!validHash(transaction.NFTReadbackSHA256) {
+		return false
+	}
+	if transaction.RuntimeConfigSHA256 != transaction.AppliedSHA256 ||
+		transaction.NFTExpectedSHA256 != transaction.NFTReadbackSHA256 {
+		return false
+	}
+	current := now.Unix()
+	return transaction.HostEgressObservedAt > 0 &&
+		transaction.HostEgressExpiresAt > transaction.HostEgressObservedAt &&
+		transaction.HostEgressObservedAt <= current &&
+		transaction.HostEgressExpiresAt > current &&
+		transaction.HostEgressExpiresAt-transaction.HostEgressObservedAt <= 300 &&
+		current-transaction.HostEgressObservedAt <= 120
+}
+
+func hostEgressTransaction(settings map[string]string, machineCode string) agentWSConfigTransaction {
+	var transaction agentWSConfigTransaction
+	_ = json.Unmarshal([]byte(settings["agent_config_transaction_"+machineCode]), &transaction)
+	return transaction
+}
+
+func settingsHostEgressState(settings map[string]string, machineCode string) string {
+	transaction := hostEgressTransaction(settings, machineCode)
+	if transaction.HostEgressState == "" {
+		return "not_reported"
+	}
+	return transaction.HostEgressState
 }
 
 func countRemoteAgentOnline(nodes []map[string]any) int {
@@ -444,6 +494,10 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		LastConfigRequestedAt int64             `json:"last_config_requested_at"`
 		ServerTime            int64             `json:"server_time"`
 		Status                map[string]any    `json:"status,omitempty"`
+		HostEgressAckState string `json:"host_egress_ack_state"`
+		HostEgressAcknowledged bool `json:"host_egress_acknowledged"`
+		HostEgressGeneration uint64 `json:"host_egress_generation"`
+		HostEgressExpiresAt int64 `json:"host_egress_expires_at"`
 		CommandResult         map[string]any    `json:"command_result,omitempty"`
 		PendingCommand        map[string]any    `json:"pending_command,omitempty"`
 		DesiredConfigSHA256   string            `json:"desired_config_sha256,omitempty"`
@@ -493,6 +547,10 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		}
 		info := AgentInfo{
 			Authorized: true, TokenConfigured: true, LastSeen: lastSeen, LastConfigRequestedAt: lastConfigRequestedAt, ServerTime: time.Now().Unix(), Status: status,
+			HostEgressAckState: settingsHostEgressState(settings, code),
+			HostEgressAcknowledged: remoteAgentHostEgressAcknowledged(hostEgressTransaction(settings, code), time.Now()),
+			HostEgressGeneration: hostEgressTransaction(settings, code).HostEgressGeneration,
+			HostEgressExpiresAt: hostEgressTransaction(settings, code).HostEgressExpiresAt,
 			CommandResult: commandResult, PendingCommand: pendingCommand,
 		}
 		if desired, ok := settings["smartdns_enabled_"+code]; ok {
