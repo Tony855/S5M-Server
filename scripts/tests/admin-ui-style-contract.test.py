@@ -55,13 +55,23 @@ assert re.search(r"\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*rep
 assert re.search(r"@media\s*\(max-width:\s*380px\)[^{]*\{[^}]*\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\)", css), "dashboard narrow mobile layout is missing"
 
 # Proxy group filters are native keyboard-operable buttons with an exposed selected state.
-assert 'role="group" aria-label="代理节点分组筛选"' in html, "proxy group filters need an accessible group label"
+assert 'role="group" aria-label="代理资源设备筛选"' in html, "proxy group filters need an accessible group label"
 assert 'class="group-tab"' in html and ':aria-pressed="activeGroup ===' in html, "proxy group filters must expose their selected state"
 assert '<button type="button" class="group-tab' in html, "proxy group filters must be native buttons"
-assert 'aria-label="代理节点列表"' in html, "desktop proxy table needs an accessible label"
+assert 'aria-label="代理资源列表"' in html, "desktop proxy table needs an accessible label"
 assert 'role="region" aria-label="已选代理批量操作"' in html, "bulk proxy actions need a region label"
 assert re.search(r"\.group-tab\s*\{[^}]*min-height:\s*40px", css), "proxy filter tabs need a usable touch target"
 
+
+
+# Proxy resources are searchable and explicitly bound to at most one device.
+assert 'proxy-filter-controls" role="search" aria-label="代理资源查询"' in html, "proxy resources need a search region"
+assert 'v-model="proxySearch"' in html and 'aria-label="搜索代理资源"' in html, "proxy resource search must be bound to reactive state"
+assert 'label="绑定设备"' in html and 'label="绑定设备与状态"' in html, "proxy ownership must be presented as a single-device binding"
+assert '全部代理资源' in html and '未绑定 (' in html, "proxy filters must distinguish all resources from unbound staging"
+assert '批量绑定设备' in html and '导入后绑定设备' in html, "bulk bind and import must target one device"
+assert 'Mihomo 正常' in (ROOT / "server/web/app.js").read_text(encoding="utf-8"), "bound device health should remain visible in proxy resource management"
+assert '.proxy-filter-controls .el-input' in css, "proxy search controls need responsive layout styling"
 
 # Proxy editor and import dialogs retain their bindings while exposing responsive structure.
 assert 'class="proxy-editor-dialog"' in html, "proxy editor dialog needs a scoped layout hook"
@@ -87,6 +97,7 @@ assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal
 
 # Per-node YAML and SmartDNS configuration controls retain accessible labels and mobile layouts.
 assert 'device-detail-header' in html and 'el-tabs v-model="deviceDetailTab"' in html, "per-device detail header and tabs must replace the global configuration selector"
+assert '.config-node-selector' not in css, "removed global configuration selector must not leave unused responsive styles"
 assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
 assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
@@ -154,7 +165,7 @@ assert '.backup-actions>label.el-button:focus-within' in css, "restore picker la
 
 
 # Proxy table and mobile cards must expose useful named regions to assistive technology.
-assert 'class="proxy-table-region" role="region" aria-label="代理节点列表" tabindex="0"' in html, "desktop proxy table needs a named keyboard-scrollable region"
+assert 'class="proxy-table-region" role="region" aria-label="代理资源列表" tabindex="0"' in html, "desktop proxy table needs a named keyboard-scrollable region"
 assert 'class="proxy-mobile-card" role="group" :aria-label="\'代理 \' + item.name"' in html, "mobile proxy cards need a named group role"
 assert '.proxy-table-region:focus-visible' in css, "desktop proxy table region needs a visible focus indicator"
 

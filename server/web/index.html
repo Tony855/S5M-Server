@@ -140,27 +140,31 @@
       <div v-if="page === 'proxies'">
         <div class="card-panel">
           <div class="card-title">
-            <span>代理列表 (共 {{ proxies.length }} 个，当前分组 {{ filteredProxies.length }} 个)</span>
+            <span>代理资源（共 {{ proxies.length }} 条，当前筛选 {{ filteredProxies.length }} 条）</span>
             <div>
               <el-button size="small" :disabled="!filteredProxies.length || loadingProxies" @click="toggleSelectAllFilteredProxies">{{ allFilteredProxiesSelected ? '取消全选当前分组' : '全选当前分组' }}</el-button>
               <el-button size="small" type="primary" style="margin-right: 10px;" @click="showImport = true">批量导入</el-button>
-              <el-button size="small" type="success" @click="openCreateProxy">新增节点</el-button>
+              <el-button size="small" type="success" @click="openCreateProxy">新增代理资源</el-button>
             </div>
           </div>
           
+          <div class="docker-controls proxy-filter-controls" role="search" aria-label="代理资源查询" style="margin:10px 0 14px;flex-wrap:wrap">
+            <el-input v-model="proxySearch" clearable placeholder="搜索名称、协议、服务器、设备机器码" aria-label="搜索代理资源" />
+            <span class="section-hint">当前显示 {{ filteredProxies.length }} / {{ proxies.length }} 条</span>
+          </div>
           <div class="docker-controls proxy-bulk-controls" role="region" aria-label="已选代理批量操作" style="margin:10px 0 14px;flex-wrap:wrap" v-if="selectedProxyIds.length">
             <span class="section-hint">已选择 {{ selectedProxyIds.length }} 个代理</span>
-            <el-select v-model="bulkMachineCode" filterable clearable placeholder="选择要关联的实例" style="min-width:220px">
+            <el-select v-model="bulkMachineCode" filterable clearable placeholder="选择目标设备" style="min-width:220px">
               <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
             </el-select>
-            <el-button size="small" type="primary" :loading="bulkProxyBusy" :disabled="!bulkMachineCode" @click="bulkBindProxies">批量关联实例</el-button>
+            <el-button size="small" type="primary" :loading="bulkProxyBusy" :disabled="!bulkMachineCode" @click="bulkBindProxies">批量绑定设备</el-button>
             <el-button size="small" type="danger" :loading="bulkProxyBusy" @click="bulkDeleteProxies">批量删除</el-button>
             <el-button size="small" @click="selectedProxyIds = []">清空选择</el-button>
           </div>
 
-          <!-- 机器码分组选项卡 -->
-          <div class="group-tabs" role="group" aria-label="代理节点分组筛选">
-            <button type="button" class="group-tab" :class="{ active: activeGroup === 'ALL' }" :aria-pressed="activeGroup === 'ALL'" @click="activeGroup = 'ALL'">全部节点</button>
+          <!-- 按设备归属筛选代理资源 -->
+          <div class="group-tabs" role="group" aria-label="代理资源设备筛选">
+            <button type="button" class="group-tab" :class="{ active: activeGroup === 'ALL' }" :aria-pressed="activeGroup === 'ALL'" @click="activeGroup = 'ALL'">全部代理资源</button>
             <button type="button" class="group-tab danger" :class="{ active: activeGroup === 'UNBOUND' }" :aria-pressed="activeGroup === 'UNBOUND'" @click="activeGroup = 'UNBOUND'">未绑定 ({{ getUnboundCount() }})</button>
             <button v-for="code in proxyGroupCodes" :key="code" type="button" class="group-tab success"
                     :class="{ active: activeGroup === code }" :aria-pressed="activeGroup === code" @click="activeGroup = code">
@@ -169,7 +173,7 @@
           </div>
 
           <!-- 桌面端表格 -->
-          <div class="proxy-table-region" role="region" aria-label="代理节点列表" tabindex="0">
+          <div class="proxy-table-region" role="region" aria-label="代理资源列表" tabindex="0">
           <el-table ref="proxyTableRef" class="desktop-table" :data="filteredProxies" style="width: 100%" stripe v-loading="loadingProxies" @selection-change="onProxySelectionChange">
             <el-table-column type="selection" width="48"></el-table-column>
             <el-table-column prop="id" label="ID" width="70"></el-table-column>
@@ -184,11 +188,11 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="关联节点实例" min-width="190">
+            <el-table-column label="绑定设备与状态" min-width="210">
               <template #default="scope">
                 <div v-if="scope.row.machine_code">
                   <span class="machine-tag">{{ scope.row.machine_code }}</span>
-                  <div class="section-hint" style="margin-top:4px;">{{ machineCodeStatus(scope.row.machine_code) }}</div>
+                  <div class="section-hint" style="margin-top:4px;">设备状态：{{ machineCodeStatus(scope.row.machine_code) }}</div>
                 </div>
                 <span v-else style="color:var(--sub);">未绑定</span>
               </template>
@@ -212,25 +216,25 @@
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">源 IP (CIDR)</div><div class="proxy-mobile-value">{{ item.source_cidr || '0.0.0.0/0' }}</div></div>
               <div class="proxy-mobile-row"><div class="proxy-mobile-label">启用状态</div><div class="proxy-mobile-value"><el-tag :type="item.enabled === true ? 'success' : 'danger'" effect="light">{{ item.enabled === true ? '已启用' : '已禁用' }}</el-tag></div></div>
               <div class="proxy-mobile-row">
-                <div class="proxy-mobile-label">关联实例</div><div class="proxy-mobile-value"><span v-if="item.machine_code" class="machine-tag">{{ item.machine_code }}</span><span v-else>未绑定</span><div class="section-hint">{{ item.machine_code ? machineCodeStatus(item.machine_code) : '未绑定代理仅暂存，不会同步到任何节点设备' }}</div></div>
+                <div class="proxy-mobile-label">绑定设备与状态</div><div class="proxy-mobile-value"><span v-if="item.machine_code" class="machine-tag">{{ item.machine_code }}</span><span v-else>未绑定</span><div class="section-hint">{{ item.machine_code ? machineCodeStatus(item.machine_code) : '未绑定代理仅暂存，不会同步到任何节点设备' }}</div></div>
               </div>
               <div class="proxy-mobile-actions">
                 <el-button size="small" class="btn-action-edit" @click="openEditProxy(item)">编辑</el-button>
                 <el-button size="small" class="btn-action-del" @click="deleteProxy(item)">删除</el-button>
               </div>
             </div>
-            <div v-if="!filteredProxies.length && !loadingProxies" style="text-align:center;padding:20px;color:var(--sub);">该分组下暂无代理节点</div>
+            <div v-if="!filteredProxies.length && !loadingProxies" style="text-align:center;padding:20px;color:var(--sub);">当前筛选下暂无代理资源</div>
           </div>
         </div>
 
         <!-- 新增/编辑弹窗 -->
-        <el-dialog v-model="proxyDialog" class="proxy-editor-dialog" :title="proxyForm.id ? '编辑节点' : '新增节点'" width="90%" style="max-width: 520px;">
+        <el-dialog v-model="proxyDialog" class="proxy-editor-dialog" :title="proxyForm.id ? '编辑代理资源' : '新增代理资源'" width="90%" style="max-width: 520px;">
           <el-form class="proxy-editor-form" :model="proxyForm" label-width="90px">
-            <el-form-item label="关联节点实例">
-              <el-select v-model="proxyForm.machine_code" placeholder="留空暂存未绑定；选择一个节点设备进行绑定" clearable filterable style="width:100%">
+            <el-form-item label="绑定设备">
+              <el-select v-model="proxyForm.machine_code" placeholder="留空表示未绑定暂存；选择一台设备进行绑定" clearable filterable style="width:100%">
                 <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
               </el-select>
-              <div class="section-hint proxy-field-help" id="proxy-machine-help">每条代理资源只能绑定一台节点设备。留空表示暂存，不会进入任何设备配置；绑定后仅供该设备使用。保存后更新该设备代理规则，不覆盖其他自定义设置。</div>
+              <div class="section-hint proxy-field-help" id="proxy-machine-help">每条代理资源最多绑定一台设备。留空表示未绑定暂存，不会进入任何设备配置；绑定后仅供该设备使用。保存后只更新该设备的代理规则。</div>
             </el-form-item>
             <el-form-item label="启用代理">
               <el-switch v-model="proxyForm.enabled" active-text="启用" inactive-text="禁用"></el-switch>
@@ -262,11 +266,11 @@
 
         <!-- 批量导入弹窗 -->
         <el-dialog v-model="showImport" class="proxy-import-dialog" title="批量导入代理" width="90%" style="max-width: 560px;">
-          <p class="import-note">导入时可直接选择关联实例；导入成功的代理会自动绑定到该实例。留空则只导入到主控代理列表，不自动关联。</p>
+          <p class="import-note">导入时可直接选择目标设备；留空则导入为未绑定暂存资源，不会自动下发。每条资源只归属一台设备。</p>
           <p class="proxy-import-security-note">导入文件或文本可能包含代理账号、密码及 UUID。请仅导入可信来源的数据，并妥善保护原始文件。</p>
           <el-form label-position="top">
-            <el-form-item label="导入后关联实例">
-              <el-select v-model="importMachineCode" clearable filterable placeholder="不关联（仅导入到代理列表）" style="width:100%">
+            <el-form-item label="导入后绑定设备">
+              <el-select v-model="importMachineCode" clearable filterable placeholder="未绑定暂存（不下发）" style="width:100%">
                 <el-option v-for="code in availableMachineCodes" :key="code" :label="machineCodeOptionLabel(code)" :value="code"></el-option>
               </el-select>
             </el-form-item>

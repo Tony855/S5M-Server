@@ -1276,9 +1276,8 @@ html, body, #app {
 
 
 /* Node configuration console: clearer target selection and editor hierarchy. */
-.config-node-selector,.node-config-toolbar,.config-network-grid,
+.node-config-toolbar,.config-network-grid,
 .node-config-actions,.smartdns-actions,.smartdns-inline-controls{min-width:0}
-.config-node-selector>.el-select{flex:1 1 260px;min-width:0;max-width:100%}
 .node-config-toolbar>.section-hint{min-width:0;overflow-wrap:anywhere}
 .config-network-grid>.card-panel{min-width:0}
 .config-dns-input,.node-yaml-editor,.smartdns-yaml-editor{width:100%;min-width:0}
@@ -1294,9 +1293,6 @@ html, body, #app {
 .node-config-actions>.el-button[type=primary]{flex:1 1 220px}
 .smartdns-actions>.el-button,.smartdns-inline-controls>.el-button{min-width:0}
 @media(max-width:600px){
-  .config-node-selector{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px!important}
-  .config-node-selector>.el-select{width:100%;min-width:0}
-  .config-node-selector>.el-button{width:100%;min-height:40px}
   .node-config-toolbar{align-items:stretch!important}
   .node-config-toolbar>.el-button{flex:1 1 100%;min-height:40px}
   .config-network-grid{grid-template-columns:minmax(0,1fr)!important}
@@ -1400,3 +1396,8 @@ html, body, #app {
   .device-detail-actions .el-button{width:100%;margin-left:0}
   .device-smartdns-toggle{width:100%;justify-content:space-between}
 }
+
+/* Proxy resource search controls */
+.proxy-filter-controls .el-input{flex:1 1 280px;min-width:220px}
+.proxy-filter-controls>.section-hint{white-space:nowrap}
+@media(max-width:760px){.proxy-filter-controls .el-input{width:100%;min-width:0}}
