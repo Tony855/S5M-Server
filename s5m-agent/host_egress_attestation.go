@@ -13,6 +13,56 @@ type hostEgressAttestationPayload struct {
 }
 type hostEgressAttestationExpected struct { ConfigRequestID string; ConfigGeneration uint64; RuntimeConfigSHA256, ContainerID, NetworkIdentitySHA256 string }
 type hostEgressVerifiedAttestation struct { Payload hostEgressAttestationPayload; PayloadSHA256 string }
+
+type hostEgressIdentityNetwork struct {
+ Name string `json:"name"`
+ NetworkID string `json:"network_id"`
+ Driver string `json:"driver"`
+ Addresses []string `json:"addresses"`
+}
+type hostEgressIdentitySnapshot struct {
+ ContainerID string `json:"container_id"`
+ Name string `json:"name"`
+ Running bool `json:"running"`
+ Privileged bool `json:"privileged"`
+ NetworkMode string `json:"network_mode"`
+ Networks []hostEgressIdentityNetwork `json:"networks"`
+}
+
+// verifyHostEgressAttestationWithIdentity binds the signature to the separately
+// mounted canonical Docker identity snapshot. The snapshot is not trusted alone:
+// its exact byte digest must be covered by the host Ed25519 signature.
+func verifyHostEgressAttestationWithIdentity(data, publicKeyPEM []byte, pinnedFingerprint string, identityData []byte, expected hostEgressAttestationExpected, now time.Time) (hostEgressVerifiedAttestation, error) {
+ var zero hostEgressVerifiedAttestation
+ if len(identityData)==0 || len(identityData)>16*1024 { return zero, errors.New("identity snapshot size invalid") }
+ if err:=rejectDuplicateJSONMembers(identityData); err!=nil { return zero, err }
+ var canonicalValue any
+ canonicalDecoder:=json.NewDecoder(bytes.NewReader(identityData))
+ canonicalDecoder.UseNumber()
+ if err:=canonicalDecoder.Decode(&canonicalValue); err!=nil { return zero, err }
+ canonicalBytes,err:=json.Marshal(canonicalValue)
+ if err!=nil || !bytes.Equal(canonicalBytes,identityData) { return zero, errors.New("identity snapshot is not canonical JSON") }
+ var identity hostEgressIdentitySnapshot
+ decoder:=json.NewDecoder(bytes.NewReader(identityData))
+ decoder.DisallowUnknownFields()
+ if err:=decoder.Decode(&identity); err!=nil { return zero, err }
+ if !hostEgressDigestRE.MatchString(identity.ContainerID) || identity.Name=="" || !identity.Running || identity.Privileged || identity.NetworkMode=="host" || len(identity.Networks)==0 {
+  return zero, errors.New("identity snapshot fields invalid")
+ }
+ for _,network:=range identity.Networks {
+  if network.Name=="" || !hostEgressDigestRE.MatchString(network.NetworkID) || network.Driver!="bridge" || len(network.Addresses)==0 {
+   return zero, errors.New("identity snapshot network invalid")
+  }
+  for _,address:=range network.Addresses { if address=="" { return zero, errors.New("identity snapshot address invalid") } }
+ }
+ digest:=sha256.Sum256(identityData)
+ identitySHA:=hex.EncodeToString(digest[:])
+ if expected.ContainerID!="" && expected.ContainerID!=identity.ContainerID { return zero, errors.New("identity snapshot container ID mismatch") }
+ if expected.NetworkIdentitySHA256!="" && expected.NetworkIdentitySHA256!=identitySHA { return zero, errors.New("identity snapshot digest mismatch") }
+ expected.ContainerID=identity.ContainerID
+ expected.NetworkIdentitySHA256=identitySHA
+ return verifyHostEgressAttestation(data,publicKeyPEM,pinnedFingerprint,expected,now)
+}
 var hostEgressDigestRE=regexp.MustCompile(`^[0-9a-f]{64}$`)
 var hostEgressTxnRE=regexp.MustCompile(`^heg-([1-9][0-9]*)-[0-9a-f]{32}$`)
 
