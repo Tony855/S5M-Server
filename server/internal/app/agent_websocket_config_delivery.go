@@ -13,7 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string) error {
+func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64) error {
 	// A pending transaction is an immutable recovery record. Never rebuild it
 	// from mutable settings or replace it with a new request after reconnect.
 	persisted, loadErr := a.store.GetSettings()
@@ -290,8 +290,24 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	// An unchanged response acknowledges the already-active generation. It
 	// must not allocate or persist a new transaction: the Agent lifecycle
 	// accepts unchanged only for its exact durably activated generation.
-	if currentGeneration > 0 && ingressContract == nil && clientHash == hash &&
-		(smartDNSHash == "" || clientSmartDNSHash == smartDNSHash) {
+	var activeTransaction agentWSConfigTransaction
+	activeTransactionRaw := strings.TrimSpace(persisted[transactionKey])
+	activeTransactionValid := activeTransactionRaw != "" &&
+		json.Unmarshal([]byte(activeTransactionRaw), &activeTransaction) == nil &&
+		activeTransaction.State == "activated" &&
+		activeTransaction.ApplyState == "applied" &&
+		activeTransaction.Generation == currentGeneration &&
+		activeTransaction.DesiredSHA256 == hash &&
+		activeTransaction.AppliedSHA256 == hash &&
+		activeTransaction.SmartDNSSHA256 == smartDNSHash &&
+		activeTransaction.SmartDNSAppliedSHA256 == smartDNSHash
+	// A matching file hash is not proof that this Agent volume still owns the
+	// activated generation. Reinstallation clears the local lifecycle state while
+	// the controller retains its transaction; require the Agent to report the
+	// exact durable Managed generation before returning config.unchanged.
+	if currentGeneration > 0 && clientGeneration == currentGeneration &&
+		activeTransactionValid && ingressContract == nil && clientHash == hash &&
+		clientSmartDNSHash == smartDNSHash {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.unchanged", "id": requestID, "sha256": hash,
 			"smartdns_sha256": smartDNSHash, "config_generation": currentGeneration,

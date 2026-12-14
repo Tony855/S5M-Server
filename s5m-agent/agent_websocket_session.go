@@ -274,9 +274,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
 		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" { configRequestID = lifecycleState.PendingRequestID }
-		if err := writeAgentWSJSON(conn, map[string]string{
+		if err := writeAgentWSJSON(conn, map[string]any{
 			"type": "config.request", "id": configRequestID,
 			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
+			"active_config_generation": activatedRuntimeConfigGeneration(lifecycleState),
 		}); err != nil {
 			return recordAgentConfigSyncFailure(fmt.Errorf("请求配置失败：%w", err))
 		}
