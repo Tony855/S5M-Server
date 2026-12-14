@@ -670,14 +670,18 @@ createApp({
               const smartDNSCommandSucceeded = !queued && matchesPending
                 && commandStatus === 'success' && commandType === 'set_smartdns_enabled'
                 && typeof desiredSmartDNSEnabled === 'boolean';
+              const requestedSmartDNSEnabled = queued && commandType === 'set_smartdns_enabled'
+                && typeof message.enabled === 'boolean' ? message.enabled : null;
               agentEntries.value.splice(index, 1, {
                 ...previous,
                 pendingCommand,
                 commandResult,
                 smartdnsEnabled: smartDNSCommandSucceeded ? desiredSmartDNSEnabled : previous.smartdnsEnabled,
                 smartdnsEnabledReported: smartDNSCommandSucceeded ? true : previous.smartdnsEnabledReported,
-                smartdnsDesiredEnabled: smartDNSCommandSucceeded ? desiredSmartDNSEnabled : previous.smartdnsDesiredEnabled,
-                smartdnsStatePending: queued && commandType === 'set_smartdns_enabled' ? true : (smartDNSCommandSucceeded ? false : previous.smartdnsStatePending),
+                smartdnsDesiredEnabled: requestedSmartDNSEnabled !== null ? requestedSmartDNSEnabled
+                  : (smartDNSCommandSucceeded ? desiredSmartDNSEnabled : previous.smartdnsDesiredEnabled),
+                smartdnsStatePending: requestedSmartDNSEnabled !== null ? requestedSmartDNSEnabled !== previous.smartdnsEnabled
+                  : (smartDNSCommandSucceeded ? false : previous.smartdnsStatePending),
                 lastCommandId: commandID || previous.lastCommandId || '',
                 lastCommandStatus: commandStatus,
                 lastCommandMessage: queued ? ('命令已排队' + (message.version ? '：' + message.version : '')) : String(message.message || ''),
@@ -1925,7 +1929,7 @@ createApp({
         const trimmed = line.trim();
         return !(/^(server-tls|server-https|server-quic)\s/.test(trimmed) && !/\s-group\s/.test(trimmed));
       });
-      const next = retained.filter((line, index, all) => !(line.trim() === '# 主控端默认加密上游' && all[index + 1] === undefined));
+      const next = retained.filter(line => line.trim() !== '# 主控端默认加密上游');
       next.push('', '# 主控端默认加密上游', ...entries);
       const candidate = next.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
       if (new TextEncoder().encode(candidate).length > 8 * 1024) {
