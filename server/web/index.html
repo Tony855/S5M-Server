@@ -293,27 +293,27 @@
       </div>
 
       <div v-if="page === 'instances'">
-        <!-- Generate an instance token first, as requested. -->
+        <!-- Generate a device binding token. -->
         <div class="card-panel token-panel">
-          <div class="card-title"><span>生成实例 Token</span><span class="section-hint">用于将 Agent 安全绑定到本控制台</span></div>
+          <div class="card-title"><span>生成设备 Token</span><span class="section-hint">用于将 Agent 安全绑定到本控制台</span></div>
           <div class="token-create-row" role="group" aria-label="生成 Agent 实例 Token">
-            <el-input v-model="newMachineCode" placeholder="输入实例机器码" clearable></el-input>
-            <el-button type="primary" @click="generateAgentToken" :loading="generating">生成实例 Token</el-button>
+            <el-input v-model="newMachineCode" placeholder="输入设备机器码" clearable></el-input>
+            <el-button type="primary" @click="generateAgentToken" :loading="generating">生成设备 Token</el-button>
           </div>
           <div v-if="generatedToken" class="generated-token-box">
-            <div><div class="token-label">新生成的实例 Token</div><strong class="generated-token-value">{{ generatedToken }}</strong></div>
+            <div><div class="token-label">新生成的设备 Token</div><strong class="generated-token-value">{{ generatedToken }}</strong></div>
             <el-button type="success" @click="safeCopy(generatedToken)">复制 Token</el-button>
           </div>
         </div>
 
-        <!-- Unified instance area: registration, status and proxy/config association. -->
+        <!-- Registered node devices. Detailed settings live in each device detail view. -->
         <div class="card-panel instance-panel">
           <div class="card-title"><span>节点设备管理</span><el-button size="small" type="primary" :loading="agentLoading || agentRefreshing" :disabled="agentLoading || agentRefreshing" @click="loadAgentsData">刷新设备列表</el-button></div>
-          <p class="import-note">在这里统一管理已注册节点实例，并直接查看该实例关联的代理节点和独立 Mihomo 配置。代理管理只维护代理节点资料；每台机器的路由模式在下方独立设置，互不影响。节点配置中的 DNS、TUN、端口等其他设置会保留。</p>
+          <p class="import-note">这里管理已注册节点设备。打开设备详情后，可按设备分别管理代理资源、业务模式、Mihomo、DNS、SmartDNS 和配置同步诊断；设备之间的配置互相隔离。</p>
 
-          <div class="subsection-heading"><span>已注册实例</span><span class="section-hint">共 {{ agentEntries.length }} 个，当前显示 {{ filteredAgentEntries.length }} 个</span></div>
+          <div class="subsection-heading"><span>已注册设备</span><span class="section-hint">共 {{ agentEntries.length }} 台，当前显示 {{ filteredAgentEntries.length }} 台</span></div>
           <div class="docker-controls" style="margin:10px 0 14px">
-            <el-input v-model="agentSearch" clearable placeholder="搜索机器码、主机名或系统" />
+            <el-input v-model="agentSearch" clearable placeholder="搜索设备机器码、主机名或系统" />
             <el-select v-model="agentStatusFilter" style="max-width:170px" aria-label="筛选实例状态">
               <el-option label="全部实例" value="all" />
               <el-option label="仅在线" value="online" />
@@ -322,10 +322,10 @@
           </div>
           <div v-if="agentLoading" class="empty-state">正在加载实例…</div>
           <div v-else-if="agentLoadError" class="empty-state error-state">{{ agentLoadError }}<div style="margin-top:10px"><el-button size="small" @click="loadAgentsData">重试</el-button></div></div>
-          <div v-else-if="!agentEntries.length" class="empty-state">暂无已注册实例。请先在上方生成实例 Token，并在目标机器部署 Agent。</div>
-          <div v-else-if="!filteredAgentEntries.length" class="empty-state">没有符合搜索条件的实例，请调整关键词或状态筛选。</div>
-          <div v-else class="instance-list" role="list" aria-label="已注册节点实例">
-            <article v-for="item in filteredAgentEntries" :key="item.code" class="agent-item instance-row" role="listitem" :aria-label="'节点实例 ' + item.code">
+          <div v-else-if="!agentEntries.length" class="empty-state">暂无已注册设备。请先生成设备 Token，并在目标机器部署 Agent。</div>
+          <div v-else-if="!filteredAgentEntries.length" class="empty-state">没有符合搜索条件的设备，请调整关键词或状态筛选。</div>
+          <div v-else class="instance-list" role="list" aria-label="已注册节点设备">
+            <article v-for="item in filteredAgentEntries" :key="item.code" class="agent-item instance-row" role="listitem" :aria-label="'节点设备 ' + item.code">
               <div class="instance-main">
                 <div class="instance-identity">
                   <div class="instance-identity-top">
@@ -333,7 +333,7 @@
                     <el-button size="small" plain class="instance-copy-button" @click="safeCopy(item.code)">复制机器码</el-button>
                   </div>
                 </div>
-                <div class="instance-statuses" role="group" aria-label="实例授权与连接状态">
+                <div class="instance-statuses" role="group" aria-label="设备授权与连接状态">
                   <span :class="item.authorized ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.authorized ? '已授权' : '未授权' }}</span>
                   <span :class="item.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.online ? 'Agent 在线' : 'Agent 离线' }}</span>
                 </div>
@@ -379,7 +379,7 @@
                   <span v-if="item.runtimeMessage || item.lastError || item.telemetryError" class="instance-summary-error">Agent 状态/错误信息：{{ [item.runtimeMessage, item.lastError, item.telemetryError].filter(Boolean).join('；') }}</span>
                 </div>
               </div>
-              <div class="instance-actions" role="group" :aria-label="'实例操作 ' + item.code">
+              <div class="instance-actions" role="group" :aria-label="'设备操作 ' + item.code">
                 <el-button size="small" type="primary" plain @click="openProxiesForMachine(item.code)">代理资源（{{ getMachineProxyCount(item.code) }}）</el-button>
                 <el-button size="small" @click="openNodeConfigForMachine(item.code)">设备详情</el-button>
                 <el-button size="small" type="warning" plain @click="openAgentKernelUpdate(item.code)">更新 Mihomo</el-button>
