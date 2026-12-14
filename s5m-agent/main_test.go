@@ -3377,6 +3377,7 @@ func TestClassifyAgentConnectionFailureSeparatesHTTPAndWebSocket(t *testing.T) {
 		{name: "network failure", sessionErr: errors.New("dial tcp: i/o timeout"), probeErr: errors.New("dial tcp: i/o timeout"), wantStage: "network", wantChecked: true},
 		{name: "HTTP reachable but websocket route missing", sessionErr: errors.New("WebSocket 握手失败：HTTP 404"), wantStage: "websocket_endpoint", wantChecked: true, wantReachable: true},
 		{name: "authorization rejected", sessionErr: errors.New("WebSocket 握手失败：HTTP 403"), wantStage: "authorization", wantChecked: true, wantReachable: true},
+		{name: "authorization status outranks health probe failure", sessionErr: errors.New("WebSocket 握手失败：HTTP 403"), probeErr: errors.New("health probe timeout"), wantStage: "authorization", wantChecked: true},
 		{name: "controller upstream error", sessionErr: errors.New("WebSocket 握手失败：HTTP 502"), wantStage: "controller_upstream", wantChecked: true, wantReachable: true},
 		{name: "protocol failure", sessionErr: errors.New("WebSocket 协议版本或欢迎消息无效"), wantStage: "websocket_protocol", wantChecked: true, wantReachable: true},
 	}
