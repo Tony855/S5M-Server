@@ -495,9 +495,8 @@
               <el-input class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置" v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
             </div>
           </details>
-          <div class="node-config-actions" role="group" aria-label="节点配置保存与同步操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
+          <div class="node-config-actions" role="group" aria-label="当前节点配置保存操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
             <el-button type="primary" style="flex:1;min-width:180px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim()">保存当前节点配置</el-button>
-            <el-button type="warning" :loading="retryingNodeConfigSync" @click="retryNodeConfigSync">重试同步所有节点代理规则</el-button>
           </div>
           <p class="section-hint" style="margin-top:10px;">保存会回读校验主控端存储内容；Agent 在下一次配置拉取时应用。每个机器码独立保存，未保存配置的节点不会回退到全局 YAML。</p>
           <div v-if="selectedSmartDNSNode && (selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError)" class="instance-summary-error device-detail-error" role="status" aria-label="当前设备运行诊断">{{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}</div>
