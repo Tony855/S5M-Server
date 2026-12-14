@@ -30,8 +30,8 @@ async function freePort() {
   for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理', '配置同步与诊断']) {
     assert.ok(html.includes('label="' + label + '"'), 'Device detail tab must exist: ' + label);
   }
-  const listStart = html.indexOf("page === 'instances'");
-  const detailStart = html.indexOf("page === 'device-detail'");
+  const listStart = html.indexOf('v-if="page === \'instances\'"');
+  const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
   assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
   const deviceListMarkup = html.slice(listStart, detailStart);
   assert.doesNotMatch(deviceListMarkup, /machine-proxy-mode|machine-smartdns/, 'Per-device settings must live in the detail view, not the list rows');
