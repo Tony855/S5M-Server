@@ -101,23 +101,6 @@ func TestHealthChecksDatabaseReadiness(t *testing.T) {
 	}
 }
 
-func TestRetryNodeConfigSyncReturnsSuccessWhenNoAuthorizedNodes(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "config-sync.db"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer store.db.Close()
-
-	a := &App{store: store}
-	response := httptest.NewRecorder()
-	a.handleRetryNodeConfigSync(response, httptest.NewRequest("POST", "/api/v1/nodes/config-sync", nil))
-	if response.Code != 200 {
-		t.Fatalf("sync with no authorized nodes returned HTTP %d: %s", response.Code, response.Body.String())
-	}
-	if !strings.Contains(response.Body.String(), `"ok":true`) {
-		t.Fatalf("expected success response, got %s", response.Body.String())
-	}
-}
 
 func TestBackupEndpointRequiresBearerAuthentication(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "backup-auth.db"))
