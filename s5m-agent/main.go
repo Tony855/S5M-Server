@@ -810,7 +810,7 @@ func runAgentConnectionAttempt(cfg Config, generation uint64, probe func(Config)
 	// This remains diagnostic only and never gates the next WebSocket attempt.
 	probeErr := probe(cfg)
 	if probeErr != nil {
-		fmt.Printf("主控 HTTP 连通性探测失败（仅诊断）: %s\\n", safeMihomoValidationDiagnostic([]byte(probeErr.Error())))
+		fmt.Printf("主控 HTTP 连通性探测失败（仅诊断）: %s\n", safeMihomoValidationDiagnostic([]byte(probeErr.Error())))
 	}
 	stage, detail, checked, reachable := classifyAgentConnectionFailure(sessionErr, probeErr)
 	setAgentConnectionDiagnostic(stage, detail, checked, reachable)
