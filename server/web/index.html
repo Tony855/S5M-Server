@@ -415,10 +415,11 @@
                       :aria-label="'切换 ' + item.code + ' 的 SmartDNS'"
                       :disabled="!item.online || !item.smartdnsEnabledReported || !!(item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled') || savingMachineSmartDNS[item.code] === true"
                       @change="enabled => setMachineSmartDNS(item.code, enabled)"></el-switch>
-                    <span class="machine-smartdns-state" :class="item.smartdnsEnabled ? 'is-enabled' : 'is-disabled'">
-                      {{ item.smartdnsEnabled ? 'Agent 已启用' : 'Agent 已禁用' }}
+                    <span class="machine-smartdns-state" :class="!item.smartdnsEnabledReported ? '' : (item.smartdnsEnabled ? 'is-enabled' : 'is-disabled')">
+                      {{ !item.online ? 'Agent 离线' : (!item.smartdnsEnabledReported ? '状态未上报' : (item.smartdnsEnabled ? 'Agent 已启用' : 'Agent 已禁用')) }}
                     </span>
                     <span v-if="item.smartdnsStatePending" class="section-hint">主控目标：{{ item.smartdnsDesiredEnabled ? '启用' : '禁用' }}；Agent 实际：{{ item.smartdnsEnabled ? '启用' : '禁用' }}，等待状态同步</span>
+                    <span v-else-if="!item.online" class="section-hint">Agent 离线，实际开关状态未知</span>
                     <span v-else-if="!item.smartdnsEnabledReported" class="section-hint">Agent 尚未上报实际开关状态</span>
                   </div>
                   <span v-if="item.pendingCommand && item.pendingCommand.type === 'set_smartdns_enabled'" class="section-hint">启停命令执行中</span>
