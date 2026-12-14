@@ -255,9 +255,18 @@ createApp({
       switchPage('proxies');
     };
     const openNodeConfigForMachine = (code) => {
-      selectedConfigNode.value = String(code || '').trim();
+      const target = String(code || '').trim();
+      const alreadySelected = String(selectedConfigNode.value || '').trim() === target;
+      selectedConfigNode.value = target;
       deviceDetailTab.value = 'overview';
       switchPage('device-detail');
+      // Re-opening the same device must refresh its persisted configuration too;
+      // the selected-node watcher only runs when the identity actually changes.
+      if (alreadySelected && target) {
+        loadNodeConfig();
+        loadSmartDNSConfig();
+        loadSmartDNSRoutingStrategy();
+      }
     };
 
     const filteredProxies = computed(() => {

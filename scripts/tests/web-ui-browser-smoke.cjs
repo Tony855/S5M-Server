@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const net = require('node:net');
 const path = require('node:path');
+const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 
@@ -20,6 +21,23 @@ async function freePort() {
 
 (async () => {
   const webRoot = path.resolve(__dirname, '../../server/web');
+  const html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
+  const appJS = fs.readFileSync(path.join(webRoot, 'app.js'), 'utf8');
+  const appCSS = fs.readFileSync(path.join(webRoot, 'app.css'), 'utf8');
+  assert.match(html, /index="proxies">代理资源管理<\\/el-menu-item>/, 'Primary navigation must use the proxy resource label');
+  assert.match(html, /index="instances">节点设备管理<\\/el-menu-item>/, 'Primary navigation must use the node device label');
+  assert.doesNotMatch(html, /index="config">配置管理/, 'Standalone configuration navigation must be removed');
+  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理', '配置同步与诊断']) {
+    assert.ok(html.includes('label="' + label + '"'), 'Device detail tab must exist: ' + label);
+  }
+  const listStart = html.indexOf("v-if=\\"page === 'instances'\\"");
+  const detailStart = html.indexOf("v-if=\\"page === 'device-detail'\\"");
+  assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
+  const deviceListMarkup = html.slice(listStart, detailStart);
+  assert.doesNotMatch(deviceListMarkup, /machine-proxy-mode|machine-smartdns/, 'Per-device settings must live in the detail view, not the list rows');
+  assert.match(appJS, /const PAGES = \\['dashboard','proxies','instances','device-detail','system'\\]/, 'Device detail must be a supported internal route');
+  assert.match(appJS, /page\\.value === 'device-detail'/, 'Live SmartDNS command updates must refresh the device detail view');
+  assert.match(appCSS, /device-detail-tabs/,'Device detail tabs must have responsive styling');
   const port = await freePort();
   const server = spawn('python3', [
     '-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', webRoot
