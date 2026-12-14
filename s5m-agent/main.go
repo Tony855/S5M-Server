@@ -829,15 +829,21 @@ func isAgentAuthorizationRevoked(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "agent authorization revoked")
 }
 
-func clearRevokedAgentBinding() error {
+func clearRevokedAgentBinding(expectedGeneration uint64) (bool, error) {
 	unlock := lockAgentBind()
 	defer unlock()
+	// Fence destructive cleanup while holding the bind lock used by binding commits.
+	if agentBindingGeneration.Load() != expectedGeneration {
+		return false, nil
+	}
 	agentBindingGeneration.Add(1)
 	closeAgentActiveWebSocketForRebind()
 	err := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
-	if err != nil && !os.IsNotExist(err) { return fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err) }
+	if err != nil && !os.IsNotExist(err) {
+		return false, fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err)
+	}
 	agentConnectionFailed.Store(false)
-	return nil
+	return true, nil
 }
 
 func agentConfigHandler(w http.ResponseWriter, r *http.Request) {
@@ -1183,13 +1189,15 @@ func main() {
 		}
 		if err := sessionErr; err != nil {
 			if isAgentAuthorizationRevoked(err) {
-				if clearErr := clearRevokedAgentBinding(); clearErr != nil {
+				cleared, clearErr := clearRevokedAgentBinding(bindingGeneration)
+				if clearErr != nil {
 					fmt.Printf("撤销授权后清除本地凭证失败: %s\n", safeMihomoValidationDiagnostic([]byte(clearErr.Error())))
-				} else {
+				} else if cleared {
 					fmt.Println("主控端已撤销 Agent 授权，本地绑定凭证已清除")
+					setAgentConnectionDiagnostic("authorization", "主控端已撤销 Agent 授权", false, false)
+					backoff = 2 * time.Second
 				}
-				setAgentConnectionDiagnostic("authorization", "主控端已撤销 Agent 授权", false, false)
-				backoff = 2 * time.Second
+				// A newer binding won the race: retain its credentials and reload it.
 				continue
 			}
 			markAgentConnectionFailed(bindingGeneration)
