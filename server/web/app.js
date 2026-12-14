@@ -669,6 +669,8 @@ createApp({
               const smartDNSCommandSucceeded = !queued && matchesPending
                 && commandStatus === 'success' && commandType === 'set_smartdns_enabled'
                 && typeof desiredSmartDNSEnabled === 'boolean';
+              const smartDNSCommandFailed = !queued && matchesPending
+                && commandType === 'set_smartdns_enabled' && commandStatus !== 'success';
               const requestedSmartDNSEnabled = queued && commandType === 'set_smartdns_enabled'
                 && typeof message.enabled === 'boolean' ? message.enabled : null;
               agentEntries.value.splice(index, 1, {
@@ -678,9 +680,9 @@ createApp({
                 smartdnsEnabled: smartDNSCommandSucceeded ? desiredSmartDNSEnabled : previous.smartdnsEnabled,
                 smartdnsEnabledReported: smartDNSCommandSucceeded ? true : previous.smartdnsEnabledReported,
                 smartdnsDesiredEnabled: requestedSmartDNSEnabled !== null ? requestedSmartDNSEnabled
-                  : (smartDNSCommandSucceeded ? desiredSmartDNSEnabled : previous.smartdnsDesiredEnabled),
+                  : (smartDNSCommandSucceeded ? desiredSmartDNSEnabled : (smartDNSCommandFailed ? (previous.smartdnsEnabledReported ? previous.smartdnsEnabled : null) : previous.smartdnsDesiredEnabled)),
                 smartdnsStatePending: requestedSmartDNSEnabled !== null ? requestedSmartDNSEnabled !== previous.smartdnsEnabled
-                  : (smartDNSCommandSucceeded ? false : previous.smartdnsStatePending),
+                  : (smartDNSCommandSucceeded || smartDNSCommandFailed ? false : previous.smartdnsStatePending),
                 lastCommandId: commandID || previous.lastCommandId || '',
                 lastCommandStatus: commandStatus,
                 lastCommandMessage: queued ? ('命令已排队' + (message.version ? '：' + message.version : '')) : String(message.message || ''),
@@ -1396,6 +1398,11 @@ createApp({
           const ageSeconds = now - last;
           const online = last > 0 && ageSeconds >= 0 && ageSeconds < 90;
           const status = item.status && typeof item.status === 'object' ? item.status : {};
+          const pendingCommand = item.pending_command && typeof item.pending_command === 'object' ? item.pending_command : null;
+          const pendingSmartDNSDesired = pendingCommand && pendingCommand.type === 'set_smartdns_enabled' && typeof pendingCommand.enabled === 'boolean'
+            ? pendingCommand.enabled : null;
+          const desiredSmartDNSState = pendingSmartDNSDesired !== null ? pendingSmartDNSDesired
+            : (typeof item.smartdns_enabled === 'boolean' ? item.smartdns_enabled : null);
           const reportedAt = Number(status.received_at) || 0;
           const hostname = String(status.hostname || '');
           const os = String(status.os || '');
@@ -1449,9 +1456,9 @@ createApp({
             // as an Agent report.
             smartdnsEnabledReported: online && typeof status.smartdns_enabled === 'boolean',
             smartdnsEnabled: online && status.smartdns_enabled === true,
-            smartdnsDesiredEnabled: typeof item.smartdns_enabled === 'boolean' ? item.smartdns_enabled : null,
-            smartdnsStatePending: online && typeof item.smartdns_enabled === 'boolean'
-              && typeof status.smartdns_enabled === 'boolean' && item.smartdns_enabled !== status.smartdns_enabled,
+            smartdnsDesiredEnabled: desiredSmartDNSState,
+            smartdnsStatePending: online && desiredSmartDNSState !== null
+              && typeof status.smartdns_enabled === 'boolean' && desiredSmartDNSState !== status.smartdns_enabled,
             smartdnsRunning: online && status.smartdns_running === true,
             smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
             smartdnsDomesticListener: online && status.smartdns_domestic_listener === true,
