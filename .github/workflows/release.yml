@@ -470,6 +470,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros]
     runs-on: ubuntu-latest
     permissions:
