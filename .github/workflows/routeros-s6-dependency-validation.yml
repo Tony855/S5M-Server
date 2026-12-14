@@ -110,6 +110,8 @@ jobs:
           # First-boot RouterOS config must not retain dormant TUN routing knobs.
           docker exec "$container" sh -ec '! grep -Eq "^[[:space:]]+(auto-route|auto-redirect|auto-detect-interface|dns-hijack|route-exclude-address|route-exclude-address6):" /app/default-config.yaml'
           docker exec "$container" grep -Eq "^[[:space:]]+enable:[[:space:]]+false$" /app/default-config.yaml
+          docker exec "$container" grep -Eq "^[[:space:]]+enhanced-mode:[[:space:]]+redir-host$" /app/default-config.yaml
+          docker exec "$container" sh -ec '! grep -Eq "^[[:space:]]+fake-ip-range6?:" /app/default-config.yaml; grep -Eq "^[[:space:]]+ipv6:[[:space:]]+true$" /app/default-config.yaml'
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type agent | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type mihomo | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
