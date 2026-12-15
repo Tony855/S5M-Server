@@ -113,7 +113,9 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 
 	probeURL := smartDNSUpstreamProbeURL
 	probeTimeout := smartDNSUpstreamProbeTimeout
-	// Use a literal-IP HTTP endpoint so the startup gate never depends on\n\t// Mihomo DNS -> SmartDNS, which is intentionally still stopped here.\n\texpectedStatus := "301"
+	// Use a literal-IP HTTP endpoint so the startup gate never depends on
+	// Mihomo DNS -> SmartDNS, which is intentionally still stopped here.
+	expectedStatus := "301"
 	selectedProxy := target
 	isGroup := false
 	for _, group := range config.ProxyGroups {
