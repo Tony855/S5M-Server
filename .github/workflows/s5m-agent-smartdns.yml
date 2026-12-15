@@ -329,7 +329,7 @@ jobs:
           ! grep -Eq '^  push:' .github/workflows/release.yml
           [[ "$(grep -Fc "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" .github/workflows/release.yml)" == "2" ]]
           grep -Fq 'needs: [prepare, publish, publish-no-smartdns]' .github/workflows/release.yml
-          grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags]' .github/workflows/release.yml
+          grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags, server-container-release]' .github/workflows/release.yml
           grep -Fq 'routeros-amd64.tar.gz' .github/workflows/release.yml
           grep -Fq 'routeros-arm64.tar.gz' .github/workflows/release.yml
           grep -Fq 'RouterOS images are Release attachments only' .github/workflows/release.yml
