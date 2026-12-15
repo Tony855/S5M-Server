@@ -95,7 +95,7 @@ docker exec "$name" bash -Eeuo pipefail -c '
   curl -fsS --max-time 10 http://127.0.0.1:18086/api/v1/health | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get(\"status\")==\"ok\" and d.get(\"database\")==\"ok\""
   runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_roles WHERE rolname IN (\$\$s5m_agent_smartdns_app\$\$, \$\$s5m_agent_smartdns_maintenance\$\$)" | grep -Fx 2
   runuser -u postgres -- psql -X -Atqc "SELECT count(*) FROM pg_database WHERE datname=\$\$s5m_agent_smartdns\$\$" | grep -Fx 1
-  pg_lsclusters --no-header | awk '$1 == 18 && $2 == "main" { print $3 }' | grep -Fx 5432
+  pg_lsclusters --no-header | awk '$1 == 17 && $2 == "main" { print $3 }' | grep -Fx 5432
 '
 
 echo "[Native E2E] Restart the real systemd unit and verify application/database recovery."
@@ -117,4 +117,4 @@ docker exec "$name" bash -Eeuo pipefail -c '
   test -d /var/backups/s5m-server/database
   test -d /var/backups/s5m-server/releases
 '
-echo "Real $base_image Native installer + PostgreSQL 18 + systemd E2E passed."
+echo "Real $base_image Native installer + PostgreSQL 17 + systemd E2E passed."
