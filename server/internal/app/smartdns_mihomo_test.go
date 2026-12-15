@@ -906,3 +906,28 @@ rules:
 		if rules[i] != expected { t.Fatalf("rule %d = %#v, want %q", i, rules[i], expected) }
 	}
 }
+
+
+func TestApplySmartDNSSharedFallbackInsertsFamilyRoutesWhenDefaultRuleIsMissing(t *testing.T) {
+	input := `rules:
+  - DOMAIN,bind.v2net.cc,DIRECT
+  - GEOIP,CN,REJECT
+  - MATCH,REJECT
+`
+	got, err := applySmartDNSSharedFallback(input, SmartDNSRoutingPlan{
+		Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback,
+		ProxyNames: []string{"node-v4", "node-v6"},
+		IPv4ProxyName: "node-v4", IPv6ProxyName: "node-v6",
+	})
+	if err != nil { t.Fatal(err) }
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
+	rules := doc["rules"].([]any)
+	if len(rules) < 4 { t.Fatalf("family-specific rules were not inserted: %#v", rules) }
+	if rules[0] != "DOMAIN,bind.v2net.cc,DIRECT" ||
+		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4" ||
+		rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6" ||
+		rules[3] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
+		t.Fatalf("unexpected inserted family route order: %#v", rules)
+	}
+}
