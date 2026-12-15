@@ -296,3 +296,42 @@ rules:
 	states["node-v6"] = true
 	probe("IPv6 recovers after total outage", false)
 }
+
+
+func TestProbeSmartDNSUpstreamRouteFailsClosedOnMalformedOrDuplicateFamilyRules(t *testing.T) {
+	validV4 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4"
+	validV6 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6"
+	cases := []struct {
+		name string
+		rules string
+	}{
+		{name: "malformed family matcher", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/1)),node-v4"},
+		{name: "missing family target", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0))"},
+		{name: "duplicate IPv4 routes", rules: "  - " + validV4 + "\n  - " + validV4 + "\n  - " + validV6},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, `{"delay":25}`)
+			}))
+			defer server.Close()
+			config := fmt.Sprintf(`external-controller: %s
+proxies:
+  - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-v4, node-v6]
+rules:
+%s
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`, server.URL, tc.rules)
+			err := probeSmartDNSUpstreamRoute([]byte(config), server.Client())
+			if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+				t.Fatalf("error = %v, want fail-closed route-not-ready", err)
+			}
+		})
+	}
+}

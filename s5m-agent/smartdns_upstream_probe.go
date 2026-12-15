@@ -118,11 +118,19 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 	// allow startup when either family has a working egress; a single-family
 	// outage must not make the healthy family's resolver unavailable.
 	familyRoutes := []struct{ family, target, probeURL string }{}
+	seenFamilies := make(map[string]bool, 2)
 	for _, rule := range config.Rules {
 		family, target, ok := parseSmartDNSFamilyDoTRoute(rule)
 		if !ok {
+			if isSmartDNSFamilyDoTRouteCandidate(rule) {
+				return fmt.Errorf("%w: SmartDNS DoT 地址族路由规则格式无效", errSmartDNSUpstreamRouteNotReady)
+			}
 			continue
 		}
+		if seenFamilies[family] {
+			return fmt.Errorf("%w: SmartDNS %s DoT 地址族存在重复出口规则", errSmartDNSUpstreamRouteNotReady, family)
+		}
+		seenFamilies[family] = true
 		if !proxyNames[target] {
 			return fmt.Errorf("%w: SmartDNS %s DoT 出口节点 %q 不存在", errSmartDNSUpstreamRouteNotReady, family, target)
 		}
@@ -281,6 +289,19 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		return fmt.Errorf("%w: 代理节点 %q 没有可用的 HTTPS 出口响应", errSmartDNSUpstreamRouteNotReady, selectedProxy)
 	}
 	return nil
+}
+
+
+// isSmartDNSFamilyDoTRouteCandidate identifies rules that attempt to override
+// the SmartDNS TCP/853 family routes. A malformed override must fail closed;
+// silently skipping it would make startup probe the shared fallback instead
+// of the route Mihomo will actually evaluate.
+func isSmartDNSFamilyDoTRouteCandidate(rule string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(rule))
+	return strings.HasPrefix(upper, "AND,") &&
+		strings.Contains(upper, "PROCESS-NAME,SMARTDNS") &&
+		strings.Contains(upper, "NETWORK,TCP") &&
+		strings.Contains(upper, "DST-PORT,853")
 }
 
 // parseSmartDNSFamilyDoTRoute recognizes only the exact, narrowly scoped rules
