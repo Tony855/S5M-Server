@@ -104,6 +104,7 @@ createApp({
       });
     });
     const subUrl = ref('');
+    const subUrlError = ref('');
     let subscriptionLoadGeneration = 0;
     const configYaml = ref('');
     const configTunEnabled = ref(false);
@@ -489,6 +490,9 @@ createApp({
           // Resync the full snapshot after every connect/reconnect; WebSocket events are deltas.
           loadAgentsData();
           loadOverview();
+          // The settings request uses this authenticated socket. Re-fetch the
+          // device-scoped subscription URL after every initial connect/reconnect.
+          if (String(selectedConfigNode.value || '').trim()) loadSettings();
         };
         socket.onmessage = (event) => {
           if (generation !== browserEventsGeneration || browserEventsStopped || !token.value || browserEventsSocket !== socket) return;
@@ -2004,6 +2008,7 @@ createApp({
       const generation = ++subscriptionLoadGeneration;
       const code = String(selectedConfigNode.value || '').trim();
       subUrl.value = '';
+      subUrlError.value = '';
       if (!code) return;
       try {
         const result = await sendBrowserWSControl({ type: 'settings.get' });
@@ -2017,6 +2022,7 @@ createApp({
       } catch (e) {
         if (generation === subscriptionLoadGeneration) {
           subUrl.value = '';
+          subUrlError.value = e && e.message ? e.message : '请检查主控端实时连接后重试';
           console.warn('生成当前设备订阅链接失败', e);
         }
       }
@@ -2144,7 +2150,7 @@ createApp({
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
-      selectedConfigNode, savingConfig, publishing,
+      selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
       smartdnsRoutingStrategy, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
