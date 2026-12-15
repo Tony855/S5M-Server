@@ -4,14 +4,14 @@
 
 ## 1. 部署边界与拓扑
 
-- **S5M-Server 主控**：源码与部署定义位于本仓库 `server/`；通过 `scripts/install-server.sh` 安装，使用 PostgreSQL 17，并通过管理界面执行数据库备份与恢复。
+- **S5M-Server 主控**：源码与部署定义位于本仓库 `server/`；通过 `scripts/install-server.sh` 安装，使用 PostgreSQL，并通过管理界面执行数据库备份与恢复。
 - **Agent 节点**：本仓库维护独立 Docker 容器，包含 Agent 与 Mihomo；SmartDNS 版本还包含 SmartDNS。每个节点持有独立的持久化数据目录。
 - **数据隔离**：Agent 的 `DATA_DIR` 仅保存节点运行状态、绑定和运行配置；不得用它存放主控数据库，也不得将 Master 的数据库/环境文件复制到 Agent 节点。
 - **连接方向**：Agent 主动连接主控 HTTPS 地址。Agent 容器不连接 PostgreSQL；主控不需要直接访问 Agent 的 Mihomo API。
 
 ## 2. 主控安装（在本仓库执行）
 
-默认原生部署（Debian 13 Trixie）：
+默认原生部署（Debian 13 Trixie；Ubuntu 24.04 Noble、26.04 Resolute 同样支持）：
 
 ```bash
 sudo install -d -o root -g root -m 0755 /usr/local/src
@@ -23,7 +23,7 @@ sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.
 sudo bash scripts/install-server.sh
 ```
 
-如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。默认安装器不要求 Docker。安装交互按以下顺序执行：先检查部署模式和已有实例/配置；若 `config.env` 尚不存在，先创建模板并安全退出，管理员确认配置文件后重新运行；已有配置则自动生成并持久化缺失密钥，再在安装依赖、初始化/迁移数据库或替换服务之前，收集主控域名、TLS 方式（Let’s Encrypt、已有证书或跳过）及邮箱/证书路径，并验证输入。安装器先检查 Python 3 引导依赖（精简 Debian 未预装时会先安装该依赖），再收集并验证域名/TLS 选择；确认配置后才安装 PostgreSQL 17、客户端和 Go，备份数据库、构建并启动原生 Server；Server 与数据库健康检查通过后，才安装/配置 Nginx、申请证书并切换反向代理。这样不会在新后端尚未健康时把公网流量切过去。域名和 TLS 选项保存在 `/etc/s5m-server/config.env`，升级时沿用；Nginx 仅反向代理到实际配置的 `S5M_SERVER_PORT`（默认 18086），不将应用端口直接暴露到公网。Let’s Encrypt 需要域名 A/AAAA 记录指向本机且公网 TCP 80 可达；自动续期由 certbot.timer 负责，续期后通过 deploy hook 校验并 reload Nginx。TLS 配置失败不会回滚已健康的 Server/数据库部署。管理 API 默认只监听 `127.0.0.1:18086`，生产环境应通过反向代理提供 HTTPS。
+如果你以前按照旧手册把源码克隆到了 `/opt/S5M-Server`，请先将源码目录迁移到 `/usr/local/src/S5M-Server`；新的运行目录 `/opt/S5M-Server` 专门保留给程序文件，安装器会拒绝在源码 checkout 内安装。原生安装器支持 Debian 13 和 Ubuntu 24.04/26.04；新装固定安装 PostgreSQL 17；已有原生安装仅接受 PostgreSQL 17 集群，其他主版本会拒绝继续，不会自动执行 PostgreSQL 主版本迁移。安装器会配置 PostgreSQL PGDG 软件源，并在系统默认 Go 低于 1.23 时选择可用的版本化 Go 工具链。默认安装器不要求 Docker。安装交互按以下顺序执行：先检查部署模式和已有实例/配置；若 `config.env` 尚不存在，先创建模板并安全退出，管理员确认配置文件后重新运行；已有配置则自动生成并持久化缺失密钥，再在安装依赖、初始化/迁移数据库或替换服务之前，收集主控域名、TLS 方式（Let’s Encrypt、已有证书或跳过）及邮箱/证书路径，并验证输入。安装器先检查 Python 3 引导依赖（精简 Debian 未预装时会先安装该依赖），再收集并验证域名/TLS 选择；确认配置后才安装 PostgreSQL 17、客户端和 Go，备份数据库、构建并启动原生 Server；Server 与数据库健康检查通过后，才安装/配置 Nginx、申请证书并切换反向代理。这样不会在新后端尚未健康时把公网流量切过去。域名和 TLS 选项保存在 `/etc/s5m-server/config.env`，升级时沿用；Nginx 仅反向代理到实际配置的 `S5M_SERVER_PORT`（默认 18086），不将应用端口直接暴露到公网。Let’s Encrypt 需要域名 A/AAAA 记录指向本机且公网 TCP 80 可达；自动续期由 certbot.timer 负责，续期后通过 deploy hook 校验并 reload Nginx。TLS 配置失败不会回滚已健康的 Server/数据库部署。管理 API 默认只监听 `127.0.0.1:18086`，生产环境应通过反向代理提供 HTTPS。
 
 初始管理员账号为 `admin`。首次安装时，安装器生成独立的 64 位十六进制随机管理员密码，并保存在权限为 0600 的 `/etc/s5m-server/config.env`；使用 `sudo grep '^S5M_ADMIN_PASSWORD=' /etc/s5m-server/config.env` 查看。首次登录会强制修改密码，在修改前管理 API 不开放；修改成功后需要重新登录。安装器只在首次缺少密钥时生成，升级时保留现有密钥。旧版本曾公开固定初始密码；仍在使用该密码的既有实例应立即修改，升级不会自动轮换既有凭据。若检测到旧版 `/etc/s5m-server/server.env`，会先迁移其中的现有数据库与管理员凭据，避免新密钥与旧数据库不匹配。不要公开或提交 `/etc/s5m-server/config.env`。
 
@@ -33,9 +33,9 @@ sudo bash scripts/install-server.sh
 sudo bash scripts/install-server.sh --mode docker
 ```
 
-Docker 模式仅部署 Server 与 PostgreSQL 17，不包含 Mihomo 或 SmartDNS sidecar。主控只负责管理、生成 Agent 配置和下发命令；代理内核、TUN、DNS 劫持和流量转发由 Agent 节点负责。部署模式会写入 `/etc/s5m-server/deployment-mode`；安装器拒绝直接在 native/docker 模式间切换。现有 Compose 命名卷不会被原生安装器接管。**从旧 Compose 安装迁移到原生模式需要单独的数据迁移步骤，不能直接切换安装命令。** 详细的只读盘点、备份门槛、迁移顺序和回滚边界见 [Native / Compose 部署模式迁移手册](NATIVE-COMPOSE-MIGRATION-RUNBOOK_CN.md)。
+Docker 模式仍按其 Compose 配置部署 Server 与 PostgreSQL 17，不包含 Mihomo 或 SmartDNS sidecar。主控只负责管理、生成 Agent 配置和下发命令；代理内核、TUN、DNS 劫持和流量转发由 Agent 节点负责。部署模式会写入 `/etc/s5m-server/deployment-mode`；安装器拒绝直接在 native/docker 模式间切换。现有 Compose 命名卷不会被原生安装器接管。**从旧 Compose 安装迁移到原生模式需要单独的数据迁移步骤，不能直接切换安装命令。** 详细的只读盘点、备份门槛、迁移顺序和回滚边界见 [Native / Compose 部署模式迁移手册](NATIVE-COMPOSE-MIGRATION-RUNBOOK_CN.md)。
 
-原生模式目录严格分离：源码 `/usr/local/src/S5M-Server`；程序 `/opt/S5M-Server/bin/S5M-Server`；配置 `/etc/s5m-server/config.env`（systemd 使用安装器生成的 `/etc/s5m-server/runtime.env`）；运行状态 `/var/lib/s5m-server`；数据库备份 `/var/backups/s5m-server/database`；旧版程序和 unit 回滚文件 `/var/backups/s5m-server/releases`。PostgreSQL 自身数据仍由系统管理，Debian 13 默认位于 `/var/lib/postgresql/17/main`。升级前创建 PostgreSQL custom-format 备份；新版本健康检查失败时恢复旧 Server 二进制和旧 systemd 单元；数据库迁移采用向前兼容策略，不会自动回滚数据库迁移。主控端不安装、不启动或更新 Mihomo。代理内核、TUN、DNS 劫持和流量转发均属于 Agent 节点职责；Server 只管理节点配置、状态与升级命令。Agent 节点自己的 Mihomo 运行不受影响。
+原生模式目录严格分离：源码 `/usr/local/src/S5M-Server`；程序 `/opt/S5M-Server/bin/S5M-Server`；配置 `/etc/s5m-server/config.env`（systemd 使用安装器生成的 `/etc/s5m-server/runtime.env`）；运行状态 `/var/lib/s5m-server`；数据库备份 `/var/backups/s5m-server/database`；旧版程序和 unit 回滚文件 `/var/backups/s5m-server/releases`。PostgreSQL 自身数据仍由系统管理，Debian 13 的数据目录由 PGDG 集群管理器按 PostgreSQL 17 创建。升级前创建 PostgreSQL custom-format 备份；新版本健康检查失败时恢复旧 Server 二进制和旧 systemd 单元；数据库迁移采用向前兼容策略，不会自动回滚数据库迁移。主控端不安装、不启动或更新 Mihomo。代理内核、TUN、DNS 劫持和流量转发均属于 Agent 节点职责；Server 只管理节点配置、状态与升级命令。Agent 节点自己的 Mihomo 运行不受影响。
 
 ## 3. Agent 节点部署（Docker）
 
@@ -163,7 +163,7 @@ Agent 数据备份只覆盖 `DATA_DIR`。主控 PostgreSQL 备份与恢复通过
 
 - [ ] Server 与 Agent 均来自本仓库；部署版本符合 Master API/协议兼容要求。
 - [ ] Server `/api/v1/health` 返回成功；公网 HTTPS 由前置反向代理提供且证书有效。
-- [ ] PostgreSQL 17 正常；本项目数据库、应用账号、维护账号和密钥均独立；部署模式标记与实际运行方式一致。
+- [ ] PostgreSQL 所选主版本正常；本项目数据库、应用账号、维护账号和密钥均独立；部署模式标记与实际运行方式一致。
 - [ ] 主控环境文件权限为 0600，备份不可被普通用户读取。
 - [ ] Agent 镜像来源与架构正确，/data 已持久化。
 - [ ] Agent 注册页面仅对受信任管理来源开放。

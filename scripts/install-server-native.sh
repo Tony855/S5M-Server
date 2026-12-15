@@ -20,13 +20,12 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 source "$ROOT/scripts/lib/config-env-transaction.sh"
 source "$ROOT/scripts/lib/deployment-mode.sh"
 source "$ROOT/scripts/lib/native-first-install-rollback.sh"
+source "$ROOT/scripts/lib/native-platform.sh"
 
 # CI also exercises this installer end-to-end in an isolated Debian 13 systemd container.
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
-[[ -r /etc/os-release ]] || die "无法识别系统。"
-. /etc/os-release
-[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
+s5m_native_validate_os
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"
@@ -35,6 +34,19 @@ if [[ "$ROOT" == "$INSTALL_DIR" || -d "$INSTALL_DIR/.git" || -f "$INSTALL_DIR/se
   die "检测到源码 checkout 占用运行目录 ${INSTALL_DIR}；请将源码放到 /usr/local/src/S5M-Server 后重新运行。"
 fi
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
+POSTGRES_VERSION=17
+[[ "$POSTGRES_VERSION" == 17 ]] || die "当前安装器仅支持 PostgreSQL 17。"
+# Preserve the installed major version on native upgrades. Major-version changes
+# are refused here; they require a separately validated database migration.
+if [[ "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] && command -v pg_lsclusters >/dev/null 2>&1; then
+  existing_pg_clusters="$(pg_lsclusters --no-header | awk '$2 == "main" { print $1 ":" $3 }')"
+  if [[ -n "$existing_pg_clusters" ]]; then
+    [[ "$(wc -l <<<"$existing_pg_clusters")" -eq 1 ]] || die "检测到多个 PostgreSQL main 集群；拒绝猜测现有数据库所在版本。"
+    existing_pg_version="${existing_pg_clusters%%:*}"
+    [[ "$existing_pg_version" == 17 ]] || die "现有 PostgreSQL 主版本 $existing_pg_version 与当前支持的 17 不同；拒绝创建空白数据库或自动迁移。"
+    [[ "$existing_pg_version" == "$POSTGRES_VERSION" ]] || die "现有 PostgreSQL $existing_pg_version 与当前安装器版本 $POSTGRES_VERSION 不同；不会自动执行数据库主版本迁移。"
+  fi
+fi
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
 for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
   [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 ${v}；拒绝创建空白原生实例。"
@@ -186,18 +198,20 @@ PY
 )"
 [[ "$APP_PASS" =~ ^[0-9a-fA-F]{64}$ && "$MAINT_PASS" =~ ^[0-9a-fA-F]{64}$ ]] || die "系统环境文件中的数据库凭据无效。"
 
-log "安装 PostgreSQL 17、客户端、Go 和运行工具。"
+log "安装 PostgreSQL ${POSTGRES_VERSION}、客户端、Go 和运行工具。"
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go curl ca-certificates iproute2 python3
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg
+s5m_native_configure_pgdg
+DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-${POSTGRES_VERSION} postgresql-client-${POSTGRES_VERSION} golang-go iproute2 python3
+s5m_native_install_go
 command -v pg_dump >/dev/null && command -v pg_restore >/dev/null || die "缺少 PostgreSQL 备份/恢复工具。"
-go version | grep -Eq 'go1\.(2[3-9]|[3-9][0-9])' || die "需要 Go 1.23 或更高版本。"
 if ss -ltnH | awk -v p=":${PORT}" '$4 ~ p"$"{f=1} END{exit !f}'; then
  [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:${PORT} 已被占用。"
 fi
 systemctl enable --now postgresql
 systemctl is-active --quiet postgresql || die "PostgreSQL 未运行。"
-cluster_port="$(pg_lsclusters --no-header | awk '$1 == 17 && $2 == "main" { print $3; exit }')"
-[[ "$cluster_port" == 5432 ]] || die "PostgreSQL 17/main 必须监听 5432；当前端口为 ${cluster_port:-unknown}。为避免连接错误，拒绝继续。"
+cluster_port="$(pg_lsclusters --no-header | awk -v version="$POSTGRES_VERSION" '$1 == version && $2 == "main" { print $3; exit }')"
+[[ "$cluster_port" == 5432 ]] || die "PostgreSQL ${POSTGRES_VERSION}/main 必须监听 5432；当前端口为 ${cluster_port:-unknown}。为避免连接错误，拒绝继续。"
 
 if [[ "$MODE_STATE" != native ]]; then
  exists="$(runuser -u postgres -- psql -X -Atqc "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('$APP_ROLE','$MAINT_ROLE')) || ':' || (SELECT count(*) FROM pg_database WHERE datname='$DB_NAME')")"
@@ -392,7 +406,7 @@ PY
 if [[ -n "$DOMAIN" ]]; then
   bash "$ROOT/scripts/lib/check-server-readiness.sh" "https://$DOMAIN" "public-https" || die "公网 HTTPS 前端验收失败；Server 与数据库保持运行，配置和备份均已保留，请修复入口后重试。"
 fi
-log "原生部署成功：s5m-server + PostgreSQL 17，监听 127.0.0.1:${PORT}。"
+log "原生部署成功：s5m-server + PostgreSQL ${POSTGRES_VERSION}，监听 127.0.0.1:${PORT}。"
 log "主控端不安装、不启动 Mihomo；代理内核由 Agent 节点独立运行。"
 log "运行目录：${INSTALL_DIR}；配置目录：${MODE_DIR}；状态目录：${DATA_DIR}。"
 log "升级前数据库备份保留于 $BACKUP_DIR/database；旧版程序与 unit 保留于 $BACKUP_DIR/releases。"

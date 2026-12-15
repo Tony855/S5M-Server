@@ -1,0 +1,47 @@
+name: Native Debian and Ubuntu Installer E2E
+
+on:
+  pull_request:
+    paths:
+      - "scripts/install-server.sh"
+      - "scripts/install-server-native.sh"
+      - "scripts/lib/native-platform.sh"
+      - "scripts/lib/**"
+      - "scripts/tests/native-debian13-installer-e2e.sh"
+      - "server/**"
+      - ".github/workflows/native-linux-distro-e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/install-server.sh"
+      - "scripts/install-server-native.sh"
+      - "scripts/lib/native-platform.sh"
+      - "scripts/lib/**"
+      - "scripts/tests/native-debian13-installer-e2e.sh"
+      - "server/**"
+      - ".github/workflows/native-linux-distro-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-installer:
+    name: Native install on ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Debian 13 (Trixie)
+            image: debian:trixie
+          - label: Ubuntu 24.04 (Noble)
+            image: ubuntu:24.04
+          - label: Ubuntu 26.04 (Resolute)
+            image: ubuntu:26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run full native installer E2E
+        run: sudo env S5M_NATIVE_TEST_IMAGE="${{ matrix.image }}" bash scripts/tests/native-debian13-installer-e2e.sh
