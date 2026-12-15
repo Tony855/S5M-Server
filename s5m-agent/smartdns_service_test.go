@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -279,4 +280,93 @@ func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("SmartDNS did not start after live proxy egress became available")
+}
+
+
+func TestSmartDNSServiceRunRequiresTwoConsecutiveActiveProbeFailuresToStop(t *testing.T) {
+	scriptPath := filepath.Join("smartdns", "services", "smartdns", "run")
+	script, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read SmartDNS service run script: %v", err)
+	}
+
+	dir := t.TempDir()
+	probeCount := filepath.Join(dir, "probe.count")
+	failProbes := filepath.Join(dir, "fail-probes")
+	started := filepath.Join(dir, "smartdns.started")
+	stopped := filepath.Join(dir, "smartdns.stopped")
+	mockAgent := filepath.Join(dir, "agent")
+	mockSmartDNS := filepath.Join(dir, "smartdns")
+	agentScript := "#!/bin/sh\ncase \"$1\" in\n" +
+		"  --validate-smartdns-ingress-before-service) exit 0;;\n" +
+		"  --validate-smartdns-upstream-before-service) exit 0;;\n" +
+		"  --probe-smartdns-upstream-before-service)\n" +
+		"    count=$(cat \"$PROBE_COUNT_FILE\" 2>/dev/null || echo 0)\n" +
+		"    count=$((count + 1)); printf '%s' \"$count\" > \"$PROBE_COUNT_FILE\"\n" +
+		"    if [ -f \"$FAIL_PROBES_FILE\" ] || [ \"$count\" -eq 1 ]; then echo 'simulated proxy probe failure' >&2; exit 2; fi\n" +
+		"    exit 0;;\n" +
+		"  *) exit 1;;\n" +
+		"esac\n"
+	if err := os.WriteFile(mockAgent, []byte(agentScript), 0700); err != nil {
+		t.Fatalf("write mock Agent guard: %v", err)
+	}
+	smartDNSScript := "#!/bin/sh\ntrap 'printf stopped > \"$STOPPED_FILE\"; exit 0' TERM INT\nprintf started > \"$STARTED_FILE\"\nwhile :; do sleep 1; done\n"
+	if err := os.WriteFile(mockSmartDNS, []byte(smartDNSScript), 0700); err != nil {
+		t.Fatalf("write mock SmartDNS: %v", err)
+	}
+
+	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
+	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
+	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
+	cmd := exec.Command("sh", "-c", runScript)
+	cmd.Env = append(os.Environ(),
+		"PROBE_COUNT_FILE="+probeCount,
+		"FAIL_PROBES_FILE="+failProbes,
+		"STARTED_FILE="+started,
+		"STOPPED_FILE="+stopped,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start service run script: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			_, _ = cmd.Process.Wait()
+		}
+	})
+
+	waitFor := func(path string) bool {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(path); err == nil {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	if !waitFor(started) {
+		t.Fatal("SmartDNS did not start after a transient initial probe failure recovered")
+	}
+
+	countDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(countDeadline) {
+		if data, err := os.ReadFile(probeCount); err == nil {
+			if count, parseErr := strconv.Atoi(strings.TrimSpace(string(data))); parseErr == nil && count >= 3 {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(stopped); err == nil {
+		t.Fatal("SmartDNS stopped after fewer than two consecutive active-probe failures")
+	}
+
+	if err := os.WriteFile(failProbes, []byte("fail"), 0600); err != nil {
+		t.Fatalf("enable persistent proxy probe failures: %v", err)
+	}
+	if !waitFor(stopped) {
+		t.Fatal("SmartDNS did not stop after two consecutive active-probe failures")
+	}
 }
