@@ -155,3 +155,84 @@ rules:
 		t.Fatalf("proxy delay requests = %d, want 1", requests)
 	}
 }
+
+
+func TestProbeSmartDNSUpstreamRouteAllowsEitherHealthyAddressFamily(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v4OK bool
+		v6OK bool
+		wantErr bool
+	}{
+		{name: "IPv4 only", v4OK: true},
+		{name: "IPv6 only", v6OK: true},
+		{name: "both unavailable", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := map[string]int{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != "Bearer test-secret" {
+					t.Errorf("Authorization = %q, want bearer token", got)
+				}
+				target := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
+				requests[target]++
+				probeURL := r.URL.Query().Get("url")
+				switch target {
+				case "node-v4":
+					if probeURL != smartDNSUpstreamProbeURL { t.Errorf("IPv4 probe URL = %q", probeURL) }
+					if !tc.v4OK { http.Error(w, "IPv4 unavailable", http.StatusBadGateway); return }
+				case "node-v6":
+					if probeURL != smartDNSIPv6UpstreamProbeURL { t.Errorf("IPv6 probe URL = %q", probeURL) }
+					if !tc.v6OK { http.Error(w, "IPv6 unavailable", http.StatusBadGateway); return }
+				default:
+					t.Errorf("unexpected probe target %q", target)
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprint(w, `{"delay":35}`)
+			}))
+			defer server.Close()
+
+			config := fmt.Sprintf(`external-controller: %s
+secret: test-secret
+proxies:
+  - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-v4, node-v6]
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`, server.URL)
+
+			err := probeSmartDNSUpstreamRoute([]byte(config), server.Client())
+			if tc.wantErr && !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+				t.Fatalf("error = %v, want route-not-ready", err)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("one healthy family should allow startup, got %v", err)
+			}
+			if requests["node-v4"] != 1 || requests["node-v6"] != 1 {
+				t.Fatalf("family probes = %#v, want each family checked once", requests)
+			}
+		})
+	}
+}
+
+func TestParseSmartDNSFamilyDoTRouteRequiresExactGeneratedRule(t *testing.T) {
+	for _, tc := range []struct{ rule, family, target string; ok bool }{
+		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4", "ipv4", "node-v4", true},
+		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6", "ipv6", "node-v6", true},
+		{"AND,((PROCESS-NAME,other),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6", "", "", false},
+		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53),(IP-CIDR6,::/0)),node-v6", "", "", false},
+	} {
+		family, target, ok := parseSmartDNSFamilyDoTRoute(tc.rule)
+		if family != tc.family || target != tc.target || ok != tc.ok {
+			t.Fatalf("parse(%q) = %q, %q, %v", tc.rule, family, target, ok)
+		}
+	}
+}
