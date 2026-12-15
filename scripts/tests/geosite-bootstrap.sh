@@ -120,7 +120,7 @@ for config in \
 done
 
 
-for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
+for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
   path="$ROOT/s5m-agent/$healthcheck"
   grep -Fq 'verify_geosite()' "$path"
   grep -Fq 'geosite-bootstrap.status' "$path"
