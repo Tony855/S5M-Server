@@ -116,7 +116,7 @@ while IFS= read -r line; do
     printf 'bind-tcp 127.0.0.1:%s\n' "$port"
     cat "$TMP_DIR/proxies.conf"
     printf '%s\n' "$server_line"
-    printf 'cache-size 0\nlog-level error\nlog-console yes\n'
+    printf 'log-level error\nlog-console yes\n'
   } > "$probe_config"
 
   result=failed
