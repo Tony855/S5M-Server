@@ -1,0 +1,79 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname "$0")/../../.." && pwd)"
+DIAGNOSTIC="$ROOT/s5m-agent/smartdns/diagnose-dot-upstreams.sh"
+TMP="$(mktemp -d)"
+cleanup() { rm -rf "$TMP"; }
+trap cleanup EXIT HUP INT TERM
+
+sh -n "$DIAGNOSTIC"
+mkdir -p "$TMP/bin" "$TMP/captured"
+
+cat > "$TMP/bin/smartdns" <<'FAKE_SMARTDNS'
+#!/bin/sh
+set -eu
+config=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -c) config="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$config" ]
+cp "$config" "$CAPTURE_DIR/$(basename "$config")"
+exec sleep 30
+FAKE_SMARTDNS
+
+cat > "$TMP/bin/dig" <<'FAKE_DIG'
+#!/bin/sh
+set -eu
+port=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -p) port="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$port" ]
+if [ "${FAKE_DOT_FAIL_ALL:-0}" = 1 ]; then exit 1; fi
+case "$port" in
+  30001) printf '203.0.113.53\n' ;;
+  *) exit 1 ;;
+esac
+FAKE_DIG
+chmod 0755 "$TMP/bin/smartdns" "$TMP/bin/dig"
+
+cat > "$TMP/smartdns.conf" <<'CONFIG'
+proxy-server socks5://127.0.0.1:16000 -name test-proxy
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy -group default -exclude-default-group
+server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group default -exclude-default-group
+CONFIG
+
+output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  sh "$DIAGNOSTIC" "$TMP/smartdns.conf"
+)"
+printf '%s\n' "$output" | grep -Fq 'IPv4 OK 1.1.1.1:853'
+printf '%s\n' "$output" | grep -Fq 'IPv6 FAIL [2606:4700:4700::1111]:853'
+printf '%s\n' "$output" | grep -Fq 'IPv4 1/1 healthy; IPv6 0/1 healthy'
+
+captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
+[ -n "$captured" ]
+grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
+grep -Fq 'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
+! grep -q -- '-group' "$captured"
+! grep -q -- '-exclude-default-group' "$captured"
+
+if CAPTURE_DIR="$TMP/captured" \
+   SMARTDNS_BIN="$TMP/bin/smartdns" \
+   DIG_BIN="$TMP/bin/dig" \
+   FAKE_DOT_FAIL_ALL=1 \
+   sh "$DIAGNOSTIC" "$TMP/smartdns.conf" >/dev/null 2>&1; then
+  echo "diagnostic unexpectedly passed when every DoT endpoint failed" >&2
+  exit 1
+fi
+
+echo "Per-upstream DoT diagnostic contract tests passed"
