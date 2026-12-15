@@ -22,6 +22,8 @@ type agentWSConfigTransaction struct {
 	RollbackState  string `json:"rollback_state,omitempty"`
 	AppliedSHA256  string `json:"applied_sha256,omitempty"`
 	SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256,omitempty"`
+	SmartDNSHealthKnownAtFailure bool `json:"smartdns_health_known_at_failure,omitempty"`
+	SmartDNSHealthyAtFailure bool `json:"smartdns_healthy_at_failure,omitempty"`
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
 	ActivatedAt int64 `json:"activated_at,omitempty"`
@@ -118,6 +120,15 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	transaction.SmartDNSAppliedSHA256 = msg.SmartDNSAppliedSHA256
 	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
 	transaction.ServerReceivedAt = time.Now().Unix()
+	if msg.ApplyState == "failed" {
+		var status map[string]any
+		if json.Unmarshal([]byte(settings["agent_status_"+machineCode]), &status) == nil {
+			if healthy, ok := status["smartdns_dns_healthy"].(bool); ok {
+				transaction.SmartDNSHealthKnownAtFailure = true
+				transaction.SmartDNSHealthyAtFailure = healthy
+			}
+		}
+	}
 	encoded, err := json.Marshal(transaction)
 	if err != nil { return err }
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {

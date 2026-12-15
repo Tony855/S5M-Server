@@ -278,6 +278,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			"type": "config.request", "id": configRequestID,
 			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
 			"active_config_generation": activatedRuntimeConfigGeneration(lifecycleState),
+			"runtime_mode": string(lifecycleState.Mode),
 		}); err != nil {
 			return recordAgentConfigSyncFailure(fmt.Errorf("请求配置失败：%w", err))
 		}
@@ -378,6 +379,11 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			activatedState, stateErr := readAgentRuntimeLifecycleState()
 			if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
 			if err := sendActivationReceipt(activatedState); err != nil { return recordAgentConfigSyncFailure(err) }
+		case "config.failed.wait":
+			// Master has durably recorded the previous failed Apply and rollback.
+			// Keep the Agent in its prior lifecycle mode and expose the warning,
+			// but do not replay the same unhealthy SmartDNS transaction in a loop.
+			setAgentConfigSyncError("主控端暂缓重试配置事务: " + safeMihomoValidationDiagnostic([]byte(configResponse.Message)))
 		case "config.failed":
 			lifecycleState, stateErr := readAgentRuntimeLifecycleState()
 			if stateErr != nil || lifecycleState.Mode != agentRuntimeManagedPending ||
@@ -510,6 +516,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 							restoredDigest = appliedHash
 						}
 					}
+				}
+				// Do not tell Master that rollback succeeded unless the Agent also
+				// verified the restored lifecycle snapshot. Otherwise Master could
+				// advance to a new generation while this Agent has entered Locked.
+				if rollbackState == "succeeded" && !rollbackVerified {
+					rollbackState = "failed"
 				}
 				// Persist the failed receipt at Master before clearing local Pending.
 				// If the socket drops, the durable request ID remains available and

@@ -2854,6 +2854,56 @@ func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
 }
 
 
+func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneration(t *testing.T) {
+	desired := strings.Repeat("a", 64)
+	payload, err := json.Marshal(map[string]any{
+		"id": "failed-request", "config_generation": uint64(6), "sha256": desired,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := agentWSConfigTransaction{
+		ID: "failed-request", Generation: 6, DesiredSHA256: desired,
+		State: "failed", RollbackState: "succeeded", Payload: payload,
+		SmartDNSHealthKnownAtFailure: true, SmartDNSHealthyAtFailure: false,
+	}
+	tests := []struct {
+		name string
+		transaction agentWSConfigTransaction
+		requestID string
+		activeGeneration uint64
+		runtimeMode string
+		desiredSHA256 string
+		smartDNSSHA256 string
+		currentSmartDNSHealthy bool
+		want bool
+	}{
+		{name: "verified rollback and recovered SmartDNS", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: true},
+		{name: "legacy Agent with verified rollback remains compatible", transaction: base, requestID: "next-request", activeGeneration: 5, desiredSHA256: strings.Repeat("c", 64), want: true},
+		{name: "changed desired config may retry", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: true},
+		{name: "same request must replay original failure", transaction: base, requestID: "failed-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: false},
+		{name: "unchanged config and unhealthy SmartDNS must wait", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: false, want: false},
+		{name: "recovered LKG after failed rollback may resume", transaction: func() agentWSConfigTransaction { x := base; x.RollbackState = "failed"; return x }(), requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: true},
+		{name: "failed rollback while still Locked remains blocked", transaction: func() agentWSConfigTransaction { x := base; x.RollbackState = "failed"; return x }(), requestID: "next-request", activeGeneration: 0, runtimeMode: "locked", desiredSHA256: desired, currentSmartDNSHealthy: true, want: false},
+		{name: "rollback not reported remains blocked", transaction: func() agentWSConfigTransaction { x := base; x.RollbackState = "not_reported"; return x }(), requestID: "next-request", activeGeneration: 5, desiredSHA256: desired, currentSmartDNSHealthy: true, want: false},
+		{name: "stale active generation remains blocked", transaction: base, requestID: "next-request", activeGeneration: 4, desiredSHA256: strings.Repeat("c", 64), currentSmartDNSHealthy: true, want: false},
+		{name: "future active generation remains blocked", transaction: base, requestID: "next-request", activeGeneration: 6, desiredSHA256: strings.Repeat("c", 64), currentSmartDNSHealthy: true, want: false},
+		{name: "healthy at failure does not auto-retry unchanged config", transaction: func() agentWSConfigTransaction { x := base; x.SmartDNSHealthyAtFailure = true; return x }(), requestID: "next-request", activeGeneration: 5, desiredSHA256: desired, currentSmartDNSHealthy: true, want: false},
+		{name: "legacy unknown health retries after healthy heartbeat", transaction: func() agentWSConfigTransaction { x := base; x.SmartDNSHealthKnownAtFailure = false; return x }(), requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: true},
+		{name: "changed SmartDNS config may retry", transaction: base, requestID: "next-request", activeGeneration: 5, desiredSHA256: desired, smartDNSSHA256: strings.Repeat("d", 64), want: true},
+		{name: "invalid immutable snapshot remains blocked", transaction: func() agentWSConfigTransaction { x := base; x.Payload = []byte(`{}`); return x }(), requestID: "next-request", activeGeneration: 5, desiredSHA256: strings.Repeat("c", 64), currentSmartDNSHealthy: true, want: false},
+		{name: "generation zero cannot be superseded", transaction: func() agentWSConfigTransaction { x := base; x.Generation = 0; return x }(), requestID: "next-request", activeGeneration: 0, desiredSHA256: strings.Repeat("c", 64), currentSmartDNSHealthy: true, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := failedAgentWSConfigCanBeSuperseded(tt.transaction, tt.requestID, tt.activeGeneration, tt.runtimeMode, tt.desiredSHA256, tt.smartDNSSHA256, tt.currentSmartDNSHealthy)
+			if got != tt.want {
+				t.Fatalf("failed transaction supersession = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAgentWSConfigACKRejectsInvalidAndStaleTransactions(t *testing.T) {
 	app, code, _ := websocketTestApp(t)
 	desired := strings.Repeat("a", 64)
@@ -2950,6 +3000,7 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 	}
 	if err := app.store.UpdateSettings(map[string]string{
 		"agent_config_transaction_" + code: string(raw),
+		"agent_status_" + code: `{"smartdns_dns_healthy":false}`,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -2978,6 +3029,9 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 	}
 	if current.State != "failed" || current.ApplyState != "failed" || current.RollbackState != "succeeded" {
 		t.Fatalf("failed transaction was not durably recorded: %#v", current)
+	}
+	if !current.SmartDNSHealthKnownAtFailure || current.SmartDNSHealthyAtFailure {
+		t.Fatalf("failed transaction must retain the observed unhealthy SmartDNS readiness: %#v", current)
 	}
 }
 

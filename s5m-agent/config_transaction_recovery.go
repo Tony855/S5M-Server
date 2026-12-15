@@ -384,5 +384,10 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 	if err := removeConfigTransactionRecoveryRecord(); err != nil {
 		return fmt.Errorf("清理联合配置事务恢复记录失败: %w", err)
 	}
+	if record.Phase == "prepared" {
+		if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record); err != nil {
+			return fmt.Errorf("联合配置事务已恢复，但 Agent lifecycle LKG 恢复失败: %w", err)
+		}
+	}
 	return nil
 }
