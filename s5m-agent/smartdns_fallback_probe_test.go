@@ -188,7 +188,7 @@ func TestSmartDNSCombinedHealthRejectsMissingProbeFunctions(t *testing.T) {
 
 
 func TestSmartDNSHealthDiagnosticIdentifiesListenerTransportAndQueryType(t *testing.T) {
-	config := []byte("bind 127.0.0.1:6053\\nbind-tcp 127.0.0.1:6053\\nbind 127.0.0.1:6054 -group china-dot\\nbind-tcp 127.0.0.1:6054 -group china-dot\\n")
+	config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nbind 127.0.0.1:6054 -group china-dot\nbind-tcp 127.0.0.1:6054 -group china-dot\n")
 	tests := []struct {
 		name string
 		transport string
