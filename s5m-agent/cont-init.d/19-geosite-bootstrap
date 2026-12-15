@@ -13,6 +13,7 @@ TARGET="${MIHOMO_HOME}/GeoSite.dat"
 STATUS_FILE="${MIHOMO_HOME}/geosite-bootstrap.status"
 
 tmp=""
+status_tmp=""
 
 write_status() {
   state="$1"
@@ -31,12 +32,14 @@ write_status() {
   } >"$status_tmp" || { rm -f "$status_tmp"; return 1; }
   chmod 0600 "$status_tmp" || { rm -f "$status_tmp"; return 1; }
   sync || { rm -f "$status_tmp"; return 1; }
-  mv -f "$status_tmp" "$STATUS_FILE" || { rm -f "$status_tmp"; return 1; }
+  mv -f "$status_tmp" "$STATUS_FILE" || { rm -f "$status_tmp"; status_tmp=""; return 1; }
+  status_tmp=""
   sync || return 1
 }
 
 cleanup() {
   [ -z "$tmp" ] || rm -f "$tmp"
+  [ -z "$status_tmp" ] || rm -f "$status_tmp"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
