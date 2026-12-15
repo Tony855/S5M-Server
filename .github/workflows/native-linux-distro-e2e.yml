@@ -36,8 +36,6 @@ jobs:
         include:
           - label: Debian 13 (Trixie)
             image: debian:trixie
-          - label: Ubuntu 22.04 (Jammy)
-            image: ubuntu:22.04
           - label: Ubuntu 24.04 (Noble)
             image: ubuntu:24.04
           - label: Ubuntu 26.04 (Resolute)
