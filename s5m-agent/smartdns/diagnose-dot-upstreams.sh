@@ -8,6 +8,7 @@ set -f
 CONFIG_PATH="${1:-/data/smartdns.conf}"
 SMARTDNS_BIN="${SMARTDNS_BIN:-/usr/sbin/smartdns}"
 DIG_BIN="${DIG_BIN:-dig}"
+CR="$(printf '\r')"
 
 fail() {
   printf 'DoT diagnostic: %s\n' "$*" >&2
@@ -38,6 +39,8 @@ total=0
 index=0
 
 while IFS= read -r line; do
+  # SmartDNS config validation accepts CRLF; normalize each line before token parsing.
+  line=${line%"$CR"}
   case "$line" in
     "server-tls "*) ;;
     *) continue ;;
