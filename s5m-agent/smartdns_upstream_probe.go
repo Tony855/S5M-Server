@@ -28,10 +28,10 @@ type smartDNSMihomoProxyConfig struct {
 		Name string `yaml:"name"`
 	} `yaml:"proxies"`
 	ProxyGroups []struct {
-		Name    string   `yaml:"name"`
-		Proxies []string `yaml:"proxies"`
-		URL     string   `yaml:"url"`
-		Timeout        int    `yaml:"timeout"`
+		Name           string      `yaml:"name"`
+		Proxies        []string    `yaml:"proxies"`
+		URL            string      `yaml:"url"`
+		Timeout        int         `yaml:"timeout"`
 		ExpectedStatus interface{} `yaml:"expected-status"`
 	} `yaml:"proxy-groups"`
 	Rules []string `yaml:"rules"`
