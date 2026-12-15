@@ -278,6 +278,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			"type": "config.request", "id": configRequestID,
 			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
 			"active_config_generation": activatedRuntimeConfigGeneration(lifecycleState),
+			"runtime_mode": string(lifecycleState.Mode),
 		}); err != nil {
 			return recordAgentConfigSyncFailure(fmt.Errorf("请求配置失败：%w", err))
 		}
