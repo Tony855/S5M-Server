@@ -71,7 +71,7 @@ if CAPTURE_DIR="$TMP/captured" \
    SMARTDNS_BIN="$TMP/bin/smartdns" \
    DIG_BIN="$TMP/bin/dig" \
    FAKE_DOT_FAIL_ALL=1 \
-   sh sh "$DIAGNOSTIC" "$TMP/smartdns.conf" >/dev/null 2>&1; then
+   sh "$DIAGNOSTIC" "$TMP/smartdns.conf" >/dev/null 2>&1; then
   echo "diagnostic unexpectedly passed when every DoT endpoint failed" >&2
   exit 1
 fi
