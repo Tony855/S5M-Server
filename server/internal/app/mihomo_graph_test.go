@@ -342,9 +342,9 @@ func TestValidateMihomoProxyGraphRejectsUnsafeFamilySpecificSmartDNSRoutes(t *te
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			input := "proxies: [{name: node-a, type: socks5, server: 192.0.2.10, port: 1080}]\\nproxy-groups: []\\nrules:\\n"
-			for _, route := range tc.routes { input += "  - "+route+"\\n" }
-			input += "  - PROCESS-NAME,smartdns,node-a\\n  - MATCH,REJECT\\n"
+			input := "proxies: [{name: node-a, type: socks5, server: 192.0.2.10, port: 1080}]\nproxy-groups: []\nrules:\n"
+			for _, route := range tc.routes { input += "  - "+route+"\n" }
+			input += "  - PROCESS-NAME,smartdns,node-a\n  - MATCH,REJECT\n"
 			if err := validateMihomoProxyGraph(input, true); err == nil {
 				t.Fatal("unsafe or incomplete family-specific rule accepted")
 			}
