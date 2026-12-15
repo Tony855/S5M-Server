@@ -23,7 +23,6 @@ on:
       - "s5m-agent/Dockerfile.routeros"
       - "s5m-agent/default-config-routeros.yaml"
       - "s5m-agent/routeros/**"
-      - "scripts/lib/**"
       - ".github/workflows/routeros-s6-dependency-validation.yml"
   workflow_dispatch:
 
