@@ -113,3 +113,45 @@ rules:
 		t.Fatalf("error = %v, want route-not-ready sentinel", err)
 	}
 }
+
+
+func TestProbeSmartDNSUpstreamRouteDefaultProbeIsDNSIndependent(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/proxies/dns-egress":
+			fmt.Fprint(w, `{"name":"dns-egress","type":"Selector","now":"node-a","all":["node-a"]}`)
+		case "/proxies/node-a/delay":
+			requests++
+			if got, want := r.URL.Query().Get("url"), "http://1.1.1.1/cdn-cgi/trace"; got != want {
+				t.Errorf("DNS-independent probe URL = %q, want %q", got, want)
+			}
+			if got, want := r.URL.Query().Get("expected"), "301"; got != want {
+				t.Errorf("default expected status = %q, want %q", got, want)
+			}
+			fmt.Fprint(w, `{"delay":25}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	config := fmt.Sprintf(`external-controller: %s
+proxies:
+  - name: node-a
+proxy-groups:
+  - name: dns-egress
+    type: select
+    proxies: [node-a]
+rules:
+  - PROCESS-NAME,smartdns,dns-egress
+  - MATCH,REJECT
+`, server.URL)
+
+	if err := probeSmartDNSUpstreamRoute([]byte(config), server.Client()); err != nil {
+		t.Fatalf("probeSmartDNSUpstreamRoute() error = %v", err)
+	}
+	if requests != 1 {
+		t.Fatalf("proxy delay requests = %d, want 1", requests)
+	}
+}
