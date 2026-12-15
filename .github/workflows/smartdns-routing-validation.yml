@@ -11,6 +11,8 @@ on:
       - "feat/smartdns-*"
     paths:
       - "server/**"
+      - "!server/.env.example"
+      - "!server/DOCKER_DEPLOY.md"
       - "s5m-agent/**"
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/tests/deploy-s5m-agent-rollback.sh"
@@ -22,6 +24,8 @@ on:
     branches: [main]
     paths:
       - "server/**"
+      - "!server/.env.example"
+      - "!server/DOCKER_DEPLOY.md"
       - "s5m-agent/**"
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/tests/deploy-s5m-agent-rollback.sh"

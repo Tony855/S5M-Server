@@ -31,7 +31,7 @@ if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   else
     [[ -f "${SERVER_DIR}/.env.example" ]] || die "缺少环境模板：${SERVER_DIR}/.env.example"
     install -o root -g root -m 0600 "${SERVER_DIR}/.env.example" "$ENV_FILE" || die "无法创建环境文件：$ENV_FILE"
-    die "已创建 ${ENV_FILE}。请先替换全部占位符和生成独立强密钥，再重新运行安装脚本。"
+    log "已创建 ${ENV_FILE}；首次管理员密码使用默认初始密码，其他随机密钥将在配置预检中自动生成。"
   fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件，且不能是符号链接：$ENV_FILE"

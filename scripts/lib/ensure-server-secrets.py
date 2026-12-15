@@ -51,7 +51,10 @@ for number, raw in enumerate(original, 1):
 
 defaults = {
     "S5M_ADMIN_USER": "admin",
-    "S5M_ADMIN_PASSWORD": secrets.token_hex(32),
+    # Shared bootstrap password is safe only because the backend marks the
+    # first-created administrator as must_change_password and gates every
+    # privileged route until a successful password update.
+    "S5M_ADMIN_PASSWORD": "Hcd@1008610086",
     "S5M_JWT_SECRET": secrets.token_hex(32),
     "S5M_DATABASE_PASSWORD": secrets.token_hex(32),
     "S5M_DATABASE_ADMIN_PASSWORD": secrets.token_hex(32),

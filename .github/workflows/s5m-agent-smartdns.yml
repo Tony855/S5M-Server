@@ -42,6 +42,9 @@ on:
       - "s5m-agent/services/**"
       - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/lib/agent-image-export.sh"
+      - "scripts/tests/release-deployment-bundle.sh"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
@@ -49,8 +52,6 @@ on:
       - "docs/HOST-EGRESS-**"
       - "docs/DNS-EGRESS-**"
       - "docs/CONFIG-TRANSACTION-**"
-      - "scripts/tests/**"
-      - "scripts/lib/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
       - "server/internal/app/agent_telemetry_test.go"
@@ -75,6 +76,13 @@ on:
       - "server/go.sum"
       - "server/internal/app/smartdns_*.go"
       - "server/internal/app/smartdns_*_test.go"
+      - "scripts/tests/ghcr-agent-publication-serialization.sh"
+      - "scripts/tests/test_https_allowlist_download.py"
+      - "scripts/tests/socks5-test-proxy.py"
+      - "scripts/tests/agent-empty-volume-registration.sh"
+      - "scripts/tests/deploy-rollback-faults.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
+      - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
       - "scripts/tests/proxy-import-parser.test.js"
       - "scripts/tests/mihomo-fallback-runtime.py"
       - "server/web/index.html"
@@ -105,6 +113,9 @@ on:
       - "s5m-agent/config_transaction.go"
       - "source/**"
       - "scripts/s5m-deploy.sh"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/lib/agent-image-export.sh"
+      - "scripts/tests/release-deployment-bundle.sh"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
@@ -121,8 +132,6 @@ on:
       - "s5m-agent/services/**"
       - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
-      - "scripts/tests/**"
-      - "scripts/lib/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
       - "server/internal/app/agent_telemetry_test.go"
@@ -134,6 +143,13 @@ on:
       - "server/internal/app/store.go"
       - "server/internal/app/smartdns_*_test.go"
       - "server/internal/app/smartdns_*.go"
+      - "scripts/tests/ghcr-agent-publication-serialization.sh"
+      - "scripts/tests/test_https_allowlist_download.py"
+      - "scripts/tests/socks5-test-proxy.py"
+      - "scripts/tests/agent-empty-volume-registration.sh"
+      - "scripts/tests/deploy-rollback-faults.sh"
+      - "scripts/tests/deploy-s5m-agent-rollback.sh"
+      - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
       - "scripts/tests/proxy-import-parser.test.js"
       - "scripts/tests/mihomo-fallback-runtime.py"
       - "server/web/index.html"
@@ -153,6 +169,14 @@ env:
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
+  release-bundle-contract:
+    name: Validate Agent release deployment bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate release deployment bundle contract
+        run: bash scripts/tests/release-deployment-bundle.sh
+
   agent-go-validation:
     name: Agent Go validation
     uses: ./.github/workflows/reusable-agent-go-validation.yml

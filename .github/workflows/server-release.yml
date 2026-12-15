@@ -6,6 +6,8 @@ on:
       - ".github/workflows/server-release.yml"
       - "server/Dockerfile"
       - "server/**"
+      - "!server/.env.example"
+      - "!server/DOCKER_DEPLOY.md"
   workflow_call:
     inputs:
       version:
