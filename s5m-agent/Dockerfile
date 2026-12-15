@@ -73,6 +73,21 @@ RUN set -eux; \
     test -s /out/Country.mmdb || { echo "S5M_MMDB_STATE=download_failed source_commit=f378ba89c314450fab523fbe913850b54902d8ab" >&2; exit 1; }; \
     /usr/local/bin/mmdb-verify /out/Country.mmdb
 
+# GeoSite is commit-pinned and SHA-256 verified at image build time. Runtime
+# Mihomo loads /data/GeoSite.dat and does not download mutable upstream data.
+FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS geosite-fetch
+ARG GEOSITE_COMMIT=58e9d88210c19388870c70ec83ca00980492761e
+ARG GEOSITE_SHA256=346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
+RUN apk add --no-cache ca-certificates python3
+COPY scripts/lib/https-allowlist-download.py /usr/local/bin/https-allowlist-download.py
+RUN set -eux; \
+    mkdir -p /out; \
+    python3 /usr/local/bin/https-allowlist-download.py \
+      --url "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/${GEOSITE_COMMIT}/geosite.dat" \
+      --output /out/GeoSite.dat --sha256 "${GEOSITE_SHA256}" \
+      --max-bytes 16777216 --allowed-host raw.githubusercontent.com; \
+    test -s /out/GeoSite.dat
+
 FROM ${ALPINE_IMAGE} AS s6-overlay-fetch
 ARG TARGETARCH
 ARG S6_OVERLAY_VERSION
@@ -115,12 +130,13 @@ COPY --from=agent-builder /out/s5m-agent /app/s5m-agent
 COPY --from=agent-builder /out/mmdb-verify-target /usr/local/bin/mmdb-verify
 COPY --from=mihomo-fetch /usr/local/bin/mihomo /usr/local/bin/mihomo
 COPY --from=mmdb-fetch /out/Country.mmdb /app/Country.mmdb
+COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat
 COPY s5m-agent/index.html /app/index.html
 COPY s5m-agent/healthcheck-no-smartdns.sh /healthcheck.sh
 COPY s5m-agent/default-config-no-smartdns.yaml /app/default-config.yaml
 COPY s5m-agent/cont-init.d/ /etc/cont-init.d/
 COPY s5m-agent/services/ /etc/s6-overlay/s6-rc.d/
-RUN chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap \
+RUN chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/19-geosite-bootstrap \
     /etc/s6-overlay/s6-rc.d/mihomo/run \
     /etc/s6-overlay/s6-rc.d/agent/run \
     && chmod 0644 /etc/s6-overlay/s6-rc.d/mihomo/type \
