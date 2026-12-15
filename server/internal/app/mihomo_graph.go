@@ -269,8 +269,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	}
 	if smartDNSCount > 0 {
 		// Only the exact controller bypasses and validated family-specific DoT
-		// rules may precede the SmartDNS process fallback.
-		// route. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
+		// rules may precede the SmartDNS process fallback. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
 		// ahead of it could shadow DNS egress and inherit a DIRECT policy.
 		seenControllerHost := false
 		for i := 0; i < smartDNSIndex; i++ {
