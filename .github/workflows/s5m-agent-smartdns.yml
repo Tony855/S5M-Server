@@ -267,6 +267,8 @@ jobs:
 
       - name: Test per-upstream DoT diagnostic behavior
         run: sh s5m-agent/smartdns/tests/diagnose-dot-upstreams-contract.sh
+      - name: Test SmartDNS upstream outage policy
+        run: sh s5m-agent/smartdns/tests/service-upstream-outage-policy.sh
 
       - name: Validate test SOCKS5 proxy helper syntax
         run: python3 -m py_compile scripts/tests/socks5-test-proxy.py
