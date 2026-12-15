@@ -34,15 +34,17 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 // and recovery of SmartDNS readiness since the failed receipt. A fresh request
 // ID alone is not enough: while the resolver remains fail-closed/unhealthy,
 // the Server sends a wait response instead of retrying the same failing Apply.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, smartDNSHealthy bool) bool {
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
 	if existing.State != "failed" || existing.ID == requestID ||
 		existing.RollbackState != "succeeded" || existing.Generation == 0 ||
 		!validAgentWSConfigSnapshot(existing) ||
-		!existing.SmartDNSHealthKnownAtFailure || existing.SmartDNSHealthyAtFailure ||
-		!smartDNSHealthy {
+		activeGeneration != existing.Generation-1 {
 		return false
 	}
-	return activeGeneration == existing.Generation-1
+	desiredChanged := desiredSHA256 != existing.DesiredSHA256 || smartDNSSHA256 != existing.SmartDNSSHA256
+	smartDNSRecovered := existing.SmartDNSHealthKnownAtFailure &&
+		!existing.SmartDNSHealthyAtFailure && smartDNSHealthy
+	return desiredChanged || smartDNSRecovered
 }
 
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64) error {
@@ -53,31 +55,24 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("读取 Agent 待恢复事务失败: %w", loadErr)
 	}
 	transactionKey := "agent_config_transaction_" + machineCode
+	currentSmartDNSHealthy := false
+	var failedTransaction *agentWSConfigTransaction
+	var currentStatus map[string]any
+	if json.Unmarshal([]byte(persisted["agent_status_"+machineCode]), &currentStatus) == nil {
+		currentSmartDNSHealthy, _ = currentStatus["smartdns_dns_healthy"].(bool)
+	}
 	if raw := strings.TrimSpace(persisted[transactionKey]); raw != "" {
 		var existing agentWSConfigTransaction
 		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
 			return fmt.Errorf("Agent 配置事务记录损坏，拒绝覆盖: %w", err)
-		}
-		currentSmartDNSHealthy := false
-		var currentStatus map[string]any
-		if json.Unmarshal([]byte(persisted["agent_status_"+machineCode]), &currentStatus) == nil {
-			currentSmartDNSHealthy, _ = currentStatus["smartdns_dns_healthy"].(bool)
 		}
 		if existing.State == "failed" && existing.ID != requestID {
 			if existing.RollbackState != "succeeded" || existing.Generation == 0 ||
 				clientGeneration != existing.Generation-1 || !validAgentWSConfigSnapshot(existing) {
 				return fmt.Errorf("Agent 失败配置事务尚未验证恢复 request_id=%q generation=%d rollback_state=%q；拒绝新请求 %q", existing.ID, existing.Generation, existing.RollbackState, requestID)
 			}
-			if !failedAgentWSConfigCanBeSuperseded(existing, requestID, clientGeneration, currentSmartDNSHealthy) {
-				if err := writeAgentWSJSON(conn, machineCode, map[string]any{
-					"type": "config.failed.wait", "id": requestID,
-					"config_generation": clientGeneration,
-					"message": "上一配置事务已失败并完成回滚；SmartDNS 仍未恢复健康，保持 fail-closed，等待代理出口和 DNS 健康检查恢复后再重试",
-				}); err != nil {
-					return fmt.Errorf("发送失败事务等待状态失败: %w", err)
-				}
-				return nil
-			}
+			failedCopy := existing
+			failedTransaction = &failedCopy
 		}
 		// Pending, Applied and same-ID Failed transactions are replayed only
 		// from their exact immutable snapshot. A resolved failed transaction is
@@ -319,6 +314,18 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if strings.TrimSpace(smartDNSYAML) != "" {
 		smartSum := sha256.Sum256([]byte(smartDNSYAML))
 		smartDNSHash = hex.EncodeToString(smartSum[:])
+	}
+	if failedTransaction != nil && !failedAgentWSConfigCanBeSuperseded(
+		*failedTransaction, requestID, clientGeneration, hash, smartDNSHash, currentSmartDNSHealthy,
+	) {
+		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+			"type": "config.failed.wait", "id": requestID,
+			"config_generation": clientGeneration,
+			"message": "上一配置事务已失败并完成回滚；当前配置未变化且 SmartDNS 尚未恢复健康，保持 fail-closed，等待配置变化或代理出口和 DNS 健康检查恢复后再重试",
+		}); err != nil {
+			return fmt.Errorf("发送失败事务等待状态失败: %w", err)
+		}
+		return nil
 	}
 	if err := a.store.UpdateSettings(map[string]string{"agent_config_requested_at_" + machineCode: strconv.FormatInt(time.Now().Unix(), 10)}); err != nil {
 		return err
