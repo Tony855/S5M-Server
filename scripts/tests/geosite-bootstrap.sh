@@ -106,6 +106,8 @@ for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
   grep -Fq 'COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat' "$path"
   grep -Fq '19-geosite-bootstrap' "$path"
 done
+grep -Fq "COPY s5m-agent/cont-init.d/19-geosite-bootstrap /etc/cont-init.d/19-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
+grep -Fq "/etc/cont-init.d/19-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
 
 for config in \
   "$ROOT/s5m-agent/default-config.yaml" \
@@ -138,7 +140,7 @@ chmod +x "$tmp/health-bin/sha256sum"
 for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
   path="$ROOT/s5m-agent/$healthcheck"
   func_file="$tmp/verify-geosite.sh"
-  awk '/^verify_geosite\\(\\)/ { copy=1 } copy { print } copy && /^verify_geosite$/ { exit }' "$path" >"$func_file"
+  awk '/^verify_geosite[(][)]/ { copy=1 } copy { print } copy && /^verify_geosite$/ { exit }' "$path" >"$func_file"
   test -s "$func_file"
   cat >"$health_data/geosite-bootstrap.status" <<EOF
 schema=1
