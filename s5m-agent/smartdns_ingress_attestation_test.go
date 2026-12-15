@@ -185,3 +185,29 @@ func TestReadSmartDNSHostIngressAttestationRejectsDuplicateJSONMembers(t *testin
 		})
 	}
 }
+
+
+func TestValidateSmartDNSHostIngressAttestationEnforcesFreshnessWindowBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		age time.Duration
+		wantErr bool
+	}{
+		{name: "within stale window", age: 89 * time.Second},
+		{name: "at accepted future skew", age: -29 * time.Second},
+		{name: "older than stale window", age: 91 * time.Second, wantErr: true},
+		{name: "beyond future clock skew", age: -31 * time.Second, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attestation := validHostIngressAttestationFixture()
+			attestation.UpdatedAt = time.Now().Add(-tc.age).Unix()
+			err := validateSmartDNSHostIngressAttestation(attestation)
+			if tc.wantErr && err == nil {
+				t.Fatal("out-of-window host attestation accepted")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("in-window host attestation rejected: %v", err)
+			}
+		})
+	}
+}
