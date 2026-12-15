@@ -97,7 +97,7 @@ if [[ ! -e "$ENV_FILE" ]]; then
     log "已将旧源码目录环境文件迁移副本到 ${ENV_FILE}。"
   else
     install -o root -g root -m 0600 "$SERVER/.env.example" "$ENV_FILE"
-    die "已创建 ${ENV_FILE}，请替换占位符和强密钥后重试。"
+    log "已创建 ${ENV_FILE}；首次管理员密码使用默认初始密码，其他随机密钥将在配置预检中自动生成。"
   fi
 fi
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "环境文件必须是普通文件。"
