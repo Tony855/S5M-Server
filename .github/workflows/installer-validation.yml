@@ -57,6 +57,7 @@ on:
       - "scripts/tests/deploy-agent-rollback.sh"
       - "scripts/tests/mmdb-readiness-healthcheck.sh"
       - "scripts/tests/mmdb-bootstrap-runtime.sh"
+      - "scripts/tests/geosite-bootstrap.sh"
       - "scripts/tests/deploy-agent-image-pin.sh"
       - "scripts/tests/image-identity.sh"
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
@@ -126,6 +127,7 @@ on:
       - "scripts/tests/deploy-agent-rollback.sh"
       - "scripts/tests/mmdb-readiness-healthcheck.sh"
       - "scripts/tests/mmdb-bootstrap-runtime.sh"
+      - "scripts/tests/geosite-bootstrap.sh"
       - "scripts/tests/deploy-agent-image-pin.sh"
       - "scripts/tests/image-identity.sh"
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
@@ -183,7 +185,7 @@ jobs:
           bash -n scripts/host-egress/docker-dns-capture-lab.sh
           bash -n scripts/s5m-deploy.sh
           bash -n scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/tests/compose-image-overrides.sh
-          bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/deploy-s5m-agent-helper-bootstrap.sh scripts/tests/deploy-s5m-agent-latest-menu.sh scripts/tests/verify-workflow-action-pins.sh scripts/tests/agent-upgrade-doc-safety.sh
+          bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh scripts/tests/geosite-bootstrap.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/deploy-s5m-agent-helper-bootstrap.sh scripts/tests/deploy-s5m-agent-latest-menu.sh scripts/tests/verify-workflow-action-pins.sh scripts/tests/agent-upgrade-doc-safety.sh
           bash scripts/tests/deploy-s5m-agent-helper-bootstrap.sh
           bash scripts/tests/deploy-s5m-agent-latest-menu.sh
           bash -n scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh
@@ -297,6 +299,9 @@ jobs:
       - name: Test MMDB bootstrap state, rollback and concurrency
         run: bash scripts/tests/mmdb-bootstrap-runtime.sh
 
+      - name: Test pinned GeoSite bootstrap runtime and image contracts
+        run: bash scripts/tests/geosite-bootstrap.sh
+
       - name: Install ShellCheck
         run: |
           sudo apt-get update
@@ -306,7 +311,7 @@ jobs:
         run: python3 scripts/tests/postgres-test-runner-guard.py
 
       - name: Run ShellCheck errors
-        run: shellcheck --severity=error scripts/install.sh scripts/tests/installer-final-result-summary.sh scripts/lib/check-server-readiness.sh scripts/tests/server-readiness-smoke.sh scripts/install-server.sh scripts/install-server-native.sh scripts/tests/native-postgres-partial-init-recovery.sh scripts/install-server-compose.sh scripts/tests/compose-installer-failure-contract.sh scripts/lib/configure-server-domain.sh scripts/lib/deployment-mode.sh scripts/tests/deployment-mode-atomic-write.sh scripts/lib/native-first-install-rollback.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-server-port-migration.sh scripts/tests/native-upgrade-rollback-fault-injection.sh scripts/tests/native-systemd-manager-integration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/native-server-installer-contract.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh s5m-agent/cont-init.d/18-mmdb-bootstrap scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
+        run: shellcheck --severity=error scripts/install.sh scripts/tests/installer-final-result-summary.sh scripts/lib/check-server-readiness.sh scripts/tests/server-readiness-smoke.sh scripts/install-server.sh scripts/install-server-native.sh scripts/tests/native-postgres-partial-init-recovery.sh scripts/install-server-compose.sh scripts/tests/compose-installer-failure-contract.sh scripts/lib/configure-server-domain.sh scripts/lib/deployment-mode.sh scripts/tests/deployment-mode-atomic-write.sh scripts/lib/native-first-install-rollback.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-server-port-migration.sh scripts/tests/native-upgrade-rollback-fault-injection.sh scripts/tests/native-systemd-manager-integration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/native-server-installer-contract.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh s5m-agent/cont-init.d/18-mmdb-bootstrap s5m-agent/cont-init.d/19-geosite-bootstrap scripts/tests/geosite-bootstrap.sh scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
 
       - name: Verify immutable GitHub Action references
         run: bash scripts/tests/verify-workflow-action-pins.sh
