@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """CI-only SOCKS5 CONNECT relay for SmartDNS DoT tests.
 
-Only literal IPv4/IPv6 destinations on TCP/853 are permitted. This lets the
+Only literal IPv4/IPv6 destinations on TCP/80 and TCP/853 are permitted. This lets the
 container exercise an explicit Mihomo proxy route without real proxy credentials
-or a PROCESS-NAME,smartdns,DIRECT exception.
+or a PROCESS-NAME,smartdns,DIRECT exception. TCP/80 is used only by the DNS-independent startup probe.
 """
 import argparse
 import asyncio
@@ -42,7 +42,7 @@ async def handle(reader, writer):
             await reply(writer, 8)
             return
         port = struct.unpack("!H", await reader.readexactly(2))[0]
-        if port != 853:
+        if port not in (80, 853):
             await reply(writer, 2)
             return
         try:
