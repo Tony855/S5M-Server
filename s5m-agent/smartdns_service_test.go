@@ -202,3 +202,81 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 	}
 	t.Fatal("SmartDNS did not start after ingress proof became valid")
 }
+
+
+func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
+	scriptPath := filepath.Join("smartdns", "services", "smartdns", "run")
+	script, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read SmartDNS service run script: %v", err)
+	}
+
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "proxy.ready")
+	started := filepath.Join(dir, "smartdns.started")
+	mockAgent := filepath.Join(dir, "agent")
+	mockSmartDNS := filepath.Join(dir, "smartdns")
+	agentScript := "#!/bin/sh\ncase \"$1\" in\n" +
+		"  --validate-smartdns-ingress-before-service) exit 0;;\n" +
+		"  --validate-smartdns-upstream-before-service) exit 0;;\n" +
+		"  --probe-smartdns-upstream-before-service)\n" +
+		"    if [ -f \"$READY_FILE\" ]; then exit 0; fi\n" +
+		"    echo 'simulated proxy egress unavailable' >&2; exit 2;;\n" +
+		"  *) exit 1;;\n" +
+		"esac\n"
+	if err := os.WriteFile(mockAgent, []byte(agentScript), 0700); err != nil {
+		t.Fatalf("write mock Agent guard: %v", err)
+	}
+	smartDNSScript := "#!/bin/sh\nprintf started > \"$STARTED_FILE\"\nexec sleep 30\n"
+	if err := os.WriteFile(mockSmartDNS, []byte(smartDNSScript), 0700); err != nil {
+		t.Fatalf("write mock SmartDNS: %v", err)
+	}
+
+	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
+	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
+	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
+	logPath := filepath.Join(dir, "guard.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatalf("create guard log: %v", err)
+	}
+	cmd := exec.Command("sh", "-c", runScript)
+	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started)
+	cmd.Stderr = logFile
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		t.Fatalf("start service run script: %v", err)
+	}
+	_ = logFile.Close()
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			_, _ = cmd.Process.Wait()
+		}
+	})
+
+	time.Sleep(120 * time.Millisecond)
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("SmartDNS started without a live proxy egress, stat err=%v", err)
+	}
+	logs, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read guard log: %v", err)
+	}
+	if got := strings.Count(string(logs), "simulated proxy egress unavailable"); got != 1 {
+		t.Fatalf("proxy egress diagnostic count while waiting = %d, want exactly one; logs: %s", got, logs)
+	}
+
+	if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
+		t.Fatalf("publish mock proxy egress readiness: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(started); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("SmartDNS did not start after live proxy egress became available")
+}
