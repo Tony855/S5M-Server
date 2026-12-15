@@ -2855,9 +2855,16 @@ func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
 
 
 func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneration(t *testing.T) {
+	desired := strings.Repeat("a", 64)
+	payload, err := json.Marshal(map[string]any{
+		"id": "failed-request", "config_generation": uint64(6), "sha256": desired,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	base := agentWSConfigTransaction{
-		ID: "failed-request", Generation: 6, State: "failed",
-		RollbackState: "succeeded",
+		ID: "failed-request", Generation: 6, DesiredSHA256: desired,
+		State: "failed", RollbackState: "succeeded", Payload: payload,
 	}
 	tests := []struct {
 		name string
