@@ -9,6 +9,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 tmp="$(mktemp -d)"
 name="s5m-native-e2e-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"
 image="${name}:systemd"
+base_image="${S5M_NATIVE_TEST_IMAGE:-debian:trixie}"
 cleanup() {
   status=$?
   if (( status != 0 )); then
@@ -23,15 +24,16 @@ cleanup() {
 trap cleanup EXIT
 
 cat >"$tmp/Dockerfile" <<'DOCKER'
-FROM debian:trixie
+ARG BASE_IMAGE=debian:trixie
+FROM ${BASE_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus ca-certificates && rm -rf /var/lib/apt/lists/*
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKER
 
-echo "[Native E2E] Build isolated Debian 13 systemd test image."
-docker build -t "$image" "$tmp"
+echo "[Native E2E] Build isolated systemd test image: $base_image."
+docker build --build-arg "BASE_IMAGE=$base_image" -t "$image" "$tmp"
 docker run -d --privileged --cgroupns=host --name "$name" \
   --tmpfs /run --tmpfs /run/lock \
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
@@ -65,7 +67,7 @@ done
   exit 1
 }
 
-echo "[Native E2E] Copy the actual repository into the isolated Debian 13 container."
+echo "[Native E2E] Copy the actual repository into the isolated $base_image container."
 docker exec "$name" install -d -o root -g root -m 0755 /usr/local/src
 docker cp "$ROOT" "$name:/usr/local/src/"
 docker exec "$name" bash -Eeuo pipefail -c 'cd /usr/local/src/S5M-Server && install -d -o root -g root -m 0750 /etc/s5m-server && install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.env'
@@ -77,7 +79,7 @@ SH
 docker cp "$tmp/configure-server-domain.sh" "$name:/usr/local/src/S5M-Server/scripts/lib/configure-server-domain.sh"
 docker exec "$name" chmod 0755 /usr/local/src/S5M-Server/scripts/lib/configure-server-domain.sh
 
-echo "[Native E2E] Run the actual Native installer on Debian 13."
+echo "[Native E2E] Run the actual Native installer on $base_image."
 docker exec "$name" bash -Eeuo pipefail -c 'cd /usr/local/src/S5M-Server && bash scripts/install-server.sh'
 
 echo "[Native E2E] Verify systemd service, PostgreSQL roles, permissions and loopback health."
@@ -114,4 +116,4 @@ docker exec "$name" bash -Eeuo pipefail -c '
   test -d /var/backups/s5m-server/database
   test -d /var/backups/s5m-server/releases
 '
-echo "Real Debian 13 Native installer + PostgreSQL 17 + systemd E2E passed."
+echo "Real $base_image Native installer + PostgreSQL 17 + systemd E2E passed."
