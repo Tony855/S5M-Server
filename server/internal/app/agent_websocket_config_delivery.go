@@ -34,11 +34,15 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 // and recovery of SmartDNS readiness since the failed receipt. A fresh request
 // ID alone is not enough: while the resolver remains fail-closed/unhealthy,
 // the Server sends a wait response instead of retrying the same failing Apply.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
+	rollbackVerified := existing.RollbackState == "succeeded"
+	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
+		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
 	if existing.State != "failed" || existing.ID == requestID ||
-		existing.RollbackState != "succeeded" || existing.Generation == 0 ||
+		(!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
 		!validAgentWSConfigSnapshot(existing) ||
-		activeGeneration != existing.Generation-1 {
+		activeGeneration != existing.Generation-1 ||
+		(runtimeMode != "managed" && runtimeMode != "bootstrap_direct") {
 		return false
 	}
 	desiredChanged := desiredSHA256 != existing.DesiredSHA256 || smartDNSSHA256 != existing.SmartDNSSHA256
@@ -47,7 +51,7 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 	return desiredChanged || smartDNSRecovered
 }
 
-func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64) error {
+func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64, runtimeMode string) error {
 	// A pending transaction is an immutable recovery record. Never rebuild it
 	// from mutable settings or replace it with a new request after reconnect.
 	persisted, loadErr := a.store.GetSettings()
@@ -67,9 +71,12 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return fmt.Errorf("Agent 配置事务记录损坏，拒绝覆盖: %w", err)
 		}
 		if existing.State == "failed" && existing.ID != requestID {
-			if existing.RollbackState != "succeeded" || existing.Generation == 0 ||
+			rollbackVerified := existing.RollbackState == "succeeded"
+			recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
+				(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
+			if (!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
 				clientGeneration != existing.Generation-1 || !validAgentWSConfigSnapshot(existing) {
-				return fmt.Errorf("Agent 失败配置事务尚未验证恢复 request_id=%q generation=%d rollback_state=%q；拒绝新请求 %q", existing.ID, existing.Generation, existing.RollbackState, requestID)
+				return fmt.Errorf("Agent 失败配置事务尚未验证恢复 request_id=%q generation=%d rollback_state=%q runtime_mode=%q；拒绝新请求 %q", existing.ID, existing.Generation, existing.RollbackState, runtimeMode, requestID)
 			}
 			failedCopy := existing
 			failedTransaction = &failedCopy
@@ -316,7 +323,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		smartDNSHash = hex.EncodeToString(smartSum[:])
 	}
 	if failedTransaction != nil && !failedAgentWSConfigCanBeSuperseded(
-		*failedTransaction, requestID, clientGeneration, hash, smartDNSHash, currentSmartDNSHealthy,
+		*failedTransaction, requestID, clientGeneration, runtimeMode, hash, smartDNSHash, currentSmartDNSHealthy,
 	) {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
