@@ -27,9 +27,11 @@ type SmartDNSClientRoute struct {
 }
 
 type SmartDNSRoutingConfig struct {
-	Mode     string                `json:"mode"`
-	Strategy string                `json:"strategy"`
-	Clients  []SmartDNSClientRoute `json:"clients,omitempty"`
+	Mode           string                `json:"mode"`
+	Strategy       string                `json:"strategy"`
+	IPv4ProxyName  string                `json:"ipv4_proxy_name,omitempty"`
+	IPv6ProxyName  string                `json:"ipv6_proxy_name,omitempty"`
+	Clients        []SmartDNSClientRoute `json:"clients,omitempty"`
 }
 
 type SmartDNSProxyRef struct {
@@ -41,11 +43,13 @@ type SmartDNSProxyRef struct {
 // code must consume this plan and provision the listeners/isolation before
 // switching DNS traffic; it must not treat the plan itself as proof of routing.
 type SmartDNSRoutingPlan struct {
-	Mode       string
-	Strategy   string
-	GroupName  string
-	ProxyNames []string
-	Clients    []SmartDNSClientRoute
+	Mode          string
+	Strategy      string
+	GroupName     string
+	ProxyNames    []string
+	IPv4ProxyName string
+	IPv6ProxyName string
+	Clients       []SmartDNSClientRoute
 }
 
 func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxyRef) (SmartDNSRoutingPlan, error) {
@@ -85,7 +89,18 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 		return SmartDNSRoutingPlan{}, fmt.Errorf("SmartDNS 代理模式已启用，但没有可用代理节点")
 	}
 
-	plan := SmartDNSRoutingPlan{Mode: mode, Strategy: strategy, ProxyNames: names}
+	ipv4ProxyName := strings.TrimSpace(cfg.IPv4ProxyName)
+	ipv6ProxyName := strings.TrimSpace(cfg.IPv6ProxyName)
+	if ipv4ProxyName != "" && !available[ipv4ProxyName] {
+		return SmartDNSRoutingPlan{}, fmt.Errorf("IPv4 DoT 出口引用了不存在或已禁用的代理 %q", ipv4ProxyName)
+	}
+	if ipv6ProxyName != "" && !available[ipv6ProxyName] {
+		return SmartDNSRoutingPlan{}, fmt.Errorf("IPv6 DoT 出口引用了不存在或已禁用的代理 %q", ipv6ProxyName)
+	}
+	plan := SmartDNSRoutingPlan{
+		Mode: mode, Strategy: strategy, ProxyNames: names,
+		IPv4ProxyName: ipv4ProxyName, IPv6ProxyName: ipv6ProxyName,
+	}
 	if mode == SmartDNSProxyModeShared {
 		plan.GroupName = SmartDNSGroupName
 		if strategy == SmartDNSStrategySelect { plan.GroupName = "PROXY" }
