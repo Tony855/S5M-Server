@@ -653,12 +653,19 @@ func applyAgentSmartDNSEnabledWithValidator(enabled bool, mihomoYAML, smartDNSCo
 		if err := ensureSmartDNSServiceStarted(wasEnabled); err != nil {
 			return err
 		}
-		healthy := waitForSmartDNSHealthy(5 * time.Second)
+		// SmartDNS may need several seconds to bind both DNS listeners and
+		// answer A/AAAA over UDP/TCP after s6 starts it. Give the service a
+		// bounded 15-second readiness window and preserve the failing dataplane.
+		var healthErr error
 		if hasPerClientSmartDNSDirectives(smartDNSConfig) {
-			healthy = waitForSmartDNSProcess(5 * time.Second)
+			if !waitForSmartDNSProcess(15 * time.Second) {
+				healthErr = fmt.Errorf("SmartDNS 进程在 15 秒内未启动，未切换 Mihomo")
+			}
+		} else {
+			healthErr = waitForSmartDNSHealthyWithError(15 * time.Second)
 		}
-		if !healthy {
-			healthErr := fmt.Errorf("SmartDNS 当前未达到目标运行模式的健康条件，未切换 Mihomo")
+		if healthErr != nil {
+			healthErr = fmt.Errorf("SmartDNS 尚未达到目标运行模式的健康条件，未切换 Mihomo：%w", healthErr)
 			if !wasEnabled {
 				return rollbackFailedSmartDNSEnable(healthErr, persistSmartDNSDisabled, smartDNSServiceStop)
 			}
