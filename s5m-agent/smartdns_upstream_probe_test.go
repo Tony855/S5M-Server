@@ -1,0 +1,111 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestProbeSmartDNSUpstreamRouteVerifiesSelectedProxyEgress(t *testing.T) {
+	groupRequests := 0
+	delayRequests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got, want := r.Header.Get("Authorization"), "Bearer test-secret"; got != want {
+			t.Errorf("Authorization = %q, want %q", got, want)
+		}
+		switch r.URL.Path {
+		case "/proxies/SMARTDNS-PROXY":
+			groupRequests++
+			fmt.Fprint(w, `{"name":"SMARTDNS-PROXY","type":"Fallback","now":"node-a","all":["node-a"]}`)
+		case "/proxies/node-a/delay":
+			delayRequests++
+			if got, want := r.URL.Query().Get("url"), smartDNSUpstreamProbeURL; got != want {
+				t.Errorf("probe URL = %q, want %q", got, want)
+			}
+			if got, want := r.URL.Query().Get("timeout"), "5000"; got != want {
+				t.Errorf("probe timeout = %q, want %q", got, want)
+			}
+			fmt.Fprint(w, `{"delay":42}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	config := fmt.Sprintf(`external-controller: %s
+secret: test-secret
+proxies:
+  - name: node-a
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-a]
+    url: %s
+    timeout: 5000
+rules:
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`, server.URL, smartDNSUpstreamProbeURL)
+
+	if err := probeSmartDNSUpstreamRoute([]byte(config), server.Client()); err != nil {
+		t.Fatalf("probeSmartDNSUpstreamRoute() error = %v", err)
+	}
+	if groupRequests != 1 || delayRequests != 1 {
+		t.Fatalf("API requests: group=%d delay=%d, want one each", groupRequests, delayRequests)
+	}
+}
+
+func TestProbeSmartDNSUpstreamRouteRejectsGroupWithoutSelectedNode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"name":"SMARTDNS-PROXY","type":"Fallback","now":"","all":["node-a"]}`)
+	}))
+	defer server.Close()
+
+	config := fmt.Sprintf(`external-controller: %s
+proxies:
+  - name: node-a
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-a]
+rules:
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`, server.URL)
+
+	err := probeSmartDNSUpstreamRoute([]byte(config), server.Client())
+	if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+		t.Fatalf("error = %v, want route-not-ready sentinel", err)
+	}
+}
+
+func TestProbeSmartDNSUpstreamRouteRejectsFailedNodeDelay(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/delay") {
+			http.Error(w, "node unreachable", http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `{"name":"SMARTDNS-PROXY","type":"Fallback","now":"node-a","all":["node-a"]}`)
+	}))
+	defer server.Close()
+
+	config := fmt.Sprintf(`external-controller: %s
+proxies:
+  - name: node-a
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-a]
+rules:
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`, server.URL)
+
+	err := probeSmartDNSUpstreamRoute([]byte(config), server.Client())
+	if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+		t.Fatalf("error = %v, want route-not-ready sentinel", err)
+	}
+}
