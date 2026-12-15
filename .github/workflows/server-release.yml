@@ -6,10 +6,10 @@ on:
       - ".github/workflows/server-release.yml"
       - "server/Dockerfile"
       - "server/**"
-  workflow_dispatch:
+  workflow_call:
     inputs:
       version:
-        description: "Immutable Server version, for example 1.2.0"
+        description: "Server image version, supplied by the unified release workflow"
         required: true
         type: string
 
