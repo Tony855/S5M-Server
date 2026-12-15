@@ -36,14 +36,18 @@ fi
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
 POSTGRES_VERSION="${S5M_POSTGRES_VERSION:-18}"
 [[ "$POSTGRES_VERSION" == 17 || "$POSTGRES_VERSION" == 18 ]] || die "S5M_POSTGRES_VERSION 仅支持 17 或 18。"
-# Preserve the installed major version on native upgrades. PostgreSQL major upgrades
-# require an explicit, separately validated migration and are never implicit here.
-if [[ -z "${S5M_POSTGRES_VERSION:-}" && ( "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ) ]] && command -v pg_lsclusters >/dev/null 2>&1; then
+# Preserve the installed major version on native upgrades. Major-version changes
+# are refused here; they require a separately validated database migration.
+if [[ "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] && command -v pg_lsclusters >/dev/null 2>&1; then
   existing_pg_version="$(pg_lsclusters --no-header | awk '$2 == "main" && $3 == 5432 { print $1; exit }')"
   if [[ "$existing_pg_version" == 17 || "$existing_pg_version" == 18 ]]; then
-    POSTGRES_VERSION="$existing_pg_version"
+    if [[ -n "${S5M_POSTGRES_VERSION:-}" && "$existing_pg_version" != "$POSTGRES_VERSION" ]]; then
+      die "现有 PostgreSQL $existing_pg_version 与请求版本 $POSTGRES_VERSION 不同；安装器不会自动执行数据库主版本迁移。"
+    fi
+    [[ -n "${S5M_POSTGRES_VERSION:-}" ]] || POSTGRES_VERSION="$existing_pg_version"
   fi
 fi
+export S5M_POSTGRES_VERSION="$POSTGRES_VERSION"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
 for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
   [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 ${v}；拒绝创建空白原生实例。"
