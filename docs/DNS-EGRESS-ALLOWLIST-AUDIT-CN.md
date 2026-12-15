@@ -251,21 +251,22 @@ Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `
 
 对当前 PR HEAD 的三份默认 Mihomo YAML（标准、no-SmartDNS、RouterOS）及控制面基础模板进行了交叉检查：
 
-- 三份默认配置使用 `geosite:private`、`geosite:cn` 和 GeoIP fallback，但没有显式配置 `geox-url` 数据源，也没有在模板中绑定 GeoIP/GeoSite 数据文件 SHA-256。
-- Mihomo 运行时可能自行初始化/下载其地理数据库；Agent 之前遇到的 MMDB EOF 已改为候选配置失败并保留活动配置，但这只是 fail-closed，不等于数据下载源已纳入可信来源策略。
-- 配置端点提取器会盘点远程 `proxy-providers.*.url`，并将其标记为不可直接放入普通代理节点 allowlist；它尚未实现 provider URL 的 HTTPS-only、重定向主机约束、内容完整性校验、刷新时的原子替换和回滚。
+- 所有随镜像发布的默认模板继续使用 `geosite:private`、`geosite:cn` 和 GeoIP fallback；现已显式设置 `geodata-mode: false` 与 `geo-auto-update: false`，且不配置运行时远程 `geox-url`。
+- GeoIP 继续使用镜像内固定 SHA-256 的 `Country.mmdb`。GeoSite 已固定到 MetaCubeX/meta-rules-dat commit `58e9d88210c19388870c70ec83ca00980492761e`，SHA-256 为 `346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d`；三种镜像构建时下载并校验，启动前原子安装到 Mihomo 数据目录，运行时不再下载 GeoSite。该上游 commit 未签名，摘要只固定字节内容，不认证发布者身份。
+- 自定义配置中显式声明的远程 `geox-url` 仍由端点提取器盘点为 routed-only / inventory-only；目前没有受控下载层接管自定义 GeoX 请求。
+- 配置端点提取器会盘点远程 `proxy-providers.*.url` 与 Rule Provider URL；它们仍未由受控下载器接管，也未完成受限重定向、内容完整性来源认证、缓存原子发布和运行态下载目的地证明。
 - 普通 DNS upstream 继续标记为 routed-only；不能把其域名/IP误纳入数据下载直连白名单。
 
-因此，工作包 8 仍为**部分完成**。在 GeoIP/GeoSite 与 Proxy Provider 下载链完成来源固定、重定向/代理路由边界、摘要验证和故障回滚之前，不应声称运行时所有外部下载源已治理，也不能把未知下载目的地写入 nftables allowlist。下一步需分别为 GeoIP/GeoSite 和远程 Provider 设计可审计的下载/缓存事务；若 Mihomo 内核下载器无法提供足够的可验证性，应由受控下载层预取并校验，再以本地文件路径交给内核。
+因此，工作包 8 仍为**部分完成**：默认 GeoIP/GeoSite 已使用镜像内固定数据，但自定义远程 GeoX、Proxy Provider 和 Rule Provider 下载链仍未治理。不能声称运行时所有外部下载源已受控，也不能把未知下载目的地写入 nftables allowlist。后续应优先为远程 Provider 定义受信任的内容版本/摘要来源，再实现受限下载与完整性校验；只有完整候选文件验证通过后才能原子发布，失败时不得覆盖现有有效缓存。
 
 ## 14. 远程 Proxy Provider 的传输层前置约束
 
 在端点提取阶段增加了 fail-closed 约束：所有非 file 类型的远程 `proxy-providers.*.url` 必须使用 HTTPS，且仅接受端口 443 或 8443；HTTP、其他明文协议和未批准端口在配置进入后续 Plan 编译前即被拒绝。回归测试覆盖 HTTP 拒绝、HTTPS 9443 拒绝，以及 HTTPS 8443 保留为 routed-only 候选。
 
-此修复仅收紧 URL 的传输层边界，不等于 Provider 下载链已经完成治理。当前仍未由受控下载器接管其请求，也未实现 Provider 内容摘要来源认证、受限重定向、缓存原子替换、刷新失败回滚及运行态下载目的地证明；因此 Provider 下载目的地不得加入普通直连 allowlist，工作包 8 仍为部分完成。
+此修复仅收紧 URL 的传输层边界，不等于 Provider 下载链已经完成治理。当前仍未由受控下载器接管其请求，也未实现 Provider 内容摘要来源认证、受限重定向、缓存原子发布及运行态下载目的地证明；因此 Provider 下载目的地不得加入普通直连 allowlist，工作包 8 仍为部分完成。
 
 ## 15. GeoX 与远程 Rule Provider 端点盘点
 
 端点提取器继续扩展，现会显式盘点 Mihomo `geox-url` 中的 `geoip`、`geosite`、`mmdb`、`asn` 四类来源，以及 `rule-providers` 中远程 `type: http` 的 URL。远程 GeoX / Rule Provider URL 必须使用 HTTPS，端口限制为 443 或 8443；未知 GeoX 数据源键、未知 Rule Provider 类型和缺少 URL 的远程 Provider 均 fail-closed。file / inline Proxy Provider 和 Rule Provider 不产生外部下载候选。
 
-所有这些候选均为 **routed-only / inventory-only**，`direct_allowlist=false`。当前只识别并分类实际声明的下载目的地，不代表已接管 Mihomo 的下载请求，不代表 URL 内容具备摘要或签名验证，也不代表已完成下载失败回滚。Plan 的受控数据源清单与运行时内核下载仍未打通；在受控预取和完整性校验落地前，不得将 GeoX 或 Rule Provider 主机加入直连出口白名单。
+所有这些候选均为 **routed-only / inventory-only**，`direct_allowlist=false`。当前只识别并分类实际声明的下载目的地，不代表已接管 Mihomo 的下载请求，不代表 URL 内容具备摘要或签名验证，也不代表已完成受控下载或缓存原子发布。Plan 的受控数据源清单与运行时内核下载仍未打通；在受控预取和完整性校验落地前，不得将 GeoX 或 Rule Provider 主机加入直连出口白名单。
