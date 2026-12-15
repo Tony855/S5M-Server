@@ -20,13 +20,12 @@ die(){ printf '[S5M-Server][native][ERROR] %s\n' "$*" >&2; exit 1; }
 source "$ROOT/scripts/lib/config-env-transaction.sh"
 source "$ROOT/scripts/lib/deployment-mode.sh"
 source "$ROOT/scripts/lib/native-first-install-rollback.sh"
+source "$ROOT/scripts/lib/native-platform.sh"
 
 # CI also exercises this installer end-to-end in an isolated Debian 13 systemd container.
 [[ "$EUID" -eq 0 ]] || die "请使用 root 运行。"
 
-[[ -r /etc/os-release ]] || die "无法识别系统。"
-. /etc/os-release
-[[ "${ID:-}" == debian && "${VERSION_CODENAME:-}" == trixie ]] || die "原生安装当前只支持 Debian 13 (Trixie)。"
+s5m_native_validate_os
 [[ -f "$SERVER/go.mod" && -f "$SERVER/postgres/init/10-create-app-db.sh" && -f "$ROOT/server/systemd/s5m-server.service" ]] || die "Server 源码、PostgreSQL 初始化脚本或 systemd 模板缺失。"
 [[ ! -L "$MODE_DIR" && ! -L "$MODE_FILE" && ! -L "$SYS_ENV" ]] || die "部署状态目录、模式标记或系统环境文件不能是符号链接。"
 [[ ! -e "$MODE_FILE" || -f "$MODE_FILE" ]] || die "部署模式标记必须是普通文件；拒绝读取 FIFO、设备或目录。"
@@ -188,9 +187,11 @@ PY
 
 log "安装 PostgreSQL 17、客户端、Go 和运行工具。"
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go curl ca-certificates iproute2 python3
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl
+s5m_native_configure_pgdg
+DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go iproute2 python3
+s5m_native_install_go
 command -v pg_dump >/dev/null && command -v pg_restore >/dev/null || die "缺少 PostgreSQL 备份/恢复工具。"
-go version | grep -Eq 'go1\.(2[3-9]|[3-9][0-9])' || die "需要 Go 1.23 或更高版本。"
 if ss -ltnH | awk -v p=":${PORT}" '$4 ~ p"$"{f=1} END{exit !f}'; then
  [[ -f "$MODE_FILE" ]] || die "端口 127.0.0.1:${PORT} 已被占用。"
 fi
