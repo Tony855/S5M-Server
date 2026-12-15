@@ -5,7 +5,7 @@ set -Eeuo pipefail
 s5m_native_os_supported() {
   local id="${1:-}" version="${2:-}"
   case "${id}:${version}" in
-    debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) return 0 ;;
+    debian:13|ubuntu:24.04|ubuntu:26.04) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -15,13 +15,12 @@ s5m_native_validate_os() {
   # shellcheck disable=SC1091
   . /etc/os-release
   if ! s5m_native_os_supported "${ID:-}" "${VERSION_ID:-}"; then
-    die "原生安装支持 Debian 13、Ubuntu 22.04/24.04/26.04；当前系统：${PRETTY_NAME:-unknown}。"
+    die "原生安装支持 Debian 13、Ubuntu 24.04/26.04；当前系统：${PRETTY_NAME:-unknown}。"
   fi
   case "${ID}" in
     debian) [[ "${VERSION_CODENAME:-}" == trixie ]] || die "Debian 13 必须使用 Trixie。";;
     ubuntu)
       case "${VERSION_ID}" in
-        22.04) [[ "${VERSION_CODENAME:-}" == jammy ]] || die "Ubuntu 22.04 发行代号异常。";;
         24.04) [[ "${VERSION_CODENAME:-}" == noble ]] || die "Ubuntu 24.04 发行代号异常。";;
         26.04) [[ "${VERSION_CODENAME:-}" == resolute ]] || die "Ubuntu 26.04 发行代号异常。";;
       esac
