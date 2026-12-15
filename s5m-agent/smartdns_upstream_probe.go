@@ -169,14 +169,22 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			return fmt.Errorf("%w: Mihomo 代理组状态返回 HTTP %d", errSmartDNSUpstreamRouteNotReady, response.StatusCode)
 		}
 		var state struct {
-			Now string `json:"now"`
+			Now string   `json:"now"`
+			All []string `json:"all"`
 		}
 		if err := json.Unmarshal(body, &state); err != nil {
 			return fmt.Errorf("%w: 解析 Mihomo 代理组状态失败: %v", errSmartDNSUpstreamRouteNotReady, err)
 		}
 		selectedProxy = strings.TrimSpace(state.Now)
-		if selectedProxy == "" || !proxyNames[selectedProxy] {
-			return fmt.Errorf("%w: 代理组 %q 当前没有可用的已配置节点", errSmartDNSUpstreamRouteNotReady, target)
+		selectedFound := false
+		for _, name := range state.All {
+			if strings.TrimSpace(name) == selectedProxy {
+				selectedFound = true
+				break
+			}
+		}
+		if selectedProxy == "" || !selectedFound {
+			return fmt.Errorf("%w: 代理组 %q 当前没有可用的组内节点", errSmartDNSUpstreamRouteNotReady, target)
 		}
 	}
 
