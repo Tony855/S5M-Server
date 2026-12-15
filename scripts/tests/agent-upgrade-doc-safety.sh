@@ -20,7 +20,7 @@ assert "unified source of truth" in readme and "not split into separate source r
 assert "install-server.sh" in legacy_entry, "install.sh must delegate to the in-repository Server installer"
 assert "MODE=\"native\"" in legacy_server_entry and "install-server-native.sh" in legacy_server_entry, "Server installer must default to native deployment"
 assert "docker compose" in compose_server_entry, "optional Docker installer must deploy the in-repository Server Compose project"
-assert "postgresql-17" in native_server_entry, "native Server installer must provision PostgreSQL 17"
+assert "POSTGRES_VERSION=17" in native_server_entry and "postgresql-${POSTGRES_VERSION} postgresql-client-${POSTGRES_VERSION}" in native_server_entry, "native Server installer must provision PostgreSQL 17"
 assert "S5M-Server 主控" in runbook and "scripts/install-server.sh" in runbook
 assert "不在本仓库执行" not in runbook
 section = runbook.split("## 5. 升级、备份与回滚", 1)[1].split("## 6. 发布与镜像来源", 1)[0]
