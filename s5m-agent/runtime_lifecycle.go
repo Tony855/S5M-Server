@@ -398,6 +398,66 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 	return writeAgentRuntimeLifecycleState(state)
 }
 
+// recoverLockedAgentRuntimeAfterConfigTransactionRecovery returns a previously
+// Managed Agent to its exact LKG only after startup recovery has restored the
+// prepared transaction's file snapshots and those snapshots match the durable
+// LKG digest pair. This narrowly repairs a lock caused by an interrupted
+// rollback; unrelated Locked states without a recovered prepared journal stay
+// Locked.
+func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransactionRecoveryRecord) error {
+	state, err := readAgentRuntimeLifecycleState()
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state.Mode != agentRuntimeLocked || !state.EverManaged ||
+		state.LastKnownGoodGeneration == 0 || state.LastKnownGoodSHA256 == "" ||
+		state.Generation <= state.LastKnownGoodGeneration || !record.Mihomo.Existed {
+		return nil
+	}
+	if controllerConfigHash(record.Mihomo.Data) != state.LastKnownGoodSHA256 {
+		return nil
+	}
+	restoredSmartDNSHash := ""
+	if record.SmartDNS.Existed {
+		restoredSmartDNSHash = controllerConfigHash(record.SmartDNS.Data)
+	}
+	if restoredSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
+		return nil
+	}
+	currentMihomo, err := os.ReadFile(mihomoConfigPath())
+	if err != nil || controllerConfigHash(currentMihomo) != state.LastKnownGoodSHA256 {
+		return nil
+	}
+	currentSmartDNS, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+	if err != nil && !os.IsNotExist(err) {
+		return nil
+	}
+	currentSmartDNSHash := ""
+	if len(currentSmartDNS) > 0 {
+		currentSmartDNSHash = controllerConfigHash(currentSmartDNS)
+	}
+	if currentSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
+		return nil
+	}
+
+	state.Mode = agentRuntimeManaged
+	state.Generation = state.LastKnownGoodGeneration
+	state.AppliedGeneration = state.LastKnownGoodGeneration
+	state.AcknowledgedGeneration = state.LastKnownGoodGeneration
+	state.ActivatedGeneration = state.LastKnownGoodGeneration
+	state.PolicySHA256 = state.LastKnownGoodSHA256
+	state.AppliedSHA256 = state.LastKnownGoodSHA256
+	state.AppliedSmartDNSSHA256 = state.LastKnownGoodSmartDNSSHA256
+	state.PendingFrom = ""
+	state.PendingRequestID = ""
+	state.PendingPolicySHA256 = ""
+	state.PendingSmartDNSSHA256 = ""
+	return writeAgentRuntimeLifecycleState(state)
+}
+
 func lockAgentRuntimeLifecycle(reason string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
