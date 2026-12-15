@@ -924,10 +924,10 @@ func TestApplySmartDNSSharedFallbackInsertsFamilyRoutesWhenDefaultRuleIsMissing(
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
 	if len(rules) < 4 { t.Fatalf("family-specific rules were not inserted: %#v", rules) }
-	if rules[0] != "DOMAIN,bind.v2net.cc,DIRECT" ||
-		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4" ||
-		rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6" ||
-		rules[3] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
+	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4" ||
+		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6" ||
+		rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" ||
+		rules[3] != "DOMAIN,bind.v2net.cc,DIRECT" {
 		t.Fatalf("unexpected inserted family route order: %#v", rules)
 	}
 }
