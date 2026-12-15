@@ -283,7 +283,7 @@ func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
 }
 
 
-func TestSmartDNSServiceRunRequiresTwoConsecutiveActiveProbeFailuresToStop(t *testing.T) {
+func TestSmartDNSServiceRunKeepsResolverRunningDuringPersistentUpstreamOutage(t *testing.T) {
 	scriptPath := filepath.Join("smartdns", "services", "smartdns", "run")
 	script, err := os.ReadFile(scriptPath)
 	if err != nil {
@@ -366,7 +366,22 @@ func TestSmartDNSServiceRunRequiresTwoConsecutiveActiveProbeFailuresToStop(t *te
 	if err := os.WriteFile(failProbes, []byte("fail"), 0600); err != nil {
 		t.Fatalf("enable persistent proxy probe failures: %v", err)
 	}
-	if !waitFor(stopped) {
-		t.Fatal("SmartDNS did not stop after two consecutive active-probe failures")
+	failureDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(failureDeadline) {
+		data, err := os.ReadFile(probeCount)
+		if err == nil {
+			if count, parseErr := strconv.Atoi(strings.TrimSpace(string(data))); parseErr == nil && count >= 6 {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(stopped); err == nil {
+		t.Fatal("SmartDNS stopped during an upstream outage; resolver must remain running while Mihomo egress stays fail-closed")
+	}
+	if data, err := os.ReadFile(probeCount); err != nil {
+		t.Fatalf("read probe count after outage: %v", err)
+	} else if count, parseErr := strconv.Atoi(strings.TrimSpace(string(data))); parseErr != nil || count < 6 {
+		t.Fatalf("upstream probes did not continue during outage: count=%q err=%v", strings.TrimSpace(string(data)), parseErr)
 	}
 }
