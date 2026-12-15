@@ -199,7 +199,7 @@ rules:
 
         # Validate the exact logical-rule syntax used by the SmartDNS IPv4/IPv6
         # DoT egress policy with the pinned Mihomo binary, without network access.
-        family_config = """\\
+        family_config = """
 mode: rule
 log-level: info
 proxies:
