@@ -588,30 +588,8 @@ PY
 
 validate_ingress_port_publication() {
   [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || return 0
-  python3 - "$CONTAINER_NAME" "$ENABLE_PER_CLIENT_INGRESS_IPV6" <<'PY'
-import json, subprocess, sys
-name, ipv6 = sys.argv[1], sys.argv[2] == "1"
-try:
-    item = json.loads(subprocess.check_output(["docker", "inspect", name], text=True))[0]
-    ports = item.get("NetworkSettings", {}).get("Ports") or {}
-    for proto in ("udp", "tcp"):
-        entries = ports.get(f"6055/{proto}") or []
-        expected = 2 if ipv6 else 1
-        if len(entries) != expected:
-            raise ValueError(f"6055/{proto}: expected {expected} loopback-only mapping(s) before routed attach, got {entries}")
-        v4 = [x for x in entries if x.get("HostIp") == "127.0.0.1" and str(x.get("HostPort", "")).isdigit() and 1 <= int(x["HostPort"]) <= 65535]
-        if len(v4) != 1:
-            raise ValueError(f"6055/{proto}: IPv4 mapping must bind only to 127.0.0.1 with ephemeral host port")
-        if ipv6:
-            v6 = [x for x in entries if x.get("HostIp") == "::1" and str(x.get("HostPort", "")).isdigit() and 1 <= int(x["HostPort"]) <= 65535]
-            if len(v6) != 1:
-                raise ValueError(f"6055/{proto}: IPv6 mapping must bind only to ::1 with ephemeral host port")
-except Exception as exc:
-    print(f"unsafe per-client DNS port publication: {exc}", file=sys.stderr)
-    sys.exit(1)
-PY
+  s5m_validate_ingress_port_publication "$CONTAINER_NAME" "$ENABLE_PER_CLIENT_INGRESS_IPV6"
 }
-
 # Per-client ingress is an explicit deployment contract. Do not discard the
 # previous container until the routed Docker endpoint is attached successfully.
 provision_per_client_ingress() {
