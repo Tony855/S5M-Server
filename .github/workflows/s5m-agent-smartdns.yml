@@ -42,6 +42,9 @@ on:
       - "s5m-agent/services/**"
       - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/lib/agent-image-export.sh"
+      - "scripts/tests/release-deployment-bundle.sh"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
@@ -110,6 +113,9 @@ on:
       - "s5m-agent/config_transaction.go"
       - "source/**"
       - "scripts/s5m-deploy.sh"
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/lib/agent-image-export.sh"
+      - "scripts/tests/release-deployment-bundle.sh"
       - "scripts/deploy-agent.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
@@ -163,6 +169,14 @@ env:
   SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
 
 jobs:
+  release-bundle-contract:
+    name: Validate Agent release deployment bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate release deployment bundle contract
+        run: bash scripts/tests/release-deployment-bundle.sh
+
   agent-go-validation:
     name: Agent Go validation
     uses: ./.github/workflows/reusable-agent-go-validation.yml
