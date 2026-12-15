@@ -78,7 +78,7 @@ fi
 
 # CRLF is accepted by the production config validator. Normalize it before
 # parsing endpoint and TLS verification options.
-printf '%s\\r\\n' \
+printf '%s\r\n' \
   'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' \
   > "$TMP/smartdns-crlf.conf"
 crlf_output="$(
@@ -87,10 +87,10 @@ crlf_output="$(
   DIG_BIN="$TMP/bin/dig" \
   sh "$DIAGNOSTIC" "$TMP/smartdns-crlf.conf"
 )"
-printf '%s\\n' "$crlf_output" | grep -Fq 'IPv4 OK 1.1.1.1:853'
-printf '%s\\n' "$crlf_output" | grep -Fq 'IPv4 1/1 healthy; IPv6 0/0 healthy'
+printf '%s\n' "$crlf_output" | grep -Fq 'IPv4 OK 1.1.1.1:853'
+printf '%s\n' "$crlf_output" | grep -Fq 'IPv4 1/1 healthy; IPv6 0/0 healthy'
 crlf_probe="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 [ -n "$crlf_probe" ]
-! grep -q "$(printf '\\r')" "$crlf_probe"
+! grep -q "$(printf '\r')" "$crlf_probe"
 
 echo "Per-upstream DoT diagnostic contract tests passed"
