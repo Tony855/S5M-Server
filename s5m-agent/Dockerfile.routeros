@@ -72,6 +72,7 @@ RUN set -eux; \
     /usr/local/bin/mmdb-verify /out/Country.mmdb
 
 # GeoSite is commit-pinned and SHA-256 verified at image build time.
+# The upstream commit is unsigned; this digest pins bytes, not publisher identity.
 FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS geosite-fetch
 ARG GEOSITE_COMMIT=58e9d88210c19388870c70ec83ca00980492761e
 ARG GEOSITE_SHA256=346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
