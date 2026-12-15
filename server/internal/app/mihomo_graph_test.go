@@ -333,21 +333,21 @@ rules:
 }
 
 func TestValidateMihomoProxyGraphRejectsUnsafeFamilySpecificSmartDNSRoutes(t *testing.T) {
-	cases := []struct{name, route string}{
-		{"direct IPv4", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),DIRECT"},
-		{"direct IPv6", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),DIRECT"},
-		{"duplicate IPv4", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a"},
+	ipv4 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a"
+	cases := []struct{name string; routes []string}{
+		{"direct IPv4", []string{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),DIRECT"}},
+		{"direct IPv6", []string{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),DIRECT"}},
+		{"duplicate IPv4", []string{ipv4, ipv4}},
+		{"missing target", []string{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),missing-node"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rules := tc.route
-			if tc.name == "duplicate IPv4" {
-				rules = "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a"
-			}
-			input := "proxies: [{name: node-a, type: socks5, server: 192.0.2.10, port: 1080}]\nproxy-groups: []\nrules:\n  - "+rules+"\n  - PROCESS-NAME,smartdns,node-a\n  - MATCH,REJECT\n"
+			input := "proxies: [{name: node-a, type: socks5, server: 192.0.2.10, port: 1080}]\\nproxy-groups: []\\nrules:\\n"
+			for _, route := range tc.routes { input += "  - "+route+"\\n" }
+			input += "  - PROCESS-NAME,smartdns,node-a\\n  - MATCH,REJECT\\n"
 			if err := validateMihomoProxyGraph(input, true); err == nil {
 				t.Fatal("unsafe or incomplete family-specific rule accepted")
 			}
 		})
-		}
+	}
 }
