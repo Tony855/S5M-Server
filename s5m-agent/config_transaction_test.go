@@ -109,6 +109,7 @@ func setupConfigTransactionFixture(t *testing.T) (string, func()) {
 	oldRestart := transactionRestartSmartDNS
 	oldStop := transactionStopSmartDNS
 	oldWaitStopped := transactionWaitSmartDNSStopped
+	oldProcessRunning := transactionSmartDNSProcessRunning
 	oldWriteController := transactionWriteControllerConfig
 	oldRemoveBackup := transactionRemoveBackup
 	oldSnapshotFile := transactionSnapshotFile
@@ -124,6 +125,7 @@ func setupConfigTransactionFixture(t *testing.T) (string, func()) {
 		transactionRestartSmartDNS = oldRestart
 		transactionStopSmartDNS = oldStop
 		transactionWaitSmartDNSStopped = oldWaitStopped
+		transactionSmartDNSProcessRunning = oldProcessRunning
 		transactionWriteControllerConfig = oldWriteController
 		transactionRemoveBackup = oldRemoveBackup
 		transactionSnapshotFile = oldSnapshotFile
@@ -249,6 +251,7 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 }
 
 func TestConfigTransactionRestoresSmartDNSAndManagedCIDRsWhenDNSHealthFails(t *testing.T) {
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	dir, _ := setupConfigTransactionFixture(t)
 	reloadCalls := 0
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) {
@@ -308,7 +311,43 @@ func TestConfigTransactionRestoresSmartDNSAndManagedCIDRsWhenDNSHealthFails(t *t
 }
 
 
+func TestConfigTransactionPreservesPreexistingStoppedSmartDNSOnRollback(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	// This models a resolver already held down by the fail-closed proxy-egress
+	// gate before the config transaction starts.
+	transactionSmartDNSProcessRunning = func() bool { return false }
+	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
+	transactionReloadMihomo = func() error { return nil }
+	transactionApplySmartDNS = func([]byte, bool) (string, error) {
+		return "", errors.New("SmartDNS 配置文件已是目标版本，但 UDP/TCP DNS 健康检查失败")
+	}
+	transactionRestartSmartDNS = func() error {
+		t.Fatal("rollback must not restart SmartDNS that was already stopped before the transaction")
+		return nil
+	}
+	transactionStopSmartDNS = func() error {
+		t.Fatal("rollback must not stop a resolver that remains stopped")
+		return nil
+	}
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
+		t.Fatal("a deliberately stopped fail-closed resolver must not be reported DNS-healthy")
+		return false
+	}
+
+	err := applyAgentConfigTransaction([]byte("controller-candidate"), []byte("smartdns-candidate"), true, "")
+	if err == nil || !strings.Contains(err.Error(), "UDP/TCP DNS 健康检查失败") {
+		t.Fatalf("transaction must still report the candidate as not ready, got %v", err)
+	}
+	if got := configTransactionRollbackState(err); got != "succeeded" {
+		t.Fatalf("restoring the prior stopped state must count as a successful rollback, got %q: %v", got, err)
+	}
+	if _, statErr := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
+		t.Fatalf("successful restoration must not strand the recovery journal, stat error=%v", statErr)
+	}
+}
+
 func TestConfigTransactionReportsSmartDNSRollbackRestartFailure(t *testing.T) {
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	_, _ = setupConfigTransactionFixture(t)
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return true, nil }
 	transactionReloadMihomo = func() error { return nil }
@@ -840,6 +879,7 @@ func TestRollbackFailedSmartDNSEnableSurfacesMarkerFailureEvenWhenStopSucceeds(t
 
 
 func TestConfigTransactionRestoresAllSnapshotsWhenControllerHashCommitPartiallyFails(t *testing.T) {
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	dir, _ := setupConfigTransactionFixture(t)
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) {
 		if err := atomicWriteFile(mihomoConfigPath(), []byte("candidate-mihomo"), 0600); err != nil {
@@ -1057,6 +1097,7 @@ func TestSmartDNSDisableTransitionRejectsMissingDependenciesBeforeMutation(t *te
 
 
 func TestPerClientTransactionRestartsRestoredSmartDNSAfterPostApplyFailure(t *testing.T) {
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	dir, _ := setupConfigTransactionFixture(t)
 	oldDisabledPath := smartDNSDisabledPath
 	smartDNSDisabledPath = filepath.Join(dir, "smartdns.disabled")
