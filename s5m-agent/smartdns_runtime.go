@@ -1552,15 +1552,22 @@ func probeSmartDNSDNSWithError() error {
 }
 
 func probeSmartDNSDNSWithConfigError(data []byte) error {
+	return probeSmartDNSDNSWithConfigAndProbesError(data, probeSmartDNSDNSAt, probeSmartDNSDNSTCPAt)
+}
+
+func probeSmartDNSDNSWithConfigAndProbesError(data []byte, udpProbe, tcpProbe func(string) bool) error {
+	if udpProbe == nil || tcpProbe == nil {
+		return fmt.Errorf("SmartDNS UDP/TCP 探测器不可用")
+	}
 	endpoints := []string{"127.0.0.1:6053"}
 	if smartDNSConfigHasDomesticListener(data) {
 		endpoints = append(endpoints, "127.0.0.1:6054")
 	}
 	for _, endpoint := range endpoints {
-		if !probeSmartDNSDNSAt(endpoint) {
+		if !udpProbe(endpoint) {
 			return fmt.Errorf("%s UDP A/AAAA 探测失败", endpoint)
 		}
-		if !probeSmartDNSDNSTCPAt(endpoint) {
+		if !tcpProbe(endpoint) {
 			return fmt.Errorf("%s TCP A/AAAA 探测失败", endpoint)
 		}
 	}
