@@ -47,7 +47,7 @@ for _ in $(seq 1 45); do
   fi
   sleep 2
 done
-[[ "$booted" == 1 ]] || { echo "Debian 13 systemd PID 1 did not become ready" >&2; exit 1; }
+[[ "$booted" == 1 ]] || { echo "Linux distro systemd PID 1 did not become ready" >&2; exit 1; }
 
 # PID 1 can report as systemd a short time before its private manager socket
 # is ready inside a freshly booted container. Wait for an actual systemctl
@@ -61,7 +61,7 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 [[ "$manager_ready" == 1 ]] || {
-  echo "Debian 13 systemd manager bus did not become ready" >&2
+  echo "Linux distro systemd manager bus did not become ready" >&2
   docker exec "$name" systemctl is-system-running --no-pager >&2 || true
   docker exec "$name" ls -la /run/systemd /run/dbus >&2 || true
   exit 1
