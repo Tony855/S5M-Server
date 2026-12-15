@@ -178,4 +178,10 @@ EOF
   fi
 done
 
+
+audit_doc="$ROOT/docs/DNS-EGRESS-ALLOWLIST-AUDIT-CN.md"
+grep -Fq '58e9d88210c19388870c70ec83ca00980492761e' "$audit_doc"
+grep -Fq '346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d' "$audit_doc"
+grep -Fq 'GeoSite' "$audit_doc"
+
 echo "Pinned GeoSite bootstrap runtime and image contracts passed"
