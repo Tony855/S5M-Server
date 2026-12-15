@@ -13,6 +13,18 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// failedAgentWSConfigCanBeSuperseded recognizes the next request as proof
+// that the Agent consumed the durable failed receipt and completed its local
+// rollback transition. The Agent reports the previously active generation;
+// only a verified successful rollback may advance to a fresh request ID.
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64) bool {
+	if existing.State != "failed" || existing.ID == requestID ||
+		existing.RollbackState != "succeeded" || existing.Generation == 0 {
+		return false
+	}
+	return activeGeneration == existing.Generation-1
+}
+
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64) error {
 	// A pending transaction is an immutable recovery record. Never rebuild it
 	// from mutable settings or replace it with a new request after reconnect.
@@ -26,13 +38,17 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
 			return fmt.Errorf("Agent 配置事务记录损坏，拒绝覆盖: %w", err)
 		}
-		// Pending and Applied/Failed transactions are recovered only by the
-		// exact original request ID. In particular, an Applied ACK may have been
-		// durably stored while its response was lost; replay that receipt instead
-		// of rebuilding a newer config from mutable settings.
-		if existing.State == "pending" || existing.State == "applied" || existing.State == "failed" {
+		// Pending and Applied transactions are replayed only with their exact
+		// original request ID. Failed transactions are also replayed until the
+		// Agent reports the prior active generation again: a fresh request ID
+		// plus that exact generation proves it received the durable failed
+		// receipt and completed its local rollback transition. Never supersede a
+		// failed transaction whose rollback was not verified.
+		mayAdvanceAfterFailure := failedAgentWSConfigCanBeSuperseded(existing, requestID, clientGeneration)
+		if existing.State == "pending" || existing.State == "applied" ||
+			(existing.State == "failed" && !mayAdvanceAfterFailure) {
 			if existing.ID != requestID {
-				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d state=%q；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, existing.State, requestID)
+				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d state=%q rollback_state=%q；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, existing.State, existing.RollbackState, requestID)
 			}
 			if len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
 				return fmt.Errorf("Agent 待恢复配置事务缺少有效的不可变配置快照")
