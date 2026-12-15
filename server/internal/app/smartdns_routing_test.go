@@ -135,3 +135,27 @@ func TestBuildSmartDNSRoutingPlanRejectsReservedCIDRsAndOverlapsAfterMasking(t *
  cfg:=SmartDNSRoutingConfig{Mode:SmartDNSProxyModePerClient,Clients:[]SmartDNSClientRoute{{ClientCIDR:"192.168.50.7/24",ProxyName:"node-a"},{ClientCIDR:"192.168.50.8/32",ProxyName:"node-a"}}}
  if _,err:=BuildSmartDNSRoutingPlan(cfg,proxies);err==nil {t.Fatal("overlap after masking accepted")}
 }
+
+
+func TestBuildSmartDNSRoutingPlanValidatesAddressFamilyProxySelections(t *testing.T) {
+	proxies := []SmartDNSProxyRef{
+		{Name: "node-v4", Enabled: true},
+		{Name: "node-v6", Enabled: true},
+		{Name: "disabled", Enabled: false},
+	}
+	plan, err := BuildSmartDNSRoutingPlan(SmartDNSRoutingConfig{
+		Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback,
+		IPv4ProxyName: "node-v4", IPv6ProxyName: "node-v6",
+	}, proxies)
+	if err != nil { t.Fatalf("valid family selections rejected: %v", err) }
+	if plan.IPv4ProxyName != "node-v4" || plan.IPv6ProxyName != "node-v6" {
+		t.Fatalf("family selections not preserved: %#v", plan)
+	}
+	for _, name := range []string{"missing", "disabled"} {
+		if _, err := BuildSmartDNSRoutingPlan(SmartDNSRoutingConfig{
+			Mode: SmartDNSProxyModeShared, IPv4ProxyName: name,
+		}, proxies); err == nil {
+			t.Fatalf("IPv4 selection %q must reject missing or disabled proxy", name)
+		}
+	}
+}

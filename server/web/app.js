@@ -158,6 +158,15 @@ createApp({
       return { ...base, label:'运行正常', type:'success', detail:'SmartDNS 已启用，进程运行中，DNS 健康检查通过。' };
     });
     const smartdnsRoutingStrategy = ref('fallback');
+    const smartdnsIPv4ProxyName = ref('');
+    const smartdnsIPv6ProxyName = ref('');
+    const smartdnsProxyOptions = computed(() => {
+      const code = String(selectedConfigNode.value || '').trim();
+      return proxies.value
+        .filter(p => String(p.machine_code || '').trim() === code && p.enabled === true)
+        .slice()
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    });
     const smartdnsPerClientLocked = ref(true);
     const savingSmartDNSRouting = ref(false);
     let smartdnsLoadGeneration = 0;
@@ -169,6 +178,8 @@ createApp({
       smartdnsApplyGeneration++;
       smartdnsPerClientLocked.value = true;
       smartdnsRoutingStrategy.value = 'fallback';
+      smartdnsIPv4ProxyName.value = '';
+      smartdnsIPv6ProxyName.value = '';
       applyingSmartDNS.value = false;
       loadingSmartDNS.value = false;
       smartdnsYaml.value = '';
@@ -848,7 +859,7 @@ createApp({
       if (v === 'dashboard') loadOverview();
       if (v === 'proxies') { loadProxies(); loadAgentsData(); }
       if (v === 'instances') { loadAgentsData(); loadProxies(); }
-      if (v === 'device-detail') { loadAgentsData(); loadSettings(); }
+      if (v === 'device-detail') { loadAgentsData(); loadSettings(); loadProxies(); }
       if (v === 'system') { loadSystemLogs(); }
     };
 
@@ -2032,7 +2043,13 @@ createApp({
     const loadSmartDNSRoutingStrategy = async () => {
       const code = String(selectedConfigNode.value || '').trim();
       const generation = ++smartdnsRoutingLoadGeneration;
-      if (!code) { smartdnsPerClientLocked.value = true; smartdnsRoutingStrategy.value = 'fallback'; return; }
+      if (!code) {
+        smartdnsPerClientLocked.value = true;
+        smartdnsRoutingStrategy.value = 'fallback';
+        smartdnsIPv4ProxyName.value = '';
+        smartdnsIPv6ProxyName.value = '';
+        return;
+      }
       try {
         const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/smartdns-routing');
         const data = await res.json().catch(() => ({}));
@@ -2041,16 +2058,22 @@ createApp({
         if (!String(data.config || '').trim()) {
           smartdnsPerClientLocked.value = false;
           smartdnsRoutingStrategy.value = 'legacy';
+          smartdnsIPv4ProxyName.value = '';
+          smartdnsIPv6ProxyName.value = '';
         } else {
           const routing = JSON.parse(data.config);
           smartdnsPerClientLocked.value = routing.mode === 'per_client';
           smartdnsRoutingStrategy.value = ['url-test', 'select', 'fallback'].includes(routing.strategy) ? routing.strategy : 'fallback';
+          smartdnsIPv4ProxyName.value = String(routing.ipv4_proxy_name || '');
+          smartdnsIPv6ProxyName.value = String(routing.ipv6_proxy_name || '');
         }
       } catch (e) {
         if (generation === smartdnsRoutingLoadGeneration) {
           // Unknown stored policy state must not permit an overwrite.
           smartdnsPerClientLocked.value = true;
           smartdnsRoutingStrategy.value = 'fallback';
+          smartdnsIPv4ProxyName.value = '';
+          smartdnsIPv6ProxyName.value = '';
           showMsg(e.message || '读取节点 SmartDNS 出口策略失败', 'error');
         }
       }
@@ -2069,7 +2092,11 @@ createApp({
         showMsg('SmartDNS 出口策略无效', 'error');
         return;
       }
-      const routing = strategy === 'legacy' ? '' : JSON.stringify({ mode: 'shared', strategy });
+      const routing = strategy === 'legacy' ? '' : JSON.stringify({
+        mode: 'shared', strategy,
+        ipv4_proxy_name: String(smartdnsIPv4ProxyName.value || '').trim(),
+        ipv6_proxy_name: String(smartdnsIPv6ProxyName.value || '').trim()
+      });
       savingSmartDNSRouting.value = true;
       try {
         const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/smartdns-routing', {
@@ -2152,7 +2179,7 @@ createApp({
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
-      smartdnsRoutingStrategy, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
+      smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
       systemLogs, loadingSystemLogs, restoringBackup, loadSystemLogs, downloadBackup, restoreBackup,
