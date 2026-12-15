@@ -23,22 +23,21 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestAgentControlPlaneResolverUsesMihomoDNSOnRouterOS(t *testing.T) {
+func TestAgentControlPlaneResolverUsesMihomoDNSOnAllPlatforms(t *testing.T) {
 	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
 
-	t.Setenv("S5M_ROUTEROS", "1")
-	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
-
+	t.Setenv("S5M_ROUTEROS", "0")
+	t.Setenv("S5M_CONTROL_PLANE_DNS", listener.LocalAddr().String())
 	resolver := agentControlPlaneResolver()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	conn, err := resolver.Dial(ctx, "udp", "192.0.2.53:53")
 	if err != nil {
-		t.Fatalf("RouterOS resolver did not dial local Mihomo DNS: %v", err)
+		t.Fatalf("Agent resolver did not dial local Mihomo DNS: %v", err)
 	}
 	defer conn.Close()
 	if got, want := conn.RemoteAddr().String(), listener.LocalAddr().String(); got != want {
@@ -46,10 +45,11 @@ func TestAgentControlPlaneResolverUsesMihomoDNSOnRouterOS(t *testing.T) {
 	}
 }
 
-func TestAgentControlPlaneResolverUsesSystemDNSOutsideRouterOS(t *testing.T) {
-	t.Setenv("S5M_ROUTEROS", "0")
-	if got := agentControlPlaneResolver(); got != net.DefaultResolver {
-		t.Fatal("non-RouterOS Agent must retain the platform system resolver")
+func TestAgentControlPlaneDNSAddressKeepsLegacyRouterOSOverride(t *testing.T) {
+	t.Setenv("S5M_CONTROL_PLANE_DNS", "")
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "127.0.0.1:15353")
+	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:15353"; got != want {
+		t.Fatalf("control-plane DNS address = %q, want legacy override %q", got, want)
 	}
 }
 
