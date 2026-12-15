@@ -44,6 +44,13 @@ s5m_native_configure_pgdg() {
   if ! "$setup" -y; then
     die "PostgreSQL PGDG 官方仓库配置脚本执行失败。"
   fi
+  # Older supported Ubuntu releases may leave the helper-managed keyring
+  # unreadable to apt's unprivileged _apt user. Keep the official key, but
+  # ensure its public keyring is world-readable as required by apt.
+  local pgdg_keyring=/etc/apt/trusted.gpg.d/apt.postgresql.org.gpg
+  if [[ -f "$pgdg_keyring" ]]; then
+    chmod 0644 "$pgdg_keyring" || die "无法设置 PostgreSQL PGDG 公钥文件读取权限。"
+  fi
   apt-get update
 
   policy="$(apt-cache policy postgresql-${postgres_version} 2>/dev/null || true)"
