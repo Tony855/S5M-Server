@@ -162,13 +162,19 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
-	var stderr strings.Builder
+	logPath := filepath.Join(dir, "guard.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatalf("create guard log: %v", err)
+	}
 	cmd := exec.Command("sh", "-c", runScript)
 	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started)
-	cmd.Stderr = &stderr
+	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
 		t.Fatalf("start service run script: %v", err)
 	}
+	_ = logFile.Close()
 	t.Cleanup(func() {
 		if cmd.Process != nil {
 			_ = cmd.Process.Signal(syscall.SIGTERM)
@@ -177,8 +183,12 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 	})
 
 	time.Sleep(120 * time.Millisecond)
-	if got := strings.Count(stderr.String(), "simulated ingress guard rejection"); got != 1 {
-		t.Fatalf("guard diagnostic count while waiting = %d, want exactly one; logs: %s", got, stderr.String())
+	logs, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read guard log: %v", err)
+	}
+	if got := strings.Count(string(logs), "simulated ingress guard rejection"); got != 1 {
+		t.Fatalf("guard diagnostic count while waiting = %d, want exactly one; logs: %s", got, logs)
 	}
 	if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
 		t.Fatalf("publish mock ingress proof: %v", err)
