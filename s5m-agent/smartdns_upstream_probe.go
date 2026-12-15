@@ -31,7 +31,8 @@ type smartDNSMihomoProxyConfig struct {
 		Name    string   `yaml:"name"`
 		Proxies []string `yaml:"proxies"`
 		URL     string   `yaml:"url"`
-		Timeout int      `yaml:"timeout"`
+		Timeout        int    `yaml:"timeout"`
+		ExpectedStatus string `yaml:"expected-status"`
 	} `yaml:"proxy-groups"`
 	Rules []string `yaml:"rules"`
 }
@@ -112,6 +113,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 
 	probeURL := smartDNSUpstreamProbeURL
 	probeTimeout := smartDNSUpstreamProbeTimeout
+	expectedStatus := "204"
 	selectedProxy := target
 	isGroup := false
 	for _, group := range config.ProxyGroups {
@@ -124,6 +126,9 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		}
 		if group.Timeout > 0 && group.Timeout <= 10000 {
 			probeTimeout = time.Duration(group.Timeout) * time.Millisecond
+		}
+		if strings.TrimSpace(group.ExpectedStatus) != "" {
+			expectedStatus = strings.TrimSpace(group.ExpectedStatus)
 		}
 		break
 	}
@@ -173,10 +178,14 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		}
 	}
 
+	delayQuery := url.Values{}
+	delayQuery.Set("url", probeURL)
+	delayQuery.Set("timeout", strconv.Itoa(int(probeTimeout/time.Millisecond)))
+	if expectedStatus != "" {
+		delayQuery.Set("expected", expectedStatus)
+	}
 	delayURL := strings.TrimRight(controllerURL.String(), "/") +
-		"/proxies/" + url.PathEscape(selectedProxy) + "/delay?url=" +
-		url.QueryEscape(probeURL) + "&timeout=" +
-		strconv.Itoa(int(probeTimeout/time.Millisecond))
+		"/proxies/" + url.PathEscape(selectedProxy) + "/delay?" + delayQuery.Encode()
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, delayURL, nil)
 	if err != nil {
 		return fmt.Errorf("%w: 创建代理出口探测请求失败: %v", errSmartDNSUpstreamRouteNotReady, err)
