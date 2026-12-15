@@ -882,10 +882,6 @@ func TestApplySmartDNSSharedFallbackAddsFamilySpecificDoTRoutesBeforeDefault(t *
 	input := `proxies:
   - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
   - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
-proxy-groups:
-  - name: SMARTDNS-PROXY
-    type: fallback
-    proxies: [node-v4, node-v6]
 rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
