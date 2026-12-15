@@ -120,6 +120,15 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	transaction.SmartDNSAppliedSHA256 = msg.SmartDNSAppliedSHA256
 	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
 	transaction.ServerReceivedAt = time.Now().Unix()
+	if msg.ApplyState == "failed" {
+		var status map[string]any
+		if json.Unmarshal([]byte(settings["agent_status_"+machineCode]), &status) == nil {
+			if healthy, ok := status["smartdns_dns_healthy"].(bool); ok {
+				transaction.SmartDNSHealthKnownAtFailure = true
+				transaction.SmartDNSHealthyAtFailure = healthy
+			}
+		}
+	}
 	encoded, err := json.Marshal(transaction)
 	if err != nil { return err }
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
