@@ -137,7 +137,7 @@ cat >"$tmp/health-bin/sha256sum" <<'SH'
 printf '346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d  %s\\n' "$1"
 SH
 chmod +x "$tmp/health-bin/sha256sum"
-for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
+for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
   path="$ROOT/s5m-agent/$healthcheck"
   func_file="$tmp/verify-geosite.sh"
   awk '/^verify_geosite[(][)]/ { copy=1 } copy { print } copy && /^verify_geosite$/ { exit }' "$path" >"$func_file"
