@@ -60,7 +60,7 @@ s5m_validate_image_identity() {
 
 # Validate that optional per-client DNS ports are loopback-only before routed attach.
 s5m_validate_ingress_port_publication() {
-  local container_name="\${1:-}" ipv6="\${2:-0}"
+  local container_name="${1:-}" ipv6="${2:-0}"
   [[ -n "$container_name" && ( "$ipv6" == "0" || "$ipv6" == "1" ) ]] || {
     printf '[S5M-Agent][ERROR] per-client ingress 校验参数无效。\n' >&2
     return 2
