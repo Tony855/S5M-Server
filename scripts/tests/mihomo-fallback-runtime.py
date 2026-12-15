@@ -196,6 +196,38 @@ rules:
   - MATCH,SMARTDNS-PROXY
 """
         Path(temp, "config.yaml").write_text(config, encoding="utf-8")
+
+        # Validate the exact logical-rule syntax used by the SmartDNS IPv4/IPv6
+        # DoT egress policy with the pinned Mihomo binary, without network access.
+        family_config = """
+mode: rule
+log-level: info
+proxies:
+  - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-v4, node-v6]
+    url: http://mihomo-health-check.invalid/generate_204
+    interval: 30
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+"""
+        Path(temp, "family-rules.yaml").write_text(family_config, encoding="utf-8")
+        subprocess.run(
+            [
+                "docker", "run", "--rm", "--network", "host",
+                "-v", f"{temp}:/tmp/mihomo:ro",
+                "--entrypoint", "/usr/local/bin/mihomo", IMAGE,
+                "-t", "-d", "/tmp/mihomo", "-f", "/tmp/mihomo/family-rules.yaml",
+            ],
+            check=True,
+        )
+        print("PASS: pinned Mihomo accepts family-specific SmartDNS DoT AND rules")
         command = [
             "docker", "run", "-d", "--rm", "--name", NAME, "--network", "host",
             "-v", f"{temp}:/tmp/mihomo:ro",
