@@ -73,7 +73,8 @@ RUN set -eux; \
     test -s /out/Country.mmdb || { echo "S5M_MMDB_STATE=download_failed source_commit=f378ba89c314450fab523fbe913850b54902d8ab" >&2; exit 1; }; \
     /usr/local/bin/mmdb-verify /out/Country.mmdb
 
-# GeoSite is commit-pinned and SHA-256 verified at image build time. Runtime
+# GeoSite is commit-pinned and SHA-256 verified at image build time.
+# The upstream commit is unsigned; this digest pins bytes, not publisher identity. Runtime
 # Mihomo loads /data/GeoSite.dat and does not download mutable upstream data.
 FROM --platform=$BUILDPLATFORM ${ALPINE_IMAGE} AS geosite-fetch
 ARG GEOSITE_COMMIT=58e9d88210c19388870c70ec83ca00980492761e
