@@ -313,3 +313,41 @@ rules:
 		t.Fatal("broad direct CIDR before SmartDNS route must be rejected")
 	}
 }
+
+
+func TestValidateMihomoProxyGraphAcceptsFamilySpecificSmartDNSDoTRoutes(t *testing.T) {
+	input := `proxies:
+  - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
+proxy-groups: []
+rules:
+  - DOMAIN,bind.v2net.cc,DIRECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6
+  - PROCESS-NAME,smartdns,node-v4
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err != nil {
+		t.Fatalf("valid family-specific DoT policy rejected: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsUnsafeFamilySpecificSmartDNSRoutes(t *testing.T) {
+	ipv4 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a"
+	cases := []struct{name string; routes []string}{
+		{"direct IPv4", []string{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),DIRECT"}},
+		{"direct IPv6", []string{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),DIRECT"}},
+		{"duplicate IPv4", []string{ipv4, ipv4}},
+		{"missing target", []string{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),missing-node"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "proxies: [{name: node-a, type: socks5, server: 192.0.2.10, port: 1080}]\nproxy-groups: []\nrules:\n"
+			for _, route := range tc.routes { input += "  - "+route+"\n" }
+			input += "  - PROCESS-NAME,smartdns,node-a\n  - MATCH,REJECT\n"
+			if err := validateMihomoProxyGraph(input, true); err == nil {
+				t.Fatal("unsafe or incomplete family-specific rule accepted")
+			}
+		})
+	}
+}

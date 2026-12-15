@@ -8,6 +8,41 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// smartDNSFamilyRouteRules creates optional, explicit TCP/853 routes before the
+// shared process fallback. The destination address family, not the proxy
+// server's own address family, determines which selected node receives a DoT
+// connection.
+func smartDNSFamilyRouteRules(plan SmartDNSRoutingPlan) []string {
+	rules := make([]string, 0, 2)
+	if name := strings.TrimSpace(plan.IPv4ProxyName); name != "" {
+		rules = append(rules, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),"+name)
+	}
+	if name := strings.TrimSpace(plan.IPv6ProxyName); name != "" {
+		rules = append(rules, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),"+name)
+	}
+	return rules
+}
+
+func isSmartDNSFamilyRouteRule(rule string) bool {
+	rule = strings.TrimSpace(rule)
+	return strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),") ||
+		strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),")
+}
+
+func parseSmartDNSFamilyRouteRule(rule string) (family, target string, ok bool) {
+	rule = strings.TrimSpace(rule)
+	for _, item := range []struct{ family, prefix string }{
+		{"ipv4", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),"},
+		{"ipv6", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),"},
+	} {
+		if strings.HasPrefix(rule, item.prefix) {
+			target = strings.TrimSpace(strings.TrimPrefix(rule, item.prefix))
+			return item.family, target, target != "" && !strings.Contains(target, ",")
+		}
+	}
+	return "", "", false
+}
+
 // applySmartDNSSharedFallback wires the validated shared routing plan into a
 // generated Mihomo document. Legacy documents are returned byte-for-byte when
 // the mode is not shared; per-client mode is deliberately not synthesized here.
@@ -99,6 +134,11 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 		if !ok {
 			return "", fmt.Errorf("Mihomo rules 第 %d 项不是字符串", i)
 		}
+		if isSmartDNSFamilyRouteRule(rule) {
+			// These rules are regenerated from the validated per-node routing
+			// plan below; never accumulate stale family mappings.
+			continue
+		}
 		parts := strings.Split(rule, ",")
 		if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
 			strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
@@ -111,6 +151,9 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 			if target == "" { target = SmartDNSGroupName }
 			if len(plan.ProxyNames) == 0 {
 				target = "REJECT"
+			}
+			for _, familyRule := range smartDNSFamilyRouteRules(plan) {
+				normalizedRules = append(normalizedRules, familyRule)
 			}
 			normalizedRules = append(normalizedRules, "PROCESS-NAME,smartdns,"+target)
 			replaced = true
@@ -147,12 +190,18 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 				}
 			}
 		}
-		rules = append(rules, nil)
-		copy(rules[insertAt+1:], rules[insertAt:])
 		target := plan.GroupName
 		if target == "" { target = SmartDNSGroupName }
 		if len(plan.ProxyNames) == 0 { target = "REJECT" }
-		rules[insertAt] = "PROCESS-NAME,smartdns," + target
+		familyRules := smartDNSFamilyRouteRules(plan)
+		updatedRules := make([]any, 0, len(rules)+len(familyRules)+1)
+		updatedRules = append(updatedRules, rules[:insertAt]...)
+		for _, familyRule := range familyRules {
+			updatedRules = append(updatedRules, familyRule)
+		}
+		updatedRules = append(updatedRules, "PROCESS-NAME,smartdns,"+target)
+		updatedRules = append(updatedRules, rules[insertAt:]...)
+		rules = updatedRules
 	}
 	root["rules"] = rules
 	out, err := yaml.Marshal(root)

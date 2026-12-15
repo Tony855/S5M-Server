@@ -124,6 +124,8 @@ func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode stri
 		return "", fmt.Errorf("SmartDNS 模式必须是 shared；留空可恢复旧行为")
 	}
 	if cfg.Strategy == "" { cfg.Strategy = SmartDNSDefaultStrategy }
+	cfg.IPv4ProxyName = strings.TrimSpace(cfg.IPv4ProxyName)
+	cfg.IPv6ProxyName = strings.TrimSpace(cfg.IPv6ProxyName)
 	if cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
 		return "", fmt.Errorf("SmartDNS 策略必须是 fallback、url-test 或 select")
 	}
