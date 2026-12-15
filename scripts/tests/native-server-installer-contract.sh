@@ -8,6 +8,11 @@ unit="$ROOT/server/systemd/s5m-server.service"
 
 for script in "$entry" "$native" "$compose"; do bash -n "$script"; done
 grep -Fq 'MODE="native"' "$entry"
+source "$ROOT/scripts/lib/native-platform.sh"
+bash "$ROOT/scripts/tests/native-platform-support.sh"
+grep -Fq 's5m_native_validate_os' "$native"
+grep -Fq 's5m_native_configure_pgdg' "$native"
+grep -Fq 's5m_native_install_go' "$native"
 grep -Fq 'install-server-native.sh' "$entry"
 grep -Fq 'install-server-compose.sh' "$entry"
 grep -Fq 'postgresql-17 postgresql-client-17' "$native"
