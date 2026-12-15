@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BOOTSTRAP="$ROOT/s5m-agent/cont-init.d/19-geosite-bootstrap"
 COMMIT=58e9d88210c19388870c70ec83ca00980492761e
 PIN=346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
+sh -n "$BOOTSTRAP"
+bash -n "${BASH_SOURCE[0]}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -112,6 +114,7 @@ for config in \
   "$ROOT/s5m-agent/smartdns/default-config-smartdns.yaml"; do
   grep -Fqx 'geodata-mode: false' "$config"
   grep -Fqx 'geo-auto-update: false' "$config"
+  ! grep -Eq '^geox-url:' "$config"
 done
 
 
@@ -120,6 +123,57 @@ for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routero
   grep -Fq 'verify_geosite()' "$path"
   grep -Fq 'geosite-bootstrap.status' "$path"
   grep -Fq 'actual_sha256=$expected_sha256' "$path"
+done
+
+
+# The Docker healthchecks independently validate the persistent GeoSite file.
+health_data="$tmp/health-data"
+mkdir -p "$health_data" "$tmp/health-bin"
+printf 'health fixture\\n' >"$health_data/GeoSite.dat"
+cat >"$tmp/health-bin/sha256sum" <<'SH'
+#!/bin/sh
+printf '346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d  %s\\n' "$1"
+SH
+chmod +x "$tmp/health-bin/sha256sum"
+for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
+  path="$ROOT/s5m-agent/$healthcheck"
+  func_file="$tmp/verify-geosite.sh"
+  awk '/^verify_geosite\\(\\)/ { copy=1 } copy { print } copy && /^verify_geosite$/ { exit }' "$path" >"$func_file"
+  test -s "$func_file"
+  cat >"$health_data/geosite-bootstrap.status" <<EOF
+schema=1
+state=ready
+expected_sha256=$PIN
+actual_sha256=$PIN
+source_commit=$COMMIT
+reason=already_current
+EOF
+  FUNC_FILE="$func_file" MIHOMO_HOME="$health_data" PATH="$tmp/health-bin:$PATH" bash -c '
+    set -eu
+    fail() { echo "unexpected GeoSite healthcheck failure: $*" >&2; exit 1; }
+    . "$FUNC_FILE"
+    verify_geosite
+  '
+  sed -i 's/^state=ready$/state=failed/' "$health_data/geosite-bootstrap.status"
+  if FUNC_FILE="$func_file" MIHOMO_HOME="$health_data" PATH="$tmp/health-bin:$PATH" bash -c '
+    set -eu
+    fail() { exit 1; }
+    . "$FUNC_FILE"
+    verify_geosite
+  '; then
+    echo "unready GeoSite status unexpectedly passed: $healthcheck" >&2
+    exit 1
+  fi
+  rm -f "$health_data/geosite-bootstrap.status"
+  if FUNC_FILE="$func_file" MIHOMO_HOME="$health_data" PATH="$tmp/health-bin:$PATH" bash -c '
+    set -eu
+    fail() { exit 1; }
+    . "$FUNC_FILE"
+    verify_geosite
+  '; then
+    echo "missing GeoSite status unexpectedly passed: $healthcheck" >&2
+    exit 1
+  fi
 done
 
 echo "Pinned GeoSite bootstrap runtime and image contracts passed"
