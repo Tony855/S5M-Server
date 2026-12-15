@@ -17,6 +17,18 @@ This is an **optional, standalone image variant** that runs the existing S5M Age
 - SmartDNS is restricted to `127.0.0.1:6053` over UDP and TCP. The controller rejects configs that change these listeners or include arbitrary `include`/`exec` directives.
 - The standard `s5m-agent` and RouterOS images are not replaced by this variant.
 
+## Per-upstream DoT diagnosis
+
+The combined image includes `/usr/local/bin/s5m-smartdns-dot-diagnose`. Run it inside a bound Agent container when SmartDNS logs show TLS EOF or when one address family appears unreliable:
+
+```sh
+docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose
+```
+
+The utility reads the active `/data/smartdns.conf`, starts one short-lived SmartDNS probe per configured `server-tls` endpoint, and issues a real DNS query. Because each probe runs as the `smartdns` process and retains any explicit SmartDNS SOCKS proxy declarations, it follows the same Mihomo process-routing policy as the production resolver. It reports IPv4 and IPv6 endpoint results separately, including TLS SNI and certificate-verification names. A failure of all endpoints in one address family is reported as a warning; it does not mark DNS wholly unavailable while another family still has a verified working upstream. The command exits unsuccessfully only when no configured DoT endpoint can complete a verified DNS query.
+
+This is an on-demand diagnostic, not a new DNS service or a second cache. It does not rewrite the active configuration, disable IPv6, weaken certificate verification, or change SmartDNS's normal upstream selection. SmartDNS continues to handle normal upstream retries and failover.
+
 ## Try it after the image is published
 
 Copy `docker-compose.example.yml` to a separate test directory and review port mappings before starting it. It uses its own container name and its own `./data` directory. Do not point it at the data directory of an existing Agent unless you intentionally want to reuse that Agent's configuration and state.
