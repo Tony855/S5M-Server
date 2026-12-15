@@ -19,6 +19,8 @@ on:
       - "scripts/install-server.sh"
       - "scripts/tests/installer-final-result-summary.sh"
       - "scripts/install-server-native.sh"
+      - "scripts/lib/native-platform.sh"
+      - "scripts/tests/native-platform-support.sh"
       - "scripts/tests/server-domain-tls-contract.sh"
       - "scripts/tests/native-debian13-installer-e2e.sh"
       - "scripts/tests/native-postgres-partial-init-recovery.sh"
@@ -224,6 +226,9 @@ jobs:
 
       - name: Verify admin UI stylesheet contract
         run: python3 scripts/tests/admin-ui-style-contract.test.py
+
+      - name: Verify native Debian and Ubuntu platform support matrix
+        run: bash scripts/tests/native-platform-support.sh
 
       - name: Verify Server installer final result summary
         run: bash scripts/tests/installer-final-result-summary.sh
