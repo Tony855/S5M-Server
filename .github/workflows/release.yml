@@ -703,9 +703,20 @@ jobs:
             docker buildx imagetools create --tag "${image}:latest" "${image}:${VERSION}"
           done
 
+  server-container-release:
+    name: Publish S5M-Server image using the release version
+    needs: [prepare]
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/server-release.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+    permissions:
+      contents: write
+      packages: write
+
   github-release:
     name: Create GitHub Release
-    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags]
+    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags, server-container-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
