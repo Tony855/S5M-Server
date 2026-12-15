@@ -38,11 +38,11 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 	rollbackVerified := existing.RollbackState == "succeeded"
 	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
 		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
+	runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
 	if existing.State != "failed" || existing.ID == requestID ||
 		(!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
 		!validAgentWSConfigSnapshot(existing) ||
-		activeGeneration != existing.Generation-1 ||
-		(runtimeMode != "managed" && runtimeMode != "bootstrap_direct") {
+		activeGeneration != existing.Generation-1 || !runtimeModeCompatible {
 		return false
 	}
 	desiredChanged := desiredSHA256 != existing.DesiredSHA256 || smartDNSSHA256 != existing.SmartDNSSHA256
