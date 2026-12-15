@@ -20,7 +20,7 @@ The Docker installer generates independent JWT, Agent API, PostgreSQL applicatio
 sudo install -d -o root -g root -m 0750 /etc/s5m-server
 sudo install -o root -g root -m 0600 .env.example /etc/s5m-server/config.env
 sudo bash scripts/install-server.sh --mode docker
-# The initial administrator username is `admin`. The installer generates a unique random password and stores it in `/etc/s5m-server/config.env` (mode 0600); retrieve it with `sudo grep '^S5M_ADMIN_PASSWORD=' /etc/s5m-server/config.env`. First login must change it before management APIs are enabled. Existing installations using the former published default password must change it immediately; upgrades preserve configured credentials.
+# The initial administrator username is `admin`; new installs use the shared bootstrap password `Hcd@1008610086`. The backend forces a password change before enabling management APIs. JWT and PostgreSQL secrets are generated independently and stored in the mode-0600 config.env. Existing installations preserve their configured credentials; change the bootstrap password manually on any legacy instance that does not enforce first-login change.
 docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
 curl -fsS http://127.0.0.1:18086/api/v1/health
 ```
