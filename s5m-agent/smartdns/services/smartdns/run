@@ -29,10 +29,10 @@ wait_for_ingress_proof() {
   done
 }
 wait_for_upstream_route() {
-  if output="$(/app/s5m-agent --validate-smartdns-upstream-before-service 2>&1)"; then return 0; fi
+  if output="$(/app/s5m-agent --probe-smartdns-upstream-before-service 2>&1)"; then return 0; fi
   [ -z "$output" ] || printf '%s\n' "$output" >&2
   echo "SmartDNS has no usable proxy egress route; keeping the resolver stopped (bootstrap remains available)" >&2
-  while ! /app/s5m-agent --validate-smartdns-upstream-before-service >/dev/null 2>&1; do
+  while ! /app/s5m-agent --probe-smartdns-upstream-before-service >/dev/null 2>&1; do
     sleep 5
     wait_until_enabled
   done
@@ -51,14 +51,23 @@ start_smartdns
 
 # Stop if host ingress proof expires, SmartDNS is disabled, or the fail-closed
 # upstream route disappears.
+probe_tick=0
 while :; do
   if ! kill -0 "$SMARTDNS_PID" 2>/dev/null; then wait "$SMARTDNS_PID"; exit $?; fi
   sleep 5
+  probe_tick=$((probe_tick + 1))
   readiness_lost=0
   if [ -f "$SMARTDNS_DISABLED" ] ||
      ! /app/s5m-agent --validate-smartdns-ingress-before-service >/dev/null 2>&1 ||
      ! /app/s5m-agent --validate-smartdns-upstream-before-service >/dev/null 2>&1; then
     readiness_lost=1
+  elif [ "$probe_tick" -ge 3 ]; then
+    # Actively verify the selected proxy every 15 seconds. Static route
+    # validation still runs every 5 seconds and remains fail-closed.
+    probe_tick=0
+    if ! /app/s5m-agent --probe-smartdns-upstream-before-service >/dev/null 2>&1; then
+      readiness_lost=1
+    fi
   fi
   if [ "$readiness_lost" -eq 1 ]; then
     echo "SmartDNS readiness was lost; stopping the resolver until all safety gates pass again" >&2
