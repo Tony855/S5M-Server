@@ -450,8 +450,12 @@
               </div>
             </div>
             <div class="card-panel">
-              <div class="card-title">客户端订阅链接</div>
+              <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span>客户端订阅链接</span>
+                <el-button size="small" :loading="false" :disabled="!selectedConfigNode" @click="loadSettings">重新获取</el-button>
+              </div>
               <el-input v-model="subUrl" readonly style="margin-bottom:0;"><template #prepend>订阅地址</template></el-input>
+              <p v-if="subUrlError" class="import-note" role="alert" style="color:var(--el-color-danger);margin:8px 0 0;">订阅链接获取失败：{{ subUrlError }}</p>
             </div>
           </el-tab-pane>
           <el-tab-pane label="代理管理" name="proxies">
