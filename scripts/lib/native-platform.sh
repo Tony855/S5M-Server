@@ -32,6 +32,8 @@ s5m_native_validate_os() {
 s5m_native_configure_pgdg() {
   local setup=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
   local policy
+  local postgres_version="${S5M_POSTGRES_VERSION:-18}"
+  [[ "$postgres_version" == 17 || "$postgres_version" == 18 ]] || die "S5M_POSTGRES_VERSION 仅支持 17 或 18。"
   # Use the PostgreSQL project's maintained setup helper instead of maintaining
   # signing-key download, conversion, and repository metadata ourselves.
   DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-common
@@ -44,9 +46,9 @@ s5m_native_configure_pgdg() {
   fi
   apt-get update
 
-  policy="$(apt-cache policy postgresql-17 2>/dev/null || true)"
-  grep -qE '^ *Candidate: [^ (]' <<<"$policy" || die "PGDG 仓库未提供 PostgreSQL 17；停止安装，未初始化数据库。"
-  grep -q 'apt.postgresql.org' <<<"$policy" || die "PostgreSQL 17 候选版本并非来自 PGDG；拒绝继续安装。"
+  policy="$(apt-cache policy postgresql-${postgres_version} 2>/dev/null || true)"
+  grep -qE '^ *Candidate: [^ (]' <<<"$policy" || die "PGDG 仓库未提供 PostgreSQL ${postgres_version}；停止安装，未初始化数据库。"
+  grep -q 'apt.postgresql.org' <<<"$policy" || die "PostgreSQL ${postgres_version} 候选版本并非来自 PGDG；拒绝继续安装。"
 }
 
 s5m_native_install_go() {
