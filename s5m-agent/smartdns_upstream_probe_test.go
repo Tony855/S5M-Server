@@ -28,6 +28,9 @@ func TestProbeSmartDNSUpstreamRouteVerifiesSelectedProxyEgress(t *testing.T) {
 			if got, want := r.URL.Query().Get("timeout"), "5000"; got != want {
 				t.Errorf("probe timeout = %q, want %q", got, want)
 			}
+			if got, want := r.URL.Query().Get("expected"), "204"; got != want {
+				t.Errorf("expected status = %q, want %q", got, want)
+			}
 			fmt.Fprint(w, `{"delay":42}`)
 		default:
 			http.NotFound(w, r)
@@ -45,6 +48,7 @@ proxy-groups:
     proxies: [node-a]
     url: %s
     timeout: 5000
+    expected-status: 204
 rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
