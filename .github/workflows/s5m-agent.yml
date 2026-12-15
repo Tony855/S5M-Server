@@ -39,7 +39,6 @@ on:
       - "s5m-agent/services/**"
       - "s5m-agent/cont-init.d/**"
       - "s5m-agent/tests/**"
-      - "scripts/lib/**"
       - "scripts/tests/verify-base-image-pins.sh"
       - "scripts/tests/agent-empty-volume-registration.sh"
       - "scripts/tests/ghcr-agent-publication-serialization.sh"
