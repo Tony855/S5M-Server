@@ -143,8 +143,8 @@ on:
       - ".github/workflows/s5m-agent-smartdns.yml"
       - ".github/workflows/installer-validation.yml"
       - ".github/workflows/release.yml"
-# Validation jobs may run concurrently across commits. Only GHCR publication
-# is serialized because all main-branch runs update the shared image tags.
+# This workflow is validation-only. Official Agent image publication is
+# centralized in release.yml so CI runs never mutate GHCR tags.
 
 permissions:
   contents: read
