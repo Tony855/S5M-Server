@@ -52,37 +52,40 @@ start_smartdns
 # Stop if host ingress proof expires, SmartDNS is disabled, or the fail-closed
 # upstream route disappears.
 probe_tick=0
-probe_failures=0
+upstream_unavailable=0
 while :; do
   if ! kill -0 "$SMARTDNS_PID" 2>/dev/null; then wait "$SMARTDNS_PID"; exit $?; fi
   sleep 5
   probe_tick=$((probe_tick + 1))
   readiness_lost=0
   if [ -f "$SMARTDNS_DISABLED" ] ||
-     ! /app/s5m-agent --validate-smartdns-ingress-before-service >/dev/null 2>&1 ||
-     ! /app/s5m-agent --validate-smartdns-upstream-before-service >/dev/null 2>&1; then
+     ! /app/s5m-agent --validate-smartdns-ingress-before-service >/dev/null 2>&1; then
     readiness_lost=1
   elif [ "$probe_tick" -ge 3 ]; then
-    # Actively verify the selected proxy every 15 seconds. Static route
-    # validation still runs every 5 seconds and remains fail-closed.
+    # Probe the selected IPv4/IPv6 egresses every 15 seconds. A temporary
+    # upstream outage must not stop the resolver: SmartDNS retains its cache
+    # and its own upstream failover, while Mihomo keeps all egress fail-closed.
     probe_tick=0
     if /app/s5m-agent --probe-smartdns-upstream-before-service >/dev/null 2>&1; then
-      probe_failures=0
-    else
-      probe_failures=$((probe_failures + 1))
-      if [ "$probe_failures" -ge 2 ]; then
-        readiness_lost=1
+      if [ "$upstream_unavailable" -eq 1 ]; then
+        echo "SmartDNS DoT egress recovered; resolver remained running" >&2
       fi
+      upstream_unavailable=0
+    else
+      if [ "$upstream_unavailable" -eq 0 ]; then
+        echo "SmartDNS DoT egress is unavailable; keeping resolver running with fail-closed proxy routing and retrying" >&2
+      fi
+      upstream_unavailable=1
     fi
   fi
   if [ "$readiness_lost" -eq 1 ]; then
-    echo "SmartDNS readiness was lost; stopping the resolver until all safety gates pass again" >&2
+    echo "SmartDNS ingress authorization expired or service was disabled; stopping the resolver" >&2
     stop_smartdns
     wait_until_enabled
     wait_for_ingress_proof
     wait_for_upstream_route
     start_smartdns
     probe_tick=0
-    probe_failures=0
+    upstream_unavailable=0
   fi
 done
