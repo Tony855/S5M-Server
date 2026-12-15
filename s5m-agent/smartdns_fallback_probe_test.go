@@ -187,24 +187,25 @@ func TestSmartDNSCombinedHealthRejectsMissingProbeFunctions(t *testing.T) {
 }
 
 
-func TestSmartDNSHealthDiagnosticIdentifiesFailingListenerAndTransport(t *testing.T) {
+func TestSmartDNSHealthDiagnosticIdentifiesListenerTransportAndQueryType(t *testing.T) {
 	config := []byte("bind 127.0.0.1:6053\\nbind-tcp 127.0.0.1:6053\\nbind 127.0.0.1:6054 -group china-dot\\nbind-tcp 127.0.0.1:6054 -group china-dot\\n")
 	tests := []struct {
 		name string
-		udpFail string
-		tcpFail string
+		transport string
+		address string
+		qtype uint16
 		want string
 	}{
-		{name: "primary UDP", udpFail: "127.0.0.1:6053", want: "127.0.0.1:6053 UDP"},
-		{name: "primary TCP", tcpFail: "127.0.0.1:6053", want: "127.0.0.1:6053 TCP"},
-		{name: "domestic UDP", udpFail: "127.0.0.1:6054", want: "127.0.0.1:6054 UDP"},
-		{name: "domestic TCP", tcpFail: "127.0.0.1:6054", want: "127.0.0.1:6054 TCP"},
+		{name: "primary UDP A", transport: "udp", address: "127.0.0.1:6053", qtype: 1, want: "127.0.0.1:6053 UDP A"},
+		{name: "primary TCP AAAA", transport: "tcp", address: "127.0.0.1:6053", qtype: 28, want: "127.0.0.1:6053 TCP AAAA"},
+		{name: "domestic UDP AAAA", transport: "udp", address: "127.0.0.1:6054", qtype: 28, want: "127.0.0.1:6054 UDP AAAA"},
+		{name: "domestic TCP A", transport: "tcp", address: "127.0.0.1:6054", qtype: 1, want: "127.0.0.1:6054 TCP A"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := probeSmartDNSDNSWithConfigAndProbesError(config,
-				func(address string) bool { return address != tt.udpFail },
-				func(address string) bool { return address != tt.tcpFail },
+			err := probeSmartDNSDNSWithConfigAndTypeProbesError(config,
+				func(address string, qtype uint16) bool { return !(tt.transport == "udp" && address == tt.address && qtype == tt.qtype) },
+				func(address string, qtype uint16) bool { return !(tt.transport == "tcp" && address == tt.address && qtype == tt.qtype) },
 			)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("diagnostic = %v, want substring %q", err, tt.want)
