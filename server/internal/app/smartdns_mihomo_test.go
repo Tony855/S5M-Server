@@ -931,3 +931,102 @@ func TestApplySmartDNSSharedFallbackInsertsFamilyRoutesWhenDefaultRuleIsMissing(
 		t.Fatalf("unexpected inserted family route order: %#v", rules)
 	}
 }
+
+
+func TestApplySmartDNSSharedFallbackRegeneratesFamilyRoutesWithoutStaleTargets(t *testing.T) {
+	input := `proxies:
+  - {name: old-v4, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: old-v6, type: socks5, server: 192.0.2.11, port: 1080}
+  - {name: new-v4, type: socks5, server: 192.0.2.12, port: 1080}
+  - {name: new-v6, type: socks5, server: 192.0.2.13, port: 1080}
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),old-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),old-v6
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - PROCESS-NAME,smartdns,old-v4
+  - MATCH,REJECT
+`
+
+	cases := []struct {
+		name string
+		ipv4 string
+		ipv6 string
+		want []string
+	}{
+		{
+			name: "both nodes changed",
+			ipv4: "new-v4",
+			ipv6: "new-v6",
+			want: []string{
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),new-v4",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),new-v6",
+			},
+		},
+		{
+			name: "IPv6 route removed",
+			ipv4: "new-v4",
+			want: []string{
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),new-v4",
+			},
+		},
+		{
+			name: "both family overrides removed",
+			want: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := applySmartDNSSharedFallback(input, SmartDNSRoutingPlan{
+				Mode: SmartDNSProxyModeShared,
+				Strategy: SmartDNSStrategyFallback,
+				GroupName: SmartDNSGroupName,
+				ProxyNames: []string{"new-v4", "new-v6"},
+				IPv4ProxyName: tc.ipv4,
+				IPv6ProxyName: tc.ipv6,
+			})
+			if err != nil {
+				t.Fatalf("regenerate family routes: %v", err)
+			}
+			var doc map[string]any
+			if err := yaml.Unmarshal([]byte(got), &doc); err != nil {
+				t.Fatalf("decode regenerated Mihomo config: %v", err)
+			}
+			rules, ok := doc["rules"].([]any)
+			if !ok {
+				t.Fatalf("rules missing: %#v", doc["rules"])
+			}
+			var familyRules []string
+			processRules := 0
+			for _, raw := range rules {
+				rule, ok := raw.(string)
+				if !ok {
+					t.Fatalf("non-string rule: %#v", raw)
+				}
+				if isSmartDNSFamilyRouteRule(rule) {
+					familyRules = append(familyRules, rule)
+					if strings.Contains(rule, "old-v4") || strings.Contains(rule, "old-v6") {
+						t.Errorf("stale family target survived regeneration: %q", rule)
+					}
+				}
+				if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rule)), "PROCESS-NAME,SMARTDNS,") {
+					processRules++
+					if rule != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
+						t.Errorf("stale process route survived normalization: %q", rule)
+					}
+				}
+			}
+			if len(familyRules) != len(tc.want) {
+				t.Fatalf("family rules = %#v, want %#v", familyRules, tc.want)
+			}
+			for i := range tc.want {
+				if familyRules[i] != tc.want[i] {
+					t.Errorf("family rule %d = %q, want %q", i, familyRules[i], tc.want[i])
+				}
+			}
+			if processRules != 1 {
+				t.Fatalf("expected exactly one authoritative SmartDNS process route, got %d: %#v", processRules, rules)
+			}
+		})
+	}
+}
