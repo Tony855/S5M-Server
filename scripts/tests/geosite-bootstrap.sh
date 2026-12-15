@@ -100,7 +100,7 @@ for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
   path="$ROOT/s5m-agent/$dockerfile"
   grep -Fq "ARG GEOSITE_COMMIT=$COMMIT" "$path"
   grep -Fq "ARG GEOSITE_SHA256=$PIN" "$path"
-  grep -Fq "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/${GEOSITE_COMMIT}/geosite.dat" "$path"
+  grep -Fq 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/${GEOSITE_COMMIT}/geosite.dat' "$path"
   grep -Fq 'COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat' "$path"
   grep -Fq '19-geosite-bootstrap' "$path"
 done
@@ -119,7 +119,7 @@ for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routero
   path="$ROOT/s5m-agent/$healthcheck"
   grep -Fq 'verify_geosite()' "$path"
   grep -Fq 'geosite-bootstrap.status' "$path"
-  grep -Fq "actual_sha256=$expected_sha256" "$path"
+  grep -Fq 'actual_sha256=$expected_sha256' "$path"
 done
 
 echo "Pinned GeoSite bootstrap runtime and image contracts passed"
