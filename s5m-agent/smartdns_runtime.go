@@ -1513,14 +1513,58 @@ func waitForSmartDNSProcess(timeout time.Duration) bool {
 }
 
 func waitForSmartDNSHealthy(timeout time.Duration) bool {
+	return waitForSmartDNSHealthyWithError(timeout) == nil
+}
+
+// waitForSmartDNSHealthyWithError retains the failing dataplane in its
+// diagnostic so the controller can distinguish a process-start delay from a
+// broken primary or domestic DNS listener.
+func waitForSmartDNSHealthyWithError(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if exec.Command("pidof", "smartdns").Run() == nil && probeSmartDNSDNS() {
-			return true
+	lastErr := fmt.Errorf("SmartDNS 进程尚未运行")
+	for {
+		if exec.Command("pidof", "smartdns").Run() == nil {
+			if err := probeSmartDNSDNSWithError(); err == nil {
+				return nil
+			} else {
+				lastErr = err
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("SmartDNS 健康检查在 %s 内未通过：%w", timeout, lastErr)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	return false
+}
+
+func probeSmartDNSDNSWithError() error {
+	data, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+	if err != nil {
+		return fmt.Errorf("读取 SmartDNS 配置失败：%w", err)
+	}
+	if err := validateSmartDNSConfig(data); err != nil {
+		return fmt.Errorf("SmartDNS 配置校验失败：%w", err)
+	}
+	if err := probeSmartDNSDNSWithConfigError(data); err != nil {
+		return err
+	}
+	return nil
+}
+
+func probeSmartDNSDNSWithConfigError(data []byte) error {
+	endpoints := []string{"127.0.0.1:6053"}
+	if smartDNSConfigHasDomesticListener(data) {
+		endpoints = append(endpoints, "127.0.0.1:6054")
+	}
+	for _, endpoint := range endpoints {
+		if !probeSmartDNSDNSAt(endpoint) {
+			return fmt.Errorf("%s UDP A/AAAA 探测失败", endpoint)
+		}
+		if !probeSmartDNSDNSTCPAt(endpoint) {
+			return fmt.Errorf("%s TCP A/AAAA 探测失败", endpoint)
+		}
+	}
+	return nil
 }
 
 var (
