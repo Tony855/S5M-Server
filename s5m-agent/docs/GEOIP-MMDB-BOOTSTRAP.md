@@ -91,3 +91,44 @@ DNS or network dependency. If all bounded download attempts fail, the build emit
 `S5M_MMDB_STATE=download_failed` with the pinned source commit and fails without
 producing a runnable image. This is intentionally separate from the runtime
 status file: a failed build cannot create or update a running container's volume.
+
+
+## Pinned GeoSite bootstrap
+
+The Agent images also embed the geosite.dat database used by rules such as
+geosite:private and geosite:cn. It is sourced from
+MetaCubeX/meta-rules-dat commit
+58e9d88210c19388870c70ec83ca00980492761e (2026-12-14):
+
+- Path: geosite.dat
+- Git blob SHA-1: 0d4af372b40fa38fdcbe52750a176ac75e5a0451
+- Size: 4,375,652 bytes
+- SHA-256: 346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
+- URL: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/58e9d88210c19388870c70ec83ca00980492761e/geosite.dat
+
+The source commit is **unsigned** (verified=false, reason=unsigned). The
+pinned SHA-256 protects the exact bytes from transport or accidental change;
+it does not authenticate the upstream publisher or replace a signed release
+provenance chain. The upstream commit and digest must be reviewed together
+before any pin update.
+
+All three Agent image variants download this immutable file during image build
+through the shared HTTPS allowlist downloader, capped at 16 MiB and restricted
+to raw.githubusercontent.com. Runtime initialization copies the verified
+image asset to $MIHOMO_HOME/GeoSite.dat with a same-directory temporary file
+and atomic rename. It never downloads GeoSite at container startup and keeps
+no backup/rollback copy. A bad embedded digest, unsafe symlink, failed copy,
+or failed read-back causes initialization to fail; an interrupted candidate
+cannot replace the previous complete file.
+
+The three default Mihomo templates explicitly keep geodata-mode: false
+(the existing pinned Country.mmdb remains the GeoIP source) and set
+geo-auto-update: false. The image healthchecks independently require
+geosite-bootstrap.status to report state=ready, match the image pin, and
+recompute the persistent file SHA-256. This ensures the geosite: rules do
+not rely on an unpinned runtime download.
+
+The GeoSite runtime test covers cold start, idempotent startup, replacing an
+older file, source digest mismatch, symlink rejection, concurrent startup,
+and the Dockerfile/template contracts. CI verifies these software contracts;
+it does not replace an external packet-capture acceptance test.
