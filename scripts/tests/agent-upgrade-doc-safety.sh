@@ -7,6 +7,7 @@ from pathlib import Path
 entry = Path("docs/DEPLOYMENT_GUIDE_CN.md").read_text(encoding="utf-8")
 runbook = Path("docs/INSTALL_DEPLOY_RUNBOOK_CN.md").read_text(encoding="utf-8")
 installer = Path("scripts/deploy-agent.sh").read_text(encoding="utf-8")
+image_identity = Path("scripts/lib/image-identity.sh").read_text(encoding="utf-8")
 legacy_entry = Path("scripts/install.sh").read_text(encoding="utf-8")
 legacy_server_entry = Path("scripts/install-server.sh").read_text(encoding="utf-8")
 compose_server_entry = Path("scripts/install-server-compose.sh").read_text(encoding="utf-8")
@@ -37,7 +38,7 @@ for value in required_docs:
     assert value in section, f"missing safe-upgrade documentation: {value}"
 
 required_impl = [
-    "resolve_image_id()",
+    "s5m_resolve_image_id",
     "s5m_validate_image_identity",
     "BACKUP_NAME=",
     "restore_previous()",
@@ -49,7 +50,9 @@ required_impl = [
     "docker rm",
 ]
 for value in required_impl:
-    assert value in installer, f"deployment script is missing documented rollback safeguard: {value}"
+    source = image_identity if value in ("s5m_resolve_image_id", "s5m_validate_image_identity") else installer
+    assert value in source, f"deployment script/helper is missing documented safeguard: {value}"
+assert "s5m_resolve_image_id" in installer, "deployment entry point must use the shared immutable image-ID resolver"
 
 print("Canonical Agent upgrade/rollback documentation matches deployment script safeguards.")
 PY
