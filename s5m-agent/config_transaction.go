@@ -329,6 +329,12 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 	mihomoConfigApplyMu.Lock()
 	defer mihomoConfigApplyMu.Unlock()
 
+	// Preserve the resolver's pre-transaction runtime state. A resolver that
+	// was already stopped by the fail-closed egress gate must not be restarted
+	// merely to validate a rollback; doing so would turn an expected no-egress
+	// state into a rollback failure and strand the recovery journal.
+	smartDNSWasRunning := transactionSmartDNSProcessRunning()
+
 	smartPath := smartDNSConfigPath
 	mihomoPath := mihomoConfigPath()
 	managedPath := managedRouteCIDRsPath()
@@ -417,7 +423,20 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 		if !restored {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复 SmartDNS 配置失败: %w", restoreErr))
 		} else if smartDNSFeatureSupported() && smartDNSRuntimeEnabled() {
-			if skipSmartDNSHealth && updateSmartDNS {
+			if !smartDNSWasRunning {
+				// The previous runtime state was stopped (for example, because the
+				// fail-closed proxy-egress gate had no usable route). Restore the old
+				// config bytes but keep the resolver stopped. A stopped resolver is
+				// not DNS-healthy; it is nevertheless a successful restoration of
+				// the pre-transaction state and remains visibly not-ready in status.
+				if transactionSmartDNSProcessRunning() {
+					if err := transactionStopSmartDNS(); err != nil {
+						rollbackErrors = append(rollbackErrors, fmt.Errorf("停止回滚后不应运行的 SmartDNS 失败: %w", err))
+					} else if !transactionWaitSmartDNSStopped(5 * time.Second) {
+						rollbackErrors = append(rollbackErrors, fmt.Errorf("回滚后 SmartDNS 在 5 秒内仍未停止"))
+					}
+				}
+			} else if skipSmartDNSHealth && updateSmartDNS {
 				// Per-client transactions skip the shared-mode candidate health
 				// probe because their post-apply check is contract-specific. That
 				// must not skip rollback recovery: the old file has been restored,
