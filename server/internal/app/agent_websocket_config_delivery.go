@@ -74,8 +74,10 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			rollbackVerified := existing.RollbackState == "succeeded"
 			recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
 				(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
-			if (!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
-				clientGeneration != existing.Generation-1 || !validAgentWSConfigSnapshot(existing) {
+			runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
+			if (!rollbackVerified && !recoveredFromPreparedJournal) || !runtimeModeCompatible ||
+				existing.Generation == 0 || clientGeneration != existing.Generation-1 ||
+				!validAgentWSConfigSnapshot(existing) {
 				return fmt.Errorf("Agent 失败配置事务尚未验证恢复 request_id=%q generation=%d rollback_state=%q runtime_mode=%q；拒绝新请求 %q", existing.ID, existing.Generation, existing.RollbackState, runtimeMode, requestID)
 			}
 			failedCopy := existing
