@@ -194,12 +194,28 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	matchIndex := -1
 	smartDNSCount := 0
 	smartDNSIndex := -1
+	familyRouteIndexes := make(map[string]int, 2)
 	for i, raw := range rules {
 		rule, ok := raw.(string)
 		if !ok || strings.TrimSpace(rule) == "" {
 			return fmt.Errorf("rules[%d] 必须是非空字符串", i)
 		}
 		parts := strings.Split(strings.TrimSpace(rule), ",")
+		if family, target, ok := parseSmartDNSFamilyRouteRule(rule); ok {
+			if _, exists := familyRouteIndexes[family]; exists {
+				return fmt.Errorf("SmartDNS %s DoT 出口规则重复", family)
+			}
+			familyRouteIndexes[family] = i
+			if strings.EqualFold(target, "DIRECT") || mihomoBuiltinPolicies[strings.ToUpper(target)] {
+				return fmt.Errorf("SmartDNS %s DoT 出口不能使用内置策略 %q", family, target)
+			}
+			if !validTarget(target) {
+				return fmt.Errorf("SmartDNS %s DoT 出口引用了不存在的代理 %q", family, target)
+			}
+			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
+				return fmt.Errorf("SmartDNS %s DoT 出口 %q 可直接或间接到达 DIRECT", family, target)
+			}
+		}
 		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
 		if kind == "MATCH" {
 			matchCount++
@@ -243,8 +259,17 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	if matchCount != 1 || matchIndex != len(rules)-1 {
 		return fmt.Errorf("rules 必须且只能在末尾包含一条 MATCH 终止规则")
 	}
+	if len(familyRouteIndexes) > 0 && smartDNSCount == 0 {
+		return fmt.Errorf("SmartDNS IPv4/IPv6 DoT 出口规则必须配有进程级 fail-closed fallback")
+	}
+	for family, index := range familyRouteIndexes {
+		if index >= smartDNSIndex {
+			return fmt.Errorf("SmartDNS %s DoT 出口规则必须位于进程级 fallback 之前", family)
+		}
+	}
 	if smartDNSCount > 0 {
-		// Only the exact controller bypasses may precede the SmartDNS process
+		// Only the exact controller bypasses and validated family-specific DoT
+		// rules may precede the SmartDNS process fallback.
 		// route. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
 		// ahead of it could shadow DNS egress and inherit a DIRECT policy.
 		seenControllerHost := false
@@ -258,6 +283,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			// Only a single exact hostname or host-address bypass may precede
 			// SmartDNS. DOMAIN-SUFFIX is intentionally forbidden: even the
 			// controller's parent domain would create a broad DIRECT escape.
+			if _, _, ok := parseSmartDNSFamilyRouteRule(rules[i].(string)); ok {
+				continue
+			}
 			if kind == "DOMAIN" && len(preRule) == 3 &&
 				strings.TrimSpace(preRule[1]) != "" &&
 				!strings.ContainsAny(strings.TrimSpace(preRule[1]), "*+/ ") &&
