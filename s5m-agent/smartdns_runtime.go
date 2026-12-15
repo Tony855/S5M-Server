@@ -1552,10 +1552,10 @@ func probeSmartDNSDNSWithError() error {
 }
 
 func probeSmartDNSDNSWithConfigError(data []byte) error {
-	return probeSmartDNSDNSWithConfigAndProbesError(data, probeSmartDNSDNSAt, probeSmartDNSDNSTCPAt)
+	return probeSmartDNSDNSWithConfigAndTypeProbesError(data, probeSmartDNSDNSAtType, probeSmartDNSDNSTCPAtType)
 }
 
-func probeSmartDNSDNSWithConfigAndProbesError(data []byte, udpProbe, tcpProbe func(string) bool) error {
+func probeSmartDNSDNSWithConfigAndTypeProbesError(data []byte, udpProbe, tcpProbe func(string, uint16) bool) error {
 	if udpProbe == nil || tcpProbe == nil {
 		return fmt.Errorf("SmartDNS UDP/TCP 探测器不可用")
 	}
@@ -1564,11 +1564,13 @@ func probeSmartDNSDNSWithConfigAndProbesError(data []byte, udpProbe, tcpProbe fu
 		endpoints = append(endpoints, "127.0.0.1:6054")
 	}
 	for _, endpoint := range endpoints {
-		if !udpProbe(endpoint) {
-			return fmt.Errorf("%s UDP A/AAAA 探测失败", endpoint)
-		}
-		if !tcpProbe(endpoint) {
-			return fmt.Errorf("%s TCP A/AAAA 探测失败", endpoint)
+		for _, query := range []struct { qtype uint16; name string }{{1, "A"}, {28, "AAAA"}} {
+			if !udpProbe(endpoint, query.qtype) {
+				return fmt.Errorf("%s UDP %s 探测失败", endpoint, query.name)
+			}
+			if !tcpProbe(endpoint, query.qtype) {
+				return fmt.Errorf("%s TCP %s 探测失败", endpoint, query.name)
+			}
 		}
 	}
 	return nil
