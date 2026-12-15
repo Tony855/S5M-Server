@@ -23,7 +23,25 @@ verify_mmdb() {
   [ "$actual_sha256" = "$expected_sha256" ] || fail "GeoIP MMDB digest mismatch"
 }
 
+verify_geosite() {
+  expected_sha256=346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
+  mihomo_home="${MIHOMO_HOME:-/data}"
+  database="$mihomo_home/GeoSite.dat"
+  status_file="$mihomo_home/geosite-bootstrap.status"
+  [ -f "$status_file" ] && [ ! -L "$status_file" ] || fail "GeoSite readiness status is missing or unsafe"
+  grep -Fxq 'state=ready' "$status_file" || {
+    cat "$status_file" >&2 || true
+    fail "GeoSite bootstrap is not ready"
+  }
+  grep -Fxq "expected_sha256=$expected_sha256" "$status_file" || fail "GeoSite status pin does not match this image"
+  grep -Fxq "actual_sha256=$expected_sha256" "$status_file" || fail "GeoSite status does not attest the expected digest"
+  [ -f "$database" ] && [ ! -L "$database" ] || fail "GeoSite database is missing or unsafe"
+  actual_sha256="$(sha256sum "$database" | awk '{print $1}')" || fail "cannot calculate GeoSite digest"
+  [ "$actual_sha256" = "$expected_sha256" ] || fail "GeoSite digest mismatch"
+}
+
 verify_mmdb
+verify_geosite
 
 run_dns_probe() {
   label="$1"
