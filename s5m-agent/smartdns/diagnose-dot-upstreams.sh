@@ -105,7 +105,7 @@ while IFS= read -r line; do
   index=$((index + 1))
   total=$((total + 1))
   if [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
-    printf '%s FAIL %s (missing or mismatched TLS hostname verification)\\n' "$family" "$endpoint"
+    printf '%s FAIL %s (missing or mismatched TLS hostname verification)\n' "$family" "$endpoint"
     continue
   fi
   port=$((30000 + ($ % 10000) + index))
@@ -129,7 +129,7 @@ while IFS= read -r line; do
   while [ "$attempt" -lt 3 ]; do
     sleep 0.2
     if "$DIG_BIN" +time=2 +tries=1 +short @127.0.0.1 -p "$port" example.com A 2>/dev/null |
-        grep -Eq '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$'; then
+        grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
       result=ok
       break
     fi
