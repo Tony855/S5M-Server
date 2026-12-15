@@ -134,7 +134,10 @@ mkdir -p "$health_data" "$tmp/health-bin"
 printf 'health fixture\\n' >"$health_data/GeoSite.dat"
 cat >"$tmp/health-bin/sha256sum" <<'SH'
 #!/bin/sh
-printf '346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d  %s\\n' "$1"
+case "${MOCK_GEOSITE_HASH_MODE:-valid}" in
+  mismatch) printf '0000000000000000000000000000000000000000000000000000000000000000  %s\\n' "$1" ;;
+  *) printf '346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d  %s\\n' "$1" ;;
+esac
 SH
 chmod +x "$tmp/health-bin/sha256sum"
 for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
@@ -156,6 +159,15 @@ EOF
     . "$FUNC_FILE"
     verify_geosite
   '
+  if FUNC_FILE="$func_file" MIHOMO_HOME="$health_data" MOCK_GEOSITE_HASH_MODE=mismatch PATH="$tmp/health-bin:$PATH" bash -c '
+    set -eu
+    fail() { exit 1; }
+    . "$FUNC_FILE"
+    verify_geosite
+  '; then
+    echo "tampered GeoSite database unexpectedly passed: $healthcheck" >&2
+    exit 1
+  fi
   sed -i 's/^state=ready$/state=failed/' "$health_data/geosite-bootstrap.status"
   if FUNC_FILE="$func_file" MIHOMO_HOME="$health_data" PATH="$tmp/health-bin:$PATH" bash -c '
     set -eu
