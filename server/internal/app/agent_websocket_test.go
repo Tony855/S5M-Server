@@ -2879,6 +2879,7 @@ func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneratio
 		{name: "rollback not reported remains blocked", transaction: func() agentWSConfigTransaction { x := base; x.RollbackState = "not_reported"; return x }(), requestID: "next-request", activeGeneration: 5, want: false},
 		{name: "stale active generation remains blocked", transaction: base, requestID: "next-request", activeGeneration: 4, want: false},
 		{name: "future active generation remains blocked", transaction: base, requestID: "next-request", activeGeneration: 6, want: false},
+		{name: "invalid immutable snapshot remains blocked", transaction: func() agentWSConfigTransaction { x := base; x.Payload = []byte(`{}`); return x }(), requestID: "next-request", activeGeneration: 5, want: false},
 		{name: "generation zero cannot be superseded", transaction: func() agentWSConfigTransaction { x := base; x.Generation = 0; return x }(), requestID: "next-request", activeGeneration: 0, want: false},
 	}
 	for _, tt := range tests {
