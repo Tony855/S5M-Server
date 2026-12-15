@@ -305,9 +305,9 @@ func TestProbeSmartDNSUpstreamRouteFailsClosedOnMalformedOrDuplicateFamilyRules(
 		name string
 		rules string
 	}{
-		{name: "malformed family matcher", rules: "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/1)),node-v4"},
-		{name: "missing family target", rules: "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0))"},
-		{name: "duplicate IPv4 routes", rules: validV4 + "\\n  - " + validV4},
+		{name: "malformed family matcher", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/1)),node-v4"},
+		{name: "missing family target", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0))"},
+		{name: "duplicate IPv4 routes", rules: "  - " + validV4 + "\n  - " + validV4 + "\n  - " + validV6},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -324,16 +324,10 @@ proxy-groups:
     type: fallback
     proxies: [node-v4, node-v6]
 rules:
-  - %s
-  - %s
+%s
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
-`, server.URL, validV4, validV6)
-			if tc.name == "duplicate IPv4 routes" {
-				config = strings.Replace(config, "  - "+validV6+"\\n", "  - "+validV4+"\\n  - "+validV6+"\\n", 1)
-			} else {
-				config = strings.Replace(config, validV4+"\\n", tc.rules+"\\n", 1)
-			}
+`, server.URL, tc.rules)
 			err := probeSmartDNSUpstreamRoute([]byte(config), server.Client())
 			if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
 				t.Fatalf("error = %v, want fail-closed route-not-ready", err)
