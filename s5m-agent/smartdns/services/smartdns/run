@@ -49,8 +49,8 @@ wait_for_ingress_proof
 wait_for_upstream_route
 start_smartdns
 
-# Stop if host ingress proof expires, SmartDNS is disabled, or the fail-closed
-# upstream route disappears.
+# Stop only if host ingress authorization expires or SmartDNS is explicitly disabled.
+# Upstream outages are monitored separately and never restart the resolver.
 probe_tick=0
 upstream_unavailable=0
 while :; do
