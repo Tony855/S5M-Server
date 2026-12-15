@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - "server/**"
+      - "!server/.env.example"
+      - "!server/DOCKER_DEPLOY.md"
       - "scripts/install-server.sh"
       - ".github/workflows/server-container-validation.yml"
   push:
