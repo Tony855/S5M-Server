@@ -1,0 +1,155 @@
+#!/bin/sh
+# Diagnose every configured DoT upstream through the same Mihomo policy used
+# by SmartDNS. Each temporary resolver runs as the smartdns process, so
+# PROCESS-NAME,smartdns routing and explicit SmartDNS SOCKS proxies still apply.
+set -eu
+set -f
+
+CONFIG_PATH="${1:-/data/smartdns.conf}"
+SMARTDNS_BIN="${SMARTDNS_BIN:-/usr/sbin/smartdns}"
+DIG_BIN="${DIG_BIN:-dig}"
+
+fail() {
+  printf 'DoT diagnostic: %s\n' "$*" >&2
+  exit 1
+}
+
+[ -r "$CONFIG_PATH" ] || fail "cannot read SmartDNS config: $CONFIG_PATH"
+[ -x "$SMARTDNS_BIN" ] || fail "SmartDNS binary is not executable: $SMARTDNS_BIN"
+command -v "$DIG_BIN" >/dev/null 2>&1 || fail "dig is unavailable"
+
+TMP_DIR="$(mktemp -d)"
+cleanup() {
+  if [ -n "${PROBE_PID:-}" ]; then
+    kill -TERM "$PROBE_PID" 2>/dev/null || true
+    wait "$PROBE_PID" 2>/dev/null || true
+  fi
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT HUP INT TERM
+
+awk '$1 == "proxy-server" { print }' "$CONFIG_PATH" > "$TMP_DIR/proxies.conf"
+
+ipv4_total=0
+ipv4_ok=0
+ipv6_total=0
+ipv6_ok=0
+total=0
+index=0
+
+while IFS= read -r line; do
+  case "$line" in
+    "server-tls "*) ;;
+    *) continue ;;
+  esac
+
+  # The validated SmartDNS config uses whitespace-delimited options. Disable
+  # pathname expansion above so parsing cannot expand user-controlled globs.
+  set -- $line
+  [ "$#" -ge 2 ] || continue
+  endpoint="$2"
+  case "$endpoint" in
+    \[*\]:*)
+      family=IPv6
+      ipv6_total=$((ipv6_total + 1))
+      ;;
+    *.*:*)
+      family=IPv4
+      ipv4_total=$((ipv4_total + 1))
+      ;;
+    *)
+      printf 'DoT diagnostic: skip unsupported endpoint %s\n' "$endpoint" >&2
+      continue
+      ;;
+  esac
+
+  host_name=""
+  verify_name=""
+  server_line="server-tls $endpoint"
+  shift 2
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -group)
+        [ "$#" -ge 2 ] || break
+        shift 2
+        ;;
+      -exclude-default-group)
+        shift
+        ;;
+      -host-name)
+        [ "$#" -ge 2 ] || break
+        host_name="$2"
+        server_line="$server_line -host-name $2"
+        shift 2
+        ;;
+      -tls-host-verify)
+        [ "$#" -ge 2 ] || break
+        verify_name="$2"
+        server_line="$server_line -tls-host-verify $2"
+        shift 2
+        ;;
+      -proxy)
+        [ "$#" -ge 2 ] || break
+        server_line="$server_line -proxy $2"
+        shift 2
+        ;;
+      *)
+        # Preserve any additional server-tls options supported by the pinned
+        # SmartDNS build. Values are already tokenized and never evaluated.
+        server_line="$server_line $1"
+        shift
+        ;;
+    esac
+  done
+
+  index=$((index + 1))
+  total=$((total + 1))
+  port=$((30000 + ($$ % 10000) + index))
+  probe_config="$TMP_DIR/probe-$index.conf"
+  probe_log="$TMP_DIR/probe-$index.log"
+  {
+    printf 'bind 127.0.0.1:%s\n' "$port"
+    printf 'bind-tcp 127.0.0.1:%s\n' "$port"
+    cat "$TMP_DIR/proxies.conf"
+    printf '%s\n' "$server_line"
+    printf 'cache-size 0\nlog-level error\nlog-console yes\n'
+  } > "$probe_config"
+
+  result=failed
+  PROBE_PID=""
+  "$SMARTDNS_BIN" -f -x -c "$probe_config" > "$probe_log" 2>&1 &
+  PROBE_PID=$!
+  # A real DNS request validates TCP connect, TLS/SNI/certificate verification,
+  # and a complete DNS response through the SmartDNS process routing policy.
+  if "$DIG_BIN" +time=3 +tries=1 +short @127.0.0.1 -p "$port" example.com A 2>/dev/null |
+      grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
+    result=ok
+  fi
+  kill -TERM "$PROBE_PID" 2>/dev/null || true
+  wait "$PROBE_PID" 2>/dev/null || true
+  PROBE_PID=""
+
+  if [ "$result" = ok ]; then
+    printf '%s OK %s (SNI=%s, verify=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name"
+    if [ "$family" = IPv4 ]; then ipv4_ok=$((ipv4_ok + 1)); else ipv6_ok=$((ipv6_ok + 1)); fi
+  else
+    printf '%s FAIL %s (SNI=%s, verify=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name"
+    if [ -s "$probe_log" ]; then sed 's/^/  /' "$probe_log" >&2; fi
+  fi
+done < "$CONFIG_PATH"
+
+[ "$total" -gt 0 ] || fail "no server-tls upstreams were found"
+printf 'DoT summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4_total" "$ipv6_ok" "$ipv6_total"
+
+if [ "$ipv4_total" -gt 0 ] && [ "$ipv4_ok" -eq 0 ]; then
+  printf 'WARNING: all IPv4 DoT upstream probes failed\n' >&2
+fi
+if [ "$ipv6_total" -gt 0 ] && [ "$ipv6_ok" -eq 0 ]; then
+  printf 'WARNING: all IPv6 DoT upstream probes failed; healthy IPv4 upstreams remain usable\n' >&2
+fi
+
+# A single-family outage is diagnostic, not a total DNS outage. SmartDNS keeps
+# serving through any healthy upstream; fail only when no configured DoT server
+# can complete a verified DNS query.
+[ $((ipv4_ok + ipv6_ok)) -gt 0 ] || fail "no DoT upstream completed a verified DNS query"
+exit 0
