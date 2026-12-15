@@ -36,7 +36,8 @@ grep -Fq 'TLS 配置失败不会回滚已健康的 Server/数据库部署' "$ROO
 # dependency and is installed earlier only when a minimal image lacks it.
 native_prepare="$(grep -nF 'configure-server-domain.sh" --prepare' "$NATIVE" | cut -d: -f1)"
 native_python_bootstrap="$(grep -nF 'apt-get install -y python3' "$NATIVE" | cut -d: -f1)"
-native_runtime_packages="$(grep -nF 'apt-get install -y postgresql-17 postgresql-client-17' "$NATIVE" | cut -d: -f1)"
+grep -Fq 'POSTGRES_VERSION=17' "$NATIVE"
+native_runtime_packages="$(grep -nF 'apt-get install -y postgresql-${POSTGRES_VERSION} postgresql-client-${POSTGRES_VERSION}' "$NATIVE" | cut -d: -f1)"
 native_health="$(grep -nF 'if (( ready == 0 )); then' "$NATIVE" | cut -d: -f1)"
 native_apply="$(grep -nF 'configure-server-domain.sh" --apply' "$NATIVE" | cut -d: -f1)"
 (( native_python_bootstrap < native_prepare && native_prepare < native_runtime_packages && native_runtime_packages < native_health && native_health < native_apply ))
