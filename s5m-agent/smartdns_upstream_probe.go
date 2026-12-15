@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	smartDNSUpstreamProbeURL     = "https://www.gstatic.com/generate_204"
+	smartDNSUpstreamProbeURL     = "http://1.1.1.1/cdn-cgi/trace"
 	smartDNSUpstreamProbeTimeout = 5 * time.Second
 )
 
@@ -113,7 +113,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 
 	probeURL := smartDNSUpstreamProbeURL
 	probeTimeout := smartDNSUpstreamProbeTimeout
-	expectedStatus := "204"
+	// Use a literal-IP HTTP endpoint so the startup gate never depends on\n\t// Mihomo DNS -> SmartDNS, which is intentionally still stopped here.\n\texpectedStatus := "301"
 	selectedProxy := target
 	isGroup := false
 	for _, group := range config.ProxyGroups {
