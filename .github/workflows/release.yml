@@ -9,7 +9,13 @@ on:
       # release validation inputs. Unrelated documentation must not fan out
       # into multi-architecture image/runtime jobs.
       - "s5m-agent/**"
-      - "scripts/**"
+      # Only Agent release inputs belong here; Server installer helpers must
+      # not trigger multi-architecture Agent release builds.
+      - "scripts/deploy-s5m-agent.sh"
+      - "scripts/lib/agent-image-export.sh"
+      - "scripts/tests/release-deployment-bundle.sh"
+      - "scripts/tests/agent-empty-volume-registration.sh"
+      - "scripts/tests/socks5-test-proxy.py"
       - "go.mod"
       - "go.sum"
       - "go.work"
