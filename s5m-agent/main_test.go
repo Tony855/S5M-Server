@@ -23,22 +23,21 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestAgentControlPlaneResolverUsesMihomoDNSOnRouterOS(t *testing.T) {
+func TestAgentControlPlaneResolverUsesMihomoDNSOnAllPlatforms(t *testing.T) {
 	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
 
-	t.Setenv("S5M_ROUTEROS", "1")
+	t.Setenv("S5M_ROUTEROS", "0")
 	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
-
 	resolver := agentControlPlaneResolver()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	conn, err := resolver.Dial(ctx, "udp", "192.0.2.53:53")
 	if err != nil {
-		t.Fatalf("RouterOS resolver did not dial local Mihomo DNS: %v", err)
+		t.Fatalf("Agent resolver did not dial local Mihomo DNS: %v", err)
 	}
 	defer conn.Close()
 	if got, want := conn.RemoteAddr().String(), listener.LocalAddr().String(); got != want {
@@ -46,10 +45,10 @@ func TestAgentControlPlaneResolverUsesMihomoDNSOnRouterOS(t *testing.T) {
 	}
 }
 
-func TestAgentControlPlaneResolverUsesSystemDNSOutsideRouterOS(t *testing.T) {
-	t.Setenv("S5M_ROUTEROS", "0")
-	if got := agentControlPlaneResolver(); got != net.DefaultResolver {
-		t.Fatal("non-RouterOS Agent must retain the platform system resolver")
+func TestAgentControlPlaneDNSAddressPreservesExistingOverride(t *testing.T) {
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "127.0.0.1:15353")
+	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:15353"; got != want {
+		t.Fatalf("control-plane DNS address = %q, want legacy override %q", got, want)
 	}
 }
 
@@ -3473,5 +3472,67 @@ func TestClearRevokedAgentBindingPreservesNewerBinding(t *testing.T) {
 	}
 	if gotGeneration := agentBindingGeneration.Load(); gotGeneration != staleGeneration+1 {
 		t.Fatalf("binding generation changed during stale cleanup: got %d", gotGeneration)
+	}
+}
+
+
+func TestAgentControlPlaneResolverLookupUsesMihomoDNSOnLinux(t *testing.T) {
+	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := make(chan struct{}, 2)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buffer := make([]byte, 1500)
+		for {
+			n, address, readErr := listener.ReadFrom(buffer)
+			if readErr != nil {
+				return
+			}
+			query := append([]byte(nil), buffer[:n]...)
+			select {
+			case queries <- struct{}{}:
+			default:
+			}
+			if len(query) < 12 {
+				continue
+			}
+			// Return a valid NXDOMAIN response. The test only needs to prove
+			// that Go's resolver sent its query to the Mihomo listener.
+			query[2] = 0x81
+			query[3] = 0x83
+			for i := 6; i < 12; i++ {
+				query[i] = 0
+			}
+			_, _ = listener.WriteTo(query, address)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		<-done
+	})
+
+	t.Setenv("S5M_ROUTEROS", "0")
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, lookupErr := agentControlPlaneResolver().LookupIP(ctx, "ip", "bind.v2net.cc")
+	if lookupErr == nil {
+		t.Fatal("expected fake Mihomo DNS listener to return NXDOMAIN")
+	}
+	select {
+	case <-queries:
+	case <-ctx.Done():
+		t.Fatal("Agent resolver did not send a DNS query to Mihomo's local listener")
+	}
+}
+
+
+func TestAgentControlPlaneDNSAddressDefaultsToMihomoLoopback(t *testing.T) {
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "")
+	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:5353"; got != want {
+		t.Fatalf("control-plane DNS address = %q, want Mihomo loopback listener %q", got, want)
 	}
 }
