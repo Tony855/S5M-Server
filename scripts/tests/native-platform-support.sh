@@ -14,9 +14,10 @@ for pair in "debian 12" "ubuntu 20.04" "ubuntu 21.10" "ubuntu 27.04" "linux 26.0
     exit 1
   fi
 done
-grep -Fq 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8' "$ROOT/scripts/lib/native-platform.sh"
-grep -Fq 'gpg --show-keys --with-colons' "$ROOT/scripts/lib/native-platform.sh"
-grep -Fq 'gpg --batch --yes --dearmor' "$ROOT/scripts/lib/native-platform.sh"
-grep -Fq 'apt.postgresql.org.gpg' "$ROOT/scripts/lib/native-platform.sh"
+grep -Fq 'postgresql-common' "$ROOT/scripts/lib/native-platform.sh"
+grep -Fq 'apt.postgresql.org.sh' "$ROOT/scripts/lib/native-platform.sh"
+grep -Fq '"$setup" -y' "$ROOT/scripts/lib/native-platform.sh"
+grep -Fq 'apt-cache policy postgresql-17' "$ROOT/scripts/lib/native-platform.sh"
+grep -Fq 'apt.postgresql.org' "$ROOT/scripts/lib/native-platform.sh"
 grep -Fq 'apt-get install -y ca-certificates curl gnupg' "$ROOT/scripts/install-server-native.sh"
 echo "Native Debian/Ubuntu platform support matrix passed."
