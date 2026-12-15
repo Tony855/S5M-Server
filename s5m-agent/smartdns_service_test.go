@@ -129,3 +129,66 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 	}
 	t.Fatal("SmartDNS service did not start after the disabled marker was removed")
 }
+
+
+func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.T) {
+	scriptPath := filepath.Join("smartdns", "services", "smartdns", "run")
+	script, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read SmartDNS service run script: %v", err)
+	}
+
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ingress.ready")
+	started := filepath.Join(dir, "smartdns.started")
+	mockAgent := filepath.Join(dir, "agent")
+	mockSmartDNS := filepath.Join(dir, "smartdns")
+	agentScript := "#!/bin/sh\ncase \"$1\" in\n" +
+		"  --validate-smartdns-ingress-before-service)\n" +
+		"    if [ -f \"$READY_FILE\" ]; then exit 0; fi\n" +
+		"    echo 'simulated ingress guard rejection' >&2; exit 1;;\n" +
+		"  --validate-smartdns-upstream-before-service) exit 0;;\n" +
+		"  *) exit 1;;\n" +
+		"esac\n"
+	if err := os.WriteFile(mockAgent, []byte(agentScript), 0700); err != nil {
+		t.Fatalf("write mock Agent guard: %v", err)
+	}
+	smartDNSScript := "#!/bin/sh\nprintf started > \"$STARTED_FILE\"\nexec sleep 30\n"
+	if err := os.WriteFile(mockSmartDNS, []byte(smartDNSScript), 0700); err != nil {
+		t.Fatalf("write mock SmartDNS: %v", err)
+	}
+
+	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
+	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
+	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
+	var stderr strings.Builder
+	cmd := exec.Command("sh", "-c", runScript)
+	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started)
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start service run script: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			_, _ = cmd.Process.Wait()
+		}
+	})
+
+	time.Sleep(120 * time.Millisecond)
+	if got := strings.Count(stderr.String(), "simulated ingress guard rejection"); got != 1 {
+		t.Fatalf("guard diagnostic count while waiting = %d, want exactly one; logs: %s", got, stderr.String())
+	}
+	if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
+		t.Fatalf("publish mock ingress proof: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(started); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("SmartDNS did not start after ingress proof became valid")
+}
