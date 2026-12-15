@@ -152,7 +152,9 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 			if len(plan.ProxyNames) == 0 {
 				target = "REJECT"
 			}
-			normalizedRules = append(normalizedRules, smartDNSFamilyRouteRules(plan)...)
+			for _, familyRule := range smartDNSFamilyRouteRules(plan) {
+				normalizedRules = append(normalizedRules, familyRule)
+			}
 			normalizedRules = append(normalizedRules, "PROCESS-NAME,smartdns,"+target)
 			replaced = true
 			continue
