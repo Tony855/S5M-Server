@@ -47,7 +47,6 @@ if [[ "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] && comm
     [[ "$existing_pg_version" == "$POSTGRES_VERSION" ]] || die "现有 PostgreSQL $existing_pg_version 与当前安装器版本 $POSTGRES_VERSION 不同；不会自动执行数据库主版本迁移。"
   fi
 fi
-export S5M_POSTGRES_VERSION="$POSTGRES_VERSION"
 [[ -z "$MODE_STATE" || "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] || die "检测到 Docker 部署标记；禁止自动切换或覆盖。"
 for v in s5m-agent-smartdns-postgres-data s5m-agent-smartdns-data; do
   [[ ! -d "/var/lib/docker/volumes/$v/_data" ]] || die "检测到 Docker 数据目录 ${v}；拒绝创建空白原生实例。"
