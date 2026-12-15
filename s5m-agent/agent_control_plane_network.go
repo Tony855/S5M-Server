@@ -16,10 +16,8 @@ import (
 const agentControlPlaneDNSDefault = "127.0.0.1:5353"
 
 func agentControlPlaneDNSAddress() string {
-	if address := strings.TrimSpace(os.Getenv("S5M_CONTROL_PLANE_DNS")); address != "" {
-		return address
-	}
-	// Keep the former RouterOS override working for existing deployments.
+	// Preserve the existing RouterOS override for deployed nodes; all platforms
+	// otherwise use the Mihomo loopback bootstrap listener by default.
 	if address := strings.TrimSpace(os.Getenv("S5M_ROUTEROS_CONTROL_DNS")); address != "" {
 		return address
 	}
