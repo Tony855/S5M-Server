@@ -205,6 +205,9 @@ LEGACY_CONF="$NGINX_AVAILABLE_DIR/s5m-server"
 LEGACY_ENABLED="$NGINX_ENABLED_DIR/s5m-server"
 LEGACY_ADOPTED=0
 install -d -o root -g root -m 0755 "$NGINX_AVAILABLE_DIR" "$NGINX_ENABLED_DIR" "$WEBROOT/.well-known/acme-challenge" "$BACKUP_DIR"
+# Correct existing directory modes too: Nginx workers must traverse the public ACME webroot.
+chmod 0755 "$WEBROOT" "$WEBROOT/.well-known" "$WEBROOT/.well-known/acme-challenge"
+chown root:root "$WEBROOT" "$WEBROOT/.well-known" "$WEBROOT/.well-known/acme-challenge"
 
 # Older releases used sites-available/s5m-server (without .conf) and did not
 # write the managed marker. Adopt only the exact, enabled legacy layout after
@@ -265,7 +268,8 @@ server {
 EOF
  ln -sfn "$CONF" "$ENABLED"
  if ! nginx -t || ! systemctl reload nginx; then restore_config; echo "temporary ACME vhost failed" >&2; exit 1; fi
- if ! certbot certonly --webroot -w "$WEBROOT" -d "$DOMAIN" --email "$EMAIL" --agree-tos --non-interactive --keep-until-expiring; then
+ # Certbot inherits the restrictive script umask; challenge files must be readable by Nginx.
+ if ! ( umask 022; certbot certonly --webroot -w "$WEBROOT" -d "$DOMAIN" --email "$EMAIL" --agree-tos --non-interactive --keep-until-expiring ); then
   restore_config; echo "certificate issuance failed; prior Nginx config restored" >&2; exit 1
  fi
  CERT="/etc/letsencrypt/live/$DOMAIN/fullchain.pem"; KEY="/etc/letsencrypt/live/$DOMAIN/privkey.pem"

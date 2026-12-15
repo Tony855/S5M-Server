@@ -7,6 +7,17 @@ compose="$ROOT/scripts/install-server-compose.sh"
 unit="$ROOT/server/systemd/s5m-server.service"
 
 for script in "$entry" "$native" "$compose"; do bash -n "$script"; done
+
+# ACME webroot must remain traversable by the unprivileged Nginx worker even
+# when the installer is rerun against directories created with umask 077.
+tls="$ROOT/scripts/lib/configure-server-domain.sh"
+bash -n "$tls"
+grep -Fq 'chmod 0755 "$WEBROOT" "$WEBROOT/.well-known" "$WEBROOT/.well-known/acme-challenge"' "$tls"
+grep -Fq '( umask 022; certbot certonly --webroot' "$tls"
+grep -Fq 'TLS_CONFIGURED=0' "$native"
+grep -Fq 'TLS_CONFIGURED=0' "$compose"
+grep -Fq '跳过公网 HTTPS 验收：TLS 尚未成功配置' "$native"
+grep -Fq '跳过公网 HTTPS 验收：TLS 尚未成功配置' "$compose"
 grep -Fq 'MODE="native"' "$entry"
 source "$ROOT/scripts/lib/native-platform.sh"
 bash "$ROOT/scripts/tests/native-platform-support.sh"

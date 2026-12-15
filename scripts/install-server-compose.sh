@@ -179,8 +179,11 @@ bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "http://127.0.0.1:${SERVE
 s5m_config_transaction_commit
 
 # Optional post-health TLS setup must never tear down healthy containers.
-if ! bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"; then
-  log "警告：域名/HTTPS 配置未完成；Server 容器已健康运行，可修复 TLS 后重试。"
+TLS_CONFIGURED=0
+if bash "$ROOT_DIR/scripts/lib/configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"; then
+  TLS_CONFIGURED=1
+else
+  log "警告：域名/HTTPS 配置未完成；Server 容器已健康运行，可独立修复 TLS 后重试。"
 fi
 DOMAIN="$(python3 - "$ENV_FILE" <<'PY'
 import sys
@@ -194,8 +197,10 @@ for raw in open(sys.argv[1], encoding="utf-8"):
 print(values.get("S5M_SERVER_DOMAIN", ""))
 PY
 )"
-if [[ -n "$DOMAIN" ]]; then
-  bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "https://$DOMAIN" "public-https" || die "公网 HTTPS 前端验收失败；容器与数据库保持运行，数据卷未删除，请修复入口后重试。"
+if [[ -n "$DOMAIN" && "$TLS_CONFIGURED" == 1 ]]; then
+  bash "$ROOT_DIR/scripts/lib/check-server-readiness.sh" "https://$DOMAIN" "public-https" || die "HTTPS 已配置但公网前端验收失败；容器与数据库保持运行，数据卷未删除，请修复入口后重试。"
+elif [[ -n "$DOMAIN" ]]; then
+  log "跳过公网 HTTPS 验收：TLS 尚未成功配置；Server 容器保持健康运行。"
 fi
 log "S5M-Server 已启动并通过后端、数据库和前端静态资源检查。"
 log "管理地址：http://127.0.0.1:${SERVER_PORT}/"
