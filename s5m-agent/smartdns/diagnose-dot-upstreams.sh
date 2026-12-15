@@ -104,7 +104,11 @@ while IFS= read -r line; do
 
   index=$((index + 1))
   total=$((total + 1))
-  port=$((30000 + ($$ % 10000) + index))
+  if [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
+    printf '%s FAIL %s (missing or mismatched TLS hostname verification)\\n' "$family" "$endpoint"
+    continue
+  fi
+  port=$((30000 + ($ % 10000) + index))
   probe_config="$TMP_DIR/probe-$index.conf"
   probe_log="$TMP_DIR/probe-$index.log"
   {
@@ -121,10 +125,16 @@ while IFS= read -r line; do
   PROBE_PID=$!
   # A real DNS request validates TCP connect, TLS/SNI/certificate verification,
   # and a complete DNS response through the SmartDNS process routing policy.
-  if "$DIG_BIN" +time=3 +tries=1 +short @127.0.0.1 -p "$port" example.com A 2>/dev/null |
-      grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
-    result=ok
-  fi
+  attempt=0
+  while [ "$attempt" -lt 3 ]; do
+    sleep 0.2
+    if "$DIG_BIN" +time=2 +tries=1 +short @127.0.0.1 -p "$port" example.com A 2>/dev/null |
+        grep -Eq '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$'; then
+      result=ok
+      break
+    fi
+    attempt=$((attempt + 1))
+  done
   kill -TERM "$PROBE_PID" 2>/dev/null || true
   wait "$PROBE_PID" 2>/dev/null || true
   PROBE_PID=""
