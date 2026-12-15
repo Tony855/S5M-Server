@@ -65,6 +65,7 @@ while IFS= read -r line; do
 
   host_name=""
   verify_name=""
+  verification_disabled=0
   server_line="server-tls $endpoint"
   shift 2
   while [ "$#" -gt 0 ]; do
@@ -93,6 +94,11 @@ while IFS= read -r line; do
         server_line="$server_line -proxy $2"
         shift 2
         ;;
+      -no-check-certificate|-k)
+        verification_disabled=1
+        server_line="$server_line $1"
+        shift
+        ;;
       *)
         # Preserve any additional server-tls options supported by the pinned
         # SmartDNS build. Values are already tokenized and never evaluated.
@@ -104,8 +110,8 @@ while IFS= read -r line; do
 
   index=$((index + 1))
   total=$((total + 1))
-  if [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
-    printf '%s FAIL %s (missing or mismatched TLS hostname verification)\n' "$family" "$endpoint"
+  if [ "$verification_disabled" -eq 1 ] || [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
+    printf '%s FAIL %s (TLS certificate verification is disabled or hostname verification is missing/mismatched)\n' "$family" "$endpoint"
     continue
   fi
   port=$((30000 + index))
