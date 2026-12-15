@@ -13,14 +13,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// failedAgentWSConfigCanBeSuperseded recognizes the next request as proof
-// that the Agent consumed the durable failed receipt and completed its local
-// rollback transition. The Agent reports the previously active generation;
-// only a verified successful rollback may advance to a fresh request ID.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64) bool {
-	if existing.State != "failed" || existing.ID == requestID ||
-		existing.RollbackState != "succeeded" || existing.Generation == 0 ||
-		len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
+// validAgentWSConfigSnapshot verifies the immutable payload before either
+// replaying or advancing beyond a failed transaction.
+func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
+	if len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
 		return false
 	}
 	var snapshot map[string]any
@@ -28,10 +24,22 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 		return false
 	}
 	snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
-	if snapshot["id"] != existing.ID ||
-		snapshot["config_generation"] != float64(existing.Generation) ||
-		snapshot["sha256"] != existing.DesiredSHA256 ||
-		snapshotSmartDNSHash != existing.SmartDNSSHA256 {
+	return snapshot["id"] == existing.ID &&
+		snapshot["config_generation"] == float64(existing.Generation) &&
+		snapshot["sha256"] == existing.DesiredSHA256 &&
+		snapshotSmartDNSHash == existing.SmartDNSSHA256
+}
+
+// failedAgentWSConfigCanBeSuperseded requires both a verified local rollback
+// and recovery of SmartDNS readiness since the failed receipt. A fresh request
+// ID alone is not enough: while the resolver remains fail-closed/unhealthy,
+// the Server sends a wait response instead of retrying the same failing Apply.
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, smartDNSHealthy bool) bool {
+	if existing.State != "failed" || existing.ID == requestID ||
+		existing.RollbackState != "succeeded" || existing.Generation == 0 ||
+		!validAgentWSConfigSnapshot(existing) ||
+		!existing.SmartDNSHealthKnownAtFailure || existing.SmartDNSHealthyAtFailure ||
+		!smartDNSHealthy {
 		return false
 	}
 	return activeGeneration == existing.Generation-1
@@ -50,29 +58,41 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
 			return fmt.Errorf("Agent 配置事务记录损坏，拒绝覆盖: %w", err)
 		}
-		// Pending and Applied transactions are replayed only with their exact
-		// original request ID. Failed transactions are also replayed until the
-		// Agent reports the prior active generation again: a fresh request ID
-		// plus that exact generation proves it received the durable failed
-		// receipt and completed its local rollback transition. Never supersede a
-		// failed transaction whose rollback was not verified.
-		mayAdvanceAfterFailure := failedAgentWSConfigCanBeSuperseded(existing, requestID, clientGeneration)
-		if existing.State == "pending" || existing.State == "applied" ||
-			(existing.State == "failed" && !mayAdvanceAfterFailure) {
-			if existing.ID != requestID {
-				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d state=%q rollback_state=%q；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, existing.State, existing.RollbackState, requestID)
+		currentSmartDNSHealthy := false
+		var currentStatus map[string]any
+		if json.Unmarshal([]byte(persisted["agent_status_"+machineCode]), &currentStatus) == nil {
+			currentSmartDNSHealthy, _ = currentStatus["smartdns_dns_healthy"].(bool)
+		}
+		if existing.State == "failed" && existing.ID != requestID {
+			if existing.RollbackState != "succeeded" || existing.Generation == 0 ||
+				clientGeneration != existing.Generation-1 || !validAgentWSConfigSnapshot(existing) {
+				return fmt.Errorf("Agent 失败配置事务尚未验证恢复 request_id=%q generation=%d rollback_state=%q；拒绝新请求 %q", existing.ID, existing.Generation, existing.RollbackState, requestID)
 			}
-			if len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
+			if !failedAgentWSConfigCanBeSuperseded(existing, requestID, clientGeneration, currentSmartDNSHealthy) {
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+					"type": "config.failed.wait", "id": requestID,
+					"config_generation": clientGeneration,
+					"message": "上一配置事务已失败并完成回滚；SmartDNS 仍未恢复健康，保持 fail-closed，等待代理出口和 DNS 健康检查恢复后再重试",
+				}); err != nil {
+					return fmt.Errorf("发送失败事务等待状态失败: %w", err)
+				}
+				return nil
+			}
+		}
+		// Pending, Applied and same-ID Failed transactions are replayed only
+		// from their exact immutable snapshot. A resolved failed transaction is
+		// retried only after the recorded SmartDNS readiness failure has cleared.
+		if existing.State == "pending" || existing.State == "applied" ||
+			(existing.State == "failed" && existing.ID == requestID) {
+			if existing.ID != requestID {
+				return fmt.Errorf("Agent 存在未完成配置事务 request_id=%q generation=%d state=%q；拒绝新请求 %q 覆盖，请先恢复原事务", existing.ID, existing.Generation, existing.State, requestID)
+			}
+			if !validAgentWSConfigSnapshot(existing) {
 				return fmt.Errorf("Agent 待恢复配置事务缺少有效的不可变配置快照")
 			}
 			var snapshot map[string]any
 			if err := json.Unmarshal(existing.Payload, &snapshot); err != nil {
 				return fmt.Errorf("解析 Agent 待恢复配置快照失败: %w", err)
-			}
-			snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
-			if snapshot["id"] != existing.ID || snapshot["config_generation"] != float64(existing.Generation) ||
-				snapshot["sha256"] != existing.DesiredSHA256 || snapshotSmartDNSHash != existing.SmartDNSSHA256 {
-				return fmt.Errorf("Agent 待恢复配置快照与事务标识或摘要不一致")
 			}
 			if existing.State == "pending" {
 				if err := writeAgentWSJSON(conn, machineCode, snapshot); err != nil {
