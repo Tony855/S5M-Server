@@ -34,8 +34,8 @@ if [[ "$ROOT" == "$INSTALL_DIR" || -d "$INSTALL_DIR/.git" || -f "$INSTALL_DIR/se
   die "检测到源码 checkout 占用运行目录 ${INSTALL_DIR}；请将源码放到 /usr/local/src/S5M-Server 后重新运行。"
 fi
 MODE_STATE="$(cat "$MODE_FILE" 2>/dev/null || true)"
-POSTGRES_VERSION="${S5M_POSTGRES_VERSION:-18}"
-[[ "$POSTGRES_VERSION" == 17 || "$POSTGRES_VERSION" == 18 ]] || die "S5M_POSTGRES_VERSION 仅支持 17 或 18。"
+POSTGRES_VERSION=17
+[[ "$POSTGRES_VERSION" == 17 ]] || die "当前安装器仅支持 PostgreSQL 17。"
 # Preserve the installed major version on native upgrades. Major-version changes
 # are refused here; they require a separately validated database migration.
 if [[ "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] && command -v pg_lsclusters >/dev/null 2>&1; then
@@ -43,11 +43,8 @@ if [[ "$MODE_STATE" == native || "$MODE_STATE" == native-initializing ]] && comm
   if [[ -n "$existing_pg_clusters" ]]; then
     [[ "$(wc -l <<<"$existing_pg_clusters")" -eq 1 ]] || die "检测到多个 PostgreSQL main 集群；拒绝猜测现有数据库所在版本。"
     existing_pg_version="${existing_pg_clusters%%:*}"
-    [[ "$existing_pg_version" == 17 || "$existing_pg_version" == 18 ]] || die "现有 PostgreSQL 主版本 $existing_pg_version 不在安装器支持范围内；拒绝创建空白数据库。"
-    if [[ -n "${S5M_POSTGRES_VERSION:-}" && "$existing_pg_version" != "$POSTGRES_VERSION" ]]; then
-      die "现有 PostgreSQL $existing_pg_version 与请求版本 $POSTGRES_VERSION 不同；安装器不会自动执行数据库主版本迁移。"
-    fi
-    [[ -n "${S5M_POSTGRES_VERSION:-}" ]] || POSTGRES_VERSION="$existing_pg_version"
+    [[ "$existing_pg_version" == 17 ]] || die "现有 PostgreSQL 主版本 $existing_pg_version 与当前支持的 17 不同；拒绝创建空白数据库或自动迁移。"
+    [[ "$existing_pg_version" == "$POSTGRES_VERSION" ]] || die "现有 PostgreSQL $existing_pg_version 与当前安装器版本 $POSTGRES_VERSION 不同；不会自动执行数据库主版本迁移。"
   fi
 fi
 export S5M_POSTGRES_VERSION="$POSTGRES_VERSION"
