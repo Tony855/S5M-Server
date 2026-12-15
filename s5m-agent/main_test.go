@@ -3528,3 +3528,11 @@ func TestAgentControlPlaneResolverLookupUsesMihomoDNSOnLinux(t *testing.T) {
 		t.Fatal("Agent resolver did not send a DNS query to Mihomo's local listener")
 	}
 }
+
+
+func TestAgentControlPlaneDNSAddressDefaultsToMihomoLoopback(t *testing.T) {
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "")
+	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:5353"; got != want {
+		t.Fatalf("control-plane DNS address = %q, want Mihomo loopback listener %q", got, want)
+	}
+}
