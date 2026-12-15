@@ -1,30 +1,6 @@
 name: S5M Agent SmartDNS Release
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      # Release builds consume the Agent runtime, deployment bundle, and
-      # release validation inputs. Unrelated documentation must not fan out
-      # into multi-architecture image/runtime jobs.
-      - "s5m-agent/**"
-      # Only Agent release inputs belong here; Server installer helpers must
-      # not trigger multi-architecture Agent release builds.
-      - "scripts/deploy-s5m-agent.sh"
-      - "scripts/lib/agent-image-export.sh"
-      - "scripts/tests/release-deployment-bundle.sh"
-      - "scripts/tests/agent-empty-volume-registration.sh"
-      - "scripts/tests/socks5-test-proxy.py"
-      - "go.mod"
-      - "go.sum"
-      - "go.work"
-      - "go.work.sum"
-      - ".dockerignore"
-      - "LICENSE"
-      - "docs/AGENT-DEPLOYMENT.md"
-      - ".github/workflows/release.yml"
-      - ".github/workflows/reusable-agent-go-validation.yml"
   workflow_dispatch:
     inputs:
       version:
