@@ -2993,6 +2993,7 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 	}
 	if err := app.store.UpdateSettings(map[string]string{
 		"agent_config_transaction_" + code: string(raw),
+		"agent_status_" + code: `{"smartdns_dns_healthy":false}`,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -3021,6 +3022,9 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 	}
 	if current.State != "failed" || current.ApplyState != "failed" || current.RollbackState != "succeeded" {
 		t.Fatalf("failed transaction was not durably recorded: %#v", current)
+	}
+	if !current.SmartDNSHealthKnownAtFailure || current.SmartDNSHealthyAtFailure {
+		t.Fatalf("failed transaction must retain the observed unhealthy SmartDNS readiness: %#v", current)
 	}
 }
 
