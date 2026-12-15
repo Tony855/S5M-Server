@@ -46,8 +46,11 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 		return false
 	}
 	desiredChanged := desiredSHA256 != existing.DesiredSHA256 || smartDNSSHA256 != existing.SmartDNSSHA256
-	smartDNSRecovered := existing.SmartDNSHealthKnownAtFailure &&
-		!existing.SmartDNSHealthyAtFailure && smartDNSHealthy
+	// Older persisted failed transactions predate the readiness snapshot.
+	// Treat unknown-at-failure as not-ready so a later healthy heartbeat can
+	// recover them once, without reopening a retry loop.
+	smartDNSRecovered := (!existing.SmartDNSHealthKnownAtFailure || !existing.SmartDNSHealthyAtFailure) &&
+		smartDNSHealthy
 	return desiredChanged || smartDNSRecovered
 }
 
