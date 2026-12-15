@@ -30,21 +30,26 @@ s5m_native_validate_os() {
 }
 
 s5m_native_configure_pgdg() {
-  local key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-  local key_tmp fingerprint
+  local key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+  local key_tmp keyring_tmp fingerprint
   install -d -o root -g root -m 0755 /usr/share/postgresql-common/pgdg
-  key_tmp="$(mktemp "${key}.XXXXXX")"
+  key_tmp="$(mktemp)"
+  keyring_tmp="$(mktemp "${key}.XXXXXX")"
   if ! curl -fsSL --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key_tmp"; then
-    rm -f "$key_tmp"
+    rm -f "$key_tmp" "$keyring_tmp"
     die "无法下载 PostgreSQL PGDG 官方签名密钥。"
   fi
   fingerprint="$(gpg --show-keys --with-colons "$key_tmp" 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')"
   if [[ "$fingerprint" != B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]; then
-    rm -f "$key_tmp"
+    rm -f "$key_tmp" "$keyring_tmp"
     die "PostgreSQL PGDG 签名密钥指纹不匹配；拒绝信任该软件源。"
   fi
-  install -o root -g root -m 0644 "$key_tmp" "$key"
-  rm -f "$key_tmp"
+  if ! gpg --batch --yes --dearmor --output "$keyring_tmp" "$key_tmp"; then
+    rm -f "$key_tmp" "$keyring_tmp"
+    die "无法将 PostgreSQL PGDG 密钥转换为 APT keyring。"
+  fi
+  install -o root -g root -m 0644 "$keyring_tmp" "$key"
+  rm -f "$key_tmp" "$keyring_tmp"
 
   cat > /etc/apt/sources.list.d/s5m-pgdg.sources <<EOF
 Types: deb
