@@ -1,10 +1,10 @@
 # S5M-Server Container Releases
 
-Official Server images are published independently from the Agent release workflow.
+Official Server images are built and published by the unified S5M release workflow, using the same version entered for the Agent release. The Server image keeps its own immutable `server-v<version>` source tag.
 
 - Registry: `ghcr.io/tony855/s5m-server`
 - Tags are immutable stable versions, for example `1.2.0`; the release workflow creates the matching `server-v1.2.0` Git tag only after the image manifest is verified.
-- Release workflow: `.github/workflows/server-release.yml`.
+- Reusable build workflow: `.github/workflows/server-release.yml`, invoked by `.github/workflows/release.yml`. Start official releases only from the `S5M Agent SmartDNS Release` workflow.
 - Releases are manually dispatched from `main`; the workflow rejects non-main sources and duplicate versions.
 - Images target `linux/amd64` and `linux/arm64`, and include OCI source/revision labels, BuildKit provenance, and an SBOM.
 - The workflow verifies that the published manifest advertises both architectures.
