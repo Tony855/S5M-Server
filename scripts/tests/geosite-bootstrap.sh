@@ -114,4 +114,12 @@ for config in \
   grep -Fqx 'geo-auto-update: false' "$config"
 done
 
+
+for healthcheck in healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
+  path="$ROOT/s5m-agent/$healthcheck"
+  grep -Fq 'verify_geosite()' "$path"
+  grep -Fq 'geosite-bootstrap.status' "$path"
+  grep -Fq "actual_sha256=$expected_sha256" "$path"
+done
+
 echo "Pinned GeoSite bootstrap runtime and image contracts passed"
