@@ -187,7 +187,7 @@ PY
 
 log "安装 PostgreSQL 17、客户端、Go 和运行工具。"
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg
 s5m_native_configure_pgdg
 DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-17 postgresql-client-17 golang-go iproute2 python3
 s5m_native_install_go
