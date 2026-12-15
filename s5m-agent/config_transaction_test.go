@@ -251,8 +251,8 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 }
 
 func TestConfigTransactionRestoresSmartDNSAndManagedCIDRsWhenDNSHealthFails(t *testing.T) {
-	transactionSmartDNSProcessRunning = func() bool { return true }
 	dir, _ := setupConfigTransactionFixture(t)
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	reloadCalls := 0
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) {
 		if err := atomicWriteFile(mihomoConfigPath(), []byte("candidate-mihomo"), 0600); err != nil {
@@ -347,8 +347,8 @@ func TestConfigTransactionPreservesPreexistingStoppedSmartDNSOnRollback(t *testi
 }
 
 func TestConfigTransactionReportsSmartDNSRollbackRestartFailure(t *testing.T) {
-	transactionSmartDNSProcessRunning = func() bool { return true }
 	_, _ = setupConfigTransactionFixture(t)
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return true, nil }
 	transactionReloadMihomo = func() error { return nil }
 	transactionApplySmartDNS = func(data []byte, _ bool) (string, error) {
@@ -879,8 +879,8 @@ func TestRollbackFailedSmartDNSEnableSurfacesMarkerFailureEvenWhenStopSucceeds(t
 
 
 func TestConfigTransactionRestoresAllSnapshotsWhenControllerHashCommitPartiallyFails(t *testing.T) {
-	transactionSmartDNSProcessRunning = func() bool { return true }
 	dir, _ := setupConfigTransactionFixture(t)
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) {
 		if err := atomicWriteFile(mihomoConfigPath(), []byte("candidate-mihomo"), 0600); err != nil {
 			return false, err
@@ -1097,8 +1097,8 @@ func TestSmartDNSDisableTransitionRejectsMissingDependenciesBeforeMutation(t *te
 
 
 func TestPerClientTransactionRestartsRestoredSmartDNSAfterPostApplyFailure(t *testing.T) {
-	transactionSmartDNSProcessRunning = func() bool { return true }
 	dir, _ := setupConfigTransactionFixture(t)
+	transactionSmartDNSProcessRunning = func() bool { return true }
 	oldDisabledPath := smartDNSDisabledPath
 	smartDNSDisabledPath = filepath.Join(dir, "smartdns.disabled")
 	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
