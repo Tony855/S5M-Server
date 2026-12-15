@@ -57,6 +57,14 @@ async function freePort() {
   assert.ok(appJS.includes('subscriptionLoadGeneration') &&
     appJS.includes('generation !== subscriptionLoadGeneration'),
     'Late subscription responses must not overwrite the currently selected device URL');
+  const socketOpenStart = appJS.indexOf('socket.onopen =');
+  const socketOpenEnd = appJS.indexOf('socket.onmessage =', socketOpenStart);
+  assert.ok(socketOpenStart >= 0 && socketOpenEnd > socketOpenStart &&
+    appJS.slice(socketOpenStart, socketOpenEnd).includes('loadSettings()'),
+    'The device subscription URL must be refreshed after every WebSocket connect/reconnect');
+  assert.ok(appJS.includes('subUrlError') && html.includes('@click="loadSettings"') &&
+    html.includes('订阅链接获取失败'),
+    'Subscription retrieval failures must be visible and manually retryable');
   assert.ok(appJS.includes("page.value === 'device-detail'"), 'Live SmartDNS command updates must refresh the device detail view');
   assert.ok(appCSS.includes('device-detail-tabs'), 'Device detail tabs must have responsive styling');
   const port = await freePort();
