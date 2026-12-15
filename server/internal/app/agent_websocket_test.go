@@ -2879,6 +2879,7 @@ func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneratio
 		want bool
 	}{
 		{name: "verified rollback and recovered SmartDNS", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: true},
+		{name: "legacy Agent with verified rollback remains compatible", transaction: base, requestID: "next-request", activeGeneration: 5, desiredSHA256: strings.Repeat("c", 64), want: true},
 		{name: "changed desired config may retry", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: true},
 		{name: "same request must replay original failure", transaction: base, requestID: "failed-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: false},
 		{name: "unchanged config and unhealthy SmartDNS must wait", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: false, want: false},
