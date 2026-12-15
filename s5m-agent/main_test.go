@@ -31,7 +31,7 @@ func TestAgentControlPlaneResolverUsesMihomoDNSOnAllPlatforms(t *testing.T) {
 	defer listener.Close()
 
 	t.Setenv("S5M_ROUTEROS", "0")
-	t.Setenv("S5M_CONTROL_PLANE_DNS", listener.LocalAddr().String())
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
 	resolver := agentControlPlaneResolver()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -45,8 +45,7 @@ func TestAgentControlPlaneResolverUsesMihomoDNSOnAllPlatforms(t *testing.T) {
 	}
 }
 
-func TestAgentControlPlaneDNSAddressKeepsLegacyRouterOSOverride(t *testing.T) {
-	t.Setenv("S5M_CONTROL_PLANE_DNS", "")
+func TestAgentControlPlaneDNSAddressPreservesExistingOverride(t *testing.T) {
 	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "127.0.0.1:15353")
 	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:15353"; got != want {
 		t.Fatalf("control-plane DNS address = %q, want legacy override %q", got, want)
