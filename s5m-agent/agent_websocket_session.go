@@ -511,6 +511,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 						}
 					}
 				}
+				// Do not tell Master that rollback succeeded unless the Agent also
+				// verified the restored lifecycle snapshot. Otherwise Master could
+				// advance to a new generation while this Agent has entered Locked.
+				if rollbackState == "succeeded" && !rollbackVerified {
+					rollbackState = "failed"
+				}
 				// Persist the failed receipt at Master before clearing local Pending.
 				// If the socket drops, the durable request ID remains available and
 				// the exact snapshot is redelivered; the same generation is never lost.
