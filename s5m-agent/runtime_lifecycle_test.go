@@ -13,6 +13,62 @@ func testRuntimeDigest(ch byte) string {
 	return string(value)
 }
 
+func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	oldSmartPath := smartDNSConfigPath
+	smartDNSConfigPath = filepath.Join(dir, "smartdns.conf")
+	t.Cleanup(func() { smartDNSConfigPath = oldSmartPath })
+
+	mihomoLKG := []byte("last-known-good-mihomo")
+	smartDNSLKG := []byte("last-known-good-smartdns")
+	if err := os.WriteFile(mihomoConfigPath(), mihomoLKG, 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(smartDNSConfigPath, smartDNSLKG, 0600); err != nil { t.Fatal(err) }
+	policyHash := controllerConfigHash(mihomoLKG)
+	smartDNSHash := controllerConfigHash(smartDNSLKG)
+	record := configTransactionRecoveryRecord{
+		Version: 1, Phase: "prepared",
+		Mihomo: transactionRecoveryFile{Data: mihomoLKG, Existed: true},
+		SmartDNS: transactionRecoveryFile{Data: smartDNSLKG, Existed: true},
+	}
+	state := agentRuntimeLifecycleState{
+		SchemaVersion: agentRuntimeStateSchemaVersion,
+		Mode: agentRuntimeLocked, EverManaged: true, PolicyActivated: true,
+		Generation: 6, AppliedGeneration: 5, AcknowledgedGeneration: 5,
+		ActivatedGeneration: 5, PolicySHA256: policyHash,
+		LastKnownGoodSHA256: policyHash, LastKnownGoodSmartDNSSHA256: smartDNSHash,
+		LastKnownGoodGeneration: 5, AppliedSHA256: policyHash,
+		AppliedSmartDNSSHA256: smartDNSHash, LastActivatedRequestID: "lkg-request-5",
+		Capability: currentAgentRuntimeCapability(),
+	}
+	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
+	if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record); err != nil {
+		t.Fatalf("recover exact LKG lifecycle: %v", err)
+	}
+	got, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if got.Mode != agentRuntimeManaged || got.Generation != 5 ||
+		got.AppliedGeneration != 5 || got.AcknowledgedGeneration != 5 ||
+		got.ActivatedGeneration != 5 || got.PolicySHA256 != policyHash {
+		t.Fatalf("verified prepared recovery did not restore Managed LKG state: %+v", got)
+	}
+
+	// A snapshot that does not match the durable LKG must never unlock the Agent.
+	state.Mode = agentRuntimeLocked
+	state.Generation = 7
+	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
+	badRecord := record
+	badRecord.Mihomo = transactionRecoveryFile{Data: []byte("different-policy"), Existed: true}
+	if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(badRecord); err != nil {
+		t.Fatal(err)
+	}
+	got, err = readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if got.Mode != agentRuntimeLocked {
+		t.Fatalf("mismatched prepared snapshot must remain Locked, got %q", got.Mode)
+	}
+}
+
 func TestActivatedRuntimeConfigGenerationRequiresFullyManagedActivation(t *testing.T) {
 	base := agentRuntimeLifecycleState{
 		Mode: agentRuntimeManaged, PolicyActivated: true,
