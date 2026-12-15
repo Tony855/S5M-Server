@@ -108,7 +108,7 @@ while IFS= read -r line; do
     printf '%s FAIL %s (missing or mismatched TLS hostname verification)\n' "$family" "$endpoint"
     continue
   fi
-  port=$((30000 + ($ % 10000) + index))
+  port=$((30000 + index))
   probe_config="$TMP_DIR/probe-$index.conf"
   probe_log="$TMP_DIR/probe-$index.log"
   {
