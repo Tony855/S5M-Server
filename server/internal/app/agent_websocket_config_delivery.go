@@ -19,7 +19,19 @@ import (
 // only a verified successful rollback may advance to a fresh request ID.
 func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64) bool {
 	if existing.State != "failed" || existing.ID == requestID ||
-		existing.RollbackState != "succeeded" || existing.Generation == 0 {
+		existing.RollbackState != "succeeded" || existing.Generation == 0 ||
+		len(existing.Payload) == 0 || len(existing.Payload) > 2<<20 {
+		return false
+	}
+	var snapshot map[string]any
+	if err := json.Unmarshal(existing.Payload, &snapshot); err != nil {
+		return false
+	}
+	snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
+	if snapshot["id"] != existing.ID ||
+		snapshot["config_generation"] != float64(existing.Generation) ||
+		snapshot["sha256"] != existing.DesiredSHA256 ||
+		snapshotSmartDNSHash != existing.SmartDNSSHA256 {
 		return false
 	}
 	return activeGeneration == existing.Generation-1
