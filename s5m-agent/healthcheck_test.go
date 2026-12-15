@@ -121,9 +121,13 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 	if err := os.WriteFile(smartConfigPath, []byte(smartConfig), 0600); err != nil { t.Fatal(err) }
 
 	expectedMMDBSHA := "4d6e48b9e08fc4e7c5caa7dcda5f12d56648e515dcfc9303954b27c28963dfd9"
+	expectedGeoSiteSHA := "346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d"
 	if err := os.WriteFile(filepath.Join(dataDir, "Country.mmdb"), []byte("fixture mmdb"), 0600); err != nil { t.Fatal(err) }
 	mmdbStatus := "schema=1\nstate=ready\nexpected_sha256=" + expectedMMDBSHA + "\nactual_sha256=" + expectedMMDBSHA + "\nprevious_state=already_current\nrelease_id=469995017\nasset_id=835123985\nreason=verified_and_mihomo_config_valid\n"
 	if err := os.WriteFile(filepath.Join(dataDir, "mmdb-bootstrap.status"), []byte(mmdbStatus), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dataDir, "GeoSite.dat"), []byte("fixture geosite"), 0600); err != nil { t.Fatal(err) }
+	geositeStatus := "schema=1\nstate=ready\nexpected_sha256=" + expectedGeoSiteSHA + "\nactual_sha256=" + expectedGeoSiteSHA + "\nsource_commit=58e9d88210c19388870c70ec83ca00980492761e\nreason=already_current\n"
+	if err := os.WriteFile(filepath.Join(dataDir, "geosite-bootstrap.status"), []byte(geositeStatus), 0600); err != nil { t.Fatal(err) }
 
 	markerPath := filepath.Join(dataDir, "smartdns.disabled")
 	if disabled {
@@ -132,7 +136,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 
 	stubs := map[string]string{
 		"wget": "#!/bin/sh\nprintf '%s\\n' \"$MOCK_AGENT_CONFIG\"\nexit 0\n",
-		"sha256sum": "#!/bin/sh\nprintf '%s  %s\\n' \"$MOCK_MMDB_SHA256\" \"$1\"\n",
+		"sha256sum": "#!/bin/sh\ncase \"$1\" in */GeoSite.dat) printf '%s  %s\\n' \"$MOCK_GEOSITE_SHA256\" \"$1\" ;; *) printf '%s  %s\\n' \"$MOCK_MMDB_SHA256\" \"$1\" ;; esac\n",
 		"s5m-agent": "#!/bin/sh\n[ \"$MOCK_ROUTE_READY\" = 1 ] && exit 0\nexit 2\n",
 		"pidof": "#!/bin/sh\ncase \"$1\" in mihomo) [ \"$MOCK_MIHOMO\" = 1 ] ;; smartdns) [ \"$MOCK_SMARTDNS\" = 1 ] ;; *) exit 1 ;; esac\n",
 		"dig": "#!/bin/sh\n[ \"$MOCK_DIG_FAIL\" != 1 ] || exit 1\nport=default\nqtype=\nnoall=0\nprevious=\nfor arg in \"$@\"; do\n  if [ \"$previous\" = -p ]; then port=\"$arg\"; fi\n  case \"$arg\" in A|AAAA) qtype=\"$arg\" ;; +noall) noall=1 ;; esac\n  previous=\"$arg\"\ndone\nif [ \"$MOCK_DNS_NXDOMAIN\" = 1 ] && [ \"$port\" = 5353 ] && [ \"$qtype\" = AAAA ]; then echo ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN'; exit 0; fi\nif [ \"$MOCK_DNS_NODATA\" = 1 ] && [ \"$qtype\" = AAAA ] && [ \"$noall\" = 1 ]; then echo ';; ->>HEADER<<- opcode: QUERY, status: NOERROR'; exit 0; fi\ncase \"$qtype\" in AAAA) echo 2001:db8::1 ;; *) echo 192.0.2.1 ;; esac\n",
@@ -163,6 +167,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 				"PATH="+binDir+":"+os.Getenv("PATH"),
 				"MIHOMO_HOME="+dataDir,
 				"MOCK_MMDB_SHA256="+expectedMMDBSHA,
+				"MOCK_GEOSITE_SHA256="+expectedGeoSiteSHA,
 				"MOCK_SMARTDNS="+map[bool]string{true:"1", false:"0"}[smartDNSRunning],
 				"MOCK_MIHOMO="+map[bool]string{true:"0", false:"1"}[len(extra) > 3 && extra[3]],
 				"MOCK_AGENT_CONFIG="+agentConfig,
