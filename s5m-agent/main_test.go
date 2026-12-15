@@ -3474,3 +3474,57 @@ func TestClearRevokedAgentBindingPreservesNewerBinding(t *testing.T) {
 		t.Fatalf("binding generation changed during stale cleanup: got %d", gotGeneration)
 	}
 }
+
+
+func TestAgentControlPlaneResolverLookupUsesMihomoDNSOnLinux(t *testing.T) {
+	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := make(chan struct{}, 2)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buffer := make([]byte, 1500)
+		for {
+			n, address, readErr := listener.ReadFrom(buffer)
+			if readErr != nil {
+				return
+			}
+			query := append([]byte(nil), buffer[:n]...)
+			select {
+			case queries <- struct{}{}:
+			default:
+			}
+			if len(query) < 12 {
+				continue
+			}
+			// Return a valid NXDOMAIN response. The test only needs to prove
+			// that Go's resolver sent its query to the Mihomo listener.
+			query[2] = 0x81
+			query[3] = 0x83
+			for i := 6; i < 12; i++ {
+				query[i] = 0
+			}
+			_, _ = listener.WriteTo(query, address)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		<-done
+	})
+
+	t.Setenv("S5M_ROUTEROS", "0")
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, lookupErr := agentControlPlaneResolver().LookupIP(ctx, "ip", "bind.v2net.cc")
+	if lookupErr == nil {
+		t.Fatal("expected fake Mihomo DNS listener to return NXDOMAIN")
+	}
+	select {
+	case <-queries:
+	case <-ctx.Done():
+		t.Fatal("Agent resolver did not send a DNS query to Mihomo's local listener")
+	}
+}
