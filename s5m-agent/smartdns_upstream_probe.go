@@ -32,7 +32,7 @@ type smartDNSMihomoProxyConfig struct {
 		Proxies []string `yaml:"proxies"`
 		URL     string   `yaml:"url"`
 		Timeout        int    `yaml:"timeout"`
-		ExpectedStatus string `yaml:"expected-status"`
+		ExpectedStatus interface{} `yaml:"expected-status"`
 	} `yaml:"proxy-groups"`
 	Rules []string `yaml:"rules"`
 }
@@ -127,8 +127,10 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		if group.Timeout > 0 && group.Timeout <= 10000 {
 			probeTimeout = time.Duration(group.Timeout) * time.Millisecond
 		}
-		if strings.TrimSpace(group.ExpectedStatus) != "" {
-			expectedStatus = strings.TrimSpace(group.ExpectedStatus)
+		if group.ExpectedStatus != nil {
+			if value := strings.TrimSpace(fmt.Sprint(group.ExpectedStatus)); value != "" {
+				expectedStatus = value
+			}
 		}
 		break
 	}
