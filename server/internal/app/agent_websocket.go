@@ -38,6 +38,7 @@ type agentWSMessage struct {
 	Status                  map[string]any `json:"status,omitempty"`
 	ConfigHash              string         `json:"config_sha256,omitempty"`
 	ActiveConfigGeneration uint64         `json:"active_config_generation"`
+	RuntimeMode             string         `json:"runtime_mode,omitempty"`
 	SmartDNSHash            string         `json:"smartdns_config_sha256,omitempty"`
 	CommandStatus           string         `json:"command_status,omitempty"`
 	Message                 string         `json:"message,omitempty"`
@@ -316,7 +317,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			switch msg.Type {
 			case "config.request":
-				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration)
+				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
 			case "config.ack":
 				err = a.ackAgentWSConfig(machineCode, msg)
 			case "config.activated":
