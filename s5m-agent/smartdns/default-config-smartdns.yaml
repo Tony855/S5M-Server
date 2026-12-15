@@ -5,6 +5,9 @@ mode: rule
 log-level: info
 find-process-mode: strict
 ipv6: true
+# GeoIP stays on the image-pinned Country.mmdb; GeoSite is bootstrapped locally.
+geodata-mode: false
+geo-auto-update: false
 
 external-controller: 127.0.0.1:8088
 secret: __S5M_GENERATED_SECRET__
