@@ -47,7 +47,9 @@ Signed-By: $key
 EOF
   fi
   apt-get update
-  apt-cache policy postgresql-17 | grep -q 'Candidate: (none)' && die "PGDG 仓库未提供 PostgreSQL 17；停止安装，未初始化数据库。"
+  if apt-cache policy postgresql-17 | grep -q 'Candidate: (none)'; then
+    die "PGDG 仓库未提供 PostgreSQL 17；停止安装，未初始化数据库。"
+  fi
 }
 
 s5m_native_install_go() {
