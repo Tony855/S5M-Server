@@ -147,7 +147,7 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 		"  --validate-smartdns-ingress-before-service)\n" +
 		"    if [ -f \"$READY_FILE\" ]; then exit 0; fi\n" +
 		"    echo 'simulated ingress guard rejection' >&2; exit 1;;\n" +
-		"  --validate-smartdns-upstream-before-service) exit 0;;\n" +
+		"  --probe-smartdns-upstream-before-service) exit 0;;\n" +
 		"  *) exit 1;;\n" +
 		"esac\n"
 	if err := os.WriteFile(mockAgent, []byte(agentScript), 0700); err != nil {
