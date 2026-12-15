@@ -124,7 +124,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			continue
 		}
 		if !proxyNames[target] {
-			continue
+			return fmt.Errorf("%w: SmartDNS %s DoT 出口节点 %q 不存在", errSmartDNSUpstreamRouteNotReady, family, target)
 		}
 		probeURL := smartDNSUpstreamProbeURL
 		if family == "ipv6" {
