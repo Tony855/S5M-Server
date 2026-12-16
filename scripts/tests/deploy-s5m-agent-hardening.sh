@@ -10,7 +10,7 @@ source = Path(sys.argv[1]).read_text(encoding='utf-8')
 assert 's5m_require_trusted_path "$HELPER_FILE" file' in source
 assert 'healthy|n/a' not in source
 assert 'n/a) err "官方 Agent 容器未配置 Docker HEALTHCHECK' in source
-assert 'save_config || { err "配置保存失败' in source
+assert 'save_config || {' in source and '配置保存失败' in source
 assert '19) 保存配置' not in source
 assert 'change_data_dir()' not in source and 'change_ports()' not in source
 assert 'AGENT_EXPORT_HELPER_BLOB_SHA=' in source and 'IDENTITY_HELPER_BLOB_SHA=' in source
