@@ -25,8 +25,22 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var smartDNSConfigPath = "/data/smartdns.conf"
-var smartDNSDisabledPath = "/data/smartdns.disabled"
+func smartDNSConfigPathFromEnv() string {
+	if path := strings.TrimSpace(os.Getenv("SMARTDNS_CONFIG_PATH")); path != "" {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(mihomoHome(), "smartdns.conf")
+}
+
+func smartDNSDisabledPathFromEnv(configPath string) string {
+	if path := strings.TrimSpace(os.Getenv("SMARTDNS_DISABLED_PATH")); path != "" {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(filepath.Dir(configPath), "smartdns.disabled")
+}
+
+var smartDNSConfigPath = smartDNSConfigPathFromEnv()
+var smartDNSDisabledPath = smartDNSDisabledPathFromEnv(smartDNSConfigPath)
 
 var smartDNSServiceStart = func() error {
 	return exec.Command("/command/s6-svc", "-u", "/run/service/smartdns").Run()
@@ -75,11 +89,21 @@ func probeMihomoDNSFallbackWithDig(mihomoConfig []byte, runDig func(...string) (
 	}
 	for _, query := range queries {
 		for _, tcp := range []bool{false, true} {
-			args := []string{"+time=3", "+tries=1", "+short"}
+			args := []string{"+time=3", "+tries=1"}
+			if query.family == 6 {
+				// AAAA is a protocol-health probe: NOERROR/NODATA is valid
+				// when the queried name has no IPv6 record.
+				args = append(args, "+noall", "+comments", "+answer")
+			} else {
+				args = append(args, "+short")
+			}
 			if tcp { args = append(args, "+tcp") }
 			args = append(args, "@"+probeHost, "-p", port, query.domain, query.qtype)
 			output, err := runDig(args...)
 			if err != nil { return false }
+			if query.family == 6 && !strings.Contains(string(output), "status: NOERROR") {
+				return false
+			}
 			found := false
 			for _, field := range strings.Fields(string(output)) {
 				address := net.ParseIP(strings.TrimSpace(field))
@@ -87,7 +111,8 @@ func probeMihomoDNSFallbackWithDig(mihomoConfig []byte, runDig func(...string) (
 				if query.family == 4 && address.To4() != nil { found = true; break }
 				if query.family == 6 && address.To4() == nil && address.To16() != nil { found = true; break }
 			}
-			if !found { return false }
+			if query.family == 4 && !found { return false }
+			// For AAAA, NOERROR is sufficient even if there is no AAAA answer.
 		}
 	}
 	return true
