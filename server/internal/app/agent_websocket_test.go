@@ -3300,3 +3300,32 @@ func TestAgentWSHostEgressACKPersistsPlanV2BindingsAndRejectsConflicts(t *testin
 		t.Fatalf("Plan v2 ACK tuple was not persisted: %+v",saved)
 	}
 }
+
+func TestValidateAgentWSStatusPlanV2SchemaBindings(t *testing.T) {
+	valid := map[string]any{
+		"mihomo_version":"v1.19.3","mihomo_healthy":true,
+		"upload_total":float64(0),"download_total":float64(0),
+		"upload_speed":float64(0),"download_speed":float64(0),
+		"connections":float64(0),"config_sha256":"",
+		"last_error":"","mihomo_runtime_rules_verified":true,
+		"runtime_config_sha256":strings.Repeat("a",64),
+		"runtime_config_generation":float64(8),
+		"host_egress_attestation_schema":"s5m.host-egress.payload.v2",
+		"plan_generation":float64(12),
+		"plan_sha256":strings.Repeat("e",64),
+		"policy_sha256":strings.Repeat("f",64),
+	}
+	if err:=validateAgentWSStatus(valid);err!=nil{t.Fatalf("valid Plan v2 heartbeat rejected: %v",err)}
+	cases:=[]struct{name string;mutate func(map[string]any)}{
+		{"missing plan generation",func(s map[string]any){delete(s,"plan_generation")}},
+		{"invalid plan digest",func(s map[string]any){s["plan_sha256"]=strings.Repeat("E",64)}},
+		{"unknown schema",func(s map[string]any){s["host_egress_attestation_schema"]="s5m.host-egress.payload.v3"}},
+		{"v1 downgrade fields",func(s map[string]any){s["host_egress_attestation_schema"]="s5m.host-egress.payload.v1"}},
+	}
+	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
+		candidate:=map[string]any{}
+		for key,value:=range valid{candidate[key]=value}
+		tc.mutate(candidate)
+		if err:=validateAgentWSStatus(candidate);err==nil{t.Fatal("invalid Plan v2 heartbeat was accepted")}
+	})}
+}
