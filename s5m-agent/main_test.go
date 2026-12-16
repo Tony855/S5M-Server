@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1610,6 +1611,35 @@ func TestLoadOrCreateMachineIDRejectsUnwritableStorage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a clear storage error")
 	}
+}
+
+
+func TestMachineIDDoesNotReuseClonedSystemMachineID(t *testing.T) {
+	dir := t.TempDir()
+	systemPath := filepath.Join(dir, "same-cloned-system-id")
+	if err := os.WriteFile(systemPath, []byte("fedcba9876543210fedcba9876543210"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := loadOrCreateMachineID(systemPath, filepath.Join(dir, "node-a", "machine-id"))
+	if err != nil { t.Fatal(err) }
+	second, err := loadOrCreateMachineID(systemPath, filepath.Join(dir, "node-b", "machine-id"))
+	if err != nil { t.Fatal(err) }
+	if len(first) != 16 || len(second) != 16 { t.Fatalf("machine IDs must be 16 chars: %q %q", first, second) }
+	if first == second { t.Fatalf("independent nodes reused cloned system machine ID %q", first) }
+}
+
+func TestGetMachineIDPreservesExistingBoundMachineCode(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	payload, err := json.Marshal(map[string]string{"sub":"legacy_node_01", "role":"agent"})
+	if err != nil { t.Fatal(err) }
+	token := "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".signature"
+	config, err := json.Marshal(map[string]string{"token":token})
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(home, "agent.json"), config, 0600); err != nil { t.Fatal(err) }
+	got, err := getMachineID()
+	if err != nil { t.Fatal(err) }
+	if got != "legacy_node_01" { t.Fatalf("machine ID = %q, want existing bound code", got) }
 }
 
 func TestMachineIDHandler(t *testing.T) {
