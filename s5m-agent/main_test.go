@@ -1555,7 +1555,7 @@ func TestLoadOrCreateMachineIDFallbackIsStableAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(first) != 16 {
-		t.Fatalf("machine ID length = %d, want 11", len(first))
+		t.Fatalf("machine ID length = %d, want 16", len(first))
 	}
 	info, err := os.Stat(storagePath)
 	if err != nil {
