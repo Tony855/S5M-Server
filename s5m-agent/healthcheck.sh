@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 
+MIHOMO_HOME="${MIHOMO_HOME:-/data}"
+SMARTDNS_CONFIG_PATH="${SMARTDNS_CONFIG_PATH:-$MIHOMO_HOME/smartdns.conf}"
+SMARTDNS_DISABLED_PATH="${SMARTDNS_DISABLED_PATH:-$(dirname "$SMARTDNS_CONFIG_PATH")/smartdns.disabled}"
+MIHOMO_CONFIG_PATH="$MIHOMO_HOME/config.yaml"
+
 fail() {
   printf 'SmartDNS healthcheck failed: %s\n' "$*" >&2
   exit 1
@@ -37,6 +42,17 @@ run_dns_probe() {
   fi
 }
 
+run_dns_noerror_probe() {
+  label="$1"
+  shift
+  if ! output="$("$@" 2>&1)"; then
+    fail "$label command failed: $output"
+  fi
+  if ! printf '%s\n' "$output" | grep -Eq 'status: NOERROR'; then
+    fail "$label returned no NOERROR DNS response: $output"
+  fi
+}
+
 agent_state="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)" || fail "Agent API is not ready"
 
 # A clean data volume has no registration credentials yet. Keep the
@@ -58,7 +74,7 @@ pidof mihomo >/dev/null 2>&1 || fail "Mihomo process is not running"
 
 # A deliberate disable is healthy only after SmartDNS has fully stopped.
 # Do not hide a stuck SmartDNS process behind a successful Mihomo fallback probe.
-if [ -f /data/smartdns.disabled ]; then
+if [ -f "$SMARTDNS_DISABLED_PATH" ]; then
   pidof smartdns >/dev/null 2>&1 && fail "SmartDNS is still running while disabled"
   dns_listener="$(awk '
     /^dns:[[:space:]]*$/ { in_dns=1; next }
@@ -69,7 +85,7 @@ if [ -f /data/smartdns.disabled ]; then
       print
       exit
     }
-  ' /data/config.yaml)"
+  ' "$MIHOMO_CONFIG_PATH")"
   dns_port="${dns_listener##*:}"
   case "$dns_port" in
     ""|*[!0-9]*) fail "Mihomo DNS listen port is missing or invalid" ;;
@@ -78,9 +94,9 @@ if [ -f /data/smartdns.disabled ]; then
   run_dns_probe "fallback TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
   run_dns_probe "fallback domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
   run_dns_probe "fallback domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
-  if grep -Eq '^  ipv6:[[:space:]]*true$' /data/config.yaml; then
-    run_dns_probe "fallback UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
-    run_dns_probe "fallback TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
+  if grep -Eq '^  ipv6:[[:space:]]*true$' "$MIHOMO_CONFIG_PATH"; then
+    run_dns_noerror_probe "fallback UDP AAAA" dig +time=3 +tries=1 +noall +comments +answer @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
+    run_dns_noerror_probe "fallback TCP AAAA" dig +tcp +time=3 +tries=1 +noall +comments +answer @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
   fi
   exit 0
 fi
@@ -98,8 +114,8 @@ run_dns_probe "primary TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +
 run_dns_probe "primary TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6053 cloudflare.com AAAA
 
 # The domestic listener must be tested with a domain covered by the china-dot policy.
-if grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' /data/smartdns.conf; then
-  grep -Fqx 'bind-tcp 127.0.0.1:6054 -group china-dot' /data/smartdns.conf || fail "domestic TCP listener is missing"
+if grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH"; then
+  grep -Fqx 'bind-tcp 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic TCP listener is missing"
   run_dns_probe "domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
   run_dns_probe "domestic UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.qq.com AAAA
   run_dns_probe "domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A

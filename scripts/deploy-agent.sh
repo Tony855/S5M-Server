@@ -474,7 +474,7 @@ agent_business_readiness() {
     run_agent_healthcheck
     return $?
   fi
-  if docker exec "$CONTAINER_NAME" test -f /data/smartdns.disabled >/dev/null 2>&1; then
+  if docker exec "$CONTAINER_NAME" sh -c 'smart_config="${SMARTDNS_CONFIG_PATH:-${MIHOMO_HOME:-/data}/smartdns.conf}"; marker="${SMARTDNS_DISABLED_PATH:-$(dirname "$smart_config")/smartdns.disabled}"; test -f "$marker"' >/dev/null 2>&1; then
     run_agent_healthcheck
     return $?
   fi
