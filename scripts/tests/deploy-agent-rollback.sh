@@ -440,7 +440,7 @@ grep -Fq '/app/s5m-agent --validate-smartdns-upstream-for-deployment' "$HEALTHCH
 grep -Fq 'Registration pending: Agent is not bound' "$SMARTDNS_HEALTHCHECK"
 grep -Fq 'exit 1' "$SMARTDNS_HEALTHCHECK"
 smartdns_registration_line="$(grep -n 'Registration pending: Agent is not bound' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-smartdns_disabled_line="$(grep -nF 'if [ -f /data/smartdns.disabled ]' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
+smartdns_disabled_line="$(grep -nF 'if [ -f "$SMARTDNS_DISABLED_PATH" ]' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
 smartdns_mihomo_line="$(grep -nF 'pidof mihomo' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
 [[ -n "$smartdns_registration_line" && -n "$smartdns_disabled_line" && -n "$smartdns_mihomo_line" ]]
 (( smartdns_registration_line < smartdns_disabled_line && smartdns_registration_line < smartdns_mihomo_line )) || {
@@ -476,7 +476,7 @@ unbound_health_block="$(sed -n '/Registration pending: Agent is not bound/,/fi/p
 grep -Fq 'exit 1' <<<"$unbound_health_block"
 ! grep -Fq 'exit 0' <<<"$unbound_health_block"
 registration_line="$(grep -n 'Registration pending: Agent is not bound' "$HEALTHCHECK" | cut -d: -f1)"
-disabled_line="$(grep -nF 'if [ -f /data/smartdns.disabled ]' "$HEALTHCHECK" | head -n1 | cut -d: -f1)"
+disabled_line="$(grep -nF 'if [ -f "$SMARTDNS_DISABLED_PATH" ]' "$HEALTHCHECK" | head -n1 | cut -d: -f1)"
 mihomo_line="$(grep -nF 'pidof mihomo' "$HEALTHCHECK" | head -n1 | cut -d: -f1)"
 [[ -n "$registration_line" && -n "$disabled_line" && -n "$mihomo_line" ]]
 (( registration_line < disabled_line && registration_line < mihomo_line )) || {
