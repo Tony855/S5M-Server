@@ -15,6 +15,7 @@ from typing import Any
 
 from container_identity import require_same_container_identity
 from nft_transaction import normalize_nft_listing, require_matching_readback
+from attestation import _read_private_key
 from host_attestation_pipeline import _atomic_write, _next_generation
 
 SCHEMA = "s5m.host-egress.attestation.v2"
@@ -119,9 +120,7 @@ def issue_plan_v2_attestation(
         key = root / "private.pem"
         signed = root / "signed-input"
         signature = root / "signature"
-        key_bytes = Path(private_key_path).read_bytes()
-        if len(key_bytes) > 16 * 1024:
-            raise PlanV2AttestationError("private key exceeds size limit")
+        key_bytes = _read_private_key(Path(private_key_path), require_root=require_root)
         key.write_bytes(key_bytes)
         signed.write_bytes(SIGNING_PREFIX + payload_bytes)
         os.chmod(key, 0o600)
