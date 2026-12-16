@@ -89,6 +89,11 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
     for endpoint in validated["proxy_endpoints"] + validated["data_sources"]:
         permitted_sockets.update(_endpoint_socket(endpoint))
 
+    bootstrap_sockets = {
+        (address, "tcp", 853)
+        for family_addresses in bootstrap.values()
+        for address in family_addresses
+    }
     dns_drops = set()
     for endpoint in dns_endpoints:
         role = endpoint["endpoint_role"]
@@ -119,6 +124,8 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
         collision = socket_set & permitted_sockets
         if collision:
             raise CompileError("DNS endpoint socket conflicts with a controller, proxy-node or data-source socket")
+        if socket_set & bootstrap_sockets:
+            raise CompileError("routed DNS endpoint conflicts with an explicitly allowed bootstrap socket")
         dns_drops.update(socket_set)
 
     lines = [f"table inet {table} {{", f"  {OWNER};"]
