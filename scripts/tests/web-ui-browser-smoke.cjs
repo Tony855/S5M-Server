@@ -37,6 +37,15 @@ async function freePort() {
   const overviewTab = html.slice(overviewStart, overviewEnd);
   assert.ok(!overviewTab.includes('管理本设备代理资源') && !overviewTab.includes('openProxiesForMachine(selectedConfigNode)'),
     'Device overview must not contain the proxy resource management shortcut');
+  const proxyTabStart = html.indexOf('<el-tab-pane label="代理管理" name="proxies">');
+  const proxyTabEnd = html.indexOf('</el-tab-pane>', proxyTabStart);
+  const proxyTab = html.slice(proxyTabStart, proxyTabEnd);
+  assert.ok(proxyTab.includes('device-proxy-summary-list') && proxyTab.includes('selectedMachineProxies'),
+    'Device proxy tab must show a compact list of resources bound to the selected device');
+  assert.ok(!proxyTab.includes('openProxiesForMachine(selectedConfigNode)'),
+    'Device proxy tab must not be a navigation-only shortcut');
+  assert.ok(appJS.includes('const selectedMachineProxies = computed'),
+    'Device proxy summary must be derived reactively from the selected device');
   const mihomoTabStart = html.indexOf('<el-tab-pane label="Mihomo 配置"');
   const mihomoTabEnd = html.indexOf('</el-tab-pane>', mihomoTabStart);
   const mihomoTab = html.slice(mihomoTabStart, mihomoTabEnd);

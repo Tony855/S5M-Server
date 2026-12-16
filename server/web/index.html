@@ -459,12 +459,24 @@
             </div>
           </el-tab-pane>
           <el-tab-pane label="代理管理" name="proxies">
-            <div class="card-panel">
-              <div class="card-title">本设备代理资源</div>
-              <p class="import-note">每条代理资源只绑定一台设备。此处只显示当前设备已绑定资源；未绑定资源保留在代理资源管理的暂存分组中。</p>
-              <div class="device-detail-actions">
-                <el-button type="primary" @click="openProxiesForMachine(selectedConfigNode)">打开本设备代理资源（{{ getMachineProxyCount(selectedConfigNode) }}）</el-button>
+            <div class="card-panel device-proxy-summary-panel">
+              <div class="card-title">
+                <span>本设备代理资源</span>
+                <span class="section-hint">{{ selectedMachineProxies.length }} 条</span>
               </div>
+              <div v-if="loadingProxies" class="empty-state">正在加载当前设备已绑定的代理资源…</div>
+              <div v-else-if="!selectedConfigNode" class="empty-state">请先选择节点设备。</div>
+              <div v-else-if="!selectedMachineProxies.length" class="empty-state">当前设备尚未绑定代理节点资源。</div>
+              <div v-else class="device-proxy-summary-list" role="list" aria-label="当前节点设备使用的代理节点资源">
+                <div v-for="item in selectedMachineProxies" :key="item.id || item.name" class="device-proxy-summary-item" role="listitem">
+                  <div class="device-proxy-summary-main">
+                    <strong>{{ item.name || item.proxy_name || '未命名代理' }}</strong>
+                    <span>{{ String(item.type || '未知协议').toUpperCase() }} · {{ item.server || '服务器未知' }}<template v-if="item.port">:{{ item.port }}</template></span>
+                  </div>
+                  <el-tag size="small" :type="item.enabled === true ? 'success' : 'info'">{{ item.enabled === true ? '已启用' : '已禁用' }}</el-tag>
+                </div>
+              </div>
+              <p class="section-hint device-proxy-summary-hint">仅显示绑定到当前节点设备的资源；未绑定资源及其他设备资源不会显示。</p>
             </div>
           </el-tab-pane>
           <el-tab-pane label="Mihomo 配置" name="mihomo">

@@ -1451,3 +1451,13 @@ html, body, #app {
     max-width: 100%;
   }
 }
+
+/* Read-only proxy resource summary inside the selected device detail. */
+.device-proxy-summary-panel .card-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.device-proxy-summary-list{display:grid;gap:8px;margin-top:10px}
+.device-proxy-summary-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border-color,rgba(127,127,127,.18));border-radius:10px;min-width:0}
+.device-proxy-summary-main{display:grid;gap:4px;min-width:0}
+.device-proxy-summary-main strong{font-size:14px;overflow-wrap:anywhere}
+.device-proxy-summary-main span{font-size:12px;color:var(--el-text-color-secondary);overflow-wrap:anywhere}
+.device-proxy-summary-hint{margin:10px 0 0}
+@media(max-width:560px){.device-proxy-summary-item{align-items:flex-start;padding:9px;gap:8px}.device-proxy-summary-item .el-tag{flex:0 0 auto}}
