@@ -91,7 +91,7 @@ def compile_candidate(config_path: Path, plan_path: Path):
         )
     except plan_v2_compiler.CompileError as exc:
         raise PlanV2ApplyError(str(exc)) from exc
-    candidate["plan_sha256"] = value["_artifact_sha256"]
+    candidate["plan_sha256"] = value.get("_artifact_sha256") or hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     candidate["policy_sha256"] = hashlib.sha256(candidate["nft_script"].encode("utf-8")).hexdigest()
     return cfg, value, identity, candidate
 
