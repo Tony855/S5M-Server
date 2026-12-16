@@ -648,7 +648,7 @@ func TestLegacyGlobalProxyMigrationPreservesRowsAndStagesUnbound(t *testing.T) {
 		VALUES('__GLOBAL__','global',NOW()),('node-keep','rule',NOW())`); err != nil {
 		t.Fatalf("seed legacy and valid machine proxy settings: %v", err)
 	}
-	if _, err := store.db.Exec("DELETE FROM schema_migrations WHERE version=5"); err != nil {
+	if _, err := store.db.Exec("DELETE FROM schema_migrations WHERE version IN (5,6)"); err != nil {
 		t.Fatalf("mark ownership migration pending: %v",err)
 	}
 	if err := store.migrate(); err != nil { t.Fatalf("apply ownership migration: %v",err) }
