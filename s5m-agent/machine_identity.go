@@ -121,7 +121,7 @@ func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 		if data, readErr := readTransactionFileNoFollow(storagePath, 128); readErr == nil {
 			if id := validStoredFallbackMachineID(data); id != "" {
 				if syncErr := syncDirectoryForFile(storagePath); syncErr == nil {
-					return id[:11], nil
+					return id[:16], nil
 				}
 			}
 		}
