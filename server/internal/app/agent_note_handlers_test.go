@@ -1,6 +1,7 @@
 package app
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +38,10 @@ func TestAgentNotePersistsAndAppearsInAgentList(t *testing.T) {
 	clearRec := httptest.NewRecorder()
 	app.handleUpdateAgentNote(clearRec, clearReq)
 	if clearRec.Code != http.StatusOK { t.Fatalf("clear status=%d body=%s", clearRec.Code, clearRec.Body.String()) }
+	if !isInternalSettingKey("agent_note_" + code) { t.Fatal("device remarks must be hidden from generic settings API") }
+	if err := store.UpdateSettings(map[string]string{"agent_note_" + code: "temporary"}); err != nil { t.Fatal(err) }
+	if err := store.DeleteAgentBinding(code); err != nil { t.Fatalf("DeleteAgentBinding: %v", err) }
+	if _, err := store.GetSetting("agent_note_" + code); err != sql.ErrNoRows { t.Fatalf("remark after revoke error=%v, want sql.ErrNoRows", err) }
 }
 
 func TestAgentNoteRejectsUnboundAndOversizedValues(t *testing.T) {
