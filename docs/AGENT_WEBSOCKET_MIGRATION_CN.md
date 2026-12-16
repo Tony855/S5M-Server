@@ -1,19 +1,5 @@
-# S5M Agent WebSocket 迁移记录
+# 文档位置已调整
 
-> 文档状态：历史迁移记录，不是当前协议规范或部署操作手册。
+本文档已归类移动，请查看新位置：[AGENT_WEBSOCKET_MIGRATION_CN.md](../AGENT_WEBSOCKET_MIGRATION_CN.md)。
 
-早期迁移目标是将 Agent 的运行状态、配置同步、命令投递和命令确认从周期性 HTTP 轮询切换为 Agent 主动建立的认证 WebSocket 长连接。当前 main 已采用持久认证 WebSocket 作为运行时控制通道；HTTP 仅保留注册和必要的连通性探测用途，不应据此恢复运行时 HTTP 轮询或降级回退。
-
-## 当前权威来源
-
-- 当前 API、认证、注册、消息、能力和兼容行为： [Agent API 契约](AGENT_API_CONTRACT.md)。
-- 当前服务端与 Agent 实现：以本仓库 main 分支源码和自动化测试为准。
-- 当前安装、升级和访问方式： [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md)。
-
-## 历史分支说明
-
-早期 WebSocket 迁移分支不再是当前实现来源。旧版提案中的消息样例、阶段计划和分支合并要求仅用于理解迁移背景；若与当前 API 契约、源码或测试不一致，以当前实现为准。
-
-## 持续维护规则
-
-协议字段、消息大小、心跳、重连、命令幂等性、ACK 持久化和配置事务行为发生变化时，先更新 Agent API 契约，再同步实现和测试。不要在本历史记录中复制第二份可执行协议定义。
+新的统一目录请从 [S5M-Server 文档索引](README.md) 浏览。
