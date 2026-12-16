@@ -1541,7 +1541,7 @@ func TestReadSystemMachineID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "fedcba98765" {
+	if got != "fedcba9876543210" {
 		t.Fatalf("readSystemMachineID() = %q", got)
 	}
 }
@@ -1554,7 +1554,7 @@ func TestLoadOrCreateMachineIDFallbackIsStableAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first) != 11 {
+	if len(first) != 16 {
 		t.Fatalf("machine ID length = %d, want 11", len(first))
 	}
 	info, err := os.Stat(storagePath)
@@ -1595,7 +1595,7 @@ func TestLoadOrCreateMachineIDReplacesEmptyPersistedFallback(t *testing.T) {
 	if validStoredFallbackMachineID(data) == "" {
 		t.Fatal("empty persisted fallback was not replaced by a valid ID")
 	}
-	if id != string(data[:11]) {
+	if id != string(data[:16]) {
 		t.Fatalf("returned machine ID %q does not match persisted ID", id)
 	}
 }
@@ -1624,7 +1624,7 @@ func TestMachineIDHandler(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result["machine_id"]) != 11 {
+	if len(result["machine_id"]) != 16 {
 		t.Fatalf("unexpected response: %#v", result)
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/machine-id", nil)
