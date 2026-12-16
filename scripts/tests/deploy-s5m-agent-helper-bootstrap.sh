@@ -61,7 +61,7 @@ fi
 # wget-only hosts must also be able to bootstrap the standalone helper.
 WGET_BIN="$TMP/wget-bin"
 mkdir -p "$WGET_BIN" "$TMP/wget-single"
-for tool in bash dirname install mktemp chmod mv rm grep; do
+for tool in bash dirname install mktemp chmod mv rm grep cp; do
   ln -s "$(command -v "$tool")" "$WGET_BIN/$tool"
 done
 cat >"$WGET_BIN/wget" <<'MOCK'
