@@ -96,7 +96,7 @@ createApp({
     const filteredAgentEntries = computed(() => {
       const query = String(agentSearch.value || '').trim().toLowerCase();
       return agentEntries.value.filter(item => {
-        const matchesQuery = !query || [item.code, item.hostname, item.os, item.arch, item.runtimePlatform].some(value => String(value || '').toLowerCase().includes(query));
+        const matchesQuery = !query || [item.code, item.note, item.hostname, item.os, item.arch, item.runtimePlatform].some(value => String(value || '').toLowerCase().includes(query));
         const matchesStatus = agentStatusFilter.value === 'all'
           || (agentStatusFilter.value === 'online' && item.online)
           || (agentStatusFilter.value === 'offline' && !item.online);
@@ -1473,6 +1473,7 @@ createApp({
 
           list.push({
             code,
+            note: String(item.note || ''),
             authorized: item.authorized === true,
             tokenConfigured: item.token_configured === true,
             connections: Number.isFinite(Number(status.connections)) ? Math.max(0, Number(status.connections)) : null,
@@ -1551,6 +1552,38 @@ createApp({
         if (retryAfterRevocation || retryAfterStatusEvent) {
           Promise.resolve().then(() => loadAgentsData());
         }
+      }
+    };
+
+
+    const editAgentNote = async (item) => {
+      if (!item || !item.code) return;
+      try {
+        const result = await ElementPlus.ElMessageBox.prompt(
+          '备注名仅用于主控台识别，不会修改机器码、主机名或设备绑定。留空可清除备注。',
+          '设置节点设备备注名',
+          {
+            inputValue: String(item.note || ''),
+            inputPlaceholder: '例如：新加坡 VPS / 家庭路由器',
+            inputMaxlength: 80,
+            inputType: 'text',
+            confirmButtonText: '保存',
+            cancelButtonText: '取消',
+            inputValidator: value => String(value || '').length <= 80 || '备注名最多 80 个字符'
+          }
+        );
+        const res = await api('/api/v1/agents/' + encodeURIComponent(item.code) + '/note', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note: String(result.value || '') })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '保存设备备注名失败');
+        item.note = String(data.note || '');
+        showMsg('设备备注名已保存', 'success');
+      } catch (e) {
+        if (e && (e === 'cancel' || e === 'close' || e.action === 'cancel' || e.action === 'close')) return;
+        showMsg((e && e.message) || '保存设备备注名失败', 'error');
       }
     };
 
