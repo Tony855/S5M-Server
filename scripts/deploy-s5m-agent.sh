@@ -1049,7 +1049,7 @@ prune_wipe_backups() {
   [[ "$keep" =~ ^([1-9]|1[0-9]|20)$ ]] || { warn "S5M_WIPE_BACKUP_KEEP 必须是 1-20；跳过归档清理"; return 0; }
   backup_dir="$(dirname -- "$DATA_DIR")"
   base="$(basename -- "$DATA_DIR")"
-  mapfile -t stale < <(find "$backup_dir" -maxdepth 1 -type f -name "${base}.backup.*.tar.gz" -printf '%T@ %p\\n' 2>/dev/null | sort -nr | awk -v keep="$keep" 'NR > keep { sub(/^[^ ]+ /, ""); print }')
+  mapfile -t stale < <(find "$backup_dir" -maxdepth 1 -type f -name "${base}.backup.*.tar.gz" -printf '%T@ %p\n' 2>/dev/null | sort -nr | awk -v keep="$keep" 'NR > keep { sub(/^[^ ]+ /, ""); print }')
   for path in "${stale[@]}"; do
     [[ -f "$path" && ! -L "$path" ]] || continue
     uid="$(stat -c '%u' -- "$path" 2>/dev/null)" || continue
