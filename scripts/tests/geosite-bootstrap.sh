@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BOOTSTRAP="$ROOT/s5m-agent/cont-init.d/19-geosite-bootstrap"
+BOOTSTRAP="$ROOT/s5m-agent/cont-init.d/17-geosite-bootstrap"
 COMMIT=58e9d88210c19388870c70ec83ca00980492761e
 PIN=346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
 sh -n "$BOOTSTRAP"
@@ -104,10 +104,10 @@ for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
   grep -Fq "ARG GEOSITE_SHA256=$PIN" "$path"
   grep -Fq 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/${GEOSITE_COMMIT}/geosite.dat' "$path"
   grep -Fq 'COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat' "$path"
-  grep -Fq '19-geosite-bootstrap' "$path"
+  grep -Fq '17-geosite-bootstrap' "$path"
 done
-grep -Fq "COPY s5m-agent/cont-init.d/19-geosite-bootstrap /etc/cont-init.d/19-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
-grep -Fq "/etc/cont-init.d/19-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
+grep -Fq "COPY s5m-agent/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/17-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
+grep -Fq "/etc/cont-init.d/17-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
 
 for config in \
   "$ROOT/s5m-agent/default-config.yaml" \
