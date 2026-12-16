@@ -68,7 +68,7 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
     printf '[S5M-Agent][ERROR] S5M_SCRIPT_REF 格式不安全：%s\n' "${SCRIPT_REF}" >&2
     exit 1
   fi
-  install -d -o root -g root -m 0755 -- "${HELPER_DIR}" || {
+  install -d -m 0755 -- "${HELPER_DIR}" || {
     printf '[S5M-Agent][ERROR] 无法创建辅助库目录：%s\n' "${HELPER_DIR}" >&2
     exit 1
   }
@@ -85,7 +85,7 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
     printf '[S5M-Agent][ERROR] 辅助库下载或完整性检查失败；未执行部署：%s\n' "${HELPER_URL}" >&2
     exit 1
   fi
-  chown root:root "${HELPER_TMP}" && chmod 0644 "${HELPER_TMP}" && mv -f -- "${HELPER_TMP}" "${HELPER_FILE}" || {
+  chmod 0644 "${HELPER_TMP}" && mv -f -- "${HELPER_TMP}" "${HELPER_FILE}" || {
     rm -f -- "${HELPER_TMP}"
     printf '[S5M-Agent][ERROR] 无法安全安装辅助库：%s\n' "${HELPER_FILE}" >&2
     exit 1
@@ -210,7 +210,7 @@ if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
   SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
   [[ "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${SCRIPT_REF}" != *..* && "${SCRIPT_REF}" != */ && "${SCRIPT_REF}" != *//* ]] ||
     identity_die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
-  install -d -o root -g root -m 0755 -- "${IDENTITY_HELPER_DIR}" || identity_die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
+  install -d -m 0755 -- "${IDENTITY_HELPER_DIR}" || identity_die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
   IDENTITY_HELPER_TMP="$(mktemp "${IDENTITY_HELPER_DIR}/.image-identity.XXXXXX")" || identity_die "无法创建镜像身份辅助库临时文件。"
   IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
   if ! s5m_download_helper "${IDENTITY_HELPER_URL}" "${IDENTITY_HELPER_TMP}" ||
@@ -220,7 +220,7 @@ if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
     rm -f -- "${IDENTITY_HELPER_TMP}"
     identity_die "镜像身份辅助库下载或完整性检查失败，未执行部署：${IDENTITY_HELPER_URL}"
   fi
-  chown root:root "${IDENTITY_HELPER_TMP}" && chmod 0644 -- "${IDENTITY_HELPER_TMP}" && mv -f -- "${IDENTITY_HELPER_TMP}" "${IDENTITY_HELPER_FILE}" ||
+  chmod 0644 -- "${IDENTITY_HELPER_TMP}" && mv -f -- "${IDENTITY_HELPER_TMP}" "${IDENTITY_HELPER_FILE}" ||
     { rm -f -- "${IDENTITY_HELPER_TMP}"; identity_die "无法安全安装镜像身份辅助库。"; }
 fi
 bash -n "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库语法无效：${IDENTITY_HELPER_FILE}"
