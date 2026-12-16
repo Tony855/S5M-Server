@@ -25,6 +25,9 @@
 | [注册页多入口客服配置](TELEGRAM_SUPPORT_REGISTRATION_CN.md) | 可选 Telegram、WhatsApp、官网和文档入口；不配置时自动隐藏 |
 | [Agent 一键部署参考](AGENT-DEPLOYMENT.md) | deploy-agent.sh 参数、Compose 镜像覆盖、端口和安全约束；不是第二套安装步骤 |
 | [RouterOS 原生容器部署](ROUTEROS_NATIVE_AGENT_CN.md) | MikroTik RouterOS 专用镜像、导入、网络和验收 |
+| [RouterOS deployment guide (English)](routeros/DEPLOYMENT_EN.md) | English counterpart of the RouterOS-specific installation, binding, validation, upgrade and recovery guide |
+| [爱快容器部署评估（中文）](ikuai/DEPLOYMENT_CN.md) | 实验性兼容性评估；明确 Docker、TUN、NET_ADMIN、持久化和网络验收门槛，未宣称正式支持 |
+| [iKuai container deployment assessment (English)](ikuai/DEPLOYMENT_EN.md) | Experimental compatibility assessment; prerequisites, lab-only procedure and official-support acceptance gates |
 | [Agent 部署生命周期](../s5m-agent/docs/DEPLOYMENT-LIFECYCLE.md) | 普通替换、显式全量重置及回滚生命周期 |
 | [安装目录布局规范](SERVER_INSTALL_DIRECTORY_LAYOUT_CN.md) | 源码、程序、配置、状态、备份和日志的标准路径与权限 |
 | [Docker Compose 部署](../server/DOCKER_DEPLOY.md) | 可选容器化管理服务部署；不是原生安装器的替代说明 |
