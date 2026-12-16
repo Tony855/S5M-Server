@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1541,7 +1542,7 @@ func TestReadSystemMachineID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "fedcba98765" {
+	if got != "fedcba9876543210" {
 		t.Fatalf("readSystemMachineID() = %q", got)
 	}
 }
@@ -1554,8 +1555,8 @@ func TestLoadOrCreateMachineIDFallbackIsStableAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first) != 11 {
-		t.Fatalf("machine ID length = %d, want 11", len(first))
+	if len(first) != 16 {
+		t.Fatalf("machine ID length = %d, want 16", len(first))
 	}
 	info, err := os.Stat(storagePath)
 	if err != nil {
@@ -1595,7 +1596,7 @@ func TestLoadOrCreateMachineIDReplacesEmptyPersistedFallback(t *testing.T) {
 	if validStoredFallbackMachineID(data) == "" {
 		t.Fatal("empty persisted fallback was not replaced by a valid ID")
 	}
-	if id != string(data[:11]) {
+	if id != string(data[:16]) {
 		t.Fatalf("returned machine ID %q does not match persisted ID", id)
 	}
 }
@@ -1612,6 +1613,35 @@ func TestLoadOrCreateMachineIDRejectsUnwritableStorage(t *testing.T) {
 	}
 }
 
+
+func TestMachineIDDoesNotReuseClonedSystemMachineID(t *testing.T) {
+	dir := t.TempDir()
+	systemPath := filepath.Join(dir, "same-cloned-system-id")
+	if err := os.WriteFile(systemPath, []byte("fedcba9876543210fedcba9876543210"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := loadOrCreateMachineID(systemPath, filepath.Join(dir, "node-a", "machine-id"))
+	if err != nil { t.Fatal(err) }
+	second, err := loadOrCreateMachineID(systemPath, filepath.Join(dir, "node-b", "machine-id"))
+	if err != nil { t.Fatal(err) }
+	if len(first) != 16 || len(second) != 16 { t.Fatalf("machine IDs must be 16 chars: %q %q", first, second) }
+	if first == second { t.Fatalf("independent nodes reused cloned system machine ID %q", first) }
+}
+
+func TestGetMachineIDPreservesExistingBoundMachineCode(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MIHOMO_HOME", home)
+	payload, err := json.Marshal(map[string]string{"sub":"legacy_node_01", "role":"agent"})
+	if err != nil { t.Fatal(err) }
+	token := "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".signature"
+	config, err := json.Marshal(map[string]string{"token":token})
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(home, "agent.json"), config, 0600); err != nil { t.Fatal(err) }
+	got, err := getMachineID()
+	if err != nil { t.Fatal(err) }
+	if got != "legacy_node_01" { t.Fatalf("machine ID = %q, want existing bound code", got) }
+}
+
 func TestMachineIDHandler(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
 	req := httptest.NewRequest(http.MethodGet, "/api/machine-id", nil)
@@ -1624,7 +1654,7 @@ func TestMachineIDHandler(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result["machine_id"]) != 11 {
+	if len(result["machine_id"]) != 16 {
 		t.Fatalf("unexpected response: %#v", result)
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/machine-id", nil)
@@ -2942,7 +2972,7 @@ func TestLoadOrCreateMachineIDFallbackConcurrentCallersShareIdentity(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids[0] != string(data[:11]) {
+	if ids[0] != string(data[:16]) {
 		t.Fatalf("returned ID %q does not match persisted identity %q", ids[0], data)
 	}
 }

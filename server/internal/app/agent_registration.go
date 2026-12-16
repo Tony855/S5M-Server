@@ -123,7 +123,7 @@ func (a *App) handleGenerateAgentToken(w http.ResponseWriter, r *http.Request) {
 	in.MachineCode = strings.TrimSpace(in.MachineCode)
 
 	// 保留旧机器码兼容性，同时禁止将任意内容拼接进 settings 键名。
-	// 新节点仍应使用 11 位十六进制机器码。
+	// 新 Agent 使用 16 位十六进制机器码；保留 1-64 位兼容旧节点及历史机器码。
 	if len(in.MachineCode) < 1 || len(in.MachineCode) > 64 ||
 		!regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(in.MachineCode) {
 		writeErr(w, http.StatusBadRequest, "机器码格式错误")
