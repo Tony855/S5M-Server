@@ -53,7 +53,7 @@ class PlanV2ControllerTests(unittest.TestCase):
     def test_compile_candidate_rejects_bootstrap_mismatch(self):
         self.value["bootstrap"]["dot_ipv4"] = ["1.1.1.1"]
         patches = self.patches_for_candidate()
-        with patches[0], patches[1], patches[2], patches[3]:
+        with patches[0], patches[1], patches[2], patches[3], patches[4]:
             with self.assertRaisesRegex(v2.PlanV2ApplyError, "do not exactly match"):
                 v2.compile_candidate(Path("/unused/config"), Path("/unused/plan"))
 
