@@ -747,7 +747,7 @@ verify_container() {
   log "TUN 相关日志（若有）："
   docker logs "${CONTAINER_NAME}" 2>&1 | grep -iE 'tun|error|fatal' | tail -10 || true
   log "监听端口："
-  ss -lntup 2>/dev/null | grep -E ':(80|7890|6053)\\b' || echo "  （无匹配，稍后再查看）"
+  ss -lntup 2>/dev/null | grep -E ':(80|7890|6053)\b' || echo "  （无匹配，稍后再查看）"
   log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及路由验证决定；per-client ingress 状态将在部署事务完成后单独报告。数据目录：${DATA_DIR}"
   return 0
 }
