@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: host-egress-validation-\${{ github.ref }}
+  group: host-egress-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
