@@ -186,5 +186,25 @@ class SignedEvidenceTests(unittest.TestCase):
         tampered["generation"] += 1
         self.assertNotEqual(mod.canonical_signed_document_sha256(tampered), digest)
 
+    def test_nested_policy_source_path_is_canonical_and_signed(self):
+        for source_path in ("dns.nameserver-policy[0][1]", "dns.proxy-server-nameserver-policy[1][0]"):
+            doc = self.evidence()
+            doc.update({"schema_version": 2, "source_path": source_path,
+                        "port": 443, "protocol": "doh", "endpoint_role": "routed-upstream"})
+            signed = self.sign(doc)
+            result = self.verify(signed, expected_source_path=source_path, expected_port=443,
+                                 expected_protocol="doh", expected_endpoint_role="routed-upstream")
+            self.assertEqual(result["source_path"], source_path)
+
+    def test_rejects_noncanonical_nested_source_paths(self):
+        for source_path in ("dns.nameserver-policy[0]", "dns.nameserver-policy[-1][0]",
+                            "dns.nameserver-policy[0]tail", "dns.nameserver.policy[0]",
+                            "dns.nameserver-policy[0][]"):
+            doc = self.evidence()
+            doc.update({"schema_version": 2, "source_path": source_path,
+                        "port": 443, "protocol": "doh", "endpoint_role": "routed-upstream"})
+            with self.subTest(source_path=source_path), self.assertRaises(mod.EvidenceError):
+                self.verify(self.sign(doc))
+
 if __name__ == "__main__":
     unittest.main()

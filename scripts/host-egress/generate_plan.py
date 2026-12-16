@@ -313,7 +313,7 @@ def _ensure_evidence_paths_distinct(manifest, args):
                         raise GeneratorError(f"DNS evidence path aliases {protected[candidate]}; evidence inputs must remain immutable")
 
 EXTRACTOR_DNS_KEYS = {"host", "port", "endpoint_role", "protocol", "routing_intent", "proxy_group", "source_path", "evidence"}
-SOURCE_PATH_RE = re.compile(r"^dns\.[a-z-]+(?:\[\d+\])+$")
+SOURCE_PATH_RE = re.compile(r"^(?:dns\.(?:nameserver-policy|proxy-server-nameserver-policy)\[[0-9]+\]\[[0-9]+\](?:\[[0-9]+\])*|dns\.(?!(?:nameserver-policy|proxy-server-nameserver-policy)\[)[a-z0-9-]+(?:\[[0-9]+\])+)")
 
 
 def assemble_manifest_v2(base_manifest, extracted_upstreams, evidence_map):
