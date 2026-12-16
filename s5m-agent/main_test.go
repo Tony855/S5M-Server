@@ -2972,7 +2972,7 @@ func TestLoadOrCreateMachineIDFallbackConcurrentCallersShareIdentity(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids[0] != string(data[:11]) {
+	if ids[0] != string(data[:16]) {
 		t.Fatalf("returned ID %q does not match persisted identity %q", ids[0], data)
 	}
 }
