@@ -147,7 +147,7 @@ def issue_plan_v2_attestation(
     if len(encoded) > 16 * 1024:
         raise PlanV2AttestationError("v2 attestation exceeds 16 KiB")
     _atomic_write(Path(identity_output_path), identity_bytes, 0o644, require_root=require_root)
-    _atomic_write(Path(output_path), encoded + b"\\n", 0o644, require_root=require_root)
+    _atomic_write(Path(output_path), encoded + b"\n", 0o644, require_root=require_root)
     return {
         "transaction_id": payload["transaction_id"],
         "host_egress_generation": generation,
