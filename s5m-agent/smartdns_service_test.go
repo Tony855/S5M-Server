@@ -32,12 +32,12 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 		t.Fatalf("write mock SmartDNS: %v", err)
 	}
 
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript := string(script)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.05")
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped)
+	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start service run script: %v", err)
 	}
@@ -99,10 +99,11 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 		t.Fatalf("create disabled marker: %v", err)
 	}
 
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", marker)
+	runScript := string(script)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	cmd := exec.Command("sh", "-c", runScript)
+	cmd.Env = append(os.Environ(), "SMARTDNS_DISABLED_PATH="+marker)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start service run script: %v", err)
 	}
@@ -159,7 +160,7 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 		t.Fatalf("write mock SmartDNS: %v", err)
 	}
 
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript := string(script)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
@@ -169,7 +170,7 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 		t.Fatalf("create guard log: %v", err)
 	}
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started)
+	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -233,7 +234,7 @@ func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
 		t.Fatalf("write mock SmartDNS: %v", err)
 	}
 
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript := string(script)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
@@ -243,7 +244,7 @@ func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
 		t.Fatalf("create guard log: %v", err)
 	}
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started)
+	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -315,7 +316,7 @@ func TestSmartDNSServiceRunKeepsResolverRunningDuringPersistentUpstreamOutage(t 
 		t.Fatalf("write mock SmartDNS: %v", err)
 	}
 
-	runScript := strings.ReplaceAll(string(script), "/data/smartdns.disabled", filepath.Join(dir, "smartdns.disabled"))
+	runScript := string(script)
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
