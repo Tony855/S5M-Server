@@ -36,11 +36,12 @@ class PlanV2ControllerTests(unittest.TestCase):
                 ipaddress.ip_address("172.19.0.9"),
                 ipaddress.ip_address("fd00:1234::9"),
             ]),
+            patch.object(controller, "inspect_active_runtime_config", return_value=type("RuntimeConfig", (), {"sha256": "a" * 64})()),
         )
 
     def test_compile_candidate_renders_real_multiline_nft_script(self):
         patches = self.patches_for_candidate()
-        with patches[0], patches[1], patches[2], patches[3]:
+        with patches[0], patches[1], patches[2], patches[3], patches[4]:
             cfg, value, identity, candidate = v2.compile_candidate(
                 Path("/unused/config"), Path("/unused/plan")
             )
@@ -61,7 +62,7 @@ class PlanV2ControllerTests(unittest.TestCase):
         calls = []
         def run(script, *, check_only=False):
             calls.append((script, check_only))
-        with patches[0], patches[1], patches[2], patches[3], \
+        with patches[0], patches[1], patches[2], patches[3], patches[4], \
              patch.object(v2, "ensure_legacy_reconciler_stopped"), \
              patch.object(controller, "controller_lock"), \
              patch.object(controller, "owned_table_exists", return_value=False), \
@@ -108,7 +109,7 @@ class PlanV2ControllerTests(unittest.TestCase):
 
     def test_container_identity_change_after_check_prevents_mutation(self):
         patches = self.patches_for_candidate()
-        with patches[0], patches[1], patches[3], \
+        with patches[0], patches[1], patches[3], patches[4], \
              patch.object(v2, "ensure_legacy_reconciler_stopped"), \
              patch.object(controller, "controller_lock"), \
              patch.object(controller, "owned_table_exists", return_value=False), \
