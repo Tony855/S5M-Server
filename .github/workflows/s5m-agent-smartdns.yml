@@ -23,7 +23,7 @@ on:
       - "s5m-agent/Dockerfile"
       - "scripts/s5m-deploy.sh"
       - "s5m-agent/Dockerfile.routeros"
-      - "docs/ROUTEROS_NATIVE_AGENT_CN.md"
+      - "docs/deployment/routeros/ROUTEROS_NATIVE_AGENT_CN.md"
       - "s5m-agent/smartdns/**"
       - "s5m-agent/main.go"
       - "s5m-agent/*.go"

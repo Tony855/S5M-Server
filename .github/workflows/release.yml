@@ -727,7 +727,7 @@ jobs:
           install -m 0644 scripts/lib/agent-image-export.sh "dist/${package}/scripts/lib/agent-image-export.sh"
           install -m 0644 s5m-agent/docker-compose.yml "dist/${package}/s5m-agent/docker-compose.yml"
           install -m 0644 s5m-agent/docker-compose.tun.yml "dist/${package}/s5m-agent/docker-compose.tun.yml"
-          install -m 0644 docs/AGENT-DEPLOYMENT.md "dist/${package}/docs/AGENT-DEPLOYMENT.md"
+          install -m 0644 docs/deployment/AGENT-DEPLOYMENT.md "dist/${package}/docs/deployment/AGENT-DEPLOYMENT.md"
           if [[ -f LICENSE ]]; then install -m 0644 LICENSE "dist/${package}/LICENSE"; fi
           cat > "dist/${package}/README.txt" <<'EOF'
           S5M Agent deployment bundle
