@@ -62,6 +62,7 @@ class PlanV2ControllerTests(unittest.TestCase):
         def run(script, *, check_only=False):
             calls.append((script, check_only))
         with patches[0], patches[1], patches[2], patches[3], \
+             patch.object(v2, "ensure_legacy_reconciler_stopped"), \
              patch.object(controller, "controller_lock"), \
              patch.object(controller, "owned_table_exists", return_value=False), \
              patch.object(controller, "invalidate_current_attestation"), \
@@ -89,6 +90,7 @@ class PlanV2ControllerTests(unittest.TestCase):
         def run(script, *, check_only=False):
             calls.append((script, check_only))
         with patches[0], patches[1], patches[2], patches[3], \
+             patch.object(v2, "ensure_legacy_reconciler_stopped"), \
              patch.object(controller, "controller_lock"), \
              patch.object(controller, "owned_table_exists", return_value=True), \
              patch.object(controller, "read_owned_table_snapshot", side_effect=snapshots), \
@@ -107,6 +109,7 @@ class PlanV2ControllerTests(unittest.TestCase):
     def test_container_identity_change_after_check_prevents_mutation(self):
         patches = self.patches_for_candidate()
         with patches[0], patches[1], patches[3], \
+             patch.object(v2, "ensure_legacy_reconciler_stopped"), \
              patch.object(controller, "controller_lock"), \
              patch.object(controller, "owned_table_exists", return_value=False), \
              patch.object(controller, "invalidate_current_attestation"), \
