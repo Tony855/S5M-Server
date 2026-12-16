@@ -65,12 +65,19 @@ The selected archive must report OK. If only one archive was downloaded, compare
 gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
 ~~~
 
-Use the amd64 filename for an x86_64 router. Name the resulting image tar exactly as expected by the installer:
+Use the amd64 filename for an x86_64 router. The release archive decompresses to a versioned filename; rename the extracted tar because the installer expects an architecture-specific filename:
 
-- s5m-agent-routeros-arm64.tar
-- s5m-agent-routeros-x86_64.tar
+~~~bash
+# ARM64
+gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
+mv s5m-agent-VERSION-routeros-arm64.tar s5m-agent-routeros-arm64.tar
 
-6. Create disk1/s5m-agent/ in WinBox Files (replace disk1 with the actual mounted disk name) and upload the tar file there.
+# x86_64 (the release asset is named amd64)
+gzip -dk s5m-agent-VERSION-routeros-amd64.tar.gz
+mv s5m-agent-VERSION-routeros-amd64.tar s5m-agent-routeros-x86_64.tar
+~~~
+
+Use only the block for the router's actual architecture. Create disk1/s5m-agent/ in WinBox Files (replace disk1 with the actual mounted disk name) and upload the renamed tar into that directory.
 
 Important: the RouterOS script does not calculate or verify SHA-256. Its imageSHA256Verified variable is a manual confirmation gate only. Set it to yes only after the computer-side checksum comparison succeeds. Do not use a GHCR pull command for this RouterOS image; GitHub Release archives are the supported distribution channel.
 
