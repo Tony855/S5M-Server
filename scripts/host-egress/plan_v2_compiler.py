@@ -167,5 +167,5 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
             "This candidate blocks direct access to DNS endpoints explicitly present in Plan v2. "
             "It does not block arbitrary unlisted DoH/HTTPS or prove zero DNS leakage."
         ),
-        "nft_script": "\\n".join(lines) + "\\n",
+        "nft_script": "\n".join(lines) + "\n",
     }
