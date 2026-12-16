@@ -9,14 +9,23 @@ cat >"$MOCK_BIN/curl" <<'MOCK'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 [[ "${MOCK_CURL_MODE:-ok}" == "ok" ]] || exit 22
-out=""
+out="" url=""
 while (($#)); do
-  if [[ "$1" == "-o" ]]; then out="$2"; shift 2; else shift; fi
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
 done
-[[ -n "$out" ]]
-printf '%s\n' 's5m_export_agent_image() { :; }' >"$out"
+[[ -n "$out" && -n "$url" ]]
+case "$url" in
+  */agent-image-export.sh) cp "$TEST_REPO_ROOT/scripts/lib/agent-image-export.sh" "$out" ;;
+  */image-identity.sh) cp "$TEST_REPO_ROOT/scripts/lib/image-identity.sh" "$out" ;;
+  *) exit 1 ;;
+esac
 MOCK
 chmod +x "$MOCK_BIN/curl"
+export TEST_REPO_ROOT="$ROOT"
 
 # Single-file download bootstraps the helper beside the script.
 mkdir -p "$TMP/single"
@@ -58,15 +67,20 @@ done
 cat >"$WGET_BIN/wget" <<'MOCK'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-out=""
+out="" url=""
 while (($#)); do
   case "$1" in
     --output-document=*) out="${1#*=}"; shift ;;
+    https://*) url="$1"; shift ;;
     *) shift ;;
   esac
 done
-[[ -n "$out" ]]
-printf '%s\n' 's5m_export_agent_image() { :; }' >"$out"
+[[ -n "$out" && -n "$url" ]]
+case "$url" in
+  */agent-image-export.sh) cp "$TEST_REPO_ROOT/scripts/lib/agent-image-export.sh" "$out" ;;
+  */image-identity.sh) cp "$TEST_REPO_ROOT/scripts/lib/image-identity.sh" "$out" ;;
+  *) exit 1 ;;
+esac
 MOCK
 chmod +x "$WGET_BIN/wget"
 cp "$ROOT/scripts/deploy-s5m-agent.sh" "$TMP/wget-single/deploy-s5m-agent.sh"
