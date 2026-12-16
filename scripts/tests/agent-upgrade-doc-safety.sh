@@ -4,6 +4,8 @@ set -euo pipefail
 python3 - <<'PY'
 from pathlib import Path
 
+
+# Validate the canonical categorized deployment manuals, not legacy-path compatibility pointers.
 entry = Path("docs/deployment/DEPLOYMENT_GUIDE_CN.md").read_text(encoding="utf-8")
 runbook = Path("docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md").read_text(encoding="utf-8")
 installer = Path("scripts/deploy-agent.sh").read_text(encoding="utf-8")
