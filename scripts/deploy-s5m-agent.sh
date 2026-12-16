@@ -781,7 +781,7 @@ s5m_image_version() {
     return 1
   }
   if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-    err "镜像不是有效的稳定正式版本（OCI version=$version）：$image_ref"
+    err "镜像不是有效的稳定正式版本（OCI version=${version}）：${image_ref}"
     return 1
   fi
   printf '%s\n' "$version"
