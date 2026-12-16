@@ -630,8 +630,8 @@ func TestPostgresMigrationRunnerIsIdempotent(t *testing.T) {
 	if err := store.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&applied); err != nil {
 		t.Fatalf("count applied migrations: %v", err)
 	}
-	if applied != 5 {
-		t.Fatalf("applied migration count=%d, want 5", applied)
+	if applied != 6 {
+		t.Fatalf("applied migration count=%d, want 6", applied)
 	}
 }
 
@@ -644,6 +644,10 @@ func TestLegacyGlobalProxyMigrationPreservesRowsAndStagesUnbound(t *testing.T) {
 	err = store.db.QueryRow(`INSERT INTO proxies(name,mode,type,server,port,source_cidr,machine_code,config_json,enabled)
 		VALUES('legacy-global-proxy','rule','socks5','192.0.2.80',1080,'192.168.80.0/24','__GLOBAL__','{"uuid":"keep-this-uuid","tls":true}'::jsonb,TRUE) RETURNING id`).Scan(&id)
 	if err != nil { t.Fatalf("seed legacy proxy: %v",err) }
+	if _, err := store.db.Exec(`INSERT INTO machine_proxy_settings(machine_code,routing_mode,updated_at)
+		VALUES('__GLOBAL__','global',NOW()),('node-keep','rule',NOW())`); err != nil {
+		t.Fatalf("seed legacy and valid machine proxy settings: %v", err)
+	}
 	if _, err := store.db.Exec("DELETE FROM schema_migrations WHERE version=5"); err != nil {
 		t.Fatalf("mark ownership migration pending: %v",err)
 	}
@@ -671,6 +675,16 @@ func TestLegacyGlobalProxyMigrationPreservesRowsAndStagesUnbound(t *testing.T) {
 	var rowCount int
 	if err := store.db.QueryRow("SELECT COUNT(*) FROM proxies WHERE name='legacy-global-proxy'").Scan(&rowCount); err != nil { t.Fatal(err) }
 	if rowCount!=1 { t.Fatalf("migration duplicated proxy row: count=%d",rowCount) }
+	var globalSettings, validSettings int
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM machine_proxy_settings WHERE machine_code='__GLOBAL__'").Scan(&globalSettings); err != nil {
+		t.Fatalf("count retired global machine settings: %v", err)
+	}
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM machine_proxy_settings WHERE machine_code='node-keep' AND routing_mode='rule'").Scan(&validSettings); err != nil {
+		t.Fatalf("count preserved device settings: %v", err)
+	}
+	if globalSettings != 0 || validSettings != 1 {
+		t.Fatalf("machine proxy settings after migration: global=%d valid=%d; want 0 and 1", globalSettings, validSettings)
+	}
 }
 
 func TestOpenStoreRejectsFilesystemDatabasePath(t *testing.T) {
