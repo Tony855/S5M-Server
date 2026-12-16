@@ -62,17 +62,19 @@ class PlanV2ControllerTests(unittest.TestCase):
         calls = []
         def run(script, *, check_only=False):
             calls.append((script, check_only))
-        with patches[0], patches[1], patches[2], patches[3], patches[4], \\
-             patch.object(v2, "ensure_legacy_reconciler_stopped"), \\
-             patch.object(controller, "controller_lock"), \\
-             patch.object(controller, "owned_table_exists", return_value=False), \\
-             patch.object(controller, "invalidate_current_attestation"), \\
-             patch.object(controller, "run_nft", side_effect=run), \\
-             patch.object(controller, "require_same_container_identity"), \\
-             patch.object(controller, "read_owned_table_snapshot", return_value="unused"), \\
-             patch.object(v2, "require_matching_readback") as readback, \\
-             patch.object(controller, "read_active_runtime_lifecycle", return_value=object()), \\
-             patch.object(v2.plan_v2_attestation, "issue_plan_v2_attestation") as issue:
+        with (
+            patches[0], patches[1], patches[2], patches[3], patches[4],
+            patch.object(v2, "ensure_legacy_reconciler_stopped"),
+            patch.object(controller, "controller_lock"),
+            patch.object(controller, "owned_table_exists", return_value=False),
+            patch.object(controller, "invalidate_current_attestation"),
+            patch.object(controller, "run_nft", side_effect=run),
+            patch.object(controller, "require_same_container_identity"),
+            patch.object(controller, "read_owned_table_snapshot", return_value="unused"),
+            patch.object(v2, "require_matching_readback") as readback,
+            patch.object(controller, "read_active_runtime_lifecycle", return_value=object()),
+            patch.object(v2.plan_v2_attestation, "issue_plan_v2_attestation") as issue,
+        ):
             v2.apply(Path("/unused/config"), Path("/unused/plan"))
         self.assertEqual([flag for _, flag in calls], [True, False])
         self.assertEqual(calls[0][0], calls[1][0])
