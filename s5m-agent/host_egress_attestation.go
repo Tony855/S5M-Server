@@ -84,7 +84,7 @@ func verifyHostEgressAttestation(data, publicKeyPEM []byte, pinnedFingerprint st
  var signingPrefix string
  switch env.Schema {
  case "s5m.host-egress.attestation.v1": signingPrefix = hostEgressAttestationPrefix
- case "s5m.host-egress.attestation.v2": signingPrefix = "S5M-HOST-EGRESS-ATTESTATION-V2\\n"
+ case "s5m.host-egress.attestation.v2": signingPrefix = "S5M-HOST-EGRESS-ATTESTATION-V2\n"
  default: return zero,errors.New("envelope schema invalid")
  }
  if e:=rejectDuplicateJSONMembers(env.Payload);e!=nil{return zero,e};var p hostEgressAttestationPayload;pd:=json.NewDecoder(bytes.NewReader(env.Payload));pd.DisallowUnknownFields();if e:=pd.Decode(&p);e!=nil{return zero,e};canonical,e:=json.Marshal(p);if e!=nil||!bytes.Equal(canonical,env.Payload){return zero,errors.New("payload is not canonical or member order is invalid")}
