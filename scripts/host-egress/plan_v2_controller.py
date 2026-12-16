@@ -61,6 +61,12 @@ def load_plan(path: Path) -> dict:
 def compile_candidate(config_path: Path, plan_path: Path):
     cfg = controller.load_config(config_path)
     value = load_plan(plan_path)
+    try:
+        active_config = controller.inspect_active_runtime_config(cfg["container"])
+    except ValueError as exc:
+        raise PlanV2ApplyError(f"cannot verify the active Mihomo config: {exc}") from exc
+    if active_config.sha256 != value["config_sha256"]:
+        raise PlanV2ApplyError("Plan v2 config_sha256 does not match the active Mihomo config")
     expected = {
         4: sorted(str(x) for x in cfg["bootstrap"][4]),
         6: sorted(str(x) for x in cfg["bootstrap"][6]),
