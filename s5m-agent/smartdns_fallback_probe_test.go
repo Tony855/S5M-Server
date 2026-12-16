@@ -36,7 +36,7 @@ func TestProbeMihomoDNSFallbackChecksUDPAndTCPForBothFamilies(t *testing.T) {
 				calls = append(calls, append([]string(nil), args...))
 				qtype := args[len(args)-1]
 				if qtype == "AAAA" {
-					return []byte("2001:db8::1\n"), nil
+					return []byte(";; ->>HEADER<<- opcode: QUERY, status: NOERROR\ncloudflare.com. 300 IN AAAA 2001:db8::1\n"), nil
 				}
 				return []byte("192.0.2.10\n"), nil
 			})
@@ -103,6 +103,32 @@ func TestProbeMihomoDNSFallbackFailsClosedOnBadAnswersAndCommandErrors(t *testin
 				t.Fatal("invalid fallback result must fail closed")
 			}
 		})
+	}
+}
+
+func TestProbeMihomoDNSFallbackAcceptsNoErrorNoDataForAAAA(t *testing.T) {
+	config := []byte("dns:\n  listen: 127.0.0.1:5353\n  ipv6: true\n")
+	ok := probeMihomoDNSFallbackWithDig(config, func(args ...string) ([]byte, error) {
+		if args[len(args)-1] == "AAAA" {
+			return []byte(";; ->>HEADER<<- opcode: QUERY, status: NOERROR\n"), nil
+		}
+		return []byte("192.0.2.10\n"), nil
+	})
+	if !ok {
+		t.Fatal("NOERROR/NODATA AAAA response must be accepted while A answers remain valid")
+	}
+}
+
+func TestProbeMihomoDNSFallbackRejectsNXDOMAINForAAAA(t *testing.T) {
+	config := []byte("dns:\n  listen: 127.0.0.1:5353\n  ipv6: true\n")
+	ok := probeMihomoDNSFallbackWithDig(config, func(args ...string) ([]byte, error) {
+		if args[len(args)-1] == "AAAA" {
+			return []byte(";; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN\n"), nil
+		}
+		return []byte("192.0.2.10\n"), nil
+	})
+	if ok {
+		t.Fatal("NXDOMAIN for the known AAAA probe domain must fail")
 	}
 }
 
