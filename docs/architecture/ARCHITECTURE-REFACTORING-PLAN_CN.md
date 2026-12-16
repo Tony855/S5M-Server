@@ -2,7 +2,7 @@
 
 # S5M-Server 完整架构审计与精简重构方案
 
-> 状态：**历史审计与阶段性重构方案；当前执行基线见 `docs/CURRENT-ARCHITECTURE-BASELINE_CN.md`**
+> 状态：**历史审计与阶段性重构方案；当前执行基线见 `docs/architecture/CURRENT-ARCHITECTURE-BASELINE_CN.md`**
 > 审计基线：2026-12-10，仓库 `main`
 > 范围：本仓库的 Server 控制器、Agent 运行时、SmartDNS/Mihomo 集成、宿主机网络辅助服务、安装部署、迁移、文档和 CI。
 > 边界：`Tony855/S5M-Master` 是独立主控项目；本方案不授权修改 Master，也不改变 Master 与 Server/Agent 之间已发布的 API/协议契约。
@@ -183,8 +183,8 @@ S5M-Agent（本仓库的节点运行时）
 **文档单一事实源**
 - 根 README：项目范围、架构图、最短入口。
 - `docs/README.md`：唯一文档索引。
-- `docs/INSTALL_DEPLOY_RUNBOOK_CN.md`：唯一安装/升级/备份/恢复主手册。
-- `docs/AGENT_API_CONTRACT.md`：Server/Agent 当前协议权威契约。
+- `docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md`：唯一安装/升级/备份/恢复主手册。
+- `docs/api/AGENT_API_CONTRACT.md`：Server/Agent 当前协议权威契约。
 - ADR：只记录决策、原因、状态和替代方案。
 - 审计/实验文档：标注日期、分支/commit、已实现/提案/待现场验收；过时报告归档，不复制操作步骤。
 

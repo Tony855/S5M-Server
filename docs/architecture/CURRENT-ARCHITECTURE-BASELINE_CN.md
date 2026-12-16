@@ -99,7 +99,7 @@ Mihomo DNS 和 SmartDNS 是两个独立配置域、运行组件和状态域，�
 
 1. 根目录 `README.md` 只描述仓库边界、组件和主入口；不复制完整安装流程。
 2. `docs/README.md` 是文档目录唯一索引。
-3. `docs/INSTALL_DEPLOY_RUNBOOK_CN.md` 是安装部署主手册；`docs/AGENT-DEPLOYMENT.md` 仅解释 Agent 部署脚本和参数。
+3. `docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md` 是安装部署主手册；`docs/deployment/AGENT-DEPLOYMENT.md` 仅解释 Agent 部署脚本和参数。
 4. API 和协议文档描述可验证的字段、状态机与兼容边界；尚未实现的协议必须标注为提案/合同，不能称为当前功能。
 5. ADR、审计报告、实验记录保留历史结论，但必须标明适用时间、状态和当前实现差异；不为追求文字一致而改写历史事实。
 6. 任何文档提到仓库名、路径、镜像、数据库、角色、服务端口或状态时，都必须与本仓库当前实现一致。

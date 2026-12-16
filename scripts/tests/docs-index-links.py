@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = (
     "README.md",
     "docs/README.md",
-    "docs/DEPLOYMENT_GUIDE_CN.md",
-    "docs/INSTALL_DEPLOY_RUNBOOK_CN.md",
+    "docs/deployment/DEPLOYMENT_GUIDE_CN.md",
+    "docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md",
 )
 
 

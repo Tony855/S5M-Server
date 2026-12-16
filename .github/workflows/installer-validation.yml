@@ -9,9 +9,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "docs/DEPLOYMENT_GUIDE_CN.md"
-      - "docs/INSTALL_DEPLOY_RUNBOOK_CN.md"
-      - "docs/ROUTEROS_NATIVE_AGENT_CN.md"
+      - "docs/deployment/DEPLOYMENT_GUIDE_CN.md"
+      - "docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md"
+      - "docs/deployment/routeros/ROUTEROS_NATIVE_AGENT_CN.md"
       - "scripts/routeros/**"
       - "scripts/tests/routeros-deploy-script.test.py"
       - "scripts/tests/agent-upgrade-doc-safety.sh"
@@ -78,7 +78,7 @@ on:
       - "s5m-agent/smartdns/docker-compose.example.yml"
       - "docker/smartdns/compose.example.yaml"
       - "server/docker-compose.yml"
-      - "docs/AGENT-DEPLOYMENT.md"
+      - "docs/deployment/AGENT-DEPLOYMENT.md"
       - "README.md"
       - "scripts/tests/compose-image-overrides.sh"
       - "scripts/tests/compose-web-bind.sh"
@@ -93,8 +93,8 @@ on:
       - ".github/workflows/installer-validation.yml"
   pull_request:
     paths:
-      - "docs/DEPLOYMENT_GUIDE_CN.md"
-      - "docs/INSTALL_DEPLOY_RUNBOOK_CN.md"
+      - "docs/deployment/DEPLOYMENT_GUIDE_CN.md"
+      - "docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md"
       - "scripts/tests/agent-upgrade-doc-safety.sh"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
@@ -147,7 +147,7 @@ on:
       - "s5m-agent/smartdns/docker-compose.example.yml"
       - "docker/smartdns/compose.example.yaml"
       - "server/docker-compose.yml"
-      - "docs/AGENT-DEPLOYMENT.md"
+      - "docs/deployment/AGENT-DEPLOYMENT.md"
       - "README.md"
       - "scripts/tests/compose-image-overrides.sh"
       - "scripts/tests/compose-web-bind.sh"
