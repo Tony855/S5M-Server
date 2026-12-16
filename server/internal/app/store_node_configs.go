@@ -143,3 +143,46 @@ func (s *Store) SaveNodeConfigIfEmpty(machineCode, yamlText string) error {
 		machineCode, yamlText, time.Now().Format(time.RFC3339))
 	return err
 }
+
+ 
+// SaveNodeConfigApproval atomically persists an administrator-approved node
+// configuration together with its review state and exact-byte binding metadata.
+// A failure in any statement leaves all three records unchanged.
+func (s *Store) SaveNodeConfigApproval(ctx context.Context, machineCode, yamlText string) error {
+	machineCode = strings.TrimSpace(machineCode)
+	if machineCode == "" || len(machineCode) > 64 {
+		return fmt.Errorf("Agent machine_code 无效")
+	}
+	if strings.TrimSpace(yamlText) == "" {
+		return fmt.Errorf("节点配置 YAML 不能为空")
+	}
+	tx, _, err := s.db.BeginBusinessWrite(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := tx.Exec(`INSERT INTO node_configs(machine_code,yaml_text,updated_at)
+		VALUES(?,?,?)
+		ON CONFLICT(machine_code) DO UPDATE SET yaml_text=excluded.yaml_text, updated_at=excluded.updated_at`,
+		machineCode, yamlText, now); err != nil {
+		return fmt.Errorf("保存节点 YAML 失败: %w", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?, '')
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		agentPolicyReviewSettingPrefix+machineCode); err != nil {
+		return fmt.Errorf("清除节点策略复核标记失败: %w", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO node_template_bindings(machine_code,template_version,config_sha256,source,updated_at)
+		VALUES(?,0,?,'independent',?)
+		ON CONFLICT(machine_code) DO UPDATE SET template_version=0,
+		config_sha256=excluded.config_sha256, source='independent', updated_at=excluded.updated_at`,
+		machineCode, hashConfig(yamlText), now); err != nil {
+		return fmt.Errorf("更新节点配置绑定元数据失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交节点配置事务失败: %w", err)
+	}
+	return nil
+}

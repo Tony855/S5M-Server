@@ -17,7 +17,7 @@ import (
 func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed := map[string]int{}
 	allowed["handlers.go:ExecBusiness"] = 0
-	allowed["agent_node_config_handlers.go:ExecBusiness"] = 1
+	allowed["agent_node_config_handlers.go:ExecBusiness"] = 0
 	allowed["postgres_backup.go:ExecContext"] = 0
 	allowed["postgres_backup_restore.go:ExecContext"] = 6
 	allowed["postgres_backup.go:BeginMigrationMaintenance"] = 0
@@ -66,11 +66,11 @@ func TestPostgresMutationCallsitesAreExplicitlyInventoried(t *testing.T) {
 	allowed["store_proxies.go:Rollback"] = 3
 	allowed["store_proxies.go:Commit"] = 3
 	allowed["store_proxies.go:QueryRowReturning"] = 1
-	allowed["store_node_configs.go:Exec"] = 2
+	allowed["store_node_configs.go:Exec"] = 5
 	allowed["store_node_configs.go:ExecBusiness"] = 3
-	allowed["store_node_configs.go:BeginBusinessWrite"] = 2
-	allowed["store_node_configs.go:Rollback"] = 2
-	allowed["store_node_configs.go:Commit"] = 2
+	allowed["store_node_configs.go:BeginBusinessWrite"] = 3
+	allowed["store_node_configs.go:Rollback"] = 3
+	allowed["store_node_configs.go:Commit"] = 3
 	allowed["store_node_configs.go:Prepare"] = 2
 	allowed["store.go:Prepare"] = 0
 	allowed["store.go:QueryRowReturning"] = 0
