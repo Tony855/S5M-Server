@@ -16,7 +16,7 @@ import (
 // Machine identity persistence and local identity endpoints.
 func normalizeMachineID(data []byte) string {
 	id := strings.ToLower(strings.TrimSpace(string(data)))
-	if len(id) < 16 || len(id) > 32 {
+	if len(id) < 11 || len(id) > 32 {
 		return ""
 	}
 	for _, ch := range id {
@@ -59,7 +59,8 @@ func readSystemMachineID(path string) (string, error) {
 	if id == "" {
 		return "", fmt.Errorf("系统机器标识文件为空或格式无效")
 	}
-	return id[:16], nil
+	if len(id) > 16 { id = id[:16] }
+	return id, nil
 }
 
 var machineIDPersistenceMu sync.Mutex
