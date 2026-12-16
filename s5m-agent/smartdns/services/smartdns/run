@@ -3,6 +3,7 @@ set -eu
 
 SMARTDNS_CONFIG_PATH="${SMARTDNS_CONFIG_PATH:-${MIHOMO_HOME:-/data}/smartdns.conf}"
 SMARTDNS_DISABLED_PATH="${SMARTDNS_DISABLED_PATH:-$(dirname "$SMARTDNS_CONFIG_PATH")/smartdns.disabled}"
+SMARTDNS_DISABLED="$SMARTDNS_DISABLED_PATH"
 SMARTDNS_PID=
 
 stop_smartdns() {
@@ -39,7 +40,7 @@ wait_for_upstream_route() {
   done
 }
 start_smartdns() {
-  /usr/sbin/smartdns -f -x -c $SMARTDNS_CONFIG_PATH &
+  /usr/sbin/smartdns -f -x -c "$SMARTDNS_CONFIG_PATH" &
   SMARTDNS_PID=$!
 }
 
