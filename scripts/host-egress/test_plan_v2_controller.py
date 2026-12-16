@@ -117,7 +117,7 @@ class PlanV2ControllerTests(unittest.TestCase):
              patch.object(controller, "run_nft") as run, \
              patch.object(controller, "inspect_container_identity", side_effect=[self.identity, object()]), \
              patch.object(controller, "require_same_container_identity", side_effect=ValueError("container changed")):
-            with self.assertRaisesRegex(v2.PlanV2ApplyError, "identity changed"):
+            with self.assertRaisesRegex(v2.PlanV2ApplyError, "runtime identity/config changed"):
                 v2.apply(Path("/unused/config"), Path("/unused/plan"))
         self.assertEqual(run.call_count, 1)
         self.assertTrue(run.call_args.kwargs["check_only"])
