@@ -325,7 +325,7 @@
 
           <div class="subsection-heading"><span>已注册设备</span><span class="section-hint">共 {{ agentEntries.length }} 台，当前显示 {{ filteredAgentEntries.length }} 台</span></div>
           <div class="docker-controls instance-search-controls" role="search" aria-label="节点设备搜索与筛选" style="margin:10px 0 14px">
-            <el-input class="instance-search-input" v-model="agentSearch" clearable placeholder="搜索机器码、主机名或系统" aria-label="搜索节点设备" />
+            <el-input class="instance-search-input" v-model="agentSearch" clearable placeholder="搜索备注名、机器码、主机名或系统" aria-label="搜索节点设备" />
             <el-select v-model="agentStatusFilter" style="max-width:170px" aria-label="筛选设备状态">
               <el-option label="全部实例" value="all" />
               <el-option label="仅在线" value="online" />

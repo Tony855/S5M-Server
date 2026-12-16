@@ -259,7 +259,7 @@ createApp({
     };
     const proxyGroupLabel = (code) => {
       const item = agentEntryByCode.value[code];
-      return item && item.hostname ? `设备: ${item.hostname} · ${code}` : `设备: ${code}`;
+      return item && (item.note || item.hostname) ? `设备: ${item.note || item.hostname}${item.note && item.hostname ? ' · ' + item.hostname : ''} · ${code}` : `设备: ${code}`;
     };
     const machineCodeStatus = (code) => {
       const item = agentEntryByCode.value[code];
