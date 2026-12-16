@@ -194,6 +194,21 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "透明代理配置校验失败: "+normalizeErr.Error())
 		return
 	}
+	// Revocation uses this same per-device lock. Re-read authorization only
+	// after acquiring it so a save cannot commit after a completed revoke.
+	unlockNode := a.lockAgentWSCommand(code)
+	defer unlockNode()
+	latestSettings, authReadErr := a.store.GetSettings()
+	if authReadErr != nil {
+		writeErr(w, http.StatusInternalServerError, "重新读取节点授权状态失败")
+		return
+	}
+	latestToken := strings.TrimSpace(latestSettings["agent_machine_"+code])
+	if latestToken == "" || latestToken == strings.TrimSpace(latestSettings["agent_token"]) || latestToken != strings.TrimSpace(mt) {
+		writeErr(w, http.StatusNotFound, "节点未授权或授权已变更")
+		return
+	}
+
 	// Save the YAML, clear the policy-review marker, and update its binding
 	// metadata as one business transaction. Never report success if any part
 	// of the approved configuration snapshot failed to persist.
