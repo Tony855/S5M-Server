@@ -26,7 +26,7 @@ DNS_PROTOCOL_PORTS = {
     "doh": {443, 8443}, "doq": {853, 784, 8853},
     "doh3": {443, 8443},
 }
-DNS_SOURCE_PATH_RE = re.compile(r"^dns\.[a-z0-9-]+(?:\[[0-9]+\])?(?:\.[a-z0-9-]+)*$")
+DNS_SOURCE_PATH_RE = re.compile(r"^dns\.[a-z0-9-]+(?:\[[0-9]+\])+$")
 ANSWER_KEYS = {"family", "address", "ttl_seconds"}
 KEY_KEYS = {"key_id", "resolver_id", "public_key_pem", "not_before", "not_after", "revoked"}
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
