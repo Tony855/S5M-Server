@@ -267,5 +267,21 @@ class PlanGeneratorTests(unittest.TestCase):
             self.build(manifest=manifest)
 
 
+    def test_extractor_adapter_accepts_unique_nested_policy_source_paths(self):
+        upstreams = []
+        evidence_map = {}
+        for source_path in ("dns.nameserver-policy[0][0]", "dns.nameserver-policy[0][1]"):
+            upstreams.append({
+                "host": "resolver.example.com", "port": 443,
+                "endpoint_role": "routed-upstream", "protocol": "doh",
+                "routing_intent": "rules", "proxy_group": None,
+                "source_path": source_path, "evidence": [],
+            })
+            evidence_map[source_path] = ["dns-a.json"]
+        manifest = generator.assemble_manifest_v2(self.manifest(), upstreams, evidence_map)
+        self.assertEqual([item["source_path"] for item in manifest["dns_upstreams"]],
+                         ["dns.nameserver-policy[0][0]", "dns.nameserver-policy[0][1]"])
+
+
 if __name__ == "__main__":
     unittest.main()
