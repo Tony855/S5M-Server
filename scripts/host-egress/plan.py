@@ -140,7 +140,7 @@ def _dns_upstream(value: Any, label: str) -> dict:
         raise PlanError(f"{label}.protocol is not allowed")
     if not isinstance(intent, str) or intent not in {"rules", "proxy", "direct"}:
         raise PlanError(f"{label}.routing_intent is not allowed")
-    if not isinstance(value["source_path"], str) or not re.fullmatch(r"dns\.[a-z0-9-]+(?:\[[0-9]+\])?(?:\.[a-z0-9-]+)*", value["source_path"]):
+    if not isinstance(value["source_path"], str) or not re.fullmatch(r"dns\.[a-z0-9-]+(?:\[[0-9]+\])+", value["source_path"]):
         raise PlanError(f"{label}.source_path must identify an exact DNS configuration path")
     proxy_group = value["proxy_group"]
     if intent == "proxy":
