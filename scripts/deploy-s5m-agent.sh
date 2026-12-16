@@ -819,7 +819,7 @@ pull_latest_release_image_pair() {
 }
 
 do_pull() {
-  local version variant
+  local version variant previous_image="$IMAGE"
   pull_latest_release_image_pair || {
     err "GHCR 最新稳定正式版双镜像拉取/验证失败；当前配置保持不变"
     return 1
@@ -835,13 +835,13 @@ do_pull() {
   else
     IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   fi
-  save_config || { err "配置保存失败；当前运行容器未更改"; return 1; }
+  save_config || { IMAGE="$previous_image"; err "配置保存失败；已恢复原镜像配置"; return 1; }
   log "两个 GHCR 官方镜像均已更新到 v${version}；当前选择保持为 ${variant}：${IMAGE}"
   warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
 }
 
 do_pull_no_smartdns() {
-  local version
+  local version previous_image="$IMAGE" previous_ingress="$ENABLE_PER_CLIENT_INGRESS" previous_ingress_ipv6="$ENABLE_PER_CLIENT_INGRESS_IPV6"
   pull_latest_release_image_pair || {
     err "GHCR 最新稳定正式版双镜像拉取/验证失败，当前配置保持不变"
     return 1
@@ -850,7 +850,7 @@ do_pull_no_smartdns() {
   IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   ENABLE_PER_CLIENT_INGRESS="0"
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-  save_config || { err "配置保存失败；当前运行容器未更改"; return 1; }
+  save_config || { IMAGE="$previous_image"; ENABLE_PER_CLIENT_INGRESS="$previous_ingress"; ENABLE_PER_CLIENT_INGRESS_IPV6="$previous_ingress_ipv6"; err "配置保存失败；已恢复原镜像和 ingress 配置"; return 1; }
   log "已切换当前部署镜像为 GHCR 最新无 SmartDNS 稳定正式版：${IMAGE}"
   warn "当前运行中的容器不会被更改；如需生效，请执行“1) 重新部署”"
   warn "重新部署会保留 $DATA_DIR 中的数据"
@@ -1407,7 +1407,7 @@ change_image() {
   read -rp "选择 [1/2，默认保持当前配置]: " input
   [[ -z "${input}" ]] && { warn "保持当前镜像不变"; return; }
 
-  local repository variant default_tag tag_input candidate
+  local repository variant default_tag tag_input candidate previous_image="$IMAGE" previous_ingress="$ENABLE_PER_CLIENT_INGRESS" previous_ingress_ipv6="$ENABLE_PER_CLIENT_INGRESS_IPV6"
   case "${input}" in
     1)
       repository="ghcr.io/tony855/s5m-agent-smartdns"
@@ -1452,7 +1452,7 @@ change_image() {
     ENABLE_PER_CLIENT_INGRESS="0"
     ENABLE_PER_CLIENT_INGRESS_IPV6="0"
   fi
-  save_config || { err "配置保存失败；当前运行容器未更改"; return 1; }
+  save_config || { IMAGE="$previous_image"; ENABLE_PER_CLIENT_INGRESS="$previous_ingress"; ENABLE_PER_CLIENT_INGRESS_IPV6="$previous_ingress_ipv6"; err "配置保存失败；已恢复原镜像和 ingress 配置"; return 1; }
   log "镜像选择已保存：${IMAGE}"
   warn "当前运行中的容器不会被更改；选择 1) 重新部署后生效，数据目录将保留"
 }
