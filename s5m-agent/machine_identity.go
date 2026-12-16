@@ -64,9 +64,9 @@ func readSystemMachineID(path string) (string, error) {
 
 var machineIDPersistenceMu sync.Mutex
 
-// loadOrCreateMachineID prefers /etc/machine-id. If unavailable, it generates
-// a random ID and persists it under /data, which survives container recreation
-// when the configured volume is retained. Storage errors are never ignored.
+// loadOrCreateMachineID creates a per-install random machine code and persists
+// it under /data. It deliberately avoids cloned /etc/machine-id values, which
+// can cause two cloned hosts to register as the same device. Storage errors are never ignored.
 func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 	// Startup registration, the machine-id endpoint, and the public bind
 	// handler can race. Serialize fallback creation so every caller observes
