@@ -1041,6 +1041,26 @@ restore_wiped_data() {
   return 0
 }
 
+# Keep only a small, configurable number of completed full-reset archives.
+# S5M_WIPE_BACKUP_KEEP defaults to 3; set it to 1-20 to tune retention.
+prune_wipe_backups() {
+  local keep="${S5M_WIPE_BACKUP_KEEP:-3}" backup_dir base path uid mode
+  local -a stale=()
+  [[ "$keep" =~ ^([1-9]|1[0-9]|20)$ ]] || { warn "S5M_WIPE_BACKUP_KEEP 必须是 1-20；跳过归档清理"; return 0; }
+  backup_dir="$(dirname -- "$DATA_DIR")"
+  base="$(basename -- "$DATA_DIR")"
+  mapfile -t stale < <(find "$backup_dir" -maxdepth 1 -type f -name "${base}.backup.*.tar.gz" -printf '%T@ %p\\n' 2>/dev/null | sort -nr | awk -v keep="$keep" 'NR > keep { sub(/^[^ ]+ /, ""); print }')
+  for path in "${stale[@]}"; do
+    [[ -f "$path" && ! -L "$path" ]] || continue
+    uid="$(stat -c '%u' -- "$path" 2>/dev/null)" || continue
+    mode="$(stat -c '%a' -- "$path" 2>/dev/null)" || continue
+    if [[ "$uid" == 0 ]] && (( (8#$mode & 077) == 0 )); then
+      rm -f -- "$path" || warn "旧数据归档未能清理：$path"
+    else
+      warn "旧数据归档所有权或权限异常，跳过清理：$path"
+    fi
+  done
+}
 rollback_recreate() {
   local wipe_data="${1:-false}" backup_path="${2:-}" backup_container="${3:-}"
   if [[ "${wipe_data}" == "true" ]] && ! restore_wiped_data "${backup_path}"; then
@@ -1283,6 +1303,10 @@ do_recreate() {
   fi
 
   report_per_client_ingress_result
+
+  if [[ -n "${wipe_backup_path}" ]]; then
+    prune_wipe_backups
+  fi
 
   if [[ -n "${backup_container}" ]]; then
     if [[ "${DEPLOYMENT_REGISTRATION_PENDING}" == "1" ]]; then
