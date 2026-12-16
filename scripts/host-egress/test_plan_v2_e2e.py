@@ -25,7 +25,7 @@ import preflight_plan_v2
 @unittest.skipUnless(os.geteuid() == 0, "run this integration test as root for protected-artifact checks")
 class DNSPlanV2CrossLanguageE2ETests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="s5m-dns-plan-v2-e2e-")
+        self.temp = tempfile.TemporaryDirectory(prefix="s5m-dns-plan-v2-e2e-", dir="/root")
         self.root = Path(self.temp.name)
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.generation = 23
