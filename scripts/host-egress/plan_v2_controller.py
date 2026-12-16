@@ -135,14 +135,22 @@ def apply(config_path: Path, plan_path: Path) -> None:
         try:
             after = controller.inspect_container_identity(cfg["container"])
             controller.require_same_container_identity(before, after)
-        except (ValueError, controller.IdentityError) as exc:
-            raise PlanV2ApplyError(f"container identity changed before Plan v2 apply: {exc}") from exc
+            active_config = controller.inspect_active_runtime_config(cfg["container"])
+        except ValueError as exc:
+            raise PlanV2ApplyError(f"runtime identity/config changed before Plan v2 apply: {exc}") from exc
+        if active_config.sha256 != value["config_sha256"]:
+            raise PlanV2ApplyError("active Mihomo config changed after nft preflight; refusing Plan v2 apply")
 
         try:
             controller.run_nft(transaction)
             actual = controller.read_owned_table_snapshot(table)
             require_matching_readback(table, rules, actual)
-        except (controller.GuardError, TransactionError, OSError, subprocess.SubprocessError) as apply_error:
+            after_readback = controller.inspect_container_identity(cfg["container"])
+            controller.require_same_container_identity(before, after_readback)
+            active_readback = controller.inspect_active_runtime_config(cfg["container"])
+            if active_readback.sha256 != value["config_sha256"]:
+                raise PlanV2ApplyError("active Mihomo config changed during Plan v2 apply")
+        except (ValueError, controller.GuardError, TransactionError, OSError, subprocess.SubprocessError) as apply_error:
             try:
                 if previous is not None:
                     controller.run_nft(restore_transaction(table, previous))
