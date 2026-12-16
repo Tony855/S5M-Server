@@ -26,6 +26,15 @@ s5m_download_helper() {
   fi
 }
 
+s5m_require_trusted_path() {
+  local path="$1" kind="$2" uid mode
+  [[ ! -L "$path" ]] || return 1
+  if [[ "$kind" == dir ]]; then [[ -d "$path" ]] || return 1; else [[ -f "$path" ]] || return 1; fi
+  uid="$(stat -c '%u' -- "$path")" || return 1
+  mode="$(stat -c '%a' -- "$path")" || return 1
+  [[ "$uid" == 0 ]] && (( (8#$mode & 022) == 0 ))
+}
+
 # Reject unsafe helper paths instead of sourcing an unexpected file.
 if [[ -L "${HELPER_DIR}" || ( -e "${HELPER_DIR}" && ! -d "${HELPER_DIR}" ) ]]; then
   printf '[S5M-Agent][ERROR] 辅助库目录不安全：%s\n' "${HELPER_DIR}" >&2
@@ -46,7 +55,7 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
     printf '[S5M-Agent][ERROR] S5M_SCRIPT_REF 格式不安全：%s\n' "${SCRIPT_REF}" >&2
     exit 1
   fi
-  install -d -m 0755 -- "${HELPER_DIR}" || {
+  install -d -o root -g root -m 0755 -- "${HELPER_DIR}" || {
     printf '[S5M-Agent][ERROR] 无法创建辅助库目录：%s\n' "${HELPER_DIR}" >&2
     exit 1
   }
@@ -62,13 +71,14 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
     printf '[S5M-Agent][ERROR] 辅助库下载或完整性检查失败；未执行部署：%s\n' "${HELPER_URL}" >&2
     exit 1
   fi
-  chmod 0644 "${HELPER_TMP}" && mv -f -- "${HELPER_TMP}" "${HELPER_FILE}" || {
+  chown root:root "${HELPER_TMP}" && chmod 0644 "${HELPER_TMP}" && mv -f -- "${HELPER_TMP}" "${HELPER_FILE}" || {
     rm -f -- "${HELPER_TMP}"
     printf '[S5M-Agent][ERROR] 无法安全安装辅助库：%s\n' "${HELPER_FILE}" >&2
     exit 1
   }
 fi
 
+if [[ "$EUID" -eq 0 ]]; then s5m_require_trusted_path "$HELPER_DIR" dir && s5m_require_trusted_path "$HELPER_FILE" file || { printf '[S5M-Agent][ERROR] 辅助库权限不安全\n' >&2; exit 1; }; fi
 # shellcheck source=scripts/lib/agent-image-export.sh
 source "${HELPER_FILE}"
 
@@ -181,11 +191,12 @@ fi
 if [[ -L "${IDENTITY_HELPER_FILE}" || ( -e "${IDENTITY_HELPER_FILE}" && ! -f "${IDENTITY_HELPER_FILE}" ) ]]; then
   identity_die "镜像身份辅助库不是安全的普通文件：${IDENTITY_HELPER_FILE}"
 fi
+if [[ "$EUID" -eq 0 && -d "$IDENTITY_HELPER_DIR" ]]; then s5m_require_trusted_path "$IDENTITY_HELPER_DIR" dir || identity_die "镜像身份辅助库目录权限不安全。"; fi
 if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
   SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
   [[ "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${SCRIPT_REF}" != *..* && "${SCRIPT_REF}" != */ && "${SCRIPT_REF}" != *//* ]] ||
     identity_die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
-  install -d -m 0755 -- "${IDENTITY_HELPER_DIR}" || identity_die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
+  install -d -o root -g root -m 0755 -- "${IDENTITY_HELPER_DIR}" || identity_die "无法创建辅助库目录：${IDENTITY_HELPER_DIR}"
   IDENTITY_HELPER_TMP="$(mktemp "${IDENTITY_HELPER_DIR}/.image-identity.XXXXXX")" || identity_die "无法创建镜像身份辅助库临时文件。"
   IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
   if ! s5m_download_helper "${IDENTITY_HELPER_URL}" "${IDENTITY_HELPER_TMP}" ||
@@ -194,11 +205,12 @@ if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
     rm -f -- "${IDENTITY_HELPER_TMP}"
     identity_die "镜像身份辅助库下载或完整性检查失败，未执行部署：${IDENTITY_HELPER_URL}"
   fi
-  chmod 0644 "${IDENTITY_HELPER_TMP}" && mv -f -- "${IDENTITY_HELPER_TMP}" "${IDENTITY_HELPER_FILE}" ||
+  chown root:root "${IDENTITY_HELPER_TMP}" && chmod 0644 -- "${IDENTITY_HELPER_TMP}" && mv -f -- "${IDENTITY_HELPER_TMP}" "${IDENTITY_HELPER_FILE}" ||
     { rm -f -- "${IDENTITY_HELPER_TMP}"; identity_die "无法安全安装镜像身份辅助库。"; }
 fi
 bash -n "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库语法无效：${IDENTITY_HELPER_FILE}"
 grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库缺少校验入口。"
+if [[ "$EUID" -eq 0 ]]; then s5m_require_trusted_path "$IDENTITY_HELPER_DIR" dir && s5m_require_trusted_path "$IDENTITY_HELPER_FILE" file || identity_die "镜像身份辅助库权限不安全。"; fi
 # shellcheck source=scripts/lib/image-identity.sh
 source "${IDENTITY_HELPER_FILE}"
 
@@ -526,6 +538,30 @@ if [[ "${LEGACY_IMAGE_MIGRATED}" == "true" || "${LEGACY_PORTS_MIGRATED}" == "tru
   save_config
 fi
 
+# Validate Docker port publications before touching the existing container.
+validate_port_map() {
+  local i spec
+  (( ${#PORT_MAP[@]} % 2 == 0 )) || { err "PORT_MAP 参数必须成对出现"; return 1; }
+  for ((i=0; i<${#PORT_MAP[@]}; i+=2)); do
+    [[ "${PORT_MAP[$i]}" == "-p" ]] || { err "PORT_MAP 仅允许成对的 -p 参数"; return 1; }
+    spec="${PORT_MAP[$((i+1))]}"
+    if ! python3 - "$spec" <<'PYPORT'
+import ipaddress, re, sys
+v=sys.argv[1]; m=re.fullmatch(r'(?:(\[[0-9A-Fa-f:]+\]|[^:\[\]]+):)?([0-9]{1,5}):([0-9]{1,5})(?:/(tcp|udp))?',v)
+if not m: raise SystemExit(f"端口映射语法无效：{v}")
+host,hp,cp,_=m.groups(); hp=int(hp); cp=int(cp)
+if not 1<=hp<=65535 or not 1<=cp<=65535: raise SystemExit(f"端口必须在 1-65535 范围内：{v}")
+address=host[1:-1] if host and host.startswith('[') else host
+if address:
+ try: ipaddress.ip_address(address)
+ except ValueError: raise SystemExit(f"宿主机绑定地址无效：{v}")
+if cp==7890 and address not in ('127.0.0.1','::1'): raise SystemExit(f"Mihomo 7890 仅允许绑定回环地址：{v}")
+if cp==6055: raise SystemExit(f"禁止直接发布受管 ingress 端口 6055：{v}")
+PYPORT
+    then return 1; fi
+  done
+}
+
 # ---------- 验证 ----------
 validate_ingress_options() {
   [[ "$ENABLE_PER_CLIENT_INGRESS" == "0" || "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || { err "ENABLE_PER_CLIENT_INGRESS 必须是 0 或 1"; return 1; }
@@ -641,7 +677,8 @@ verify_container() {
       break
     fi
     case "${health}" in
-      healthy|n/a) break ;;
+      healthy) break ;;
+      n/a) err "官方 Agent 容器未配置 Docker HEALTHCHECK，拒绝判定部署成功"; return 1 ;;
       unhealthy)
         # The image healthcheck emits this exact state only after MMDB
         # verification and a successful local Agent registration API probe.
@@ -783,8 +820,8 @@ do_pull() {
   else
     IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   fi
-  save_config
-  log "两个 GHCR 官方镜像均已更新到 v$version；当前选择保持为 $variant：$IMAGE"
+  save_config || { err "配置保存失败；当前运行容器未更改"; return 1; }
+  log "两个 GHCR 官方镜像均已更新到 v${version}；当前选择保持为 ${variant}：${IMAGE}"
   warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
 }
 
@@ -798,8 +835,8 @@ do_pull_no_smartdns() {
   IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   ENABLE_PER_CLIENT_INGRESS="0"
   ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-  save_config
-  log "已切换当前部署镜像为 GHCR 最新无 SmartDNS 稳定正式版：$IMAGE"
+  save_config || { err "配置保存失败；当前运行容器未更改"; return 1; }
+  log "已切换当前部署镜像为 GHCR 最新无 SmartDNS 稳定正式版：${IMAGE}"
   warn "当前运行中的容器不会被更改；如需生效，请执行“1) 重新部署”"
   warn "重新部署会保留 $DATA_DIR 中的数据"
 }
@@ -1004,7 +1041,8 @@ do_recreate() {
   local backup_container=""
   local wipe_backup_path=""
 
-  # Validate every existing path component before mkdir, bind-mount, or deletion.
+  # Validate port and path settings before touching the running container.
+  validate_port_map || { err "端口映射校验失败，旧容器保持不变"; return 1; }
   validate_data_dir_path || return 1
   prepare_ingress_attestation_dir || return 1
   prepare_host_egress_attestation_mount || return 1
@@ -1346,15 +1384,7 @@ do_list_containers() {
   fi
 }
 
-# ---------- 交互式修改配置 ----------
-change_name() {
-  read -rp "新容器名称 [${CONTAINER_NAME}]: " input
-  [[ -z "${input}" ]] && { warn "未修改"; return; }
-  CONTAINER_NAME="${input}"
-  log "容器名称已更新（需重建容器生效）"
-  warn "提示：要长期生效请选 19) 保存配置"
-}
-
+# ---------- 交互式镜像选择 ----------
 change_image() {
   echo "请选择官方 Agent 镜像类型："
   echo "  1) 带 SmartDNS     ${SMARTDNS_IMAGE}"
@@ -1407,93 +1437,11 @@ change_image() {
     ENABLE_PER_CLIENT_INGRESS="0"
     ENABLE_PER_CLIENT_INGRESS_IPV6="0"
   fi
-  save_config
+  save_config || { err "配置保存失败；当前运行容器未更改"; return 1; }
   log "镜像选择已保存：${IMAGE}"
   warn "当前运行中的容器不会被更改；选择 1) 重新部署后生效，数据目录将保留"
 }
 
-change_data_dir() {
-  read -rp "新数据目录 [${DATA_DIR}]: " input
-  [[ -z "${input}" ]] && { warn "未修改"; return; }
-  DATA_DIR="${input}"
-  log "数据目录已更新（需重建容器生效）"
-  warn "提示：要长期生效请选 19) 保存配置"
-}
-
-change_ports() {
-  echo "当前端口映射: $(ports_display)"
-  echo "请输入新的端口映射，用空格分隔，带协议（例如: 0.0.0.0:80:80/tcp 127.0.0.1:7890:7890/tcp 127.0.0.1:7890:7890/udp）"
-  read -rp "> " input
-  [[ -z "${input}" ]] && { warn "未修改"; return; }
-  local new_ports=() m
-  for m in ${input}; do
-    new_ports+=("-p" "${m}")
-  done
-  PORT_MAP=("${new_ports[@]}")
-  log "端口映射已更新（需重建容器生效）"
-  warn "提示：要长期生效请选 19) 保存配置"
-}
-
-change_tz() {
-  read -rp "新时区 [${TZ_VAL}]: " input
-  [[ -z "${input}" ]] && { warn "未修改"; return; }
-  TZ_VAL="${input}"
-  log "时区已更新（需重建容器生效）"
-  warn "提示：要长期生效请选 19) 保存配置"
-}
-
-change_restart_policy() {
-  echo "可选: no | on-failure | always | unless-stopped"
-  read -rp "新重启策略 [${RESTART_POLICY}]: " input
-  [[ -z "${input}" ]] && { warn "未修改"; return; }
-  case "${input}" in
-    no|on-failure|always|unless-stopped) RESTART_POLICY="${input}"; log "重启策略已更新（需重建容器生效）" ;;
-    *) warn "无效的重启策略" ;;
-  esac
-  warn "提示：要长期生效请选 19) 保存配置"
-}
-
-# 切换 TUN 映射（设备 + 权限）
-toggle_tun() {
-  echo "当前 TUN 设备映射: $(device_display)"
-  echo "当前 Capability  : $(caps_display)"
-  read -rp "启用 TUN 设备映射与 NET_ADMIN/NET_RAW？[Y/n]: " ans
-  if [[ "${ans}" =~ ^[Nn]$ ]]; then
-    DEVICE_MAP=()
-    CAP_ADD=()
-    log "已关闭 TUN 映射与相关 Capability（需重建容器生效）"
-  else
-    DEVICE_MAP=( "--device" "/dev/net/tun:/dev/net/tun" )
-    CAP_ADD=( "--cap-add" "NET_ADMIN" "--cap-add" "NET_RAW" )
-    log "已开启 TUN 映射与 NET_ADMIN/NET_RAW（需重建容器生效）"
-    check_host_tun || true
-  fi
-  warn "提示：要长期生效请选 19) 保存配置"
-}
-
-toggle_per_client_ingress() {
-  read -rp "启用 per-client routed DNS ingress？[y/N]: " ans
-  if [[ "$ans" =~ ^[Yy]$ ]]; then
-    ENABLE_PER_CLIENT_INGRESS="1"
-    read -rp "同时启用 IPv6 ingress？（要求 Docker default bridge 与可信接口均已启用 IPv6）[y/N]: " ipv6_ans
-    if [[ "$ipv6_ans" =~ ^[Yy]$ ]]; then
-      ENABLE_PER_CLIENT_INGRESS_IPV6="1"
-    else
-      ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-    fi
-    if ! validate_ingress_options; then
-      ENABLE_PER_CLIENT_INGRESS="0"
-      ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-      warn "Per-client ingress 前置条件未满足，已保持关闭"
-      return 1
-    fi
-    log "Per-client ingress 已启用；保存配置并重新部署后，还需按 host-ingress 文档执行网络 provision 和物理 LAN 验收"
-  else
-    ENABLE_PER_CLIENT_INGRESS="0"
-    ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-    log "Per-client ingress 已关闭（需保存并重新部署生效）"
-  fi
-}
 
 # ---------- 菜单 ----------
 show_menu() {
