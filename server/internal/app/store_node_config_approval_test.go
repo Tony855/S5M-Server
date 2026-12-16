@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -21,8 +22,8 @@ func TestSaveNodeConfigApprovalIsAtomic(t *testing.T) {
 
 	// Force the final metadata write to fail after the YAML and review writes
 	// have executed. The transaction must roll both earlier writes back.
-	if _, err := store.db.Exec(`ALTER TABLE node_template_bindings ADD CONSTRAINT reject_approval_test_hash
-		CHECK (config_sha256 <> ?)`, hashConfig(newYAML)); err != nil { t.Fatalf("install failure constraint: %v", err) }
+	constraint := fmt.Sprintf(`ALTER TABLE node_template_bindings ADD CONSTRAINT reject_approval_test_hash CHECK (config_sha256 <> '%s')`, hashConfig(newYAML))
+	if _, err := store.db.Exec(constraint); err != nil { t.Fatalf("install failure constraint: %v", err) }
 	if err := store.SaveNodeConfigApproval(context.Background(), machine, newYAML); err == nil {
 		t.Fatal("expected metadata write failure")
 	}
