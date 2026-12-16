@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class DocumentationContractTests(unittest.TestCase):
     def test_ipv6_docs_match_the_opt_in_runtime_contract(self):
         readme = (ROOT / "scripts/host-ingress/README.md").read_text(encoding="utf-8")
-        attestation = (ROOT / "docs/SMARTDNS-INGRESS-HOST-ATTESTATION-CN.md").read_text(encoding="utf-8")
+        attestation = (ROOT / "docs/dns/smartdns/SMARTDNS-INGRESS-HOST-ATTESTATION-CN.md").read_text(encoding="utf-8")
         lifecycle = (ROOT / "scripts/host-ingress/network-lifecycle.py").read_text(encoding="utf-8")
         deploy_agent = (ROOT / "scripts/deploy-agent.sh").read_text(encoding="utf-8")
         deploy_menu = (ROOT / "scripts/deploy-s5m-agent.sh").read_text(encoding="utf-8")
