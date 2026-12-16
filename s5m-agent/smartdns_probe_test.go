@@ -1564,7 +1564,7 @@ func TestProbeMihomoDNSFallbackUsesLocalListenerAndAddressFamilies(t *testing.T)
 	dig := filepath.Join(dir, "dig")
 	script := `#!/bin/sh
 case "$*" in
-  *" AAAA") echo "2001:db8::1" ;;
+  *" AAAA") echo ";; ->>HEADER<<- opcode: QUERY, status: NOERROR"; echo "cloudflare.com. 300 IN AAAA 2001:db8::1" ;;
   *" A") echo "192.0.2.10" ;;
   *) exit 1 ;;
 esac
@@ -1637,7 +1637,7 @@ func TestProbeMihomoDNSFallbackRequiresUDPAndTCPForAllEnabledFamilies(t *testing
 	run := func(args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		calls = append(calls, joined)
-		if strings.Contains(joined, " AAAA") { return []byte("2001:db8::10\n"), nil }
+		if strings.Contains(joined, " AAAA") { return []byte(";; ->>HEADER<<- opcode: QUERY, status: NOERROR\ncloudflare.com. 300 IN AAAA 2001:db8::10\n"), nil }
 		return []byte("203.0.113.10\n"), nil
 	}
 	if !probeMihomoDNSFallbackWithDig(config, run) {
