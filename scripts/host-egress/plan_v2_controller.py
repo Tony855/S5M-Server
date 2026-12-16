@@ -85,7 +85,33 @@ def compile_candidate(config_path: Path, plan_path: Path):
     return cfg, value, identity, candidate
 
 
+def ensure_legacy_reconciler_stopped() -> None:
+    """Refuse a manual v2 apply while the v1 timer/event reconciler can overwrite it."""
+    for unit in ("s5m-agent-egress.timer", "s5m-agent-egress-events.service"):
+        result = subprocess.run(
+            ["systemctl", "show", unit, "--property=LoadState", "--property=ActiveState", "--property=UnitFileState"],
+            text=True, capture_output=True,
+        )
+        if result.returncode:
+            raise PlanV2ApplyError(f"cannot inspect legacy reconciler state for {unit}: {result.stderr.strip()}")
+        state = {}
+        for line in result.stdout.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                state[key] = value
+        if state.get("LoadState") not in ("loaded", "not-found"):
+            raise PlanV2ApplyError(f"unexpected systemd load state for {unit}")
+        if state.get("LoadState") == "loaded" and (
+            state.get("ActiveState") not in ("inactive", "failed")
+            or state.get("UnitFileState") in ("enabled", "enabled-runtime", "linked", "linked-runtime")
+        ):
+            raise PlanV2ApplyError(
+                f"{unit} must be stopped and disabled before the standalone Plan v2 apply path"
+            )
+
+
 def apply(config_path: Path, plan_path: Path) -> None:
+    ensure_legacy_reconciler_stopped()
     with controller.controller_lock():
         cfg, value, before, candidate = compile_candidate(config_path, plan_path)
         table = cfg["table"]
