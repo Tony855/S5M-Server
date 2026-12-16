@@ -209,7 +209,10 @@ if [[ -L "${IDENTITY_HELPER_FILE}" || ( -e "${IDENTITY_HELPER_FILE}" && ! -f "${
   identity_die "镜像身份辅助库不是安全的普通文件：${IDENTITY_HELPER_FILE}"
 fi
 if [[ "$EUID" -eq 0 && -d "$IDENTITY_HELPER_DIR" ]]; then s5m_require_trusted_path "$IDENTITY_HELPER_DIR" dir || identity_die "镜像身份辅助库目录权限不安全。"; fi
-if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
+# A pre-existing helper may come from an older standalone install. Do not
+# trust its function names alone: refresh it whenever its Git blob differs from
+# the exact reviewed helper pinned by this deployment script.
+if [[ ! -f "${IDENTITY_HELPER_FILE}" ]] || ! s5m_verify_git_blob_sha "${IDENTITY_HELPER_FILE}" "$IDENTITY_HELPER_BLOB_SHA"; then
   SCRIPT_REF="${S5M_SCRIPT_REF:-main}"
   [[ "${SCRIPT_REF}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${SCRIPT_REF}" != *..* && "${SCRIPT_REF}" != */ && "${SCRIPT_REF}" != *//* ]] ||
     identity_die "S5M_SCRIPT_REF 格式不安全：${SCRIPT_REF}"
@@ -218,6 +221,7 @@ if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
   IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
   if ! s5m_download_helper "${IDENTITY_HELPER_URL}" "${IDENTITY_HELPER_TMP}" ||
      ! bash -n "${IDENTITY_HELPER_TMP}" ||
+     ! grep -Fq 's5m_resolve_image_id()' "${IDENTITY_HELPER_TMP}" ||
      ! grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_TMP}" ||
      ! s5m_verify_git_blob_sha "${IDENTITY_HELPER_TMP}" "$IDENTITY_HELPER_BLOB_SHA"; then
     rm -f -- "${IDENTITY_HELPER_TMP}"
@@ -227,7 +231,9 @@ if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
     { rm -f -- "${IDENTITY_HELPER_TMP}"; identity_die "无法安全安装镜像身份辅助库。"; }
 fi
 bash -n "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库语法无效：${IDENTITY_HELPER_FILE}"
+grep -Fq 's5m_resolve_image_id()' "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库缺少镜像 ID 解析入口。"
 grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || identity_die "镜像身份辅助库缺少校验入口。"
+s5m_verify_git_blob_sha "${IDENTITY_HELPER_FILE}" "$IDENTITY_HELPER_BLOB_SHA" || identity_die "镜像身份辅助库版本或完整性校验失败。"
 if [[ "$EUID" -eq 0 ]]; then s5m_require_trusted_path "$IDENTITY_HELPER_DIR" dir && s5m_require_trusted_path "$IDENTITY_HELPER_FILE" file || identity_die "镜像身份辅助库权限不安全。"; fi
 # shellcheck source=scripts/lib/image-identity.sh
 source "${IDENTITY_HELPER_FILE}"
