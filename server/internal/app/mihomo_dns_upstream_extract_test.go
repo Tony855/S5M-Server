@@ -184,3 +184,43 @@ func TestExtractMihomoDNSUpstreamsJSONMatchesPlanV2ManifestContract(t *testing.T
 		t.Fatalf("unexpected Plan v2 DNS manifest record: %+v", got)
 	}
 }
+
+
+func TestExtractMihomoDNSUpstreamsUsesUniquePathsForPolicyEndpointLists(t *testing.T) {
+	config := `dns:
+  respect-rules: true
+  nameserver-policy:
+    "z.example": https://z.example/dns-query
+    "a.example":
+      - https://a1.example/dns-query
+      - https://a2.example/dns-query
+  proxy-server-nameserver-policy:
+    "proxy.example":
+      - https://p1.example/dns-query
+      - https://p2.example/dns-query
+`
+	got, err := ExtractMihomoDNSUpstreams(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"dns.nameserver-policy[0][0]",
+		"dns.nameserver-policy[0][1]",
+		"dns.nameserver-policy[1]",
+		"dns.proxy-server-nameserver-policy[0][0]",
+		"dns.proxy-server-nameserver-policy[0][1]",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d DNS endpoints, got %d: %+v", len(want), len(got), got)
+	}
+	seen := make(map[string]bool, len(got))
+	for i, endpoint := range got {
+		if endpoint.SourcePath != want[i] {
+			t.Errorf("endpoint %d source path = %q, want %q", i, endpoint.SourcePath, want[i])
+		}
+		if seen[endpoint.SourcePath] {
+			t.Errorf("duplicate DNS evidence source path %q", endpoint.SourcePath)
+		}
+		seen[endpoint.SourcePath] = true
+	}
+}

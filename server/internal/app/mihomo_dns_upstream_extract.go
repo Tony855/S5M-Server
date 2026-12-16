@@ -195,6 +195,11 @@ func appendMihomoDNSValues(out *[]MihomoDNSUpstream, raw any, sourcePath, role, 
 		path := sourcePath
 		if strings.HasSuffix(sourcePath, "]") {
 			// Policy-map paths already carry a stable, sorted entry index.
+			// A policy value may itself be a sequence; preserve a second index
+			// so each resolver endpoint has a distinct evidence source path.
+			if _, isSequence := raw.([]any); isSequence {
+				path = fmt.Sprintf("%s[%d]", sourcePath, index)
+			}
 		} else {
 			path = fmt.Sprintf("%s[%d]", sourcePath, index)
 		}
