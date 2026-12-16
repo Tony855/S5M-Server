@@ -90,8 +90,8 @@ func TestExtractMihomoDNSUpstreamsUsesStablePolicySourcePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].SourcePath != "dns.nameserver-policy[0]" || got[1].SourcePath != "dns.nameserver-policy[1]" {
-		t.Fatalf("policy source paths must be stable sorted indexes: %+v", got)
+	if len(got) != 2 || got[0].SourcePath != "dns.nameserver-policy[0][0]" || got[1].SourcePath != "dns.nameserver-policy[1][0]" {
+		t.Fatalf("policy source paths must be stable sorted map and endpoint indexes: %+v", got)
 	}
 }
 
