@@ -194,3 +194,14 @@ assert 'class="proxy-mobile-card" role="group" :aria-label="\'代理 \' + item.n
 assert '.proxy-table-region:focus-visible' in css, "desktop proxy table region needs a visible focus indicator"
 
 print("Admin UI stylesheet contract: PASS")
+
+
+# Device detail shows a compact, read-only list of only the selected device's bound proxy resources.
+proxy_tab_start = html.index('<el-tab-pane label="代理管理" name="proxies">')
+proxy_tab_end = html.index('</el-tab-pane>', proxy_tab_start)
+proxy_tab = html[proxy_tab_start:proxy_tab_end]
+assert 'selectedMachineProxies' in proxy_tab and 'device-proxy-summary-list' in proxy_tab, "device proxy tab must render the selected device's bound resources"
+assert 'openProxiesForMachine(selectedConfigNode)' not in proxy_tab, "device proxy tab must not be a navigation-only shortcut"
+assert '当前设备尚未绑定代理节点资源' in proxy_tab and '未绑定资源及其他设备资源不会显示' in proxy_tab, "device proxy summary must explain empty and device-scoped states"
+assert 'const selectedMachineProxies = computed' in app_js and 'selectedConfigNode.value' in app_js, "device proxy summary must derive resources reactively from the selected device"
+assert 'selectedMachineProxies,' in app_js, "selected device proxy resources must be exposed to the Vue template"
