@@ -3271,3 +3271,32 @@ func TestAgentWebSocketDoesNotTreatAgentLocalSmartDNSHashAsManaged(t *testing.T)
 	if _, exists := response["smartdns_yaml"]; exists { t.Fatalf("Master unexpectedly sent a SmartDNS snapshot: %#v", response) }
 	if _, exists := response["smartdns_sha256"]; exists { t.Fatalf("Master unexpectedly assigned a Managed SmartDNS digest: %#v", response) }
 }
+
+func TestAgentWSHostEgressACKPersistsPlanV2BindingsAndRejectsConflicts(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	hash := strings.Repeat("a", 64)
+	tx := agentWSConfigTransaction{ID:"v2-config",Generation:9,DesiredSHA256:hash,AppliedSHA256:hash,State:"activated",ApplyState:"applied"}
+	raw,err:=json.Marshal(tx);if err!=nil{t.Fatal(err)}
+	if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil{t.Fatal(err)}
+	now:=time.Now().Unix()
+	msg:=agentWSMessage{
+		ID:tx.ID,ConfigGeneration:tx.Generation,
+		HostEgressTransactionID:"heg-1-v2-host-proof",HostEgressGeneration:1,
+		PlanGeneration:12,PlanSHA256:strings.Repeat("e",64),PolicySHA256:strings.Repeat("f",64),
+		HostEgressState:"acknowledged",HostAttestationSHA256:strings.Repeat("b",64),
+		NetworkIdentitySHA256:strings.Repeat("c",64),RuntimeConfigSHA256:hash,
+		NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+		HostEgressObservedAt:now-10,HostEgressExpiresAt:now+90,
+	}
+	if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatalf("persist v2 ACK: %v",err)}
+	if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatalf("exact v2 ACK replay must be idempotent: %v",err)}
+	conflict:=msg
+	conflict.PlanSHA256=strings.Repeat("0",64)
+	if err:=app.ackAgentWSHostEgress(code,conflict);err==nil{t.Fatal("conflicting Plan v2 digest replay was accepted")}
+	settings,err:=app.store.GetSettings();if err!=nil{t.Fatal(err)}
+	var saved agentWSConfigTransaction
+	if err:=json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&saved);err!=nil{t.Fatal(err)}
+	if saved.PlanGeneration!=12||saved.PlanSHA256!=msg.PlanSHA256||saved.PolicySHA256!=msg.PolicySHA256{
+		t.Fatalf("Plan v2 ACK tuple was not persisted: %+v",saved)
+	}
+}
