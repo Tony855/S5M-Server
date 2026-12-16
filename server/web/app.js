@@ -265,6 +265,13 @@ createApp({
           : (item.mihomoRunning ? 'Mihomo API 异常' : (item.runtimeReported ? 'Mihomo 未运行/异常' : 'Mihomo 状态未上报')));
       return (item.online ? 'Agent 在线' : 'Agent 离线') + ' · ' + mihomo + (item.hostname ? ' · ' + item.hostname : '');
     };
+    const selectedMachineProxies = computed(() => {
+      const machineCode = String(selectedConfigNode.value || '').trim();
+      if (!machineCode) return [];
+      return proxies.value.filter(proxy =>
+        String(proxy.machine_code || '').trim() === machineCode
+      );
+    });
     const getMachineProxyCount = (code) => {
       const machineCode = String(code || '').trim();
       return proxies.value.filter(p => String(p.machine_code || '').trim() === machineCode).length;
@@ -2173,7 +2180,7 @@ createApp({
     return {
       page, deviceDetailTab, token, loginUser, loginPass, loggingIn, currentUser,
       pwdDialog, pwdForceRequired, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
-      overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
+      overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, selectedMachineProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
