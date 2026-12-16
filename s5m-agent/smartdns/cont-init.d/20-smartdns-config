@@ -1,7 +1,7 @@
 #!/command/with-contenv sh
 set -eu
 
-CONFIG_PATH="${SMARTDNS_CONFIG_PATH:-/data/smartdns.conf}"
+CONFIG_PATH="${SMARTDNS_CONFIG_PATH:-${MIHOMO_HOME:-/data}/smartdns.conf}"
 DEFAULT_CONFIG="${SMARTDNS_DEFAULT_CONFIG:-/etc/smartdns/smartdns.conf}"
 CONFIG_DIR="$(dirname "$CONFIG_PATH")"
 TEMP_CONFIG=""
