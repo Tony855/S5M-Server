@@ -5,6 +5,11 @@ on:
     branches: [main, "feat/host-egress-**"]
     paths:
       - "scripts/host-egress/**"
+      - "server/cmd/dns-plan-extractor/**"
+      - "server/internal/app/mihomo_dns_upstream_extract.go"
+      - "server/internal/app/mihomo_dns_upstream_extract_test.go"
+      - "server/go.mod"
+      - "server/go.sum"
       - "docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md"
       - "docs/HOST-EGRESS-PLAN-V2-CONTROLLER-APPLY-CONTRACT.md"
       - "docs/HOST-EGRESS-SIGNED-ATTESTATION-V1-CN.md"
@@ -15,6 +20,11 @@ on:
       - refactor/dns-mihomo-control-plane
     paths:
       - "scripts/host-egress/**"
+      - "server/cmd/dns-plan-extractor/**"
+      - "server/internal/app/mihomo_dns_upstream_extract.go"
+      - "server/internal/app/mihomo_dns_upstream_extract_test.go"
+      - "server/go.mod"
+      - "server/go.sum"
       - "docs/HOST-EGRESS-DNS-EVIDENCE-SIGNER-CONTRACT.md"
       - "docs/HOST-EGRESS-PLAN-V2-CONTROLLER-APPLY-CONTRACT.md"
       - ".github/workflows/host-egress-validation.yml"
@@ -23,23 +33,32 @@ permissions:
   contents: read
 
 concurrency:
-  group: host-egress-validation-${{ github.ref }}
+  group: host-egress-validation-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   python-tests:
     name: Host egress plan, evidence and controller tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Go for the production DNS extractor
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Verify runtime prerequisites
         run: |
           python3 --version
           openssl version
+          go version
+      - name: Build the production DNS extractor
+        working-directory: server
+        run: go build -trimpath -o "$RUNNER_TEMP/dns-plan-extractor" ./cmd/dns-plan-extractor
       - name: Compile host egress Python modules
         run: python3 -m compileall -q scripts/host-egress
       - name: Run host egress unit tests
@@ -49,3 +68,8 @@ jobs:
           python3 -u -m unittest discover -s scripts/host-egress -p 'test_*.py' -v
           printf "Finished at: "; date -u --iso-8601=seconds
           echo "::endgroup::"
+      - name: Run protected Go-to-Plan-v2 end-to-end integration
+        run: |
+          sudo env S5M_DNS_PLAN_EXTRACTOR="$RUNNER_TEMP/dns-plan-extractor" \
+            python3 -u -m unittest discover \
+              -s scripts/host-egress -p 'test_plan_v2_e2e.py' -v
