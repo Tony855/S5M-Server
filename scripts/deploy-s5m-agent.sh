@@ -12,6 +12,19 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER_DIR="${SCRIPT_DIR}/lib"
 HELPER_FILE="${HELPER_DIR}/agent-image-export.sh"
 
+# Git blob IDs pin downloaded helpers to the reviewed repository contents.
+AGENT_EXPORT_HELPER_BLOB_SHA="e12aa5a81b9458a7d847377634561d8c495e0662"
+IDENTITY_HELPER_BLOB_SHA="444ab7f9efa9da939b82ef0cd570e3f5d9fa04fe"
+s5m_verify_git_blob_sha() {
+  local file="$1" expected="$2" actual
+  actual="$(python3 - "$file" <<'PYHASH'
+import hashlib, pathlib, sys
+data = pathlib.Path(sys.argv[1]).read_bytes()
+print(hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\\0' + data).hexdigest())
+PYHASH
+  )" || return 1
+  [[ "$actual" == "$expected" ]]
+}
 # Download helper files with either supported HTTPS client. Prefer curl, but
 # keep single-file installs working on minimal systems that only ship wget.
 s5m_download_helper() {
@@ -66,7 +79,8 @@ if [[ ! -f "${HELPER_FILE}" ]]; then
   HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/agent-image-export.sh"
   if ! s5m_download_helper "${HELPER_URL}" "${HELPER_TMP}" ||
      ! bash -n "${HELPER_TMP}" ||
-     ! grep -Fq 's5m_export_agent_image()' "${HELPER_TMP}"; then
+     ! grep -Fq 's5m_export_agent_image()' "${HELPER_TMP}" ||
+     ! s5m_verify_git_blob_sha "${HELPER_TMP}" "$AGENT_EXPORT_HELPER_BLOB_SHA"; then
     rm -f -- "${HELPER_TMP}"
     printf '[S5M-Agent][ERROR] 辅助库下载或完整性检查失败；未执行部署：%s\n' "${HELPER_URL}" >&2
     exit 1
@@ -201,7 +215,8 @@ if [[ ! -f "${IDENTITY_HELPER_FILE}" ]]; then
   IDENTITY_HELPER_URL="https://raw.githubusercontent.com/Tony855/S5M-Server/${SCRIPT_REF}/scripts/lib/image-identity.sh"
   if ! s5m_download_helper "${IDENTITY_HELPER_URL}" "${IDENTITY_HELPER_TMP}" ||
      ! bash -n "${IDENTITY_HELPER_TMP}" ||
-     ! grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_TMP}"; then
+     ! grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_TMP}" ||
+     ! s5m_verify_git_blob_sha "${IDENTITY_HELPER_TMP}" "$IDENTITY_HELPER_BLOB_SHA"; then
     rm -f -- "${IDENTITY_HELPER_TMP}"
     identity_die "镜像身份辅助库下载或完整性检查失败，未执行部署：${IDENTITY_HELPER_URL}"
   fi
