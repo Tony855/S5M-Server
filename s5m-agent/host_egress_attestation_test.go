@@ -65,6 +65,6 @@ func TestVerifyHostEgressAttestationV2RejectsMissingPlanBindings(t *testing.T) {
 	payload.PlanGeneration=0
 	raw,err:=json.Marshal(payload);if err!=nil { t.Fatal(err) }
 	env.Schema="s5m.host-egress.attestation.v2";env.Payload=raw
-	data,err=json.Marshal(env);if err!=nil { t.Fatal(err) }
+	data,err:=json.Marshal(env);if err!=nil { t.Fatal(err) }
 	if _,err:=verifyHostEgressAttestation(data,key,fp,expected,time.Unix(1900000000,0));err==nil { t.Fatal("accepted v2 proof without Plan generation and digests") }
 }
