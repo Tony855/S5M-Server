@@ -20,7 +20,7 @@ s5m_verify_git_blob_sha() {
   actual="$(python3 - "$file" <<'PYHASH'
 import hashlib, pathlib, sys
 data = pathlib.Path(sys.argv[1]).read_bytes()
-print(hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\\0' + data).hexdigest())
+print(hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest())
 PYHASH
   )" || return 1
   [[ "$actual" == "$expected" ]]
