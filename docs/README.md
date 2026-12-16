@@ -2,7 +2,7 @@
 
 本仓库统一维护 Server 控制器和 Agent 节点运行时。当前架构与术语以 [当前架构与文档统一基线](CURRENT-ARCHITECTURE-BASELINE_CN.md) 为准。旧项目名 S5M-Agent-SmartDNS 仅在历史镜像、兼容数据库/目录名或历史记录语境中保留，不再代表独立源码仓库。
 
-本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；具体行为以当前 main 的脚本、配置、源码和 CI 为准。
+本页是本仓库文档目录。**部署步骤以 [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) 为唯一主入口**；部署参考手册已集中归类到 [deployment/](deployment/README.md)。具体行为以当前 main 的脚本、配置、源码和 CI 为准。
 
 | 文档 | 状态 |
 |---|---|
@@ -22,16 +22,16 @@
 | [安装与部署运行手册](INSTALL_DEPLOY_RUNBOOK_CN.md) | **主控与 Agent 部署规范手册**：主控 Native / Docker 双模式、目录布局、Agent 部署、绑定、数据保留升级、显式重置和回滚 |
 | [部署指南入口](DEPLOYMENT_GUIDE_CN.md) | 简短入口，转到规范手册及 RouterOS 专项说明 |
 | [Native / Compose 迁移手册](NATIVE-COMPOSE-MIGRATION-RUNBOOK_CN.md) | 人工受控迁移盘点、备份恢复门槛和当前不支持的自动切换边界 |
-| [注册页多入口客服配置](TELEGRAM_SUPPORT_REGISTRATION_CN.md) | 可选 Telegram、WhatsApp、官网和文档入口；不配置时自动隐藏 |
+| [注册页多入口客服配置](deployment/TELEGRAM_SUPPORT_REGISTRATION_CN.md) | 可选 Telegram、WhatsApp、官网和文档入口；不配置时自动隐藏 |
 | [Agent 一键部署参考](AGENT-DEPLOYMENT.md) | deploy-agent.sh 参数、Compose 镜像覆盖、端口和安全约束；不是第二套安装步骤 |
 | [RouterOS 原生容器部署](ROUTEROS_NATIVE_AGENT_CN.md) | MikroTik RouterOS 专用镜像、导入、网络和验收 |
 | [RouterOS deployment guide (English)](routeros/DEPLOYMENT_EN.md) | English counterpart of the RouterOS-specific installation, binding, validation, upgrade and recovery guide |
 | [爱快容器部署评估（中文）](ikuai/DEPLOYMENT_CN.md) | 实验性兼容性评估；明确 Docker、TUN、NET_ADMIN、持久化和网络验收门槛，未宣称正式支持 |
 | [iKuai container deployment assessment (English)](ikuai/DEPLOYMENT_EN.md) | Experimental compatibility assessment; prerequisites, lab-only procedure and official-support acceptance gates |
 | [Agent 部署生命周期](../s5m-agent/docs/DEPLOYMENT-LIFECYCLE.md) | 普通替换、显式全量重置及回滚生命周期 |
-| [安装目录布局规范](SERVER_INSTALL_DIRECTORY_LAYOUT_CN.md) | 源码、程序、配置、状态、备份和日志的标准路径与权限 |
+| [安装目录布局规范](deployment/SERVER_INSTALL_DIRECTORY_LAYOUT_CN.md) | 源码、程序、配置、状态、备份和日志的标准路径与权限 |
 | [Docker Compose 部署](../server/DOCKER_DEPLOY.md) | 可选容器化管理服务部署；不是原生安装器的替代说明 |
-| [正式版本与资产说明](S5M_AGENT_RELEASES.md) | Release 工作流、附件和镜像发布边界 |
+| [正式版本与资产说明](deployment/S5M_AGENT_RELEASES.md) | Release 工作流、附件和镜像发布边界 |
 
 ## 2. 架构、接口与数据库
 
@@ -66,7 +66,7 @@
 | 文档 | 用途 / 状态 |
 |---|---|
 | [配置事务回滚故障矩阵](CONFIG-TRANSACTION-ROLLBACK-FAULT-MATRIX.md) | 故障注入覆盖清单；矩阵未执行的项不视为已验证 |
-| [Agent 构建矩阵](S5M_AGENT_BUILD_MATRIX_CN.md) | Linux 与 RouterOS 产物、架构及用途区分 |
+| [Agent 构建矩阵](deployment/S5M_AGENT_BUILD_MATRIX_CN.md) | Linux 与 RouterOS 产物、架构及用途区分 |
 | [SmartDNS 组合镜像](../s5m-agent/smartdns/README.md) | Agent + Mihomo + SmartDNS 可选组合镜像 |
 | [Docker SmartDNS 说明](../docker/smartdns/README.md) | SmartDNS 镜像/Compose 说明 |
 | [Admin UI 重构基线](ADMIN_UI_REFACTOR_CN.md) | 已实施的 UI 结构和维护原则，不代表人工视觉验收已完成 |
