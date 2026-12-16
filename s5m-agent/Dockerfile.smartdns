@@ -162,7 +162,7 @@ COPY s5m-agent/services/ /etc/s6-overlay/s6-rc.d/
 COPY s5m-agent/smartdns/services/smartdns/ /etc/s6-overlay/s6-rc.d/smartdns/
 COPY s5m-agent/smartdns/services/mihomo/dependencies.d/smartdns /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/smartdns
 COPY s5m-agent/smartdns/services/user/contents.d/smartdns /etc/s6-overlay/s6-rc.d/user/contents.d/smartdns
-RUN chmod 0755 /healthcheck.sh /usr/local/bin/s5m-smartdns-dot-diagnose /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/19-geosite-bootstrap /etc/cont-init.d/20-smartdns-config \
+RUN chmod 0755 /healthcheck.sh /usr/local/bin/s5m-smartdns-dot-diagnose /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/20-smartdns-config \
     /etc/s6-overlay/s6-rc.d/mihomo/run \
     /etc/s6-overlay/s6-rc.d/agent/run \
     /etc/s6-overlay/s6-rc.d/smartdns/run \
