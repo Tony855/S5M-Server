@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -103,6 +104,33 @@ func TestProbeMihomoDNSFallbackFailsClosedOnBadAnswersAndCommandErrors(t *testin
 				t.Fatal("invalid fallback result must fail closed")
 			}
 		})
+	}
+}
+
+func TestSmartDNSPathsFollowMihomoHomeAndExplicitOverrides(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	t.Setenv("SMARTDNS_CONFIG_PATH", "")
+	t.Setenv("SMARTDNS_DISABLED_PATH", "")
+	config := smartDNSConfigPathFromEnv()
+	if want := filepath.Join(dir, "smartdns.conf"); config != want {
+		t.Fatalf("default SmartDNS config path = %q, want %q", config, want)
+	}
+	if want := filepath.Join(dir, "smartdns.disabled"); smartDNSDisabledPathFromEnv(config) != want {
+		t.Fatalf("default SmartDNS marker path = %q, want %q", smartDNSDisabledPathFromEnv(config), want)
+	}
+	custom := filepath.Join(dir, "custom", "resolver.conf")
+	t.Setenv("SMARTDNS_CONFIG_PATH", custom)
+	if got := smartDNSConfigPathFromEnv(); got != custom {
+		t.Fatalf("explicit SmartDNS config path = %q, want %q", got, custom)
+	}
+	if want := filepath.Join(filepath.Dir(custom), "smartdns.disabled"); smartDNSDisabledPathFromEnv(custom) != want {
+		t.Fatalf("custom SmartDNS marker path = %q, want %q", smartDNSDisabledPathFromEnv(custom), want)
+	}
+	override := filepath.Join(dir, "state", "disabled")
+	t.Setenv("SMARTDNS_DISABLED_PATH", override)
+	if got := smartDNSDisabledPathFromEnv(custom); got != override {
+		t.Fatalf("explicit SmartDNS marker override = %q, want %q", got, override)
 	}
 }
 
