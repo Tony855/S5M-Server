@@ -93,6 +93,16 @@ class PlanV2CompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "conflicts"):
             plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
 
+    def test_rejects_routed_dot_endpoint_that_overlaps_bootstrap_exception(self):
+        value = make_plan()
+        value["dns_upstreams"][0].update({
+            "host": "4.2.2.1", "port": 853, "protocol": "dot",
+            "resolved_addresses": ["4.2.2.1"],
+            "source_path": "dns.nameserver[3]",
+        })
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "bootstrap socket"):
+            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+
     def test_rejects_invalid_container_addresses(self):
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "unicast"):
             plan_v2_compiler.compile_plan_v2(make_plan(), ["127.0.0.1"])
