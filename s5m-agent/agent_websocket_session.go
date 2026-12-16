@@ -54,6 +54,9 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 		"config_generation": pending.ConfigGeneration,
 		"host_egress_transaction_id": pending.HostEgressTransactionID,
 		"host_egress_generation": pending.HostEgressGeneration,
+		"plan_generation": pending.PlanGeneration,
+		"plan_sha256": pending.PlanSHA256,
+		"policy_sha256": pending.PolicySHA256,
 		"host_egress_state": pending.HostEgressState,
 		"host_attestation_sha256": pending.HostAttestationSHA256,
 		"network_identity_sha256": pending.NetworkIdentitySHA256,
@@ -70,6 +73,9 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 		ID string `json:"id"`
 		ConfigGeneration uint64 `json:"config_generation"`
 		HostEgressGeneration uint64 `json:"host_egress_generation"`
+		PlanGeneration uint64 `json:"plan_generation"`
+		PlanSHA256 string `json:"plan_sha256"`
+		PolicySHA256 string `json:"policy_sha256"`
 		State string `json:"state"`
 		OK bool `json:"ok"`
 		Message string `json:"message"`
@@ -80,6 +86,9 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 	if ack.Type != "host_egress.acknowledged" || ack.ID != pending.ID ||
 		ack.ConfigGeneration != pending.ConfigGeneration ||
 		ack.HostEgressGeneration != pending.HostEgressGeneration ||
+		ack.PlanGeneration != pending.PlanGeneration ||
+		ack.PlanSHA256 != pending.PlanSHA256 ||
+		ack.PolicySHA256 != pending.PolicySHA256 ||
 		ack.State != pending.HostEgressState || !ack.OK {
 		return fmt.Errorf("主控端 Host Egress ACK 确认无效，持久化记录保留: %s", ack.Message)
 	}
