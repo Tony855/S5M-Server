@@ -5,7 +5,7 @@
 set -eu
 set -f
 
-CONFIG_PATH="${1:-/data/smartdns.conf}"
+CONFIG_PATH="${1:-${SMARTDNS_CONFIG_PATH:-${MIHOMO_HOME:-/data}/smartdns.conf}}"
 SMARTDNS_BIN="${SMARTDNS_BIN:-/usr/sbin/smartdns}"
 DIG_BIN="${DIG_BIN:-dig}"
 CR="$(printf '\r')"
