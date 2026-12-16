@@ -8,6 +8,7 @@ explicitly select a root-owned Plan v2 artifact and invoke apply.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import stat
@@ -18,6 +19,7 @@ from pathlib import Path
 import controller
 import plan
 import plan_v2_compiler
+import plan_v2_attestation
 from nft_transaction import (
     TransactionError,
     require_matching_readback,
@@ -55,6 +57,7 @@ def load_plan(path: Path) -> dict:
         raise PlanV2ApplyError(f"invalid Plan v2 artifact: {exc}") from exc
     if validated["schema_version"] != 2:
         raise PlanV2ApplyError("schema_version 2 is required")
+    validated["_artifact_sha256"] = hashlib.sha256(raw).hexdigest()
     return validated
 
 
@@ -88,6 +91,8 @@ def compile_candidate(config_path: Path, plan_path: Path):
         )
     except plan_v2_compiler.CompileError as exc:
         raise PlanV2ApplyError(str(exc)) from exc
+    candidate["plan_sha256"] = value.get("_artifact_sha256") or hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    candidate["policy_sha256"] = hashlib.sha256(candidate["nft_script"].encode("utf-8")).hexdigest()
     return cfg, value, identity, candidate
 
 
@@ -174,6 +179,32 @@ def apply(config_path: Path, plan_path: Path) -> None:
                 f"Plan v2 apply/read-back failed; previous policy restored: {apply_error}"
             ) from apply_error
 
+        # Publish a v2 proof only after independent nft readback and final
+        # Docker identity + active config rechecks have all succeeded.
+        try:
+            active_config = controller.inspect_active_runtime_config(cfg["container"])
+            lifecycle = controller.read_active_runtime_lifecycle(active_config)
+            plan_v2_attestation.issue_plan_v2_attestation(
+                before_identity=before, after_identity=after_readback,
+                active_config=active_config, lifecycle=lifecycle,
+                plan_generation=value["generation"],
+                plan_sha256=candidate["plan_sha256"],
+                policy_sha256=candidate["policy_sha256"],
+                table=table, expected_nft_listing=rules, readback_nft_listing=actual,
+                private_key_path=controller.ATTESTATION_PRIVATE_KEY,
+                generation_path=controller.HOST_GENERATION_PATH,
+                output_path=controller.ATTESTATION_OUTPUT,
+                identity_output_path=controller.IDENTITY_OUTPUT,
+                transaction_state="applied",
+            )
+        except Exception as attestation_error:
+            controller.invalidate_current_attestation()
+            controller.invalidate_current_attestation(controller.IDENTITY_OUTPUT)
+            raise PlanV2ApplyError(
+                "Plan v2 policy is applied and kernel readback matched, but v2 proof issuance failed; readiness remains blocked: "
+                f"{attestation_error}"
+            ) from attestation_error
+
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -196,8 +227,8 @@ def main(argv=None) -> int:
                 print(candidate["scope_warning"])
         else:
             apply(args.config, args.plan)
-            print("Plan v2 nftables policy applied and kernel readback matched")
-            print("WARNING: Plan v2 attestation/readiness integration is not enabled; readiness must remain blocked")
+            print("Plan v2 nftables policy applied, kernel readback matched, and signed v2 proof published")
+            print("WARNING: Agent v2 verification/ACK and Server readiness integration are not enabled; readiness must remain blocked")
         return 0
     except (PlanV2ApplyError, controller.GuardError, OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
