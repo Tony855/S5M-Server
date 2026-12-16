@@ -6,6 +6,15 @@ DEPLOY_SCRIPT="$ROOT/scripts/deploy-s5m-agent.sh"
 TMP="$(mktemp -d)"
 trap 'sudo rm -rf "$TMP"' EXIT
 
+# Root-run deployment tests must execute a root-owned script and helper tree,
+# matching the production trust boundary instead of sourcing runner-owned files.
+TRUSTED_SCRIPT_DIR="$TMP/trusted"
+sudo install -d -o root -g root -m 0755 "$TRUSTED_SCRIPT_DIR/lib"
+sudo install -o root -g root -m 0755 "$DEPLOY_SCRIPT" "$TRUSTED_SCRIPT_DIR/deploy-s5m-agent.sh"
+sudo install -o root -g root -m 0644 "$ROOT/scripts/lib/agent-image-export.sh" "$TRUSTED_SCRIPT_DIR/lib/agent-image-export.sh"
+sudo install -o root -g root -m 0644 "$ROOT/scripts/lib/image-identity.sh" "$TRUSTED_SCRIPT_DIR/lib/image-identity.sh"
+DEPLOY_SCRIPT="$TRUSTED_SCRIPT_DIR/deploy-s5m-agent.sh"
+
 mkdir -p "$TMP/bin"
 : > "$TMP/docker.log"
 cat > "$TMP/bin/docker" <<'MOCK'

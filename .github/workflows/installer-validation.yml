@@ -66,6 +66,7 @@ on:
       - "scripts/tests/deploy-agent-data-policy.sh"
       - "scripts/tests/deploy-s5m-agent-data-policy.sh"
       - "scripts/tests/deploy-s5m-agent-helper-bootstrap.sh"
+      - "scripts/tests/deploy-s5m-agent-hardening.sh"
       - "scripts/tests/deploy-s5m-agent-latest-menu.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
@@ -134,6 +135,9 @@ on:
       - "scripts/tests/agent-image-export.sh"
       - "scripts/tests/deploy-agent-data-policy.sh"
       - "scripts/tests/deploy-s5m-agent-data-policy.sh"
+      - "scripts/tests/deploy-s5m-agent-hardening.sh"
+      - "scripts/tests/deploy-s5m-agent-latest-menu.sh"
+      - "scripts/tests/deploy-s5m-agent-helper-bootstrap.sh"
       - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
       - "scripts/s5m-deploy.sh"
@@ -186,6 +190,7 @@ jobs:
           bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/deploy-s5m-agent-helper-bootstrap.sh scripts/tests/deploy-s5m-agent-latest-menu.sh scripts/tests/verify-workflow-action-pins.sh scripts/tests/agent-upgrade-doc-safety.sh
           bash scripts/tests/deploy-s5m-agent-helper-bootstrap.sh
           bash scripts/tests/deploy-s5m-agent-latest-menu.sh
+          bash scripts/tests/deploy-s5m-agent-hardening.sh
           bash -n scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh
           python3 - <<'PY'
           from pathlib import Path
