@@ -66,6 +66,7 @@ on:
       - "scripts/tests/deploy-agent-data-policy.sh"
       - "scripts/tests/deploy-s5m-agent-data-policy.sh"
       - "scripts/tests/deploy-s5m-agent-helper-bootstrap.sh"
+      - "scripts/tests/deploy-s5m-agent-hardening.sh"
       - "scripts/tests/deploy-s5m-agent-latest-menu.sh"
       - "scripts/tests/deploy-s5m-agent-hardening.sh"
       - "scripts/host-ingress/**"
