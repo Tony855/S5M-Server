@@ -50,6 +50,9 @@ type agentWSMessage struct {
 	RollbackState           string         `json:"rollback_state,omitempty"`
 	HostEgressTransactionID string         `json:"host_egress_transaction_id,omitempty"`
 	HostEgressGeneration    uint64         `json:"host_egress_generation,omitempty"`
+	PlanGeneration          uint64         `json:"plan_generation,omitempty"`
+	PlanSHA256              string         `json:"plan_sha256,omitempty"`
+	PolicySHA256            string         `json:"policy_sha256,omitempty"`
 	HostEgressState         string         `json:"host_egress_state,omitempty"`
 	HostAttestationSHA256   string         `json:"host_attestation_sha256,omitempty"`
 	NetworkIdentitySHA256   string         `json:"network_identity_sha256,omitempty"`
@@ -354,7 +357,14 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.activated.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"ok":true}); err != nil { return }
 			}
 			if msg.Type == "host_egress.ack" {
-				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"host_egress.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"host_egress_generation":msg.HostEgressGeneration,"state":msg.HostEgressState,"ok":true}); err != nil { return }
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+					"type":"host_egress.acknowledged", "id":msg.ID,
+					"config_generation":msg.ConfigGeneration,
+					"host_egress_generation":msg.HostEgressGeneration,
+					"plan_generation":msg.PlanGeneration, "plan_sha256":msg.PlanSHA256,
+					"policy_sha256":msg.PolicySHA256,
+					"state":msg.HostEgressState, "ok":true,
+				}); err != nil { return }
 			}
 			continue
 		}
