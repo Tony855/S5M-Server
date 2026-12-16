@@ -269,3 +269,11 @@ Dockerfile 通过 HTTPS Git fetch 固定提交 SHA，并在 checkout 后比较 `
 端点提取器继续扩展，现会显式盘点 Mihomo `geox-url` 中的 `geoip`、`geosite`、`mmdb`、`asn` 四类来源，以及 `rule-providers` 中远程 `type: http` 的 URL。远程 GeoX / Rule Provider URL 必须使用 HTTPS，端口限制为 443 或 8443；未知 GeoX 数据源键、未知 Rule Provider 类型和缺少 URL 的远程 Provider 均 fail-closed。file / inline Proxy Provider 和 Rule Provider 不产生外部下载候选。
 
 所有这些候选均为 **routed-only / inventory-only**，`direct_allowlist=false`。当前只识别并分类实际声明的下载目的地，不代表已接管 Mihomo 的下载请求，不代表 URL 内容具备摘要或签名验证，也不代表已完成下载失败回滚。Plan 的受控数据源清单与运行时内核下载仍未打通；在受控预取和完整性校验落地前，不得将 GeoX 或 Rule Provider 主机加入直连出口白名单。
+
+## 16. 默认 GeoSite 数据固定与启动引导
+
+所有随镜像发布的默认模板继续使用 `geosite:private`、`geosite:cn` 和 GeoIP fallback；现已显式设置 `geodata-mode: false` 与 `geo-auto-update: false)，且不配置运行时远程 `geox-url`。
+
+GeoIP 继续使用镜像内固定 SHA-256 的 `Country.mmdb`。GeoSite 固定到 MetaCubeX/meta-rules-dat commit `58e9d88210c19388870c70ec83ca00980492761e`，SHA-256 为 `346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d`；三种 Agent 镜像构建时下载并校验，启动前原子安装到 Mihomo 数据目录，运行时不再下载 GeoSite。该上游 commit 未签名，摘要只固定字节内容，不认证发布者身份。
+
+自定义配置中显式声明的远程 GeoX、Proxy Provider 和 Rule Provider 下载链仍未完全治理；相关端点继续保持 routed-only / inventory-only，不得加入普通直连出口 allowlist。此工作仅解决默认 GeoSite 数据的固定和启动引导，不代表所有运行时外部下载源已受控。
