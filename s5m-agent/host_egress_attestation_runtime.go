@@ -112,8 +112,18 @@ func applyHostEgressAttestationStatus(status map[string]any, now time.Time) (hos
 		return hostEgressVerifiedAttestation{}, err
 	}
 	status["host_egress_attestation_verified"] = true
+	status["host_egress_attestation_schema"] = verified.Payload.Schema
 	status["host_egress_transaction_id"] = verified.Payload.TransactionID
 	status["host_egress_generation"] = verified.Payload.HostEgressGeneration
 	status["host_attestation_sha256"] = verified.PayloadSHA256
+	if verified.Payload.Schema == "s5m.host-egress.payload.v2" {
+		status["plan_generation"] = verified.Payload.PlanGeneration
+		status["plan_sha256"] = verified.Payload.PlanSHA256
+		status["policy_sha256"] = verified.Payload.PolicySHA256
+	} else {
+		delete(status, "plan_generation")
+		delete(status, "plan_sha256")
+		delete(status, "policy_sha256")
+	}
 	return verified, nil
 }

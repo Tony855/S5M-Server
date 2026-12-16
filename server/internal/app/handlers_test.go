@@ -2134,3 +2134,57 @@ func TestRemoteAgentHostEgressAcknowledgementRequiresFreshBoundEvidence(t *testi
 	}
 	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){candidate:=tx;tc.mutate(&candidate);if remoteAgentHostEgressAcknowledged(candidate,now){t.Fatal("invalid/stale host egress evidence was acknowledged")}})}
 }
+
+func TestRemoteAgentPlanV2ReadinessRequiresMatchingSignedPlanAndPolicy(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	hash := strings.Repeat("a", 64)
+	tx := agentWSConfigTransaction{
+		ID:"config-request", Generation:8, DesiredSHA256:hash, AppliedSHA256:hash,
+		State:"activated", ApplyState:"applied",
+		HostEgressTransactionID:"heg-5-0123456789abcdef0123456789abcdef",
+		HostEgressGeneration:5, HostEgressState:"acknowledged",
+		HostAttestationSHA256:strings.Repeat("b",64),
+		NetworkIdentitySHA256:strings.Repeat("c",64),
+		RuntimeConfigSHA256:hash, NFTExpectedSHA256:strings.Repeat("d",64),
+		NFTReadbackSHA256:strings.Repeat("d",64),
+		PlanGeneration:12, PlanSHA256:strings.Repeat("e",64), PolicySHA256:strings.Repeat("f",64),
+		HostEgressObservedAt:now.Unix()-20, HostEgressExpiresAt:now.Unix()+100,
+	}
+	status := map[string]any{
+		"mihomo_runtime_rules_verified":true,
+		"runtime_config_sha256":hash, "runtime_config_generation":float64(8),
+		"host_egress_attestation_verified":true,
+		"host_egress_attestation_schema":"s5m.host-egress.payload.v2",
+		"host_egress_transaction_id":tx.HostEgressTransactionID,
+		"host_egress_generation":float64(5),
+		"host_attestation_sha256":tx.HostAttestationSHA256,
+		"plan_generation":float64(12), "plan_sha256":tx.PlanSHA256, "policy_sha256":tx.PolicySHA256,
+	}
+	if !remoteAgentHostEgressPlanV2Ready(true,true,status,tx,now) {
+		t.Fatal("matching v2 proof and ACK should publish Plan v2 readiness")
+	}
+	cases := []struct{name string; mutate func(map[string]any)}{
+		{"legacy v1 schema",func(s map[string]any){s["host_egress_attestation_schema"]="s5m.host-egress.payload.v1"}},
+		{"plan generation mismatch",func(s map[string]any){s["plan_generation"]=float64(13)}},
+		{"plan digest mismatch",func(s map[string]any){s["plan_sha256"]=strings.Repeat("0",64)}},
+		{"policy digest mismatch",func(s map[string]any){s["policy_sha256"]=strings.Repeat("0",64)}},
+		{"missing policy digest",func(s map[string]any){delete(s,"policy_sha256")}},
+	}
+	for _,tc := range cases {
+		t.Run(tc.name,func(t *testing.T){
+			candidate:=map[string]any{}
+			for key,value:=range status { candidate[key]=value }
+			tc.mutate(candidate)
+			if remoteAgentHostEgressPlanV2Ready(true,true,candidate,tx,now) {
+				t.Fatal("mismatched or legacy proof published Plan v2 readiness")
+			}
+		})
+	}
+	legacyTx:=tx
+	legacyTx.PlanGeneration=0
+	legacyTx.PlanSHA256=""
+	legacyTx.PolicySHA256=""
+	if remoteAgentHostEgressPlanV2Ready(true,true,status,legacyTx,now) {
+		t.Fatal("legacy v1 transaction inherited Plan v2 readiness")
+	}
+}

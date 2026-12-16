@@ -185,6 +185,8 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"host_egress_ack_state": settingsHostEgressState(settings, code),
 				"host_egress_acknowledged": remoteAgentHostEgressAcknowledged(hostEgressTx, now),
 				"host_egress_ready": remoteAgentHostEgressReady(online, healthy, status, hostEgressTx, now),
+				"host_egress_plan_v2_ready": remoteAgentHostEgressPlanV2Ready(online, healthy, status, hostEgressTx, now),
+				"plan_generation": hostEgressTx.PlanGeneration,
 				"host_egress_generation": hostEgressTx.HostEgressGeneration,
 				"host_egress_expires_at": hostEgressTx.HostEgressExpiresAt,
 			})
@@ -281,6 +283,26 @@ func remoteAgentHostEgressReady(online, apiHealthy bool, status map[string]any, 
 	return true
 }
 
+// remoteAgentHostEgressPlanV2Ready is intentionally stricter than the legacy
+// v1 readiness projection. It requires the current ACK tuple and the latest
+// Agent-verified v2 heartbeat to agree on Plan generation and both digests.
+func remoteAgentHostEgressPlanV2Ready(online, apiHealthy bool, status map[string]any, transaction agentWSConfigTransaction, now time.Time) bool {
+	if !remoteAgentHostEgressReady(online, apiHealthy, status, transaction, now) || transaction.PlanGeneration == 0 {
+		return false
+	}
+	validHash := func(value string) bool {
+		decoded, err := hex.DecodeString(value)
+		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+	}
+	if !validHash(transaction.PlanSHA256) || !validHash(transaction.PolicySHA256) { return false }
+	if status["host_egress_attestation_schema"] != "s5m.host-egress.payload.v2" ||
+		status["plan_sha256"] != transaction.PlanSHA256 || status["policy_sha256"] != transaction.PolicySHA256 {
+		return false
+	}
+	generation, ok := status["plan_generation"].(float64)
+	return ok && generation > 0 && !math.IsNaN(generation) && !math.IsInf(generation, 0) &&
+		math.Trunc(generation) == generation && generation == float64(transaction.PlanGeneration)
+}
 func hostEgressTransaction(settings map[string]string, machineCode string) agentWSConfigTransaction {
 	var transaction agentWSConfigTransaction
 	_ = json.Unmarshal([]byte(settings["agent_config_transaction_"+machineCode]), &transaction)

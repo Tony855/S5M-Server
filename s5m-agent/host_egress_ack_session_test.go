@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gorilla/websocket"
@@ -22,6 +23,9 @@ func TestSendPendingHostEgressAckReplaysExactPersistedTuple(t *testing.T) {
 	}
 	if err:=writeAgentRuntimeLifecycleState(state);err!=nil { t.Fatal(err) }
 	want:=validPendingHostEgressAck()
+	want.PlanGeneration=12
+	want.PlanSHA256=strings.Repeat("e",64)
+	want.PolicySHA256=strings.Repeat("f",64)
 	if err:=persistPendingHostEgressAck(hostEgressAckPath(),want);err!=nil { t.Fatal(err) }
 
 	var received map[string]any
@@ -32,6 +36,7 @@ func TestSendPendingHostEgressAckReplaysExactPersistedTuple(t *testing.T) {
 		_ = conn.WriteJSON(map[string]any{
 			"type":"host_egress.acknowledged","id":want.ID,
 			"config_generation":want.ConfigGeneration,"host_egress_generation":want.HostEgressGeneration,
+			"plan_generation":want.PlanGeneration,"plan_sha256":want.PlanSHA256,"policy_sha256":want.PolicySHA256,
 			"state":want.HostEgressState,"ok":true,
 		})
 	}))
@@ -43,6 +48,8 @@ func TestSendPendingHostEgressAckReplaysExactPersistedTuple(t *testing.T) {
 	if received["type"]!="host_egress.ack" || received["id"]!=want.ID ||
 		received["host_egress_transaction_id"]!=want.HostEgressTransactionID ||
 		received["host_egress_generation"]!=float64(want.HostEgressGeneration) ||
+		received["plan_generation"]!=float64(want.PlanGeneration) ||
+		received["plan_sha256"]!=want.PlanSHA256 || received["policy_sha256"]!=want.PolicySHA256 ||
 		received["host_attestation_sha256"]!=want.HostAttestationSHA256 {
 		t.Fatalf("sent ACK does not match persisted tuple: %#v",received)
 	}
@@ -55,6 +62,7 @@ func TestSendPendingHostEgressAckReplaysExactPersistedTuple(t *testing.T) {
 	verified:=hostEgressVerifiedAttestation{
 		Payload:hostEgressAttestationPayload{
 			TransactionID:want.HostEgressTransactionID,HostEgressGeneration:want.HostEgressGeneration,
+			PlanGeneration:want.PlanGeneration,PlanSHA256:want.PlanSHA256,PolicySHA256:want.PolicySHA256,
 			ConfigRequestID:want.ID,ConfigGeneration:want.ConfigGeneration,
 			RuntimeConfigSHA256:want.RuntimeConfigSHA256,NetworkIdentitySHA256:want.NetworkIdentitySHA256,
 			NFTExpectedSHA256:want.NFTExpectedSHA256,NFTReadbackSHA256:want.NFTReadbackSHA256,

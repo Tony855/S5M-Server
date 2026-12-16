@@ -51,3 +51,23 @@ func TestPendingHostEgressAckRejectsUnsafeOrMalformedState(t *testing.T) {
 	if err:=os.Symlink(target,path);err!=nil { t.Fatal(err) }
 	if _,err:=readPendingHostEgressAck(path);err==nil { t.Fatal("followed pending ACK symlink") }
 }
+
+func TestValidatePendingHostEgressAckPlanV2Bindings(t *testing.T) {
+	ack := validPendingHostEgressAck()
+	ack.PlanGeneration = 17
+	ack.PlanSHA256 = strings.Repeat("e",64)
+	ack.PolicySHA256 = strings.Repeat("f",64)
+	if err := validatePendingHostEgressAck(ack); err != nil {
+		t.Fatalf("valid Plan v2 ACK rejected: %v",err)
+	}
+	missing := ack
+	missing.PlanSHA256 = ""
+	if err := validatePendingHostEgressAck(missing); err == nil {
+		t.Fatal("Plan v2 ACK without Plan digest was accepted")
+	}
+	orphan := validPendingHostEgressAck()
+	orphan.PlanSHA256 = strings.Repeat("e",64)
+	if err := validatePendingHostEgressAck(orphan); err == nil {
+		t.Fatal("Plan digest without Plan generation was accepted")
+	}
+}

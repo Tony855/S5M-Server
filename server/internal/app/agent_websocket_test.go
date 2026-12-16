@@ -3271,3 +3271,61 @@ func TestAgentWebSocketDoesNotTreatAgentLocalSmartDNSHashAsManaged(t *testing.T)
 	if _, exists := response["smartdns_yaml"]; exists { t.Fatalf("Master unexpectedly sent a SmartDNS snapshot: %#v", response) }
 	if _, exists := response["smartdns_sha256"]; exists { t.Fatalf("Master unexpectedly assigned a Managed SmartDNS digest: %#v", response) }
 }
+
+func TestAgentWSHostEgressACKPersistsPlanV2BindingsAndRejectsConflicts(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	hash := strings.Repeat("a", 64)
+	tx := agentWSConfigTransaction{ID:"v2-config",Generation:9,DesiredSHA256:hash,AppliedSHA256:hash,State:"activated",ApplyState:"applied"}
+	raw,err:=json.Marshal(tx);if err!=nil{t.Fatal(err)}
+	if err:=app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)});err!=nil{t.Fatal(err)}
+	now:=time.Now().Unix()
+	msg:=agentWSMessage{
+		ID:tx.ID,ConfigGeneration:tx.Generation,
+		HostEgressTransactionID:"heg-1-v2-host-proof",HostEgressGeneration:1,
+		PlanGeneration:12,PlanSHA256:strings.Repeat("e",64),PolicySHA256:strings.Repeat("f",64),
+		HostEgressState:"acknowledged",HostAttestationSHA256:strings.Repeat("b",64),
+		NetworkIdentitySHA256:strings.Repeat("c",64),RuntimeConfigSHA256:hash,
+		NFTExpectedSHA256:strings.Repeat("d",64),NFTReadbackSHA256:strings.Repeat("d",64),
+		HostEgressObservedAt:now-10,HostEgressExpiresAt:now+90,
+	}
+	if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatalf("persist v2 ACK: %v",err)}
+	if err:=app.ackAgentWSHostEgress(code,msg);err!=nil{t.Fatalf("exact v2 ACK replay must be idempotent: %v",err)}
+	conflict:=msg
+	conflict.PlanSHA256=strings.Repeat("0",64)
+	if err:=app.ackAgentWSHostEgress(code,conflict);err==nil{t.Fatal("conflicting Plan v2 digest replay was accepted")}
+	settings,err:=app.store.GetSettings();if err!=nil{t.Fatal(err)}
+	var saved agentWSConfigTransaction
+	if err:=json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&saved);err!=nil{t.Fatal(err)}
+	if saved.PlanGeneration!=12||saved.PlanSHA256!=msg.PlanSHA256||saved.PolicySHA256!=msg.PolicySHA256{
+		t.Fatalf("Plan v2 ACK tuple was not persisted: %+v",saved)
+	}
+}
+
+func TestValidateAgentWSStatusPlanV2SchemaBindings(t *testing.T) {
+	valid := map[string]any{
+		"mihomo_version":"v1.19.3","mihomo_healthy":true,
+		"upload_total":float64(0),"download_total":float64(0),
+		"upload_speed":float64(0),"download_speed":float64(0),
+		"connections":float64(0),"config_sha256":"",
+		"last_error":"","mihomo_runtime_rules_verified":true,
+		"runtime_config_sha256":strings.Repeat("a",64),
+		"runtime_config_generation":float64(8),
+		"host_egress_attestation_schema":"s5m.host-egress.payload.v2",
+		"plan_generation":float64(12),
+		"plan_sha256":strings.Repeat("e",64),
+		"policy_sha256":strings.Repeat("f",64),
+	}
+	if err:=validateAgentWSStatus(valid);err!=nil{t.Fatalf("valid Plan v2 heartbeat rejected: %v",err)}
+	cases:=[]struct{name string;mutate func(map[string]any)}{
+		{"missing plan generation",func(s map[string]any){delete(s,"plan_generation")}},
+		{"invalid plan digest",func(s map[string]any){s["plan_sha256"]=strings.Repeat("E",64)}},
+		{"unknown schema",func(s map[string]any){s["host_egress_attestation_schema"]="s5m.host-egress.payload.v3"}},
+		{"v1 downgrade fields",func(s map[string]any){s["host_egress_attestation_schema"]="s5m.host-egress.payload.v1"}},
+	}
+	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
+		candidate:=map[string]any{}
+		for key,value:=range valid{candidate[key]=value}
+		tc.mutate(candidate)
+		if err:=validateAgentWSStatus(candidate);err==nil{t.Fatal("invalid Plan v2 heartbeat was accepted")}
+	})}
+}

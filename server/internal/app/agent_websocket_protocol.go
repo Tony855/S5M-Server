@@ -214,6 +214,33 @@ func validateAgentWSStatus(status map[string]any) error {
 	if rulesVerified && !runtimeGenerationValid {
 		return fmt.Errorf("mihomo_runtime_rules_verified=true 时必须提供正数 runtime_config_generation")
 	}
+	if schemaValue, exists := status["host_egress_attestation_schema"]; exists {
+		schema, ok := schemaValue.(string)
+		if !ok { return fmt.Errorf("host_egress_attestation_schema 必须是字符串") }
+		switch schema {
+		case "s5m.host-egress.payload.v1":
+			if _, exists := status["plan_generation"]; exists { return fmt.Errorf("v1 Host Egress heartbeat 不得携带 Plan v2 字段") }
+			if _, exists := status["plan_sha256"]; exists { return fmt.Errorf("v1 Host Egress heartbeat 不得携带 Plan v2 字段") }
+			if _, exists := status["policy_sha256"]; exists { return fmt.Errorf("v1 Host Egress heartbeat 不得携带 Plan v2 字段") }
+		case "s5m.host-egress.payload.v2":
+			generation, ok := status["plan_generation"].(float64)
+			if !ok || math.IsNaN(generation) || math.IsInf(generation, 0) || generation <= 0 || generation > 9.0e15 || math.Trunc(generation) != generation {
+				return fmt.Errorf("plan_generation 必须是有限的正整数")
+			}
+			for _, key := range []string{"plan_sha256", "policy_sha256"} {
+				hash, ok := status[key].(string)
+				if !ok { return fmt.Errorf("%s 必须是 SHA-256 字符串", key) }
+				decoded, err := hex.DecodeString(hash)
+				if err != nil || len(decoded) != 32 || hash != strings.ToLower(hash) { return fmt.Errorf("%s 必须是小写 64 位 SHA-256", key) }
+			}
+		default:
+			return fmt.Errorf("不支持的 Host Egress attestation schema")
+		}
+	} else {
+		for _, key := range []string{"plan_generation", "plan_sha256", "policy_sha256"} {
+			if _, exists := status[key]; exists { return fmt.Errorf("Plan v2 字段缺少 Host Egress attestation schema") }
+		}
+	}
 	return nil
 }
 

@@ -29,6 +29,9 @@ type agentWSConfigTransaction struct {
 	ActivatedAt int64 `json:"activated_at,omitempty"`
 	HostEgressTransactionID string `json:"host_egress_transaction_id,omitempty"`
 	HostEgressGeneration uint64 `json:"host_egress_generation,omitempty"`
+	PlanGeneration uint64 `json:"plan_generation,omitempty"`
+	PlanSHA256 string `json:"plan_sha256,omitempty"`
+	PolicySHA256 string `json:"policy_sha256,omitempty"`
 	HostEgressState string `json:"host_egress_state,omitempty"`
 	HostAttestationSHA256 string `json:"host_attestation_sha256,omitempty"`
 	NetworkIdentitySHA256 string `json:"network_identity_sha256,omitempty"`
@@ -234,6 +237,9 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 	// committed the ACK but the WebSocket confirmation was lost.
 	if msg.HostEgressGeneration == lastGeneration {
 		if transaction.HostEgressGeneration == msg.HostEgressGeneration &&
+			transaction.PlanGeneration == msg.PlanGeneration &&
+			transaction.PlanSHA256 == msg.PlanSHA256 &&
+			transaction.PolicySHA256 == msg.PolicySHA256 &&
 			transaction.HostEgressTransactionID == msg.HostEgressTransactionID &&
 			transaction.HostEgressState == msg.HostEgressState &&
 			transaction.HostAttestationSHA256 == msg.HostAttestationSHA256 &&
@@ -261,6 +267,11 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 			msg.NFTExpectedSHA256 != msg.NFTReadbackSHA256 {
 			return fmt.Errorf("Host Egress ACK 配置摘要或 nft readback 不匹配")
 		}
+		if msg.PlanGeneration == 0 {
+			if msg.PlanSHA256 != "" || msg.PolicySHA256 != "" { return fmt.Errorf("Plan v2 ACK 缺少 generation") }
+		} else if !validHash(msg.PlanSHA256) || !validHash(msg.PolicySHA256) {
+			return fmt.Errorf("Plan v2 ACK 摘要无效")
+		}
 		now := time.Now().Unix()
 		if msg.HostEgressObservedAt <= 0 || msg.HostEgressExpiresAt <= msg.HostEgressObservedAt ||
 			msg.HostEgressObservedAt > now || msg.HostEgressExpiresAt <= now ||
@@ -275,6 +286,9 @@ func (a *App) ackAgentWSHostEgress(machineCode string, msg agentWSMessage) error
 	}
 	transaction.HostEgressTransactionID = msg.HostEgressTransactionID
 	transaction.HostEgressGeneration = msg.HostEgressGeneration
+	transaction.PlanGeneration = msg.PlanGeneration
+	transaction.PlanSHA256 = msg.PlanSHA256
+	transaction.PolicySHA256 = msg.PolicySHA256
 	transaction.HostEgressState = msg.HostEgressState
 	transaction.HostAttestationSHA256 = msg.HostAttestationSHA256
 	transaction.NetworkIdentitySHA256 = msg.NetworkIdentitySHA256
