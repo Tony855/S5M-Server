@@ -15,6 +15,9 @@ type pendingHostEgressAck struct {
 	ConfigGeneration uint64 `json:"config_generation"`
 	HostEgressTransactionID string `json:"host_egress_transaction_id"`
 	HostEgressGeneration uint64 `json:"host_egress_generation"`
+	PlanGeneration uint64 `json:"plan_generation,omitempty"`
+	PlanSHA256 string `json:"plan_sha256,omitempty"`
+	PolicySHA256 string `json:"policy_sha256,omitempty"`
 	HostEgressState string `json:"host_egress_state"`
 	HostAttestationSHA256 string `json:"host_attestation_sha256"`
 	NetworkIdentitySHA256 string `json:"network_identity_sha256"`
@@ -50,6 +53,13 @@ func validatePendingHostEgressAck(ack pendingHostEgressAck) error {
 	if ack.NFTExpectedSHA256!=ack.NFTReadbackSHA256 {
 		return fmt.Errorf("pending Host Egress ACK nft readback does not match")
 	}
+	if ack.PlanGeneration == 0 {
+		if ack.PlanSHA256 != "" || ack.PolicySHA256 != "" {
+			return fmt.Errorf("pending Host Egress ACK has Plan v2 digests without a Plan generation")
+		}
+	} else if !hostEgressDigestRE.MatchString(ack.PlanSHA256) || !hostEgressDigestRE.MatchString(ack.PolicySHA256) {
+		return fmt.Errorf("pending Host Egress ACK Plan v2 digest is invalid")
+	}
 	return nil
 }
 
@@ -58,6 +68,7 @@ func pendingHostEgressAckFromVerified(verified hostEgressVerifiedAttestation) pe
 	return pendingHostEgressAck{
 		ID:p.ConfigRequestID, ConfigGeneration:p.ConfigGeneration,
 		HostEgressTransactionID:p.TransactionID, HostEgressGeneration:p.HostEgressGeneration,
+		PlanGeneration:p.PlanGeneration, PlanSHA256:p.PlanSHA256, PolicySHA256:p.PolicySHA256,
 		HostEgressState:"acknowledged", HostAttestationSHA256:verified.PayloadSHA256,
 		NetworkIdentitySHA256:p.NetworkIdentitySHA256, RuntimeConfigSHA256:p.RuntimeConfigSHA256,
 		NFTExpectedSHA256:p.NFTExpectedSHA256, NFTReadbackSHA256:p.NFTReadbackSHA256,
