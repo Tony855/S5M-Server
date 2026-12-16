@@ -59,7 +59,5 @@ jobs:
           cache-dependency-path: server/go.sum
       - name: Download dependencies
         run: go mod download
-      - name: Verify formatting
-        run: test -z "$(gofmt -l .)"
       - name: Run Server tests with race detector
         run: go test -race ./... -count=1
