@@ -341,10 +341,10 @@
               <div class="instance-main">
                 <div class="instance-identity">
                   <div class="instance-identity-top">
-                    <div class="agent-code">{{ item.note || item.hostname || '主机名未上报' }}</div>
+                    <div class="agent-code">{{ item.hostname || '主机名未上报' }}</div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap"><el-button size="small" plain @click="openDeviceNoteEditor(item)">{{ item.note ? '修改备注' : '设置备注' }}</el-button><el-button size="small" plain class="instance-copy-button" @click="safeCopy(item.code)">复制机器码</el-button></div>
                   </div>
-                  <div class="section-hint">机器码：{{ item.code }}</div><div v-if="item.note && item.hostname" class="section-hint">主机名：{{ item.hostname }}</div>
+                  <div class="section-hint">机器码：{{ item.code }}</div><div v-if="item.note" class="section-hint">备注名：{{ item.note }}</div>
                 </div>
                 <div class="instance-statuses" role="group" aria-label="设备授权与连接状态">
                   <span :class="item.authorized ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.authorized ? '已授权' : '未授权' }}</span>
