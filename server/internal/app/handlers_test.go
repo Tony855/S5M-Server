@@ -95,6 +95,39 @@ func TestHandleSubscribeFiltersToSelectedDevice(t *testing.T) {
 	}
 }
 
+func TestHandleSetMachineDeviceNotePersistsAndListsNote(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	const code = "device_note_1"
+	if err := app.store.UpdateSettings(map[string]string{"agent_machine_"+code: "device-token"}); err != nil { t.Fatalf("create registered device: %v", err) }
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+code+"/note", strings.NewReader(`{"note":"新加坡主节点"}`))
+	request.SetPathValue("code", code)
+	recorder := httptest.NewRecorder()
+	app.handleSetMachineDeviceNote(recorder, request)
+	if recorder.Code != http.StatusOK { t.Fatalf("set note status = %d, body=%s", recorder.Code, recorder.Body.String()) }
+	stored, err := app.store.GetSetting("agent_note_"+code)
+	if err != nil || stored != "新加坡主节点" { t.Fatalf("stored note = %q, err=%v", stored, err) }
+	listRecorder := httptest.NewRecorder()
+	app.handleGetAgents(listRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil))
+	var agents map[string]map[string]any
+	if err := json.Unmarshal(listRecorder.Body.Bytes(), &agents); err != nil { t.Fatalf("decode agents: %v", err) }
+	if agents[code]["note"] != "新加坡主节点" { t.Fatalf("listed note = %#v", agents[code]["note"]) }
+	if !isInternalSettingKey("agent_note_"+code) { t.Fatal("device note setting must remain hidden from generic settings API") }
+}
+
+func TestHandleSetMachineDeviceNoteRejectsUnknownAndInvalidNotes(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	if err := app.store.UpdateSettings(map[string]string{"agent_machine_registered": "registered-token"}); err != nil { t.Fatal(err) }
+	cases := []struct { name, code, body string; want int }{
+		{name:"unknown device", code:"unknown", body:`{"note":"test"}`, want:http.StatusNotFound},
+		{name:"reserved code", code:"__GLOBAL__", body:`{"note":"test"}`, want:http.StatusBadRequest},
+		{name:"too long", code:"registered", body:`{"note":"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"}`, want:http.StatusBadRequest},
+	}
+	for _, tc := range cases { t.Run(tc.name, func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+tc.code+"/note", strings.NewReader(tc.body)); req.SetPathValue("code", tc.code)
+		rec := httptest.NewRecorder(); app.handleSetMachineDeviceNote(rec, req)
+		if rec.Code != tc.want { t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.want, rec.Body.String()) }
+	}) }
+}
 func TestDecodeErrorStatus(t *testing.T) {
 	tests := []struct {
 		name string

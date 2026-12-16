@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
+	"unicode"
+	"unicode/utf8"
 	"strings"
 )
 
@@ -79,4 +82,22 @@ func (a *App) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"message": "已删除"})
+}
+
+
+// handleSetMachineDeviceNote persists an administrator-defined display note for one registered Agent.
+func (a *App) handleSetMachineDeviceNote(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if code == "" || code == "__GLOBAL__" || len(code) > 64 || !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code) { writeErr(w, http.StatusBadRequest, "机器码格式无效"); return }
+	settings, err := a.store.GetSettings()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取节点授权失败"); return }
+	token := strings.TrimSpace(settings["agent_machine_"+code])
+	if token == "" || token == strings.TrimSpace(settings["agent_token"]) { writeErr(w, http.StatusNotFound, "节点不存在或未授权"); return }
+	var in struct { Note string `json:"note"` }
+	if err := decodeLimited(r, 4<<10, "4 KiB", &in); err != nil { writeErr(w, http.StatusBadRequest, "备注参数无效"); return }
+	note := strings.TrimSpace(in.Note)
+	if utf8.RuneCountInString(note) > 80 { writeErr(w, http.StatusBadRequest, "设备备注名不能超过 80 个字符"); return }
+	for _, char := range note { if unicode.IsControl(char) { writeErr(w, http.StatusBadRequest, "设备备注名不能包含控制字符"); return } }
+	if err := a.store.UpdateSettings(map[string]string{"agent_note_"+code: note}); err != nil { writeErr(w, http.StatusInternalServerError, "设备备注名保存失败"); return }
+	writeJSON(w, http.StatusOK, map[string]string{"message":"设备备注名已保存", "machine_code":code, "note":note})
 }

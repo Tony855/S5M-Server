@@ -296,6 +296,14 @@
         </el-dialog>
       </div>
 
+      <el-dialog v-model="deviceNoteDialog" title="设置设备备注名" width="min(440px, 94vw)" :close-on-click-modal="!savingDeviceNote">
+        <div class="section-hint" style="margin-bottom:10px">设备机器码：{{ deviceNoteMachineCode }}。备注名仅用于主控端显示，不会修改 Agent 机器码或主机名。</div>
+        <el-input v-model="deviceNoteDraft" maxlength="80" show-word-limit clearable placeholder="例如：新加坡主节点、家庭 RouterOS、备用出口" @keydown.enter.prevent="saveDeviceNote" />
+        <template #footer>
+          <el-button @click="deviceNoteDialog = false" :disabled="savingDeviceNote">取消</el-button>
+          <el-button type="primary" @click="saveDeviceNote" :loading="savingDeviceNote">保存备注</el-button>
+        </template>
+      </el-dialog>
       <div v-if="page === 'instances'">
         <!-- Generate a device binding token. -->
         <div class="card-panel token-panel">
@@ -317,7 +325,7 @@
 
           <div class="subsection-heading"><span>已注册设备</span><span class="section-hint">共 {{ agentEntries.length }} 台，当前显示 {{ filteredAgentEntries.length }} 台</span></div>
           <div class="docker-controls instance-search-controls" role="search" aria-label="节点设备搜索与筛选" style="margin:10px 0 14px">
-            <el-input class="instance-search-input" v-model="agentSearch" clearable placeholder="搜索机器码、主机名或系统" aria-label="搜索节点设备" />
+            <el-input class="instance-search-input" v-model="agentSearch" clearable placeholder="搜索备注名、机器码、主机名或系统" aria-label="搜索节点设备" />
             <el-select v-model="agentStatusFilter" style="max-width:170px" aria-label="筛选设备状态">
               <el-option label="全部实例" value="all" />
               <el-option label="仅在线" value="online" />
@@ -334,9 +342,9 @@
                 <div class="instance-identity">
                   <div class="instance-identity-top">
                     <div class="agent-code">{{ item.hostname || '主机名未上报' }}</div>
-                    <el-button size="small" plain class="instance-copy-button" @click="safeCopy(item.code)">复制机器码</el-button>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap"><el-button size="small" plain @click="openDeviceNoteEditor(item)">{{ item.note ? '修改备注' : '设置备注' }}</el-button><el-button size="small" plain class="instance-copy-button" @click="safeCopy(item.code)">复制机器码</el-button></div>
                   </div>
-                  <div class="section-hint">机器码：{{ item.code }}</div>
+                  <div class="section-hint">机器码：{{ item.code }}</div><div v-if="item.note" class="section-hint">备注名：{{ item.note }}</div>
                 </div>
                 <div class="instance-statuses" role="group" aria-label="设备授权与连接状态">
                   <span :class="item.authorized ? 'status-badge status-online' : 'status-badge status-offline'">{{ item.authorized ? '已授权' : '未授权' }}</span>
@@ -404,9 +412,9 @@
             <el-button size="small" @click="switchPage('instances')">返回节点设备管理</el-button>
           </div>
           <div class="device-detail-identity">
-            <strong>{{ selectedConfigNode || '未选择设备' }}</strong>
+            <strong>{{ selectedSmartDNSNode?.note || selectedConfigNode || '未选择设备' }}</strong>
             <el-tag v-if="selectedSmartDNSNode" :type="selectedSmartDNSNode.online ? 'success' : 'info'" effect="light">{{ selectedSmartDNSNode.online ? 'Agent 在线' : 'Agent 离线' }}</el-tag>
-            <span v-if="selectedSmartDNSNode">{{ selectedSmartDNSNode.hostname || '主机未知' }} · {{ selectedSmartDNSNode.os || '系统未知' }}{{ selectedSmartDNSNode.arch ? '/' + selectedSmartDNSNode.arch : '' }}</span>
+            <span v-if="selectedSmartDNSNode">{{ selectedConfigNode }} · {{ selectedSmartDNSNode.hostname || '主机未知' }} · {{ selectedSmartDNSNode.os || '系统未知' }}{{ selectedSmartDNSNode.arch ? '/' + selectedSmartDNSNode.arch : '' }}</span>
           </div>
         </div>
         <el-tabs v-model="deviceDetailTab" class="device-detail-tabs">

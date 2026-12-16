@@ -111,6 +111,7 @@ func (a *App) Router(static fs.FS) http.Handler {
 		"PUT /api/v1/settings":                     a.handleUpdateSettings,
 		"GET /api/v1/nodes/proxy-modes":           a.handleListMachineProxyModes,
 		"GET /api/v1/nodes/{code}/proxy-mode":        a.handleGetMachineProxyMode,
+		"PUT /api/v1/nodes/{code}/note":              a.handleSetMachineDeviceNote,
 		"PUT /api/v1/nodes/{code}/proxy-mode":        a.handleSetMachineProxyMode,
 		"PUT /api/v1/nodes/{code}/smartdns":          a.handleSetMachineSmartDNSEnabled,
 		"GET /api/v1/nodes/{code}/smartdns-routing": a.handleGetMachineSmartDNSRouting,
