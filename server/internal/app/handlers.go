@@ -532,6 +532,7 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type AgentInfo struct {
+		Note                  string            `json:"note"`
 		Authorized            bool              `json:"authorized"`
 		TokenConfigured       bool              `json:"token_configured"`
 		LastSeen              int64             `json:"last_seen"`
@@ -590,6 +591,7 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 			lastConfigRequestedAt, _ = strconv.ParseInt(tsStr, 10, 64)
 		}
 		info := AgentInfo{
+			Note: strings.TrimSpace(settings["agent_note_"+code]),
 			Authorized: true, TokenConfigured: true, LastSeen: lastSeen, LastConfigRequestedAt: lastConfigRequestedAt, ServerTime: time.Now().Unix(), Status: status,
 			HostEgressAckState: settingsHostEgressState(settings, code),
 			HostEgressAcknowledged: remoteAgentHostEgressAcknowledged(hostEgressTransaction(settings, code), time.Now()),

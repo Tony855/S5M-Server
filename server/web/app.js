@@ -93,10 +93,14 @@ createApp({
     const agentLoading = ref(false);
     const agentSearch = ref('');
     const agentStatusFilter = ref('all');
+    const deviceNoteDialog = ref(false);
+    const deviceNoteMachineCode = ref('');
+    const deviceNoteDraft = ref('');
+    const savingDeviceNote = ref(false);
     const filteredAgentEntries = computed(() => {
       const query = String(agentSearch.value || '').trim().toLowerCase();
       return agentEntries.value.filter(item => {
-        const matchesQuery = !query || [item.code, item.hostname, item.os, item.arch, item.runtimePlatform].some(value => String(value || '').toLowerCase().includes(query));
+        const matchesQuery = !query || [item.note, item.code, item.hostname, item.os, item.arch, item.runtimePlatform].some(value => String(value || '').toLowerCase().includes(query));
         const matchesStatus = agentStatusFilter.value === 'all'
           || (agentStatusFilter.value === 'online' && item.online)
           || (agentStatusFilter.value === 'offline' && !item.online);
@@ -251,7 +255,7 @@ createApp({
     const machineCodeOptionLabel = (code) => {
       const item = agentEntryByCode.value[code];
       if (!item) return code + '（未注册/待核对）';
-      return code + (item.hostname ? ' · ' + item.hostname : '') + (item.online ? '（在线）' : '（离线）');
+      return (item.note ? item.note + ' · ' : '') + code + (item.hostname ? ' · ' + item.hostname : '') + (item.online ? '（在线）' : '（离线）');
     };
     const proxyGroupLabel = (code) => {
       const item = agentEntryByCode.value[code];
@@ -1473,6 +1477,7 @@ createApp({
 
           list.push({
             code,
+            note: String(item.note || ''),
             authorized: item.authorized === true,
             tokenConfigured: item.token_configured === true,
             connections: Number.isFinite(Number(status.connections)) ? Math.max(0, Number(status.connections)) : null,
@@ -1563,6 +1568,20 @@ createApp({
           if (item && item.code) machineProxyModes[item.code] = data[item.code] || 'rule';
         });
       } catch (e) { console.warn('批量读取机器代理模式失败', e); }
+    };
+
+    const openDeviceNoteEditor = (item) => { if (!item || !item.code) return; deviceNoteMachineCode.value = String(item.code); deviceNoteDraft.value = String(item.note || ''); deviceNoteDialog.value = true; };
+    const saveDeviceNote = async () => {
+      const code = String(deviceNoteMachineCode.value || '').trim(); const note = String(deviceNoteDraft.value || '').trim();
+      if (!code || savingDeviceNote.value) return;
+      if ([...note].length > 80) return showMsg('设备备注名不能超过 80 个字符', 'warning');
+      savingDeviceNote.value = true;
+      try {
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/note', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({note}) });
+        const data = await res.json().catch(() => ({})); if (!res.ok) throw new Error(data.error || data.message || '保存设备备注名失败');
+        const item = agentEntries.value.find(entry => entry.code === code); if (item) item.note = note;
+        deviceNoteDialog.value = false; showMsg(data.message || '设备备注名已保存', 'success');
+      } catch (e) { showMsg(e.message || '保存设备备注名失败', 'error'); } finally { savingDeviceNote.value = false; }
     };
 
     const saveMachineProxyMode = async (code) => {
@@ -2182,7 +2201,7 @@ createApp({
       pwdDialog, pwdForceRequired, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, selectedMachineProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
-      newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries,
+      newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
