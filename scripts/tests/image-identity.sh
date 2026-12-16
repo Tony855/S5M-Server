@@ -48,12 +48,26 @@ trap 'rm -rf "$bootstrap_tmp"' EXIT
 for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh"; do
   work="$bootstrap_tmp/$(basename "$script")"
   mkdir -p "$work"
+  # The standalone identity loader is extracted from the deployment entry point.
+  # Include its integrity-verifier dependency when that entry point pins downloads.
+  if grep -Fq 's5m_verify_git_blob_sha()' "$script"; then
+    identity_sha="$(sed -n 's/^IDENTITY_HELPER_BLOB_SHA="\\([0-9a-f]*\\)"$/\\1/p' "$script")"
+    [[ "$identity_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "missing identity helper blob pin in $script" >&2; exit 1; }
+    printf 'IDENTITY_HELPER_BLOB_SHA="%s"\n' "$identity_sha" >"$work/loader.sh"
+    awk '
+      /^s5m_verify_git_blob_sha\(\)/ { capture=1 }
+      capture { print }
+      capture && /^}/ { exit }
+    ' "$script" >>"$work/loader.sh"
+  else
+    : >"$work/loader.sh"
+  fi
   awk '
     /^# Load the shared OCI identity policy/ { capture=1 }
     capture && /^IMAGE=/ { exit }
     capture && /^# 自动部署行为/ { exit }
     capture { print }
-  ' "$script" >"$work/loader.sh"
+  ' "$script" >>"$work/loader.sh"
   [[ -s "$work/loader.sh" ]] || { echo "missing identity loader in $script" >&2; exit 1; }
   (
     curl() {
