@@ -15,7 +15,7 @@ import (
 // Machine identity persistence and local identity endpoints.
 func normalizeMachineID(data []byte) string {
 	id := strings.ToLower(strings.TrimSpace(string(data)))
-	if len(id) < 11 || len(id) > 32 {
+	if len(id) < 16 || len(id) > 32 {
 		return ""
 	}
 	for _, ch := range id {
@@ -58,7 +58,7 @@ func readSystemMachineID(path string) (string, error) {
 	if id == "" {
 		return "", fmt.Errorf("系统机器标识文件为空或格式无效")
 	}
-	return id[:11], nil
+	return id[:16], nil
 }
 
 var machineIDPersistenceMu sync.Mutex
@@ -86,7 +86,7 @@ func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 			if err := syncDirectoryForFile(storagePath); err != nil {
 				return "", fmt.Errorf("同步备用机器标识目录失败: %w", err)
 			}
-			return id[:11], nil
+			return id[:16], nil
 		}
 	} else if !os.IsNotExist(err) {
 		return "", fmt.Errorf("读取备用机器标识失败: %w", err)
@@ -130,7 +130,7 @@ func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 	if err := syncDirectoryForFile(storagePath); err != nil {
 		return "", fmt.Errorf("同步备用机器标识目录失败: %w", err)
 	}
-	return fullID[:11], nil
+	return fullID[:16], nil
 }
 
 func getMachineID() (string, error) {
