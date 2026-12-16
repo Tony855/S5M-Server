@@ -726,7 +726,7 @@ s5m_image_version() {
     return 1
   }
   if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-    err "镜像不是有效的稳定正式版本（OCI version=$version）：$image_ref"
+    err "镜像不是有效的稳定正式版本（OCI version=${version}）：${image_ref}"
     return 1
   fi
   printf '%s\n' "$version"
@@ -784,7 +784,7 @@ do_pull() {
     IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
   fi
   save_config
-  log "两个 GHCR 官方镜像均已更新到 v$version；当前选择保持为 $variant：$IMAGE"
+  log "两个 GHCR 官方镜像均已更新到 v${version}；当前选择保持为 ${variant}：${IMAGE}"
   warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
 }
 
