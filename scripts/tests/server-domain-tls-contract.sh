@@ -30,7 +30,7 @@ grep -Fq 'configure-server-domain.sh" --prepare "$ENV_FILE"' "$NATIVE"
 grep -Fq 'configure-server-domain.sh" --apply "$PORT" "$ENV_FILE"' "$NATIVE"
 grep -Fq 'configure-server-domain.sh" --prepare "$ENV_FILE"' "$COMPOSE"
 grep -Fq 'configure-server-domain.sh" --apply "$SERVER_PORT" "$ENV_FILE"' "$COMPOSE"
-grep -Fq 'TLS 配置失败不会回滚已健康的 Server/数据库部署' "$ROOT/docs/INSTALL_DEPLOY_RUNBOOK_CN.md"
+grep -Fq 'TLS 配置失败不会回滚已健康的 Server/数据库部署' "$ROOT/docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md"
 # Domain/TLS choices must precede installation of the full runtime dependency
 # set and all database/container mutations. Python 3 is the sole bootstrap
 # dependency and is installed earlier only when a minimal image lacks it.
