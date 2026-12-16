@@ -112,7 +112,29 @@ jobs:
       - name: Tag the exact published source revision
         env:
           VERSION: ${{ needs.validate.outputs.version }}
+        shell: bash
         run: |
           set -Eeuo pipefail
-          git tag -a "server-v$VERSION" "$GITHUB_SHA" -m "S5M-Server $VERSION"
-          git push origin "refs/tags/server-v$VERSION"
+
+          # Annotated tags require a committer identity. Keep this scoped to
+          # the ephemeral checkout rather than changing the runner globally.
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          tag="server-v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Server version tag already exists: $tag" >&2
+            exit 1
+          fi
+
+          git tag -a "$tag" "$GITHUB_SHA" -m "S5M-Server $VERSION"
+          test "$(git rev-parse "$tag^{}")" = "$GITHUB_SHA"
+
+          # Never force-update a published version tag.
+          git push origin "refs/tags/$tag"
+
+          remote_target="$(git ls-remote origin "refs/tags/$tag^{}" | awk 'NR == 1 { print $1 }')"
+          [[ "$remote_target" == "$GITHUB_SHA" ]] || {
+            echo "Published tag $tag does not point to $GITHUB_SHA (got: ${remote_target:-missing})." >&2
+            exit 1
+          }
