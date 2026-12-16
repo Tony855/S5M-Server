@@ -31,9 +31,9 @@ lifecycle_mod = sys.modules["active_runtime_lifecycle"]
 signer = sys.modules["plan_v2_attestation"]
 
 TABLE = "s5m_agent_dns_egress"
-RULES = ('table inet s5m_agent_dns_egress {\\n'
-         ' comment "managed-by:s5m-agent-dns-egress-v1"\\n'
-         ' chain input_guard {\\n }\\n}\\n')
+RULES = ('table inet s5m_agent_dns_egress {\n'
+         ' comment "managed-by:s5m-agent-dns-egress-v1"\n'
+         ' chain input_guard {\n }\n}\n')
 
 
 class PlanV2AttestationTests(unittest.TestCase):
@@ -69,7 +69,7 @@ class PlanV2AttestationTests(unittest.TestCase):
             container_id="c" * 64, request_id="cfg-123456", generation=8,
             runtime_config_sha256="a" * 64, state_path="/tmp/runtime-state.json",
         )
-        self.plan_bytes = b'{"schema_version":2,"generation":12}\\n'
+        self.plan_bytes = b'{"schema_version":2,"generation":12}\n'
         self.plan_sha = hashlib.sha256(self.plan_bytes).hexdigest()
         self.policy_sha = hashlib.sha256(b"canonical-compiled-policy").hexdigest()
 
