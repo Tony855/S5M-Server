@@ -2,6 +2,7 @@ package main
 
 import (
 	cryptorand "crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -35,7 +36,7 @@ func machineIDPath() string {
 
 func validStoredFallbackMachineID(data []byte) string {
 	id := strings.ToLower(strings.TrimSpace(string(data)))
-	if len(id) != 32 {
+	if len(id) != 16 && len(id) != 32 {
 		return ""
 	}
 	for _, ch := range id {
@@ -73,9 +74,7 @@ func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 	machineIDPersistenceMu.Lock()
 	defer machineIDPersistenceMu.Unlock()
 
-	if id, err := readSystemMachineID(systemPath); err == nil {
-		return id, nil
-	}
+	_ = systemPath // System machine IDs may be cloned with VM/container images; use a per-install random identity instead.
 	if err := os.MkdirAll(filepath.Dir(storagePath), 0700); err != nil {
 		return "", fmt.Errorf("创建机器标识持久化目录失败")
 	}
@@ -91,7 +90,7 @@ func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 	} else if !os.IsNotExist(err) {
 		return "", fmt.Errorf("读取备用机器标识失败: %w", err)
 	}
-	randomID := make([]byte, 16)
+	randomID := make([]byte, 8)
 	if _, err := cryptorand.Read(randomID); err != nil {
 		return "", fmt.Errorf("生成备用机器标识失败: %w", err)
 	}
@@ -133,8 +132,51 @@ func loadOrCreateMachineID(systemPath, storagePath string) (string, error) {
 	return fullID[:16], nil
 }
 
+func configuredAgentMachineID(path string) string {
+	data, err := readTransactionFileNoFollow(path, 16<<10)
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		Token string `json:"token"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return ""
+	}
+	parts := strings.Split(cfg.Token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Subject string `json:"sub"`
+		Role string `json:"role"`
+	}
+	if json.Unmarshal(payload, &claims) != nil || claims.Role != "agent" {
+		return ""
+	}
+	code := strings.TrimSpace(claims.Subject)
+	if len(code) < 1 || len(code) > 64 {
+		return ""
+	}
+	for _, ch := range code {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+			return ""
+		}
+	}
+	return code
+}
+
 func getMachineID() (string, error) {
-	return loadOrCreateMachineID("/etc/machine-id", machineIDPath())
+	// Preserve the machine code already bound to the controller across upgrades.
+	if code := configuredAgentMachineID(filepath.Join(mihomoHome(), "agent.json")); code != "" {
+		return code, nil
+	}
+	// New/unbound installs receive an independent random identity persisted in /data.
+	return loadOrCreateMachineID("", machineIDPath())
 }
 
 func agentHostname() (string, error) {
