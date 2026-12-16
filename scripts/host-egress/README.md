@@ -375,3 +375,37 @@ schema-v2 plans or this verifier's result. A successful verifier invocation
 does not authorize firewall changes, prove proxy/TUN routing, or constitute
 readiness attestation. Controller integration must preserve these checks
 inside the trusted apply path before any policy compilation or mutation.
+
+
+## Experimental Plan v2 controller transaction path
+
+scripts/host-egress/plan_v2_controller.py is an explicit, opt-in path for
+validating and applying the Plan v2 compiler output. It is intentionally not
+wired into the legacy v1 controller, systemd timer/event units, Agent deploy,
+or readiness ACK.
+
+The Plan v2 artifact must be root-owned, mode 0600 or stricter, and no larger
+than 1 MiB. Its bootstrap IPv4/IPv6 lists must exactly match the existing
+controller configuration. The command reuses the controller lock, checks the
+candidate with `nft -c`, revalidates immutable Docker container identity
+immediately before mutation, applies one nft transaction, and requires exact
+kernel readback. If apply/readback fails, it restores and verifies the exact
+previous owned table; a newly created table is removed and absence verified.
+
+Run only on a disposable/staging host after reviewing the plan and disabling
+the legacy v1 reconciler. The command refuses to apply while the v1 timer or
+event service is active or enabled:
+
+```sh
+sudo systemctl disable --now s5m-agent-egress.timer s5m-agent-egress-events.service
+sudo python3 scripts/host-egress/plan_v2_controller.py check --plan /etc/s5m-agent-egress/plan-v2.json
+sudo python3 scripts/host-egress/plan_v2_controller.py render --plan /etc/s5m-agent-egress/plan-v2.json
+sudo python3 scripts/host-egress/plan_v2_controller.py apply --plan /etc/s5m-agent-egress/plan-v2.json
+```
+
+Applying Plan v2 invalidates any existing v1 host attestation. This path does
+not issue a Plan v2 attestation, enable readiness, or prove zero DNS leakage.
+Readiness must remain blocked until the separate v2 attestation/deployment
+integration and real-protocol packet-capture acceptance are complete. The
+compiler blocks direct access only to DNS endpoints explicitly listed in the
+Plan; arbitrary unlisted DoH/HTTPS over TCP/443 remains outside its scope.
