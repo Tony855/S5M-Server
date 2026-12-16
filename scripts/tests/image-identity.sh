@@ -51,7 +51,7 @@ for script in "$ROOT/scripts/deploy-agent.sh" "$ROOT/scripts/deploy-s5m-agent.sh
   # The standalone identity loader is extracted from the deployment entry point.
   # Include its integrity-verifier dependency when that entry point pins downloads.
   if grep -Fq 's5m_verify_git_blob_sha()' "$script"; then
-    identity_sha="$(sed -n 's/^IDENTITY_HELPER_BLOB_SHA="\\([0-9a-f]*\\)"$/\\1/p' "$script")"
+    identity_sha="$(grep -m1 '^IDENTITY_HELPER_BLOB_SHA=' "$script" | cut -d '"' -f2)"
     [[ "$identity_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "missing identity helper blob pin in $script" >&2; exit 1; }
     printf 'IDENTITY_HELPER_BLOB_SHA="%s"\n' "$identity_sha" >"$work/loader.sh"
     awk '
