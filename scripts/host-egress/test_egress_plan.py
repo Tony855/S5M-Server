@@ -348,6 +348,36 @@ class EgressPlanTests(unittest.TestCase):
                 planmod.validate_plan(item, now=NOW)
 
 
+    def test_schema_v2_accepts_nested_policy_source_path_and_rejects_noncanonical_paths(self):
+        for source_path in ("dns.nameserver-policy[0][1]", "dns.proxy-server-nameserver-policy[2][0]"):
+            item = valid_plan()
+            item["schema_version"] = 2
+            item["dns_upstreams"] = [{
+                "host": "resolver.example.net", "port": 443,
+                "endpoint_role": "routed-upstream", "protocol": "doh",
+                "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+                "source_path": source_path,
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
+                "evidence_sha256": "c" * 64,
+            }]
+            self.assertEqual(planmod.validate_plan(item, now=NOW)["dns_upstreams"][0]["source_path"], source_path)
+        for source_path in ("dns.nameserver-policy[0]", "dns.nameserver-policy[-1][0]",
+                            "dns.nameserver-policy[0]suffix", "dns.nameserver.policy[0]",
+                            "dns.nameserver-policy[0][]"):
+            item = valid_plan()
+            item["schema_version"] = 2
+            item["dns_upstreams"] = [{
+                "host": "resolver.example.net", "port": 443,
+                "endpoint_role": "routed-upstream", "protocol": "doh",
+                "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+                "source_path": source_path,
+                "resolved_addresses": ["1.1.1.1"], "resolution_ttl_seconds": 7200,
+                "evidence_sha256": "c" * 64,
+            }]
+            with self.subTest(source_path=source_path), self.assertRaises(planmod.PlanError):
+                planmod.validate_plan(item, now=NOW)
+
+
 if __name__ == "__main__":
     unittest.main()
 
