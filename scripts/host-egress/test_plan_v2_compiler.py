@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Tests for the read-only Plan v2 DNS endpoint nftables compiler."""
+from __future__ import annotations
+
+import copy
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import plan_v2_compiler
+
+
+def make_plan():
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    stamp = lambda value: value.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {
+        "schema_version": 2,
+        "generation": 7,
+        "generated_at": stamp(now - timedelta(seconds=10)),
+        "expires_at": stamp(now + timedelta(seconds=290)),
+        "config_sha256": "a" * 64,
+        "controller": {
+            "host": "control.example.net", "port": 443, "transport": "https",
+            "purpose": "control-plane", "source": "active-config",
+            "resolved_addresses": ["1.0.0.1"], "resolution_ttl_seconds": 600,
+        },
+        "bootstrap": {"dot_ipv4": ["4.2.2.1"], "dot_ipv6": []},
+        "proxy_endpoints": [{
+            "host": "proxy.example.net", "port": 443, "transport": "tcp",
+            "purpose": "proxy-node", "source": "active-config",
+            "resolved_addresses": ["8.8.4.4"], "resolution_ttl_seconds": 600,
+        }],
+        "data_sources": [],
+        "dns_upstreams": [
+            {
+                "host": "resolver.example.net", "port": 443,
+                "endpoint_role": "routed-upstream", "protocol": "doh",
+                "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+                "source_path": "dns.nameserver[0]",
+                "resolved_addresses": ["9.9.9.9"], "resolution_ttl_seconds": 600,
+                "evidence_sha256": "b" * 64,
+            },
+            {
+                "host": "resolver2.example.net", "port": 853,
+                "endpoint_role": "routed-upstream", "protocol": "doq",
+                "routing_intent": "proxy", "proxy_group": "DNS-PROXY",
+                "source_path": "dns.nameserver[1]",
+                "resolved_addresses": ["149.112.112.112"], "resolution_ttl_seconds": 600,
+                "evidence_sha256": "c" * 64,
+            },
+            {
+                "host": "4.2.2.1", "port": 853,
+                "endpoint_role": "bootstrap", "protocol": "dot",
+                "routing_intent": "direct", "proxy_group": None,
+                "source_path": "dns.nameserver[2]",
+                "resolved_addresses": ["4.2.2.1"], "resolution_ttl_seconds": 600,
+                "evidence_sha256": None,
+            },
+        ],
+    }
+
+
+class PlanV2CompilerTests(unittest.TestCase):
+    def test_renders_dual_stack_guard_and_only_exact_bootstrap_exception(self):
+        result = plan_v2_compiler.compile_plan_v2(
+            make_plan(), ["172.19.0.9", "fd00:1234::9"]
+        )
+        script = result["nft_script"]
+        self.assertEqual(result["dns_endpoint_count"], 3)
+        self.assertEqual(result["direct_dns_drop_socket_count"], 2)
+        self.assertIn("ip saddr 172.19.0.9 udp dport { 53, 853 } drop", script)
+        self.assertIn("ip6 saddr fd00:1234::9 tcp dport 53 drop", script)
+        self.assertIn("ip saddr 172.19.0.9 tcp dport 853 ip daddr { 4.2.2.1 } accept", script)
+        self.assertIn("ip saddr 172.19.0.9 ip daddr 9.9.9.9 tcp dport 443 drop", script)
+        self.assertIn("ip saddr 172.19.0.9 ip daddr 149.112.112.112 udp dport 853 drop", script)
+        self.assertNotIn("ip daddr 9.9.9.9 tcp dport 443 accept", script)
+        self.assertIn("does not block arbitrary unlisted DoH/HTTPS", result["scope_warning"])
+
+    def test_rejects_bootstrap_endpoint_outside_exact_bootstrap_allowlist(self):
+        value = make_plan()
+        value["dns_upstreams"][2]["resolved_addresses"] = ["4.2.2.2"]
+        value["dns_upstreams"][2]["host"] = "4.2.2.2"
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "exact bootstrap allowlist"):
+            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+
+    def test_rejects_dns_endpoint_socket_collision_with_proxy_node(self):
+        value = make_plan()
+        value["dns_upstreams"][0]["resolved_addresses"] = ["8.8.4.4"]
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "conflicts"):
+            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+
+    def test_rejects_invalid_container_addresses(self):
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "unicast"):
+            plan_v2_compiler.compile_plan_v2(make_plan(), ["127.0.0.1"])
+
+    def test_requires_schema_v2_and_dns_endpoints(self):
+        value = make_plan()
+        value["schema_version"] = 1
+        value.pop("dns_upstreams")
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "Plan v2 is required"):
+            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+
+    def test_rejects_direct_upstream_even_if_plan_object_is_tampered(self):
+        value = make_plan()
+        value["dns_upstreams"][0]["endpoint_role"] = "direct-upstream"
+        with self.assertRaises(plan_v2_compiler.CompileError):
+            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+
+
+if __name__ == "__main__":
+    unittest.main()
