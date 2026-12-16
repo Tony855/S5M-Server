@@ -59,7 +59,7 @@ sha256sum -c SHA256SUMS
 gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
 ```
 
-将解压后的 Docker image tar 上传至 RouterOS 外接存储，再按 [RouterOS 部署手册](ROUTEROS_NATIVE_AGENT_CN.md) 导入。AMD64 设备使用 `routeros-amd64` 文件；ARM64 设备使用 `routeros-arm64` 文件。不要混用架构。
+将解压后的 Docker image tar 上传至 RouterOS 外接存储，再按 [RouterOS 部署手册](../ROUTEROS_NATIVE_AGENT_CN.md) 导入。AMD64 设备使用 `routeros-amd64` 文件；ARM64 设备使用 `routeros-arm64` 文件。不要混用架构。
 
 Docker 主机上的镜像归档可使用：
 
