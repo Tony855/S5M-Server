@@ -13,6 +13,8 @@ assert 'n/a) err "官方 Agent 容器未配置 Docker HEALTHCHECK' in source
 assert 'save_config || { err "配置保存失败' in source
 assert '19) 保存配置' not in source
 assert 'change_data_dir()' not in source and 'change_ports()' not in source
+assert 'AGENT_EXPORT_HELPER_BLOB_SHA=' in source and 'IDENTITY_HELPER_BLOB_SHA=' in source
+assert 'S5M_WIPE_BACKUP_KEEP:-3' in source and 'prune_wipe_backups' in source
 lines = source.splitlines()
 start = lines.index('    if ! python3 - "$spec" <<\'PYPORT\'') + 1
 end = lines.index('PYPORT', start)
