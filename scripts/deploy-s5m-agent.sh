@@ -39,6 +39,9 @@ s5m_download_helper() {
   fi
 }
 
+if [[ "$EUID" -eq 0 ]]; then
+  s5m_require_trusted_path "$SCRIPT_DIR" dir && s5m_require_trusted_path "${BASH_SOURCE[0]}" file || { printf "[S5M-Agent][ERROR] 脚本路径或目录权限不安全\\n" >&2; exit 1; }
+fi
 s5m_require_trusted_path() {
   local path="$1" kind="$2" uid mode
   [[ ! -L "$path" ]] || return 1
