@@ -236,8 +236,10 @@ func validateAgentWSStatus(status map[string]any) error {
 		default:
 			return fmt.Errorf("不支持的 Host Egress attestation schema")
 		}
-	} else if _, exists := status["plan_generation"]; exists {
-		return fmt.Errorf("Plan v2 字段缺少 Host Egress attestation schema")
+	} else {
+		for _, key := range []string{"plan_generation", "plan_sha256", "policy_sha256"} {
+			if _, exists := status[key]; exists { return fmt.Errorf("Plan v2 字段缺少 Host Egress attestation schema") }
+		}
 	}
 	return nil
 }
