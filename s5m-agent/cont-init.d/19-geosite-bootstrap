@@ -1,0 +1,87 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+set -eu
+umask 077
+
+# MetaCubeX/meta-rules-dat release snapshot (immutable commit + independent
+# SHA-256 pin). The upstream commit is unsigned; the digest pins the bytes.
+EXPECTED_SHA256=346e6ea9fe56ad1d72d5b1b9a91cd849fdfae705c09c4c2619e283d53e7fbf4d
+SOURCE_COMMIT=58e9d88210c19388870c70ec83ca00980492761e
+MIHOMO_HOME="${MIHOMO_HOME:-/data}"
+SOURCE="${S5M_GEOSITE_SOURCE:-/app/GeoSite.dat}"
+TARGET="${MIHOMO_HOME}/GeoSite.dat"
+STATUS_FILE="${MIHOMO_HOME}/geosite-bootstrap.status"
+
+tmp=""
+status_tmp=""
+
+write_status() {
+  state="$1"
+  actual="$2"
+  reason="$3"
+  [ ! -L "$STATUS_FILE" ] || return 1
+  [ ! -e "$STATUS_FILE" ] || [ -f "$STATUS_FILE" ] || return 1
+  status_tmp="$(mktemp "${MIHOMO_HOME}/.geosite-bootstrap.status.XXXXXX")" || return 1
+  {
+    printf 'schema=1\n'
+    printf 'state=%s\n' "$state"
+    printf 'expected_sha256=%s\n' "$EXPECTED_SHA256"
+    printf 'actual_sha256=%s\n' "$actual"
+    printf 'source_commit=%s\n' "$SOURCE_COMMIT"
+    printf 'reason=%s\n' "$reason"
+  } >"$status_tmp" || { rm -f "$status_tmp"; return 1; }
+  chmod 0600 "$status_tmp" || { rm -f "$status_tmp"; return 1; }
+  sync || { rm -f "$status_tmp"; return 1; }
+  mv -f "$status_tmp" "$STATUS_FILE" || { rm -f "$status_tmp"; status_tmp=""; return 1; }
+  status_tmp=""
+  sync || return 1
+}
+
+cleanup() {
+  [ -z "$tmp" ] || rm -f "$tmp"
+  [ -z "$status_tmp" ] || rm -f "$status_tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+fail() {
+  reason="$1"
+  actual="${2:-}"
+  write_status failed "$actual" "$reason" || true
+  printf 'GeoSite bootstrap failed: reason=%s\n' "$reason" >&2
+  exit 1
+}
+
+[ -d "$MIHOMO_HOME" ] && [ ! -L "$MIHOMO_HOME" ] || fail mihomo_home_missing_or_unsafe
+[ -f "$SOURCE" ] && [ ! -L "$SOURCE" ] || fail image_asset_missing
+[ ! -L "$TARGET" ] || fail target_is_symlink
+[ ! -e "$TARGET" ] || [ -f "$TARGET" ] || fail target_is_not_regular_file
+[ ! -L "$STATUS_FILE" ] || fail status_file_is_symlink
+[ ! -e "$STATUS_FILE" ] || [ -f "$STATUS_FILE" ] || fail status_file_is_not_regular_file
+
+source_digest_output="$(sha256sum "$SOURCE")" || fail cannot_hash_image_asset
+source_sha="${source_digest_output%% *}"
+[ "$source_sha" = "$EXPECTED_SHA256" ] || fail image_asset_sha256_mismatch "$source_sha"
+
+if [ -f "$TARGET" ]; then
+  target_digest_output="$(sha256sum "$TARGET")" || fail cannot_hash_target
+  target_sha="${target_digest_output%% *}"
+  if [ "$target_sha" = "$EXPECTED_SHA256" ]; then
+    write_status ready "$target_sha" already_current || fail cannot_write_ready_status "$target_sha"
+    exit 0
+  fi
+fi
+
+# Install only fully verified bytes. No backup/rollback path is maintained:
+# an interrupted copy never replaces the current file; rename is atomic.
+tmp="$(mktemp "${MIHOMO_HOME}/.GeoSite.dat.tmp.XXXXXX")" || fail cannot_create_tempfile
+cp "$SOURCE" "$tmp" || fail cannot_stage_geosite
+chmod 0600 "$tmp" || fail cannot_set_permissions
+staged_digest_output="$(sha256sum "$tmp")" || fail cannot_hash_staged_geosite
+staged_sha="${staged_digest_output%% *}"
+[ "$staged_sha" = "$EXPECTED_SHA256" ] || fail staged_sha256_mismatch "$staged_sha"
+sync || fail cannot_sync_staged_geosite "$staged_sha"
+mv -f "$tmp" "$TARGET" || fail cannot_atomically_install_geosite "$staged_sha"
+tmp=""
+sync || fail cannot_sync_installed_geosite "$staged_sha"
+write_status ready "$staged_sha" installed_from_image || fail cannot_write_ready_status "$staged_sha"
