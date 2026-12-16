@@ -96,7 +96,7 @@ class PlanV2CompilerTests(unittest.TestCase):
     def test_rejects_routed_dot_endpoint_that_overlaps_bootstrap_exception(self):
         value = make_plan()
         value["dns_upstreams"][0].update({
-            "host": "4.2.2.1", "port": 853, "protocol": "dot",
+            "host": "bootstrap-overlap.example.net", "port": 853, "protocol": "dot",
             "resolved_addresses": ["4.2.2.1"],
             "source_path": "dns.nameserver[3]",
         })
