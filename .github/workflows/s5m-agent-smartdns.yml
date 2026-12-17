@@ -922,29 +922,9 @@ jobs:
           # actual persistent path. The supervisor retries the ingress guard;
           # SmartDNS starts only after this state passes the production validator.
           policy_sha256="$(printf 's5m-ci-activated-managed-policy-v1' | sha256sum | awk '{print $1}')"
-          docker exec -i "$container" python3 - "$policy_sha256" <<'PY'
-          import json, os, sys
-          digest = sys.argv[1]
-          state = {
-              "schema_version": 2,
-              "mode": "managed",
-              "ever_managed": True,
-              "policy_activated": True,
-              "generation": 1,
-              "applied_generation": 1,
-              "acknowledged_generation": 1,
-              "activated_generation": 1,
-              "policy_sha256": digest,
-              "last_known_good_sha256": digest,
-              "last_known_good_generation": 1,
-              "capability": "smartdns",
-          }
-          path = "/data/.s5m-runtime-state.json"
-          fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-          with os.fdopen(fd, "w") as stream:
-              json.dump(state, stream, separators=(",", ":"))
-              stream.write("\n")
-          PY
+          docker exec -i "$container" sh -ec 'umask 077; cat > /data/.s5m-runtime-state.json' <<EOF
+          {"schema_version":2,"mode":"managed","ever_managed":true,"policy_activated":true,"generation":1,"applied_generation":1,"acknowledged_generation":1,"activated_generation":1,"policy_sha256":"$policy_sha256","last_known_good_sha256":"$policy_sha256","last_known_good_generation":1,"capability":"smartdns"}
+          EOF
           docker exec "$container" /app/s5m-agent --validate-smartdns-ingress-before-service
 
           for attempt in $(seq 1 60); do
