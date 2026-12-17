@@ -31,10 +31,6 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 		snapshotSmartDNSHash == existing.SmartDNSSHA256
 }
 
-// failedAgentWSConfigCanBeSuperseded requires both a verified local rollback
-// and recovery of SmartDNS readiness since the failed receipt. A fresh request
-// ID alone is not enough: while the resolver remains fail-closed/unhealthy,
-// the Server sends a wait response instead of retrying the same failing Apply.
 
 // sameSmartDNSAgentIngressContract compares only stable ingress identity. The
 // generation and content digests are assigned after the unchanged decision;
@@ -61,6 +57,10 @@ func activeTransactionIngressMatches(payload json.RawMessage, current *SmartDNSA
 	return sameSmartDNSAgentIngressContract(snapshot.IngressContract, current)
 }
 
+// failedAgentWSConfigCanBeSuperseded requires both a verified local rollback
+// and recovery of SmartDNS readiness since the failed receipt. A fresh request
+// ID alone is not enough: while the resolver remains fail-closed/unhealthy,
+// the Server sends a wait response instead of retrying the same failing Apply.
 func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
 	rollbackVerified := existing.RollbackState == "succeeded"
 	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
