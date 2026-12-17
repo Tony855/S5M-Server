@@ -73,7 +73,7 @@ def build_identity_bound_policy(
         int(ipaddress.ip_address(raw)),
     ))
     policy = {
-        "schema_version": 1,
+        "schema_version": 2,
         "generation": generation,
         "container_id": identity.container_id,
         "container_addresses": addresses,
