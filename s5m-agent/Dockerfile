@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1
+# Generic Linux variant: S5M Agent + Mihomo, without SmartDNS.
 # Official Docker Library multi-architecture manifest-list digest.
 ARG ALPINE_IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG MIHOMO_VERSION=v1.19.31
@@ -119,7 +120,9 @@ RUN set -eux; \
     tar -Jxpf /tmp/s6-overlay-${s6_arch}.tar.xz -C /out
 
 FROM ${ALPINE_IMAGE} AS runtime
-LABEL org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"
+LABEL org.opencontainers.image.title="S5M Agent without SmartDNS" \\
+      org.opencontainers.image.description="Generic Linux S5M Agent and Mihomo container image without SmartDNS" \\
+      org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"
 RUN apk add --no-cache ca-certificates tzdata bind-tools \
     && addgroup -S s5m && adduser -S -D -H -G s5m s5m \
     && mkdir -p /data /app
