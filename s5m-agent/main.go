@@ -838,11 +838,20 @@ func clearRevokedAgentBinding(expectedGeneration uint64) (bool, error) {
 	}
 	agentBindingGeneration.Add(1)
 	closeAgentActiveWebSocketForRebind()
-	err := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
-	if err != nil && !os.IsNotExist(err) {
-		return false, fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", err)
+
+	// Revocation must invalidate the durable Managed lifecycle before the local
+	// credential disappears. If lifecycle state is corrupt or unwritable, still
+	// remove the revoked credential: the SmartDNS ingress guard independently
+	// requires agent.json and will stop the resolver after the binding vanishes.
+	lifecycleErr := lockAgentRuntimeLifecycle(agentRuntimeLockReasonAuthorizationRevoked)
+	removeErr := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
+	if removeErr != nil && !os.IsNotExist(removeErr) {
+		return false, fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", removeErr)
 	}
 	agentConnectionFailed.Store(false)
+	if lifecycleErr != nil {
+		return true, fmt.Errorf("本地绑定凭证已清除，但持久化运行时锁定失败；必须保持 fail-closed 并人工检查生命周期状态: %w", lifecycleErr)
+	}
 	return true, nil
 }
 

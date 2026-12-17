@@ -395,3 +395,32 @@ func TestValidateSmartDNSPerClientMihomoBindingsRejectsSmartDNSServicePorts(t *t
 		})
 	}
 }
+
+func TestSmartDNSServiceRequiresActivatedManagedLifecycle(t *testing.T) {
+	managed := agentRuntimeLifecycleState{
+		Mode: agentRuntimeManaged, PolicyActivated: true, EverManaged: true,
+		Generation: 8, AppliedGeneration: 8, AcknowledgedGeneration: 8,
+		ActivatedGeneration: 8,
+	}
+	if err := validateSmartDNSRuntimeLifecycleState(managed); err != nil {
+		t.Fatalf("fully activated Managed lifecycle should allow SmartDNS: %v", err)
+	}
+	cases := []struct {
+		name string
+		mode agentRuntimeMode
+	}{
+		{name: "bootstrap", mode: agentRuntimeBootstrapDirect},
+		{name: "pending", mode: agentRuntimeManagedPending},
+		{name: "recovery", mode: agentRuntimeManagedRecovery},
+		{name: "locked", mode: agentRuntimeLocked},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state := managed
+			state.Mode = tc.mode
+			if err := validateSmartDNSRuntimeLifecycleState(state); err == nil {
+				t.Fatalf("SmartDNS service accepted lifecycle mode %q before Managed activation", tc.mode)
+			}
+		})
+	}
+}

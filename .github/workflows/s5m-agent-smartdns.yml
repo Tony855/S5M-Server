@@ -560,6 +560,16 @@ jobs:
           printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
+          # Seed a fully activated Managed lifecycle before s6 starts. The
+          # combined image correctly keeps SmartDNS stopped for a bound Agent
+          # whose lifecycle is Locked; this smoke test explicitly models the
+          # post-ACK/activate state and leaves the empty-volume test separate.
+          policy_sha256="$(printf 's5m-ci-activated-managed-policy-v1' | sha256sum | awk '{print $1}')"
+          cat > "$data_dir/.s5m-runtime-state.json" <<EOF
+          {"schema_version":2,"mode":"managed","ever_managed":true,"policy_activated":true,"generation":1,"applied_generation":1,"acknowledged_generation":1,"activated_generation":1,"policy_sha256":"$policy_sha256","last_known_good_sha256":"$policy_sha256","last_known_good_generation":1,"capability":"smartdns"}
+          EOF
+          chmod 0600 "$data_dir/.s5m-runtime-state.json"
+
           # The combined image defaults to TUN enabled; provide the same
           # device and capability that the production Compose deployment grants.
           sudo modprobe tun || true
@@ -581,6 +591,11 @@ jobs:
             -p 127.0.0.1::80/tcp \
             -v "$data_dir:/data" \
             s5m-agent-smartdns:test >/dev/null
+
+          # Confirm the mounted persistent state is the exact test fixture,
+          # and run the same production guard used by the SmartDNS service.
+          docker exec "$container" test -s /data/.s5m-runtime-state.json
+          docker exec "$container" /app/s5m-agent --validate-smartdns-ingress-before-service
 
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"
@@ -917,6 +932,15 @@ jobs:
             -p 127.0.0.1::80/tcp \
             -v "$data_dir:/data" \
             s5m-agent-smartdns:arm64-test >/dev/null
+
+          # Seed an activated Managed lifecycle through the running container's
+          # actual persistent path. The supervisor retries the ingress guard;
+          # SmartDNS starts only after this state passes the production validator.
+          policy_sha256="$(printf 's5m-ci-activated-managed-policy-v1' | sha256sum | awk '{print $1}')"
+          docker exec -i "$container" sh -ec 'umask 077; cat > /data/.s5m-runtime-state.json' <<EOF
+          {"schema_version":2,"mode":"managed","ever_managed":true,"policy_activated":true,"generation":1,"applied_generation":1,"acknowledged_generation":1,"activated_generation":1,"policy_sha256":"$policy_sha256","last_known_good_sha256":"$policy_sha256","last_known_good_generation":1,"capability":"smartdns"}
+          EOF
+          docker exec "$container" /app/s5m-agent --validate-smartdns-ingress-before-service
 
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"

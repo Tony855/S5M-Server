@@ -23,6 +23,11 @@ const (
 
 const agentRuntimeStateSchemaVersion = 2
 
+const (
+	agentRuntimeLockReasonAuthorizationRevoked = "authorization_revoked"
+	agentRuntimeLockReasonTransactionRecovery = "transaction_rollback_pending_recovery"
+)
+
 type agentRuntimeLifecycleState struct {
 	SchemaVersion int `json:"schema_version"`
 	Mode agentRuntimeMode `json:"mode"`
@@ -45,6 +50,7 @@ type agentRuntimeLifecycleState struct {
 	LastActivatedRequestID string `json:"last_activated_request_id,omitempty"`
 	ActivationReceiptPending bool `json:"activation_receipt_pending,omitempty"`
 	Capability string `json:"capability"`
+	LockReason string `json:"lock_reason,omitempty"`
 }
 
 var errAgentRuntimeStateCorrupt = errors.New("Agent runtime lifecycle state is corrupt")
@@ -219,9 +225,14 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 	if state.Mode == agentRuntimeManagedPending && generation != state.Generation {
 		return fmt.Errorf("Agent has an unresolved policy transaction; only its exact generation may be resumed")
 	}
-	if state.Mode == agentRuntimeLocked {
-		return fmt.Errorf("Agent runtime is Locked; refusing config apply until explicit recovery")
+	if state.Mode == agentRuntimeLocked && generation <= state.Generation {
+		return fmt.Errorf("Agent runtime is Locked; recovery requires a strictly newer authenticated policy generation")
 	}
+	// This validator is reached only inside an authenticated Master WebSocket
+	// session. A Locked Agent may therefore begin recovery with a strictly newer
+	// generation; beginAgentManagedPolicyApply additionally records PendingFrom
+	// as Locked and preserves the immutable ever-managed latch. Legacy generation
+	// zero and stale/replayed generations remain rejected above.
 	return nil
 }
 
@@ -339,6 +350,7 @@ func activateAgentManagedPolicy(generation uint64, requestID, digest string) err
 	}
 	state.Mode = agentRuntimeManaged
 	state.PendingFrom = ""
+	state.LockReason = ""
 	state.EverManaged = true
 	state.PolicyActivated = true
 	state.ActivatedGeneration = generation
@@ -375,6 +387,7 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending { return fmt.Errorf("no Managed policy apply is pending") }
+	pendingFrom := state.PendingFrom
 	if !rollbackSucceeded {
 		state.Mode = agentRuntimeLocked
 	} else if state.PendingFrom == agentRuntimeBootstrapDirect && !state.EverManaged {
@@ -390,6 +403,15 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 		state.PolicySHA256 = state.LastKnownGoodSHA256
 	} else {
 		state.Mode = agentRuntimeLocked
+	}
+	if state.Mode == agentRuntimeLocked && state.LockReason == "" && pendingFrom == agentRuntimeManaged {
+		// A failed rollback from a previously Managed update may be unlocked
+		// after startup recovery proves the exact durable LKG snapshots. This
+		// classification is never assigned to a lock originating from revoke.
+		state.LockReason = agentRuntimeLockReasonTransactionRecovery
+	}
+	if state.Mode == agentRuntimeManaged {
+		state.LockReason = ""
 	}
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
@@ -412,8 +434,8 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	if err != nil {
 		return err
 	}
-	if state.Mode != agentRuntimeLocked || !state.EverManaged ||
-		state.LastKnownGoodGeneration == 0 || state.LastKnownGoodSHA256 == "" ||
+	if state.Mode != agentRuntimeLocked || state.LockReason != agentRuntimeLockReasonTransactionRecovery ||
+		!state.EverManaged || state.LastKnownGoodGeneration == 0 || state.LastKnownGoodSHA256 == "" ||
 		state.Generation <= state.LastKnownGoodGeneration || !record.Mihomo.Existed {
 		return nil
 	}
@@ -444,6 +466,7 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	}
 
 	state.Mode = agentRuntimeManaged
+	state.LockReason = ""
 	state.Generation = state.LastKnownGoodGeneration
 	state.AppliedGeneration = state.LastKnownGoodGeneration
 	state.AcknowledgedGeneration = state.LastKnownGoodGeneration
@@ -467,6 +490,6 @@ func lockAgentRuntimeLifecycle(reason string) error {
 	state.PendingPolicySHA256 = ""
 	state.PendingSmartDNSSHA256 = ""
 	if reason == "" { reason = "unspecified" }
-	_ = reason
+	state.LockReason = reason
 	return writeAgentRuntimeLifecycleState(state)
 }

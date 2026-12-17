@@ -42,7 +42,7 @@ bootstrap_direct -> managed_pending -> managed
 managed -> managed_recovery -> managed
 managed_recovery -> locked
 managed -> locked
-locked -> managed_pending (only after trusted repair with valid monotonic generation)
+locked -> managed_pending (only after a fresh authenticated Master WebSocket session supplies a strictly newer policy generation)
 ```
 
 There is deliberately no transition from managed, managed_recovery, or locked
@@ -60,6 +60,8 @@ data directory. The record must include at least:
 - separate applied, Master-acknowledged, and activated generations
 - active policy digest and last-known-good policy digest plus LKG generation
 - image capability (`smartdns`, `no_smartdns`, or `routeros`)
+- durable lock cause (`authorization_revoked`,
+  `transaction_rollback_pending_recovery`, or an unknown/legacy cause)
 - integrity metadata sufficient to reject truncation, unknown fields, symlinks,
   duplicate JSON keys, and unsupported schema versions
 
@@ -93,6 +95,20 @@ active policy, not the generation counter. Returning to Managed after rollback
 requires verifying the restored bytes against the recorded LKG SHA-256 and
 generation; if proof is missing or mismatched, enter Locked.
 
+A Locked state is not interchangeable with every other Locked state. A
+revocation lock (`authorization_revoked`) must never be cleared by local
+snapshot recovery, even when the restored bytes exactly match LKG. Only a lock
+explicitly classified as an interrupted Managed transaction rollback may be
+recovered from a prepared journal whose restored Mihomo and SmartDNS snapshots
+match the durable LKG digests. Missing/unknown lock causes, including older
+state records without a cause, remain Locked. A fresh authenticated Master
+session must supply a strictly newer generation to recover a revoked Agent.
+
+This lifecycle gate does not by itself prove that existing Mihomo proxy traffic
+is network-isolated. Production revocation acceptance still requires a
+separately verified quarantine/egress control that blocks IPv4/IPv6 TCP/UDP
+proxy bypass while preserving the direct Master Bootstrap path.
+
 ## Image-specific behavior
 
 ### SmartDNS image
@@ -102,8 +118,10 @@ generation; if proof is missing or mismatched, enter Locked.
   not depend on the proxy route being established.
 - SmartDNS may use direct egress only while the durable state is
   `bootstrap_direct` and the Agent-generated bootstrap policy validates.
-- Managed SmartDNS startup requires the current ingress/source-IP proof and a
-  validated proxy route for the policy generation.
+- Managed SmartDNS startup requires a fully acknowledged and activated Managed
+  lifecycle generation, the current ingress/source-IP proof, and a validated
+  proxy route for that policy generation. Rebinding alone must never restart
+  SmartDNS with the previous generation's persisted configuration.
 - SmartDNS listeners remain loopback-only unless a separately validated
   ingress contract explicitly authorizes routed access.
 
