@@ -133,6 +133,44 @@ class PlanV2AttestationTests(unittest.TestCase):
         self.assertEqual(first["host_egress_generation"], 1)
         self.assertEqual(second["host_egress_generation"], 2)
 
+    def test_verifies_current_proof_against_live_identity_config_and_kernel_policy(self):
+        self.issue()
+        verified = signer.verify_plan_v2_attestation(
+            identity=self.identity,
+            active_config=self.active,
+            lifecycle=self.lifecycle,
+            plan_generation=12,
+            plan_sha256=self.plan_sha,
+            policy_sha256=self.policy_sha,
+            table=TABLE,
+            expected_nft_listing=RULES,
+            readback_nft_listing=RULES,
+            public_key_path=self.public,
+            output_path=self.output,
+            identity_output_path=self.identity_output,
+            now=1_800_000_001,
+            require_root=False,
+        )
+        self.assertEqual(verified["plan_generation"], 12)
+        self.assertEqual(verified["config_generation"], 8)
+        with self.assertRaisesRegex(signer.PlanV2AttestationError, "expired or stale"):
+            signer.verify_plan_v2_attestation(
+                identity=self.identity,
+                active_config=self.active,
+                lifecycle=self.lifecycle,
+                plan_generation=12,
+                plan_sha256=self.plan_sha,
+                policy_sha256=self.policy_sha,
+                table=TABLE,
+                expected_nft_listing=RULES,
+                readback_nft_listing=RULES,
+                public_key_path=self.public,
+                output_path=self.output,
+                identity_output_path=self.identity_output,
+                now=1_800_000_301,
+                require_root=False,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
