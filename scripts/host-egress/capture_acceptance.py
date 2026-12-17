@@ -153,6 +153,36 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
         check("ipv6_doh_external_negative", doh_v6_external == 0, doh_v6_external,
               "direct IPv6 DoH traffic must not reach the external interface")
 
+        for qtype in ("a", "aaaa"):
+            dot_success = count(values, f"dot_ipv6_{qtype}_query_success")
+            dot_bridge = count(values, "bridge_ipv6_dot_tcp853_frames")
+            dot_external = count(values, "external_ipv6_dot_tcp853_frames")
+            check(f"ipv6_dot_{qtype}_blocked", dot_success == 0, dot_success,
+                  "the real IPv6 DNS-over-TLS query must not complete after enforcement")
+            check(f"ipv6_dot_{qtype}_bridge_positive", dot_bridge > 0, dot_bridge,
+                  "the IPv6 DNS-over-TLS attempt must be visible on Docker bridge")
+            check(f"ipv6_dot_{qtype}_external_negative", dot_external == 0, dot_external,
+                  "the IPv6 DNS-over-TLS attempt must not reach the external interface")
+
+            doq_success = count(values, f"doq_ipv6_{qtype}_query_success")
+            doq_bridge = count(values, "bridge_ipv6_doq_udp853_frames")
+            doq_external = count(values, "external_ipv6_doq_udp853_frames")
+            check(f"ipv6_doq_{qtype}_blocked", doq_success == 0, doq_success,
+                  "the real IPv6 DNS-over-QUIC query must not complete after enforcement")
+            check(f"ipv6_doq_{qtype}_bridge_positive", doq_bridge > 0, doq_bridge,
+                  "the IPv6 DNS-over-QUIC attempt must be visible on Docker bridge")
+            check(f"ipv6_doq_{qtype}_external_negative", doq_external == 0, doq_external,
+                  "the IPv6 DNS-over-QUIC attempt must not reach the external interface")
+
+            doh3_success = count(values, f"doh3_ipv6_{qtype}_query_success")
+            doh3_bridge = count(values, "bridge_ipv6_doh3_udp443_frames")
+            doh3_external = count(values, "external_ipv6_doh3_udp443_frames")
+            check(f"ipv6_doh3_{qtype}_query_positive", doh3_success == 1, doh3_success,
+                  "a real IPv6 DNS-over-HTTPS-over-HTTP/3 query must complete")
+            check(f"ipv6_doh3_{qtype}_bridge_positive", doh3_bridge > 0, doh3_bridge,
+                  "the IPv6 HTTP/3 QUIC exchange must appear on Docker bridge")
+            check(f"ipv6_doh3_{qtype}_external_negative", doh3_external == 0, doh3_external,
+                  "direct IPv6 DoH3 traffic must not reach the external interface")
     failed = [item for item in checks if not item["passed"]]
     # A passing result is deliberately scoped to the packet filters exercised
     # above. These limits travel with the machine-readable report so a consumer
