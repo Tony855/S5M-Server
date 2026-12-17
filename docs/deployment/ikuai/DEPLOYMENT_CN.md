@@ -4,13 +4,12 @@
 
 ## 1. 支持状态与边界
 
-项目当前维护通用 Linux Agent + Mihomo、通用 Linux Agent + Mihomo + SmartDNS，以及 MikroTik RouterOS 专用 Agent + Mihomo 镜像。**没有 iKuai 专用镜像。**
+项目只维护两个通用 Linux 镜像变体：Agent + Mihomo（无 SmartDNS）和 Agent + Mihomo + SmartDNS。RouterOS、OpenWrt、爱快及标准 Linux Docker 共用这两个镜像，不再构建平台专用容器镜像。
 
 爱快 Docker 插件可用，不等于容器具备 TUN、NET_ADMIN、路由修改、DNS 接管和持久化挂载能力。在完成专项验证前：
 
 - 不宣称爱快为正式支持平台。
 - 不把 RouterOS 的 .rsc 安装脚本用于爱快。
-- 不把 RouterOS 专用镜像导入爱快。
 - 不使用特权容器或修改爱快底层系统绕过权限限制。
 - 不在生产网络启用未经验证的 TUN、透明代理或 DNS 劫持。
 
@@ -81,7 +80,7 @@ sha256sum -c SHA256SUMS
 
 ## 6. TUN 与透明代理强制门禁
 
-这是最重要的兼容性检查。通用 Linux Agent 配置需要 Linux TUN 和网络管理权限。容器状态为 running 不足以证明能力可用。
+主控端 TUN 开关继续保留；Agent 在容器内部检测 `/dev/net/tun` 和有效的 `CAP_NET_ADMIN`。如果容器不支持 TUN，只在运行配置副本中关闭 TUN，不修改主控原始配置和 SHA-256。容器显示 running 不足以证明透明代理可用。
 
 | 能力 | 通过条件 | 不通过时 |
 |---|---|---|
