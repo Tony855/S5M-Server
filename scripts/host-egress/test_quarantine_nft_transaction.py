@@ -116,7 +116,7 @@ class QuarantineNftTransactionTests(unittest.TestCase):
     def test_explicit_readback_helper_rejects_drifted_kernel_snapshot(self):
         fake = FakeNft()
         apply_quarantine_policy(POLICY, runner=fake)
-        fake.table = "table inet s5m_agent_quarantine {\\n}"
+        fake.table = "table inet s5m_agent_quarantine {\\n  " + OWNER + ";\\n}\\n"
         with self.assertRaisesRegex(QuarantineTransactionError, "rule set differs"):
             readback_quarantine_policy(POLICY, runner=fake)
 
