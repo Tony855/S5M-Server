@@ -103,6 +103,12 @@ jobs:
               printf "healthcheck_sha256="; sha256sum /healthcheck.sh 2>/dev/null | cut -c1-64 || echo unavailable
             ' 2>/dev/null || echo "healthcheck_probe=unavailable"
             set +e
+            route_output="$(docker exec s5m-agent /app/s5m-agent --validate-smartdns-upstream-before-service 2>&1)"
+            route_status=$?
+            set -e
+            printf 'smartdns_route_guard_exit=%s\n' "$route_status"
+            printf '%s\n' "$route_output" | grep -E '^(SmartDNS upstream route guard rejected startup:)' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-600 || true
+            set +e
             health_output="$(docker exec s5m-agent /healthcheck.sh 2>&1)"
             health_status=$?
             set -e
