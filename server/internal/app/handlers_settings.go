@@ -142,7 +142,11 @@ func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode stri
 			refs = append(refs, SmartDNSProxyRef{Name:p.Name, Enabled:p.Enabled})
 		}
 	}
-	if _, err := BuildSmartDNSRoutingPlan(cfg, refs); err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
+	plan, err := BuildSmartDNSRoutingPlan(cfg, refs)
+	if err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
+	if cfg.Mode == SmartDNSProxyModePerClient {
+		cfg.Clients = plan.Clients
+	}
 	normalized, err := json.Marshal(cfg)
 	if err != nil { return "", err }
 	return string(normalized), nil
