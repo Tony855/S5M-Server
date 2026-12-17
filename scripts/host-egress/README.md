@@ -114,9 +114,11 @@ sudo env S5M_EGRESS_LAB_CONFIRM=DISPOSABLE_HOST \
 The harness refuses mutable image tags and requires `S5M_EGRESS_LAB_IMAGE` to
 be an approved image reference pinned by a full SHA-256 digest. Resolve and
 review that digest from the trusted image registry before running the lab;
-the placeholder above is not a runnable digest. The harness exercises IPv4 embedded resolver, direct UDP/TCP DNS,
-a direct TCP/853 connection, and a UDP/853 port-level datagram probe (the latter
-checks the DoQ transport port policy but is not a QUIC handshake). Each DNS path issues both A and AAAA queries
+the placeholder above is not a runnable digest. The harness exercises IPv4 embedded resolver, direct UDP/TCP DNS, real DNS-over-TLS
+and DNS-over-QUIC queries using `kdig`, and real DNS-over-HTTPS-over-HTTP/3
+wire-format queries using `curl --http3-only`. The pinned lab image must include
+`kdig` with DoQ support and a curl build advertising HTTP3. Each DNS path issues
+both A and AAAA queries
 and reports bridge-side versus external-interface frame counts by record type.
 In dual-stack mode, the IPv6-specific probe QNAMEs are also correlated across
 bridge and IPv6 external captures, separately for A and AAAA. Set `S5M_EGRESS_LAB_IPV6=1` to request a
@@ -127,7 +129,7 @@ capture if that interface is absent. When the IPv6 egress interface differs
 from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
 same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
 also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
-and external-interface counts separately. The harness executes a certificate-validated IPv4 DoH lookup with curl, pins the DoH endpoint bootstrap to 8.8.8.8, and records the query result plus bridge/external TCP/443 frame counts. In dual-stack mode it also executes a certificate-validated IPv6 DoH lookup pinned to `2606:4700:4700::1111`, with separate bridge and external-interface counters. Because the current narrow guard does not block arbitrary TCP/443, direct DoH visibility on the external interface is expected to fail acceptance and demonstrates the remaining policy gap. A separate permitted IPv4 and (in dual-stack mode) IPv6 TCP/443 control probe proves that the external capture interface is live. The harness now runs `capture_acceptance.py` against those counters and writes
+and external-interface counts separately. The harness also executes the existing certificate-validated IPv4 DoH lookup with curl, pins the DoH endpoint bootstrap to 8.8.8.8, and records its bridge/external TCP/443 frame counts. Separate DoH3 probes use Cloudflare DNS over HTTP/3 with a literal resolver pin and validate the DNS wire response. In dual-stack mode it also executes a certificate-validated IPv6 DoH lookup pinned to `2606:4700:4700::1111`, with separate bridge and external-interface counters. Because the current narrow guard does not block arbitrary TCP/443, direct DoH visibility on the external interface is expected to fail acceptance and demonstrates the remaining policy gap. A separate permitted IPv4 and (in dual-stack mode) IPv6 TCP/443 control probe proves that the external capture interface is live. The harness now runs `capture_acceptance.py` against those counters and writes
 `capture-acceptance.json`. The report fails closed when a required container-loopback or bridge-side
 positive-control query is absent, when a matching DNS query or TCP/UDP 853
 probe appears on the external interface, or when a required counter is missing.
