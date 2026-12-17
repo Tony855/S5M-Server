@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Pure Plan v2 DNS endpoint policy compiler.
+"""Pure Plan v2 DNS endpoint egress policy compiler.
 
-This module only renders a candidate nftables table. It never invokes nft,
-Docker, systemd, or changes host state. The initial compiler deliberately
-blocks direct access to DNS endpoints explicitly present in Plan v2; it does
-not claim to block arbitrary, unlisted DoH over TCP/443.
+The compiler creates an exact outbound allowlist for a bridge-networked Agent:
+Master control-plane, configured proxy nodes, configured data sources and the
+explicit Bootstrap DoT resolvers. All other packets entering from the Agent's
+host veth are dropped. It does not install rules or prove Docker embedded-DNS
+coverage; that still requires disposable-host packet-capture acceptance.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import plan
 TABLE = "s5m_agent_dns_egress"
 TABLE_RE = re.compile(r"^s5m_agent_dns_egress(?:_lab_[A-Za-z0-9_-]{1,64})?$")
 OWNER = 'comment "managed-by:s5m-agent-dns-egress-v1"'
+_VETH = re.compile(r"^veth[A-Za-z0-9_.-]{0,10}$")
 
 
 class CompileError(ValueError):
@@ -40,6 +42,19 @@ def _addresses(values):
     return sorted(parsed, key=lambda item: (item.version, int(item)))
 
 
+def _interfaces(values):
+    if not isinstance(values, (list, tuple)) or not values:
+        raise CompileError("exact host veth interfaces are required")
+    result = []
+    for value in values:
+        if not isinstance(value, str) or not _VETH.fullmatch(value):
+            raise CompileError("host veth interfaces must be exact Linux veth names")
+        if value in result:
+            raise CompileError("host veth interfaces contain a duplicate")
+        result.append(value)
+    return sorted(result)
+
+
 def _transport(endpoint):
     transport = endpoint["transport"]
     if transport in {"udp", "quic"}:
@@ -47,8 +62,8 @@ def _transport(endpoint):
     return "tcp"
 
 
-def _endpoint_socket(endpoint):
-    """Return exact (IP, L4 protocol, port) tuples for non-DNS plan endpoints."""
+def _endpoint_sockets(endpoint):
+    """Return exact (IP, L4 protocol, port) tuples for a permitted endpoint."""
     protocol = _transport(endpoint)
     return {
         (ipaddress.ip_address(address), protocol, endpoint["port"])
@@ -56,15 +71,8 @@ def _endpoint_socket(endpoint):
     }
 
 
-def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
-    """Validate Plan v2 and render a non-mutating DNS endpoint guard candidate.
-
-    Routed upstreams are never allowlisted as direct destinations. Their
-    literal resolver addresses are denied on their DNS transport/port. The
-    only TCP/853 exception is an exact Plan bootstrap address. Any collision
-    with a controller, proxy-node, or data-source socket is rejected rather
-    than silently breaking the control/proxy path.
-    """
+def compile_plan_v2(plan_value, container_addresses, *, host_veth_interfaces, table=TABLE):
+    """Render a non-mutating, interface-bound default-deny egress candidate."""
     if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
         raise CompileError("invalid or unsupported nftables table name")
     try:
@@ -74,7 +82,10 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
     if validated["schema_version"] != 2:
         raise CompileError("Plan v2 is required by the DNS endpoint compiler")
 
+    # Keep the address snapshot in the compilation contract: it is included in
+    # the caller's identity binding and must be revalidated around nft apply.
     sources = _addresses(container_addresses)
+    interfaces = _interfaces(host_veth_interfaces)
     bootstrap = {
         4: [ipaddress.ip_address(value) for value in validated["bootstrap"]["dot_ipv4"]],
         6: [ipaddress.ip_address(value) for value in validated["bootstrap"]["dot_ipv6"]],
@@ -83,17 +94,16 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
     if not dns_endpoints:
         raise CompileError("Plan v2 must contain at least one DNS upstream")
 
-    # Never compile a DNS destination that aliases a separately permitted
-    # control-plane, proxy-node or pinned data-source socket.
-    permitted_sockets = _endpoint_socket(validated["controller"])
+    # Only these explicitly extracted sockets may leave the Agent directly.
+    permitted_sockets = _endpoint_sockets(validated["controller"])
     for endpoint in validated["proxy_endpoints"] + validated["data_sources"]:
-        permitted_sockets.update(_endpoint_socket(endpoint))
+        permitted_sockets.update(_endpoint_sockets(endpoint))
 
-    bootstrap_sockets = {
-        (address, "tcp", 853)
-        for family_addresses in bootstrap.values()
-        for address in family_addresses
-    }
+    bootstrap_sockets = {(address, "tcp", 853)
+                         for family_addresses in bootstrap.values()
+                         for address in family_addresses}
+    permitted_sockets.update(bootstrap_sockets)
+
     dns_drops = set()
     for endpoint in dns_endpoints:
         role = endpoint["endpoint_role"]
@@ -113,7 +123,7 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
 
         if protocol in {"udp", "tcp"}:
             l4 = protocol
-        elif protocol == "dot" or protocol == "doh":
+        elif protocol in {"dot", "doh"}:
             l4 = "tcp"
         else:
             l4 = "udp"
@@ -121,12 +131,14 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
             (ipaddress.ip_address(raw), l4, endpoint["port"])
             for raw in endpoint["resolved_addresses"]
         }
-        collision = socket_set & permitted_sockets
-        if collision:
-            raise CompileError("DNS endpoint socket conflicts with a controller, proxy-node or data-source socket")
-        if socket_set & bootstrap_sockets:
-            raise CompileError("routed DNS endpoint conflicts with an explicitly allowed bootstrap socket")
+        if socket_set & permitted_sockets:
+            raise CompileError("DNS endpoint socket conflicts with an explicitly permitted control, proxy, data or bootstrap socket")
         dns_drops.update(socket_set)
+
+    # Reject ambiguous bootstrap overlaps with non-bootstrap destinations.
+    non_bootstrap_permitted = permitted_sockets - bootstrap_sockets
+    if bootstrap_sockets & non_bootstrap_permitted:
+        raise CompileError("Bootstrap socket conflicts with a controller, proxy-node or data-source socket")
 
     lines = [f"table inet {table} {{", f"  {OWNER};"]
     for chain_name, hook in (("input_guard", "input"), ("forward_guard", "forward")):
@@ -134,38 +146,47 @@ def compile_plan_v2(plan_value, container_addresses, *, table=TABLE):
             f"  chain {chain_name} {{",
             f"    type filter hook {hook} priority -5; policy accept;",
         ]
-        for source in sources:
-            family = "ip" if source.version == 4 else "ip6"
-            lines.append(f"    {family} saddr {source} udp dport {{ 53, 853 }} drop")
-            lines.append(f"    {family} saddr {source} tcp dport 53 drop")
-            allowed = bootstrap[source.version]
-            if allowed:
-                members = ", ".join(str(value) for value in sorted(allowed, key=int))
-                lines.append(
-                    f"    {family} saddr {source} tcp dport 853 {family} daddr {{ {members} }} accept"
-                )
-            lines.append(f"    {family} saddr {source} tcp dport 853 drop")
+        for interface in interfaces:
+            # Exact Master WSS/control-plane and configured proxy/data sockets.
             for destination, l4, port in sorted(
-                dns_drops, key=lambda item: (item[0].version, int(item[0]), item[1], item[2])
+                permitted_sockets,
+                key=lambda item: (item[0].version, int(item[0]), item[1], item[2]),
             ):
-                dst_family = "ip" if destination.version == 4 else "ip6"
+                family = "ip" if destination.version == 4 else "ip6"
                 lines.append(
-                    f"    {family} saddr {source} {dst_family} daddr {destination} "
+                    f'    iifname "{interface}" {family} daddr {destination} '
+                    f"{l4} dport {port} accept"
+                )
+            # Routed DNS upstreams are intentionally not direct allowlist entries.
+            for destination, l4, port in sorted(
+                dns_drops,
+                key=lambda item: (item[0].version, int(item[0]), item[1], item[2]),
+            ):
+                family = "ip" if destination.version == 4 else "ip6"
+                lines.append(
+                    f'    iifname "{interface}" {family} daddr {destination} '
                     f"{l4} dport {port} drop"
                 )
+            # This catches unlisted DoH over TCP/443, DoH3 over UDP/443,
+            # direct DNS/DoT/DoQ and every other unauthorized direct egress.
+            lines.append(f'    iifname "{interface}" drop')
         lines.append("  }")
     lines.append("}")
     return {
         "table": table,
         "generation": validated["generation"],
         "config_sha256": validated["config_sha256"],
+        "container_addresses": [str(value) for value in sources],
+        "host_veth_interfaces": interfaces,
         "dns_endpoint_count": len(dns_endpoints),
         "direct_dns_drop_socket_count": len(dns_drops),
+        "permitted_socket_count": len(permitted_sockets),
         "bootstrap_ipv4": [str(value) for value in bootstrap[4]],
         "bootstrap_ipv6": [str(value) for value in bootstrap[6]],
         "scope_warning": (
-            "This candidate blocks direct access to DNS endpoints explicitly present in Plan v2. "
-            "It does not block arbitrary unlisted DoH/HTTPS or prove zero DNS leakage."
+            "This candidate applies an exact direct-egress allowlist to the Agent veth. "
+            "Docker embedded-DNS upstream forwarding and the full host lifecycle still require "
+            "disposable-host packet-capture acceptance; this is not yet a production zero-leak guarantee."
         ),
         "nft_script": "\n".join(lines) + "\n",
     }
