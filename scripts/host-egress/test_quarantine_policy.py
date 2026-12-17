@@ -12,6 +12,7 @@ BASE = {
     "generation": 9,
     "container_id": "a" * 64,
     "container_addresses": ["172.20.0.2", "fd00:1234::2"],
+    "host_veth_interfaces": ["vethabc123"],
     "controller_endpoints": [
         {"address": "203.0.113.10", "protocol": "tcp", "port": 443},
         {"address": "2001:db8::10", "protocol": "tcp", "port": 443},
@@ -25,18 +26,18 @@ class QuarantinePolicyTests(unittest.TestCase):
         rendered = compile_quarantine_policy(BASE)
         self.assertIn("chain input_quarantine", rendered)
         self.assertIn("chain forward_quarantine", rendered)
-        self.assertIn("ip saddr 172.20.0.2 ip daddr 203.0.113.10 tcp dport 443 accept", rendered)
-        self.assertIn("ip6 saddr fd00:1234::2 ip6 daddr 2001:db8::10 tcp dport 443 accept", rendered)
-        self.assertIn("ip saddr 172.20.0.2 ip daddr 198.51.100.53 tcp dport 853 accept", rendered)
-        self.assertIn("ip6 saddr fd00:1234::2 ip6 daddr 2001:db8::53 tcp dport 853 accept", rendered)
-        self.assertIn("ip saddr 172.20.0.2 drop", rendered)
-        self.assertIn("ip6 saddr fd00:1234::2 drop", rendered)
+        self.assertIn('iifname "vethabc123" ip daddr 203.0.113.10 tcp dport 443 accept', rendered)
+        self.assertIn('iifname "vethabc123" ip6 daddr 2001:db8::10 tcp dport 443 accept', rendered)
+        self.assertIn('iifname "vethabc123" ip daddr 198.51.100.53 tcp dport 853 accept', rendered)
+        self.assertIn('iifname "vethabc123" ip6 daddr 2001:db8::53 tcp dport 853 accept', rendered)
+        self.assertIn('iifname "vethabc123" drop', rendered)
+        self.assertNotIn("saddr", rendered)
 
     def test_all_accept_rules_are_exact_destination_tuples(self):
         rendered = compile_quarantine_policy(BASE)
         accept_rules = [line.strip() for line in rendered.splitlines() if line.strip().endswith(" accept")]
         self.assertTrue(accept_rules)
-        self.assertTrue(all(" saddr " in line and " daddr " in line for line in accept_rules))
+        self.assertTrue(all("iifname" in line and " daddr " in line for line in accept_rules))
         self.assertFalse(any("udp dport 443 accept" in line for line in accept_rules))
         self.assertNotIn("ct state established accept", rendered)
 
@@ -82,6 +83,18 @@ class QuarantinePolicyTests(unittest.TestCase):
         value = dict(BASE, bootstrap_dot_addresses=["2001:0db8::53"])
         with self.assertRaisesRegex(QuarantinePolicyError, "canonical"):
             validate_policy(value)
+
+    def test_rejects_missing_or_unsafe_host_veth_interfaces(self):
+        for interfaces in ([], ["eth0"], ["vethabc", "vethabc"], ["veth;drop"]):
+            value = dict(BASE, host_veth_interfaces=interfaces)
+            with self.subTest(interfaces=interfaces), self.assertRaises(QuarantinePolicyError):
+                validate_policy(value)
+
+    def test_interface_drop_covers_arbitrary_source_addresses(self):
+        rendered = compile_quarantine_policy(BASE)
+        self.assertIn('iifname "vethabc123" drop', rendered)
+        self.assertNotIn("ip saddr", rendered)
+        self.assertNotIn("ip6 saddr", rendered)
 
     def test_rejects_unsafe_table_name(self):
         with self.assertRaisesRegex(QuarantinePolicyError, "table name"):
