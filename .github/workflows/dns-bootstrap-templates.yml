@@ -6,7 +6,6 @@ on:
     paths:
       - "s5m-agent/default-config.yaml"
       - "s5m-agent/default-config-no-smartdns.yaml"
-      - "s5m-agent/default-config-routeros.yaml"
       - "s5m-agent/smartdns/default-config-smartdns.yaml"
       - "s5m-agent/smartdns/smartdns.conf"
       - ".github/workflows/dns-bootstrap-templates.yml"
@@ -57,7 +56,7 @@ jobs:
           grep -Fqx '    - "any:53"' "$config"
           grep -Fqx '    - "tcp://any:53"' "$config"
 
-          # SmartDNS-free images (including RouterOS) use encrypted bootstrap DNS
+          # The no-SmartDNS generic image uses encrypted bootstrap DNS
           # and route normal DNS upstream sockets through Mihomo rules.
           for config in s5m-agent/default-config.yaml s5m-agent/default-config-no-smartdns.yaml; do
             grep -Fqx '    - tls://223.5.5.5' "$config"
