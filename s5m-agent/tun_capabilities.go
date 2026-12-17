@@ -54,9 +54,6 @@ func tunRuntimeSupported() bool {
 // disabling only the container runtime copy when TUN is unavailable. If the
 // Master switch is off, or the container supports TUN, the bytes are untouched.
 func normalizeMihomoTUNForRuntime(data []byte, tunSupported bool) ([]byte, error) {
-	if tunSupported {
-		return data, nil
-	}
 	var config map[string]interface{}
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		return nil, fmt.Errorf("parse Mihomo runtime YAML: %w", err)
