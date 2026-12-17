@@ -1,6 +1,6 @@
 # S5M Agent for MikroTik RouterOS Container 部署手册
 
-> 本手册部署的是 S5M Agent + Mihomo 独立容器镜像，不包含 SmartDNS。RouterOS 镜像只作为 GitHub 正式 Release 附件提供，不发布到 GHCR；支持 Linux AMD64 与 ARM64。RouterOS 本身不是 Linux 主机，不能直接运行普通 Linux 安装脚本。
+> 本手册在 RouterOS Container 中部署通用 Linux **S5M Agent + Mihomo（无 SmartDNS）**镜像。它与 OpenWrt、爱快及标准 Linux Docker 使用同一个镜像，不存在 RouterOS 专用镜像。RouterOS 本身不是 Linux 主机，不能直接运行普通 Linux 安装脚本。
 
 - 适用对象：熟悉 RouterOS、容器、VETH 与防火墙配置的管理员
 - RouterOS：以设备实际安装版本和 MikroTik 当前 Container 手册为准；项目 CI 不等于真实硬件认证
@@ -14,7 +14,7 @@
 ### A. 在电脑上准备镜像
 
 1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Server/releases)，选择目标正式版本。
-2. 下载 `s5m-agent-VERSION-routeros-arm64.tar.gz`（RB5009 应以设备报告的 `arm64` 为准）或 `s5m-agent-VERSION-routeros-amd64.tar.gz`，并同时下载 `SHA256SUMS`。
+2. 下载 `s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz`（RB5009 应以设备报告的 `arm64` 为准）或 `s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz`，并同时下载 `SHA256SUMS`。
 3. 如需使用未正式发布的 CI 构建产物，才从 [Actions](https://github.com/Tony855/S5M-Server/actions) 下载对应 workflow run 的 RouterOS artifact。
 4. 在电脑上校验镜像：
 
@@ -22,9 +22,9 @@
 sha256sum -c SHA256SUMS
 ```
 
-如果只下载单个 RouterOS 归档，可用 `sha256sum s5m-agent-VERSION-routeros-arm64.tar.gz` 与 Release 页面提供的 SHA256SUMS 对应行人工核对。
+如果只下载单个归档，可用 `sha256sum s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz` 与 Release 页面提供的 SHA256SUMS 对应行人工核对。
 
-必须显示 `OK`。先在电脑上执行 `gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz`（AMD64 则替换文件名），再将解压后的 `.tar` 上传到 RouterOS 外接磁盘的 `disk1/s5m-agent/` 目录。该目录需先在 WinBox Files 中建立。
+必须显示 `OK`。在电脑上执行 `gzip -dk s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz`（AMD64 则替换文件名），然后将解压文件重命名为 `s5m-agent-no-smartdns-linux-arm64.docker.tar` 或 `s5m-agent-no-smartdns-linux-amd64.docker.tar`，再上传到 RouterOS 外接磁盘的 `disk1/s5m-agent/` 目录。该目录需先在 WinBox Files 中建立。
 
 ### B. 上传并编辑安装脚本
 
@@ -104,11 +104,11 @@ Container 是高权限攻击面。只运行可信镜像，限制管理入口，�
 ### 从 GitHub 正式 Release 下载（唯一正式分发渠道）
 
 1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Server/releases)。
-2. 下载与设备架构匹配的 `s5m-agent-VERSION-routeros-amd64.tar.gz` 或 `s5m-agent-VERSION-routeros-arm64.tar.gz`，以及同一 Release 的 `SHA256SUMS`。
+2. 下载与设备架构匹配的 `s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz` 或 `s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz`，以及同一 Release 的 `SHA256SUMS`。
 3. 在电脑上执行 `sha256sum -c SHA256SUMS`，确认全部归档校验通过。
 4. 使用 `gzip -dk <routeros-archive>.tar.gz` 解压，上传生成的 Docker image `.tar` 到 RouterOS 外接磁盘。
 
-RouterOS 镜像仅作为 GitHub 正式 Release 附件发布；**不提供 GHCR 镜像地址、pull 命令或 GHCR package**。不要使用旧文档、旧脚本或历史 workflow 中遗留的 `ghcr.io/tony855/s5m-agent-routeros` 地址。
+该归档是通用 Linux no-SmartDNS 镜像，不是 RouterOS 专用构建。相同镜像也发布到 GHCR：`ghcr.io/tony855/s5m-agent-no-smartdns`。
 
 ### CI 临时构建产物
 
@@ -177,7 +177,7 @@ RouterOS 镜像仅作为 GitHub 正式 Release 附件发布；**不提供 GHCR �
 先把已校验的镜像 tar 上传到 \`disk1/s5m-agent/\`。以下以 AMD64 为例；ARM64 请替换 tar 文件名：
 
 \`\`\`routeros
-/container/add file=disk1/s5m-agent/s5m-agent-routeros-amd64.tar interface=veth-s5m-agent root-dir=disk1/s5m-agent/root mountlists=MOUNT_S5M_DATA name=s5m-agent start-on-boot=yes logging=yes
+/container/add file=disk1/s5m-agent/s5m-agent-no-smartdns-linux-amd64.docker.tar interface=veth-s5m-agent root-dir=disk1/s5m-agent/root mountlists=MOUNT_S5M_DATA name=s5m-agent start-on-boot=yes logging=yes
 \`\`\`
 
 等待镜像导入完成。首次导入时容器通常先显示为 stopped；确认导入结束后启动：
@@ -230,10 +230,10 @@ test -s /data/config.yaml
 
 ## 7. 节点 YAML、DNS 与 TUN 设置
 
-RouterOS 镜像不包含 SmartDNS。节点独立配置使用主控下发的 Mihomo YAML；按节点分别配置，不会因为修改一个节点就自动复制到其他节点。RouterOS Container 不具备本项目 Linux TUN 能力，因此运行配置强制使用 `redir-host`，DNS 返回真实 A/AAAA 地址，不生成需要 TUN 承接的 Fake-IP。
+当前部署脚本不包含 SmartDNS，使用通用 Linux Agent + Mihomo 镜像。节点独立配置仍由主控下发。Agent 在容器内部检测 `/dev/net/tun` 和有效的 `CAP_NET_ADMIN`；RouterOS 安装脚本默认不映射 TUN 设备或授予 NET_ADMIN，因此通常会报告 `tun_supported=false`，并仅在运行配置副本中关闭 TUN。
 
 首次上线建议：
-- RouterOS Agent 在配置事务入口会再次强制关闭 TUN，并清除 `inet4-address`、`inet6-address`、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route`、`dns-hijack` 和路由排除项；DNS 同时强制为 `redir-host` 并移除 Fake-IP 地址池。即使主控下发的通用 YAML 含 `tun.enable: true` 或 Fake-IP 地址池，实际写入并交给 Mihomo 校验/重载的运行配置仍不会启用 TUN 或产生合成 Fake-IP；
+- 当容器不具备 TUN 能力时，Agent 在配置事务入口会关闭运行副本中的 TUN，并清除 `inet4-address`、`inet6-address`、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route`、`dns-hijack` 和路由排除项；DNS 同时强制为 `redir-host` 并移除 Fake-IP 地址池。即使主控下发的 YAML 含 `tun.enable: true`，主控原始配置和 SHA-256 不变，运行配置副本会按容器能力处理；
 - Agent 保留主控原始 YAML 的 SHA-256 协议载荷，运行时安全副本单独处理；
 
 - \`tun.enable: false\`；
@@ -311,4 +311,5 @@ dig +short +time=4 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A
 - [MikroTik RouterOS Container 官方手册](https://manual.mikrotik.com/docs/containers/)
 - [MikroTik RouterOS VETH 官方手册](https://manual.mikrotik.com/docs/containers/veth/)
 - [S5M Agent + SmartDNS GitHub Actions](https://github.com/Tony855/S5M-Server/actions)
-- [S5M Agent RouterOS Dockerfile](../s5m-agent/Dockerfile.routeros)
+- [通用 Linux Agent Dockerfile（无 SmartDNS）](../../s5m-agent/Dockerfile)
+- [通用 Linux Agent Dockerfile（带 SmartDNS）](../../s5m-agent/Dockerfile.smartdns)
