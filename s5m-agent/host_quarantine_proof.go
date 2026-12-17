@@ -248,7 +248,18 @@ func verifyHostQuarantineContainerIdentity(payload hostQuarantineProofPayload, n
 // boot ID, this container's network namespace and its exact Docker interfaces.
 // It is a verification primitive only; service-start integration is separate.
 func VerifyHostQuarantineProof(proofPath, publicKeyPath, bootIDPath, netNSPath string, now time.Time) (hostQuarantineProofPayload, error) {
+	return verifyHostQuarantineProofWithIdentity(proofPath, publicKeyPath, bootIDPath, netNSPath, now, verifyHostQuarantineContainerIdentity)
+}
+
+func verifyHostQuarantineProofWithIdentity(
+	proofPath, publicKeyPath, bootIDPath, netNSPath string,
+	now time.Time,
+	verifyIdentity func(hostQuarantineProofPayload, string) error,
+) (hostQuarantineProofPayload, error) {
 	var zero hostQuarantineProofPayload
+	if verifyIdentity == nil {
+		return zero, fmt.Errorf("host quarantine identity verifier is required")
+	}
 	raw, err := readBoundedRegularFile(proofPath, maxHostQuarantineProofBytes)
 	if err != nil { return zero, err }
 	var envelope hostQuarantineProofEnvelope
@@ -289,10 +300,29 @@ func VerifyHostQuarantineProof(proofPath, publicKeyPath, bootIDPath, netNSPath s
 		unixNow-envelope.Payload.ObservedAt > int64(maxHostQuarantineProofAge/time.Second) {
 		return zero, fmt.Errorf("host quarantine proof is future-dated, expired, or stale")
 	}
-	if err := verifyHostQuarantineContainerIdentity(envelope.Payload, netNSPath); err != nil {
+	if err := verifyIdentity(envelope.Payload, netNSPath); err != nil {
 		return zero, err
 	}
 	return envelope.Payload, nil
+}
+
+
+func hostQuarantineProofPathFromEnvironment(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func verifyHostQuarantineProofFromEnvironment(now time.Time) error {
+	_, err := VerifyHostQuarantineProof(
+		hostQuarantineProofPathFromEnvironment("S5M_HOST_QUARANTINE_PROOF_PATH", "/run/s5m-agent-quarantine/proof.json"),
+		hostQuarantineProofPathFromEnvironment("S5M_HOST_QUARANTINE_PUBLIC_KEY_PATH", "/run/s5m-agent-quarantine/ed25519-public.pem"),
+		hostQuarantineProofPathFromEnvironment("S5M_HOST_QUARANTINE_BOOT_ID_PATH", "/run/s5m-agent-quarantine/host-boot-id"),
+		"/proc/self/ns/net",
+		now,
+	)
+	return err
 }
 
 func hostQuarantineProofDigest(payload hostQuarantineProofPayload) (string, error) {
