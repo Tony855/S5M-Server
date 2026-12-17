@@ -391,6 +391,7 @@ func TestLockedLifecycleRecoversOnlyWithNewerAuthenticatedGeneration(t *testing.
 	if err := markAgentManagedPolicyApplied(4, "managed-before-revoke", digest, ""); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(4, "managed-before-revoke", digest); err != nil { t.Fatal(err) }
 	if err := activateAgentManagedPolicy(4, "managed-before-revoke", digest); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedActivationReceipt(4, "managed-before-revoke", digest, ""); err != nil { t.Fatal(err) }
 	if err := lockAgentRuntimeLifecycle("test authorization revocation"); err != nil { t.Fatal(err) }
 
 	if err := validateAgentConfigGenerationForLifecycle(0); err == nil {
