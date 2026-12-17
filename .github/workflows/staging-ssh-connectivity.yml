@@ -21,26 +21,37 @@ jobs:
           PORT: ${{ vars.S5M_STAGING_PORT }}
           USER: ${{ vars.S5M_STAGING_USER }}
           KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
-          KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
+          KEY_B64: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY_B64 }}
         run: |
           set -euo pipefail
-          for name in HOST PORT USER KNOWN_HOSTS KEY; do
+          for name in HOST PORT USER KNOWN_HOSTS KEY_B64; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing Actions variable/secret required for $name"
               exit 1
             fi
           done
           [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 ))
+          if ! printf '%s' "$KEY_B64" | base64 --decode >/dev/null 2>&1; then
+            echo "::error::SSH private-key Base64 secret is not valid Base64"
+            exit 1
+          fi
 
-      - name: Configure pinned SSH identity
+      - name: Configure and validate pinned SSH identity
         env:
-          SSH_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
+          SSH_KEY_B64: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY_B64 }}
           KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/staging_key
+          if ! printf '%s' "$SSH_KEY_B64" | base64 --decode > ~/.ssh/staging_key; then
+            echo "::error::Unable to decode SSH private-key secret"
+            exit 1
+          fi
           chmod 600 ~/.ssh/staging_key
+          if ! ssh-keygen -y -f ~/.ssh/staging_key >/dev/null 2>&1; then
+            echo "::error::Decoded SSH private key is invalid or encrypted; verify S5M_STAGING_SSH_PRIVATE_KEY_B64"
+            exit 1
+          fi
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
@@ -51,9 +62,9 @@ jobs:
           USER: ${{ vars.S5M_STAGING_USER }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/staging_key -p "$PORT" \
-            -o BatchMode=yes -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+          ssh -i ~/.ssh/staging_key -p "$PORT" \\
+            -o BatchMode=yes -o IdentitiesOnly=yes \\
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \\
             "$USER@$HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           echo "=== staging SSH preflight ==="
