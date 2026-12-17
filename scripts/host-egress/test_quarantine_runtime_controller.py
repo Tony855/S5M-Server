@@ -212,6 +212,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
 
 
     def test_publishes_read_only_public_key_and_live_procfs_boot_id(self):
+        self.proof.parent.mkdir(parents=True, exist_ok=True)
         public_key = self.root / "public.pem"
         public_key.write_text(
             "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n",
