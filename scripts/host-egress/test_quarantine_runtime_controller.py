@@ -78,6 +78,16 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             return self.readbacks.pop(0)
         return json.dumps(policy, sort_keys=True, separators=(",", ":"))
 
+    def publish_inputs(self, **kwargs):
+        directory = Path(kwargs["output_dir"])
+        (directory / "ed25519-public.pem").write_text(
+            "-----BEGIN PUBLIC KEY-----\\ntest\\n-----END PUBLIC KEY-----\\n", encoding="ascii"
+        )
+        (directory / "host-boot-id").write_text(
+            "01234567-89ab-cdef-0123-456789abcdef\\n", encoding="ascii"
+        )
+        return {"host_boot_id": "01234567-89ab-cdef-0123-456789abcdef"}
+
     def issue_proof(self, **kwargs):
         self.proof_issues += 1
         Path(kwargs["output_path"]).write_text("test-signed-quarantine-proof", encoding="ascii")
@@ -92,6 +102,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             apply_policy=self.apply,
             apply_deny_only=self.deny,
             readback_policy=self.readback,
+            publish_inputs=self.publish_inputs,
             issue_proof=self.issue_proof,
             proof_path=self.proof,
             private_key_path=self.root / "unused-private.pem",
@@ -104,6 +115,11 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         self.assertEqual(result["generation"], 7)
         self.assertEqual(result["proof_path"], str(self.proof))
         self.assertTrue(self.proof.is_file())
+        self.assertTrue((self.proof.parent / "ed25519-public.pem").is_file())
+        self.assertEqual(
+            (self.proof.parent / "host-boot-id").read_text(encoding="ascii").strip(),
+            "01234567-89ab-cdef-0123-456789abcdef",
+        )
         self.assertFalse(self.staging.exists())
         self.assertEqual(len(self.applied), 1)
         self.assertEqual(self.proof_issues, 1)
