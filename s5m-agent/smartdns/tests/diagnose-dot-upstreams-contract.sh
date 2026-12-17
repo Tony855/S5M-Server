@@ -60,6 +60,7 @@ output="$(
 printf '%s\n' "$output" | grep -Fq 'IPv4 OK 1.1.1.1:853'
 printf '%s\n' "$output" | grep -Fq 'IPv6 FAIL [2606:4700:4700::1111]:853'
 printf '%s\n' "$output" | grep -Fq 'IPv4 1/1 healthy; IPv6 0/1 healthy'
+printf '%s\n' "$output" | grep -Fq 'DoT group summary: default 1/2 healthy'
 
 captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 [ -n "$captured" ]
@@ -103,5 +104,66 @@ printf '%s\n' "$crlf_output" | grep -Fq 'IPv4 1/1 healthy; IPv6 0/0 healthy'
 crlf_probe="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 [ -n "$crlf_probe" ]
 ! grep -q "$(printf '\r')" "$crlf_probe"
+
+
+# A healthy endpoint in another group must not mask a default-group outage.
+cat > "$TMP/smartdns-groups.conf" <<'GROUP_CONFIG'
+server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
+GROUP_CONFIG
+group_output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  sh "$DIAGNOSTIC" "$TMP/smartdns-groups.conf" 2>&1 || true
+)"
+printf '%s\n' "$group_output" | grep -Fq 'IPv4 OK 223.5.5.5:853 (group=china-dot'
+printf '%s\n' "$group_output" | grep -Fq 'IPv4 FAIL 1.1.1.1:853 (group=default'
+printf '%s\n' "$group_output" | grep -Fq 'DoT group summary: china-dot 1/1 healthy'
+printf '%s\n' "$group_output" | grep -Fq 'DoT group summary: default 0/1 healthy'
+printf '%s\n' "$group_output" | grep -Fq 'one or more SmartDNS upstream groups have no verified DNS endpoint'
+if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" sh "$DIAGNOSTIC" "$TMP/smartdns-groups.conf" >/dev/null 2>&1; then
+  echo "diagnostic passed despite a fully unavailable default upstream group" >&2
+  exit 1
+fi
+
+
+# An all-excluded configuration has no default upstream at all. The primary
+# listener still depends on the default group, so this must fail closed.
+cat > "$TMP/smartdns-no-default.conf" <<'NO_DEFAULT_CONFIG'
+server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
+NO_DEFAULT_CONFIG
+no_default_output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  sh "$DIAGNOSTIC" "$TMP/smartdns-no-default.conf" 2>&1 || true
+)"
+printf '%s\n' "$no_default_output" | grep -Fq 'DoT group summary: default 0/0 healthy'
+printf '%s\n' "$no_default_output" | grep -Fq 'one or more SmartDNS upstream groups have no verified DNS endpoint'
+if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" sh "$DIAGNOSTIC" "$TMP/smartdns-no-default.conf" >/dev/null 2>&1; then
+  echo "diagnostic passed without any default-group upstream" >&2
+  exit 1
+fi
+
+
+# A named group without -exclude-default-group belongs to both that group
+# and default; its failure must be visible even if another default server works.
+cat > "$TMP/smartdns-shared-group.conf" <<'SHARED_GROUP_CONFIG'
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
+server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot
+SHARED_GROUP_CONFIG
+shared_group_output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  sh "$DIAGNOSTIC" "$TMP/smartdns-shared-group.conf" 2>&1 || true
+)"
+printf '%s\n' "$shared_group_output" | grep -Fq 'DoT group summary: default 1/2 healthy'
+printf '%s\n' "$shared_group_output" | grep -Fq 'DoT group summary: china-dot 0/1 healthy'
+if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" sh "$DIAGNOSTIC" "$TMP/smartdns-shared-group.conf" >/dev/null 2>&1; then
+  echo "diagnostic passed despite an unavailable named upstream group" >&2
+  exit 1
+fi
 
 echo "Per-upstream DoT diagnostic contract tests passed"
