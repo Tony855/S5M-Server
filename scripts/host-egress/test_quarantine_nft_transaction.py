@@ -76,7 +76,7 @@ class QuarantineNftTransactionTests(unittest.TestCase):
         self.assertIn(["nft", "-f", "-"], commands)
         self.assertIn("tcp dport 853 accept", fake.table)
         self.assertNotIn("udp dport 853 accept", fake.table)
-        self.assertIn("ip saddr 172.20.0.2 drop", fake.table)
+        self.assertIn('iifname "vethabc123" drop', fake.table)
 
     def test_owned_table_is_replaced_in_one_scoped_batch(self):
         fake = FakeNft(owned=True)
