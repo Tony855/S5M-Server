@@ -1837,7 +1837,7 @@ func TestValidateProxyRejectsWhitespaceInServer(t *testing.T) {
 func TestValidateSmartDNSUpstreamStrategies(t *testing.T) {
 	proxies := []Proxy{{Name:"node-a-proxy",MachineCode:"node-a",Enabled:true}}
 	for _, strategy := range []string{"", SmartDNSStrategyFallback, SmartDNSStrategyURLTest, SmartDNSStrategySelect} {
-		raw := `{"mode":"shared","strategy":"`+strategy+`"}`
+		raw := `{"mode":"shared","strategy":"`+strategy+`","ipv4_proxy_name":"node-a-proxy","ipv6_proxy_name":"node-a-proxy"}`
 		got, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a")
 		if err != nil { t.Fatalf("strategy %q rejected: %v",strategy,err) }
 		var cfg SmartDNSRoutingConfig
@@ -1894,7 +1894,7 @@ func TestValidateSmartDNSRoutingConfigUsesOnlyDeviceOwnedProxies(t *testing.T) {
 		{Name:"proxy-b", MachineCode:"node-b", Enabled:true},
 	}
 	for _, strategy := range []string{"fallback", "url-test", "select"} {
-		raw := `{"mode":"shared","strategy":"`+strategy+`"}`
+		raw := `{"mode":"shared","strategy":"`+strategy+`","ipv4_proxy_name":"node-a-proxy","ipv6_proxy_name":"node-a-proxy"}`
 		if _, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a"); err != nil {
 			t.Fatalf("node A should accept %s with its own proxy: %v", strategy, err)
 		}
@@ -1904,12 +1904,18 @@ func TestValidateSmartDNSRoutingConfigUsesOnlyDeviceOwnedProxies(t *testing.T) {
 		{{Name:"proxy-unbound",MachineCode:"",Enabled:true}},
 		{{Name:"disabled",MachineCode:"node-a",Enabled:false}},
 	} {
-		if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback"}`, unavailable, "node-a"); err == nil {
+		if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-a","ipv6_proxy_name":"proxy-a"}`, unavailable, "node-a"); err == nil {
 			t.Fatalf("node A accepted a proxy not enabled and owned by node A: %#v", unavailable)
 		}
 	}
-	if got, err := validateSmartDNSRoutingConfig("", proxies, "node-a"); err != nil || got != "" {
-		t.Fatalf("legacy mode should be preserved: got=%q err=%v", got, err)
+	if _, err := validateSmartDNSRoutingConfig("", proxies, "node-a"); err == nil {
+		t.Fatal("empty routing config must not silently restore legacy/shared DoT egress")
+	}
+	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-a"}`, proxies, "node-a"); err == nil {
+		t.Fatal("missing IPv6 DoT proxy must be rejected")
+	}
+	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback","ipv6_proxy_name":"proxy-a"}`, proxies, "node-a"); err == nil {
+		t.Fatal("missing IPv4 DoT proxy must be rejected")
 	}
 }
 
@@ -1966,7 +1972,7 @@ func TestHandleSetMachineSmartDNSRoutingSavesDraftWithoutOverwritingApprovedYAML
 		t.Fatal(err)
 	}
 	app := &App{store: store}
-	body := `{"config":"{\"mode\":\"shared\",\"strategy\":\"fallback\"}"}`
+body := `{"config":"{\"mode\":\"shared\",\"strategy\":\"fallback\",\"ipv4_proxy_name\":\"node-a-egress\",\"ipv6_proxy_name\":\"node-a-egress\"}"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(body))
 	req.SetPathValue("code", "node-a")
 	rec := httptest.NewRecorder()
