@@ -169,7 +169,7 @@ RUN chmod 0755 /healthcheck.sh /usr/local/bin/s5m-smartdns-dot-diagnose /etc/con
     && chmod 0644 /etc/s6-overlay/s6-rc.d/mihomo/type \
     /etc/s6-overlay/s6-rc.d/agent/type \
     /etc/s6-overlay/s6-rc.d/smartdns/type \
-    && sh -n /usr/local/bin/s5m-smartdns-dot-diagnose \\
+    && sh -n /usr/local/bin/s5m-smartdns-dot-diagnose \
     && sh -n /etc/cont-init.d/19-host-quarantine-gate
 ENV S6_KEEP_ENV=1 \
     S6_CMD_WAIT_FOR_SERVICES=1 \
