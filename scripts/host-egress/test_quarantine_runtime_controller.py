@@ -162,6 +162,10 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 inspector=lambda _name: identity(),
                 apply_policy=fail,
                 apply_deny_only=self.deny,
+                readback_policy=self.readback,
+                issue_proof=self.issue_proof,
+                proof_path=self.proof,
+                private_key_path=self.root / "unused-private.pem",
                 require_root=False,
             )
         state = json.loads(self.state.read_text(encoding="utf-8"))
