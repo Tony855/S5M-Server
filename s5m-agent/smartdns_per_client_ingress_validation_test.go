@@ -10,6 +10,7 @@ import (
 )
 
 func validPerClientIngressFixture() ([]byte, smartDNSPerClientIngressContract) {
+	group := "s5m-smartdns-group-16000-26000"
 	config := strings.Join([]string{
 		"bind 127.0.0.1:6053",
 		"bind-tcp 127.0.0.1:6053",
@@ -18,23 +19,27 @@ func validPerClientIngressFixture() ([]byte, smartDNSPerClientIngressContract) {
 		"server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
 		"bind 172.31.0.10:6055",
 		"bind-tcp 172.31.0.10:6055",
-		"proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-16000",
-		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000 -proxy s5m-smartdns-16000 -exclude-default-group",
-		"group-begin s5m-smartdns-group-16000",
+		"proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-ipv4-16000",
+		"proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000",
+		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group "+group+" -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
+		"server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group "+group+" -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
+		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group "+group+" -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
+		"server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group "+group+" -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
+		"group-begin "+group,
 		"group-match -client-ip 192.168.50.10/32",
 		"group-end",
 		"cache-size 0",
 		"",
 	}, "\n")
 	contract := smartDNSPerClientIngressContract{
-		Version: smartDNSPerClientIngressContractVersion,
-		Ready: true,
-		IPv4Address: "172.31.0.10",
-		ClientCIDRs: []string{"192.168.50.10/32"},
-		Mappings: []smartDNSPerClientIngressMapping{{
-			ClientCIDR: "192.168.50.10/32", ProxyName: "node-a-egress",
-			ListenerName: "s5m-smartdns-16000", ListenerAddress: "127.0.0.1", ListenerPort: 16000,
-		}},
+		Version: smartDNSPerClientIngressContractVersion, MappingVersion: smartDNSPerClientMappingContractVersion,
+		Ready: true, IPv4Address: "172.31.0.10", ClientCIDRs: []string{"192.168.50.10/32"},
+		Mappings: []smartDNSPerClientIngressMapping{
+			{ClientCIDR: "192.168.50.10/32", Family: "ipv4", GroupName: group, ProxyName: "node-v4-egress",
+				ListenerName: "s5m-smartdns-ipv4-16000", ListenerAddress: "127.0.0.1", ListenerPort: 16000},
+			{ClientCIDR: "192.168.50.10/32", Family: "ipv6", GroupName: group, ProxyName: "node-v6-egress",
+				ListenerName: "s5m-smartdns-ipv6-26000", ListenerAddress: "127.0.0.1", ListenerPort: 26000},
+		},
 	}
 	return []byte(config), contract
 }
