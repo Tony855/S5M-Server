@@ -58,8 +58,8 @@ def _require_owned(runner: Callable, table: str) -> str | None:
 
 
 def _normalize_rule(line: str) -> str:
-    line = re.sub(r"\\s+# handle [0-9]+$", "", line.strip())
-    return re.sub(r"\\s+", " ", line)
+    line = re.sub(r"\s+# handle [0-9]+$", "", line.strip())
+    return re.sub(r"\s+", " ", line)
 
 
 def _verify_readback(table: str, expected: str, actual: str) -> None:
@@ -100,11 +100,11 @@ def _deny_only_policy(addresses: list[str], table: str) -> str:
             lines.append(f"    {family} saddr {address} drop")
         lines.append("  }")
     lines.append("}")
-    return "\\n".join(lines) + "\\n"
+    return "\n".join(lines) + "\n"
 
 
 def _replace_owned_table(runner: Callable, table: str, candidate: str, existed: bool) -> None:
-    transaction = (f"delete table inet {table}\\n" if existed else "") + candidate
+    transaction = (f"delete table inet {table}\n" if existed else "") + candidate
     _run(runner, ["nft", "-c", "-f", "-"], transaction)
     _run(runner, ["nft", "-f", "-"], transaction)
 
