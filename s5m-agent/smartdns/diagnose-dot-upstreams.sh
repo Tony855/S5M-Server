@@ -189,7 +189,7 @@ while IFS= read -r line; do
       failure_reason=DNS_QUERY_FAILED
     fi
     printf '%s FAIL %s (group=%s, SNI=%s, verify=%s, reason=%s)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name" "$failure_reason"
-    printf '%s\t%s\tfailed\n' "$group_label" "$family" >> "$GROUP_RESULTS"
+    record_group_result failed
   fi
 done < "$CONFIG_PATH"
 
