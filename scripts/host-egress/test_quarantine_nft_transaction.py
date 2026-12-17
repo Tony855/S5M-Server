@@ -12,6 +12,7 @@ POLICY = {
     "generation": 11,
     "container_id": "a" * 64,
     "container_addresses": ["172.20.0.2", "fd00:1234::2"],
+    "host_veth_interfaces": ["vethabc123"],
     "controller_endpoints": [
         {"address": "203.0.113.10", "protocol": "tcp", "port": 443},
         {"address": "2001:db8::10", "protocol": "tcp", "port": 443},
