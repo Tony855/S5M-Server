@@ -215,9 +215,9 @@ if [ "$ipv6_total" -gt 0 ] && [ "$ipv6_ok" -eq 0 ]; then
   printf 'WARNING: all IPv6 DoT upstream probes failed; healthy IPv4 upstreams remain usable\n' >&2
 fi
 
-# A single-family outage is diagnostic, not a total DNS outage. SmartDNS keeps
-# serving through any healthy upstream; fail only when no configured DoT server
-# can complete a verified DNS query.
+# A single-family outage is diagnostic, not a reason to disable that family.
+# Each configured group backs a distinct listener/policy and must retain at
+# least one verified endpoint; the default group is required by listener 6053.
 [ $((ipv4_ok + ipv6_ok)) -gt 0 ] || fail "no DoT upstream completed a verified DNS query"
 [ "$group_status" -eq 0 ] || fail "one or more SmartDNS upstream groups have no verified DNS endpoint"
 exit 0
