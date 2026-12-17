@@ -237,10 +237,10 @@ rules: [MATCH,DIRECT]
 	listeners := doc["listeners"].([]any)
 	if len(listeners) != 2 { t.Fatalf("got %d listeners, want 2", len(listeners)) }
 	managed := listeners[1].(map[string]any)
-	if managed["port"] != 16001 { t.Fatalf("auto port = %#v, want 16001", managed["port"]) }
-	if managed["listen"] != "127.0.0.1" || managed["proxy"] != "node-a" || managed["udp"] != true {
-		t.Fatalf("managed listener is not loopback-only and pinned: %#v", managed)
-	}
+	if managed["port"] != 16001 || managed["name"] != "s5m-smartdns-ipv4-16001" { t.Fatalf("auto IPv4 listener = %#v, want port 16001", managed) }
+	if managed["listen"] != "127.0.0.1" || managed["proxy"] != "node-a" || managed["udp"] != true { t.Fatalf("managed IPv4 listener is not loopback-only and pinned: %#v", managed) }
+	managedV6 := listeners[2].(map[string]any)
+	if managedV6["port"] != 26000 || managedV6["name"] != "s5m-smartdns-ipv6-26000" || managedV6["proxy"] != "node-a" { t.Fatalf("managed IPv6 listener is not independently allocated and pinned: %#v", managedV6) }
 }
 
 
@@ -456,10 +456,15 @@ rules: [MATCH,DIRECT]
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(mihomo), &doc); err != nil { t.Fatal(err) }
 	listeners := doc["listeners"].([]any)
-	managed := listeners[len(listeners)-1].(map[string]any)
+	managed := listeners[len(listeners)-2].(map[string]any)
 	if managed["port"] != mappings[0].ListenerPort || managed["name"] != mappings[0].ListenerName ||
 		managed["listen"] != mappings[0].ListenerAddress || managed["proxy"] != mappings[0].ProxyName {
-		t.Fatalf("SmartDNS mapping differs from Mihomo listener: listener=%#v mapping=%#v", managed, mappings[0])
+		t.Fatalf("SmartDNS IPv4 mapping differs from Mihomo listener: listener=%#v mapping=%#v", managed, mappings[0])
+	}
+	managedV6 := listeners[len(listeners)-1].(map[string]any)
+	if managedV6["port"] != mappings[1].ListenerPort || managedV6["name"] != mappings[1].ListenerName ||
+		managedV6["listen"] != mappings[1].ListenerAddress || managedV6["proxy"] != mappings[1].ProxyName {
+		t.Fatalf("SmartDNS IPv6 mapping differs from Mihomo listener: listener=%#v mapping=%#v", managedV6, mappings[1])
 	}
 }
 
