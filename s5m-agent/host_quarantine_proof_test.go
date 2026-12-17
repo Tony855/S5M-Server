@@ -90,7 +90,7 @@ func TestVerifyHostQuarantineProofAcceptsFreshSignedProofWithMatchingIdentity(t 
 	payload := validQuarantinePayload(now)
 	proofPath, publicPath := writeSignedQuarantineProof(t, dir, payload)
 	bootPath := filepath.Join(dir, "boot-id")
-	if err := os.WriteFile(bootPath, []byte(payload.HostBootID+"\\n"), 0444); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(bootPath, []byte(payload.HostBootID+"\n"), 0444); err != nil { t.Fatal(err) }
 	called := false
 	got, err := verifyHostQuarantineProofWithIdentity(
 		proofPath, publicPath, bootPath, "/unused/netns", now,
