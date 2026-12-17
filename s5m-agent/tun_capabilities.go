@@ -72,7 +72,14 @@ func normalizeMihomoTUNForRuntime(data []byte, tunSupported bool) ([]byte, error
 	if !ok {
 		return nil, fmt.Errorf("Mihomo tun config must be a mapping")
 	}
-	enabled, _ := tun["enable"].(bool)
+	rawEnabled, exists := tun["enable"]
+	if !exists {
+		return nil, fmt.Errorf("Mihomo tun.enable is required")
+	}
+	enabled, ok := rawEnabled.(bool)
+	if !ok {
+		return nil, fmt.Errorf("Mihomo tun.enable must be a boolean")
+	}
 	if !enabled {
 		return data, nil
 	}
@@ -96,4 +103,27 @@ func normalizeMihomoTUNForRuntime(data []byte, tunSupported bool) ([]byte, error
 		return nil, fmt.Errorf("serialize TUN-compatible Mihomo runtime YAML: %w", err)
 	}
 	return normalized, nil
+}
+
+
+// controllerTUNNeedsCapabilityResync reports when a previously unsupported
+// container can now honor the Master TUN switch. The controller snapshot is
+// authoritative; only a true->runtime-false mismatch triggers a fresh fetch.
+func controllerTUNNeedsCapabilityResync(controllerConfig, runtimeConfig []byte, tunSupported bool) bool {
+	if !tunSupported || len(controllerConfig) == 0 || len(runtimeConfig) == 0 {
+		return false
+	}
+	var controller, runtime map[string]interface{}
+	if yaml.Unmarshal(controllerConfig, &controller) != nil || yaml.Unmarshal(runtimeConfig, &runtime) != nil {
+		return false
+	}
+	controllerTUN, ok := controller["tun"].(map[string]interface{})
+	if !ok || controllerTUN["enable"] != true {
+		return false
+	}
+	runtimeTUN, ok := runtime["tun"].(map[string]interface{})
+	if !ok {
+		return false
+	}
+	return runtimeTUN["enable"] == false
 }
