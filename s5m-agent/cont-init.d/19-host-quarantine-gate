@@ -1,0 +1,29 @@
+#!/command/with-contenv sh
+set -eu
+
+required="${S5M_HOST_QUARANTINE_REQUIRED:-0}"
+case "$required" in
+  0|false|no|"") exit 0 ;;
+  1|true|yes) ;;
+  *)
+    echo "S5M_HOST_QUARANTINE_REQUIRED must be 0 or 1" >&2
+    exit 1
+    ;;
+esac
+
+agent_bin="${S5M_AGENT_BIN:-/app/s5m-agent}"
+reported=0
+while :; do
+  if output="$("$agent_bin" --verify-host-quarantine-proof 2>&1)"; then
+    echo "Host quarantine proof verified; allowing s6 services to start"
+    exit 0
+  fi
+  if [ "$reported" -eq 0 ]; then
+    [ -z "$output" ] || printf '%s\n' "$output" >&2
+    echo "Host quarantine proof is missing, stale or invalid; keeping all s6 services blocked" >&2
+    reported=1
+  fi
+  # Do not exit/restart the container on a missing proof: the host reconciler
+  # must be able to inspect this running container and publish a fresh proof.
+  sleep 2
+done

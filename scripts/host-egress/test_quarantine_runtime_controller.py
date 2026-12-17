@@ -8,6 +8,7 @@ from pathlib import Path
 from container_identity import ContainerIdentity, NetworkIdentity
 from quarantine_runtime_controller import (
     RuntimeQuarantineError,
+    _publish_quarantine_verifier_inputs,
     reconcile_runtime_quarantine,
 )
 
@@ -78,6 +79,16 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             return self.readbacks.pop(0)
         return json.dumps(policy, sort_keys=True, separators=(",", ":"))
 
+    def publish_inputs(self, **kwargs):
+        directory = Path(kwargs["output_dir"])
+        (directory / "ed25519-public.pem").write_text(
+            "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n", encoding="ascii"
+        )
+        (directory / "host-boot-id").write_text(
+            "01234567-89ab-cdef-0123-456789abcdef\n", encoding="ascii"
+        )
+        return {"host_boot_id": "01234567-89ab-cdef-0123-456789abcdef"}
+
     def issue_proof(self, **kwargs):
         self.proof_issues += 1
         Path(kwargs["output_path"]).write_text("test-signed-quarantine-proof", encoding="ascii")
@@ -92,6 +103,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             apply_policy=self.apply,
             apply_deny_only=self.deny,
             readback_policy=self.readback,
+            publish_inputs=self.publish_inputs,
             issue_proof=self.issue_proof,
             proof_path=self.proof,
             private_key_path=self.root / "unused-private.pem",
@@ -104,6 +116,11 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         self.assertEqual(result["generation"], 7)
         self.assertEqual(result["proof_path"], str(self.proof))
         self.assertTrue(self.proof.is_file())
+        self.assertTrue((self.proof.parent / "ed25519-public.pem").is_file())
+        self.assertEqual(
+            (self.proof.parent / "host-boot-id").read_text(encoding="ascii").strip(),
+            "01234567-89ab-cdef-0123-456789abcdef",
+        )
         self.assertFalse(self.staging.exists())
         self.assertEqual(len(self.applied), 1)
         self.assertEqual(self.proof_issues, 1)
@@ -163,6 +180,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 apply_policy=fail,
                 apply_deny_only=self.deny,
                 readback_policy=self.readback,
+                publish_inputs=self.publish_inputs,
                 issue_proof=self.issue_proof,
                 proof_path=self.proof,
                 private_key_path=self.root / "unused-private.pem",
@@ -183,6 +201,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 apply_policy=fail,
                 apply_deny_only=self.deny,
                 readback_policy=self.readback,
+                publish_inputs=self.publish_inputs,
                 issue_proof=self.issue_proof,
                 proof_path=self.proof,
                 private_key_path=self.root / "unused-private.pem",
@@ -191,6 +210,27 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         result = self.run_controller(lambda _name: identity())
         self.assertEqual(result["status"], "quarantined")
 
+
+    def test_publishes_read_only_public_key_and_live_procfs_boot_id(self):
+        self.proof.parent.mkdir(parents=True, exist_ok=True)
+        public_key = self.root / "public.pem"
+        public_key.write_text(
+            "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n",
+            encoding="ascii",
+        )
+        result = _publish_quarantine_verifier_inputs(
+            public_key_path=public_key,
+            boot_id_path=Path("/proc/sys/kernel/random/boot_id"),
+            output_dir=self.proof.parent,
+            require_root=False,
+        )
+        self.assertEqual(result["host_boot_id"], (self.proof.parent / "host-boot-id").read_text().strip())
+        self.assertEqual(
+            (self.proof.parent / "ed25519-public.pem").read_text(encoding="ascii"),
+            public_key.read_text(encoding="ascii"),
+        )
+        self.assertEqual((self.proof.parent / "ed25519-public.pem").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.proof.parent / "host-boot-id").stat().st_mode & 0o777, 0o444)
 
     def test_invalidates_stale_proof_before_firewall_apply(self):
         self.proof.parent.mkdir(parents=True, exist_ok=True)
@@ -209,6 +249,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             apply_policy=apply_and_observe,
             apply_deny_only=self.deny,
             readback_policy=self.readback,
+            publish_inputs=self.publish_inputs,
             issue_proof=self.issue_proof,
             require_root=False,
         )
@@ -228,6 +269,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 apply_policy=self.apply,
                 apply_deny_only=self.deny,
                 readback_policy=self.readback,
+                publish_inputs=self.publish_inputs,
                 issue_proof=fail_proof,
                 require_root=False,
             )

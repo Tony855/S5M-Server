@@ -950,6 +950,13 @@ func validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart() error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--verify-host-quarantine-proof" {
+		if err := verifyHostQuarantineProofFromEnvironment(time.Now()); err != nil {
+			fmt.Fprintf(os.Stderr, "Host quarantine proof rejected: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--check-controller-dns" {
 		if err := checkAgentControlPlaneDNS(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

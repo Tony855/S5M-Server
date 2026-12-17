@@ -247,6 +247,79 @@ def _publish_staged_proof(staging_path: Path, proof_path: Path, *, require_root:
     return hashlib.sha256(raw).hexdigest()
 
 
+
+_BOOT_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _read_host_trust_input(path: Path, *, limit: int, require_root: bool, allow_procfs_zero_size: bool = False) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise RuntimeQuarantineError(f"cannot safely open host quarantine trust input {path}: {exc}") from exc
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o022
+                or (require_root and info.st_uid != 0)
+                or info.st_size > limit
+                or (info.st_size <= 0 and not allow_procfs_zero_size)):
+            raise RuntimeQuarantineError(f"host quarantine trust input is not a bounded protected regular file: {path}")
+        raw = os.read(fd, limit + 1)
+        if len(raw) > limit or (info.st_size > 0 and len(raw) != info.st_size):
+            raise RuntimeQuarantineError(f"host quarantine trust input changed or exceeded its size limit: {path}")
+    finally:
+        os.close(fd)
+    if not raw:
+        raise RuntimeQuarantineError(f"host quarantine trust input is empty: {path}")
+    return raw
+
+
+def _atomic_publish_runtime_file(path: Path, data: bytes, *, mode: int, require_root: bool) -> None:
+    path = Path(path)
+    _check_directory(path.parent, require_root=require_root)
+    if path.exists() or path.is_symlink():
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or (require_root and info.st_uid != 0)):
+            raise RuntimeQuarantineError(f"refusing to replace unsafe host quarantine trust path: {path}")
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    tmp = Path(name)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        _fsync_directory(path.parent)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def _publish_quarantine_verifier_inputs(
+    *, public_key_path: Path, boot_id_path: Path, output_dir: Path, require_root: bool
+) -> dict:
+    public_key = _read_host_trust_input(Path(public_key_path), limit=16 * 1024, require_root=require_root)
+    if not public_key.startswith(b"-----BEGIN PUBLIC KEY-----") or b"-----END PUBLIC KEY-----" not in public_key:
+        raise RuntimeQuarantineError("host quarantine public key is not a PKIX PEM public key")
+    boot_id_raw = _read_host_trust_input(
+        Path(boot_id_path), limit=128, require_root=require_root, allow_procfs_zero_size=True
+    )
+    boot_id = boot_id_raw.decode("ascii", errors="strict").strip()
+    if not _BOOT_ID.fullmatch(boot_id):
+        raise RuntimeQuarantineError("host kernel boot ID is malformed")
+    output_dir = Path(output_dir)
+    public_output = output_dir / "ed25519-public.pem"
+    boot_output = output_dir / "host-boot-id"
+    _atomic_publish_runtime_file(public_output, public_key, mode=0o644, require_root=require_root)
+    _atomic_publish_runtime_file(boot_output, (boot_id + "\n").encode("ascii"), mode=0o444, require_root=require_root)
+    return {
+        "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
+        "host_boot_id": boot_id,
+    }
+
+
 def _readback_digest(policy: dict, readback: Callable) -> str:
     try:
         listing = readback(policy)
@@ -293,10 +366,13 @@ def reconcile_runtime_quarantine(
     proof_path: Path = Path("/run/s5m-agent-quarantine/proof.json"),
     proof_staging_path: Path | None = None,
     private_key_path: Path = Path("/etc/s5m-agent-egress/attestation-keys/ed25519-private.pem"),
+    public_key_path: Path = Path("/etc/s5m-agent-egress/attestation-public/ed25519-public.pem"),
+    boot_id_path: Path = Path("/proc/sys/kernel/random/boot_id"),
     inspector: Callable[[str], ContainerIdentity] = inspect_container_identity,
     apply_policy: Callable = apply_quarantine_policy,
     apply_deny_only: Callable = apply_deny_only_quarantine,
     readback_policy: Callable = readback_quarantine_policy,
+    publish_inputs: Callable = _publish_quarantine_verifier_inputs,
     issue_proof: Callable = issue_quarantine_attestation,
     require_root: bool = True,
 ) -> dict:
@@ -406,6 +482,12 @@ def reconcile_runtime_quarantine(
                 f"kernel quarantine readback failed; deny-only quarantine installed: {exc}"
             ) from exc
         try:
+            publish_inputs(
+                public_key_path=Path(public_key_path),
+                boot_id_path=Path(boot_id_path),
+                output_dir=proof_path.parent,
+                require_root=require_root,
+            )
             proof_result = issue_proof(
                 identity=after_apply,
                 generation=config["generation"],

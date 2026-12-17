@@ -168,6 +168,28 @@ does not perform this packet-capture audit automatically. Optional systemd
 event and timer units do provide eventual rule reconciliation, but they do not
 prove the embedded-DNS forwarding path or provide a signed readiness result.
 
+## Linux container pre-s6 quarantine startup gate (opt-in)
+
+Both Linux Agent images (with and without SmartDNS) now include
+`/etc/cont-init.d/19-host-quarantine-gate`. It runs after local config
+recovery and image-pinned GeoIP/GeoSite preparation but before s6 starts any
+Agent, Mihomo or SmartDNS service. When
+`S5M_HOST_QUARANTINE_REQUIRED=1`, the gate repeatedly invokes
+`/app/s5m-agent --verify-host-quarantine-proof` and does not release s6 until
+the signature, 60-second freshness, host boot ID, current network namespace
+inode, and exact interface indexes/address sets all validate. It waits
+indefinitely rather than exiting/restarting, so the host can inspect the
+running-but-not-ready container and publish a fresh proof. The verifier reads
+the proof, Ed25519 public key and host boot ID from
+`/run/s5m-agent-quarantine/{proof.json,ed25519-public.pem,host-boot-id}`.
+
+The image default remains `S5M_HOST_QUARANTINE_REQUIRED=0`; deployment scripts
+do not yet set the flag or mount the host runtime directory. Do not enable the
+flag until the next deployment-integration layer mounts the host directory
+read-only and invokes the host reconciler before health/readiness checks.
+RouterOS images are intentionally unchanged and do not use the Linux Docker
+host proof gate.
+
 ## Runtime publication of the signed quarantine proof
 
 The runtime reconciler now invalidates any previous public proof before it
