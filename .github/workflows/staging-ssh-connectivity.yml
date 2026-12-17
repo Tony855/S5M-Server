@@ -93,6 +93,21 @@ jobs:
             echo "=== s5m-agent process summary (read-only) ==="
             docker top s5m-agent -eo pid,ppid,comm 2>/dev/null || true
             docker stats --no-stream --format 'name={{.Name}} cpu={{.CPUPerc}} memory={{.MemUsage}} pids={{.PIDs}}' s5m-agent 2>/dev/null || true
+            echo "=== s5m-agent healthcheck diagnosis (read-only probes) ==="
+            docker exec s5m-agent sh -c '
+              printf "mihomo_process="; pidof mihomo >/dev/null 2>&1 && echo running || echo missing
+              printf "smartdns_process="; pidof smartdns >/dev/null 2>&1 && echo running || echo missing
+              for path in /data/Country.mmdb /data/GeoSite.dat /data/mmdb-bootstrap.status /data/geosite-bootstrap.status /data/config.yaml /data/smartdns.conf /data/smartdns.disabled; do
+                if [ -e "$path" ]; then printf "%s=present\n" "$path"; else printf "%s=missing\n" "$path"; fi
+              done
+              printf "healthcheck_sha256="; sha256sum /healthcheck.sh 2>/dev/null | cut -c1-64 || echo unavailable
+            ' 2>/dev/null || echo "healthcheck_probe=unavailable"
+            set +e
+            health_output="$(docker exec s5m-agent /healthcheck.sh 2>&1)"
+            health_status=$?
+            set -e
+            printf 'manual_healthcheck_exit=%s\n' "$health_status"
+            printf '%s\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | sed -E 's/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' || true
           else
             echo "s5m-agent=not_found"
           fi
