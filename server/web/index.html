@@ -625,23 +625,31 @@
             </summary>
             <div class="smartdns-section-body">
               <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。IPv4 DoT 与 IPv6 DoT 必须分别指定代理节点，按 TCP/853 目标地址族严格匹配；未指定的地址族将被拒绝，不会回落到共享代理组或 DIRECT。</p>
-              <div v-if="smartdnsPerClientLocked" class="section-hint" role="status" style="margin:10px 0;color:var(--el-color-warning);">
-                此节点存在尚未通过真实 LAN 源地址及代理公网出口现场验收的按客户端策略。该功能当前保持关闭，编辑入口已锁定；请勿将 CI 结果视为生产验收。
+              <div class="smartdns-inline-controls" role="group" aria-label="SmartDNS DNS 出口模式">
+                <el-select v-model="smartdnsRoutingMode" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="SmartDNS DNS 出口模式">
+                  <el-option label="共享出口模式" value="shared"></el-option>
+                  <el-option label="客户端级出口跟随模式" value="per_client"></el-option>
+                </el-select>
+                <template v-if="smartdnsRoutingMode === 'shared'">
+                  <el-select v-model="smartdnsRoutingStrategy" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="共享模式代理策略">
+                    <el-option label="顺序故障切换" value="fallback"></el-option>
+                    <el-option label="自动优选（最低延迟）" value="url-test"></el-option>
+                    <el-option label="跟随 Mihomo PROXY 已选出口" value="select"></el-option>
+                  </el-select>
+                  <el-select v-model="smartdnsIPv4ProxyName" placeholder="选择 IPv4 DoT 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv4 DoT 出口节点">
+                    <el-option v-for="proxy in smartdnsProxyOptions" :key="proxy.id" :label="proxy.name" :value="proxy.name"></el-option>
+                  </el-select>
+                  <el-select v-model="smartdnsIPv6ProxyName" placeholder="选择 IPv6 DoT 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv6 DoT 出口节点">
+                    <el-option v-for="proxy in smartdnsProxyOptions" :key="proxy.id" :label="proxy.name" :value="proxy.name"></el-option>
+                  </el-select>
+                </template>
               </div>
-              <div v-else class="smartdns-inline-controls" role="group" aria-label="SmartDNS 上游代理出口设置">
-                <el-select v-model="smartdnsRoutingStrategy" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="SmartDNS 上游代理出口策略">
-                  <el-option label="顺序故障切换" value="fallback"></el-option>
-                  <el-option label="自动优选（最低延迟）" value="url-test"></el-option>
-                  <el-option label="跟随 Mihomo PROXY 已选出口" value="select"></el-option>
-                  <!-- Legacy routing is intentionally not offered: both DoT families require explicit egress. -->
-                </el-select>
-                <el-select v-model="smartdnsIPv4ProxyName" placeholder="选择 IPv4 DoT 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv4 DoT 出口节点">
-                  <el-option v-for="proxy in smartdnsProxyOptions" :key="proxy.id" :label="proxy.name" :value="proxy.name"></el-option>
-                </el-select>
-                <el-select v-model="smartdnsIPv6ProxyName" placeholder="选择 IPv6 DoT 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv6 DoT 出口节点">
-                  <el-option v-for="proxy in smartdnsProxyOptions" :key="proxy.id" :label="proxy.name" :value="proxy.name"></el-option>
-                </el-select>
-                <el-button type="primary" :loading="savingSmartDNSRouting" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" @click="saveSmartDNSRoutingStrategy">保存此节点策略</el-button>
+              <div v-if="smartdnsRoutingMode === 'per_client'" style="margin-top:10px;">
+                <p class="section-hint">每个客户端 CIDR 分别配置 IPv4/IPv6 DoT 代理节点。代理名称必须属于当前节点；监听端口可省略自动分配，也可分别指定。保存策略不代表运行时已就绪，Agent 仍要求主机 ingress 证明、mapping contract v2 和双地址族上游校验全部通过。</p>
+                <el-input v-model="smartdnsPerClientRoutesInput" type="textarea" :rows="8" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="客户端级 DNS 出口映射 JSON" placeholder='[{"client_cidr":"192.168.50.10/32","ipv4_proxy_name":"proxy-v4","ipv6_proxy_name":"proxy-v6"}]'></el-input>
+              </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+                <el-button type="primary" :loading="savingSmartDNSRouting" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable" @click="saveSmartDNSRoutingStrategy">保存此节点策略</el-button>
               </div>
             </div>
           </details>
