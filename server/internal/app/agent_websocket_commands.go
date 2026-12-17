@@ -199,7 +199,7 @@ func (a *App) queueAgentSmartDNSEnabled(machineCode string, enabled bool) error 
 		var mappings []SmartDNSClientRuntimeMapping
 		yml, config, mappings, err = buildSmartDNSPerClientRuntimeConfigsWithIngress(yml, routing, refs, ingressContract.IPv4Address, ingressContract.IPv6Address)
 		if err != nil { return fmt.Errorf("生成 per-client SmartDNS 启用配置失败: %w", err) }
-		if len(mappings) != len(ingressContract.ClientCIDRs) {
+		if len(mappings) != len(ingressContract.ClientCIDRs)*2 {
 			return fmt.Errorf("per-client 代理映射与 ingress CIDR 数量不一致")
 		}
 		ingressContract.Mappings = smartDNSAgentIngressMappingsFromRuntime(mappings)
