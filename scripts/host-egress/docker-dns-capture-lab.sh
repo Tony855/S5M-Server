@@ -143,7 +143,7 @@ Q_DOH3="doh3-$STAMP.example.com"
 for qtype in A AAAA; do
   docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode dot --name "$Q_DOT" --type "$qtype" --timeout 5 >"$WORK/guarded-dot-$qtype.json" 2>&1 || true
   docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doq --name "$Q_DOQ" --type "$qtype" --timeout 5 >"$WORK/guarded-doq-$qtype.json" 2>&1 || true
-  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doh3 --name "$Q_DOH3" --type "$qtype" --timeout 8 >"$WORK/guarded-doh3-$qtype.json" 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doh3 --name "example.com" --type "$qtype" --timeout 8 >"$WORK/guarded-doh3-$qtype.json" 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
