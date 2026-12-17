@@ -492,6 +492,10 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 
 	mihomoChanged, err := transactionMergeMihomo(mihomoYAML, centralURL)
 	if err != nil {
+		// A failed merge may have written part of the candidate before returning
+		// its error. Treat the runtime as potentially changed so rollback reloads
+		// and verifies the restored snapshot.
+		mihomoReloadRequired = true
 		return rollback(fmt.Errorf("应用 Mihomo 配置失败: %w", err))
 	}
 	if mihomoChanged {
