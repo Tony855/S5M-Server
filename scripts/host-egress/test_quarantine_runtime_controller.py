@@ -182,6 +182,10 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 inspector=lambda _name: identity(),
                 apply_policy=fail,
                 apply_deny_only=self.deny,
+                readback_policy=self.readback,
+                issue_proof=self.issue_proof,
+                proof_path=self.proof,
+                private_key_path=self.root / "unused-private.pem",
                 require_root=False,
             )
         result = self.run_controller(lambda _name: identity())
