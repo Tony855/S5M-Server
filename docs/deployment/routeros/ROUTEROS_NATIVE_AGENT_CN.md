@@ -68,8 +68,8 @@ http://192.168.88.1:18080/
 
 | RouterOS \`architecture-name\` | 项目镜像 | 支持 |
 |---|---|---|
-| \`x86_64\` | \`s5m-agent-routeros-amd64\` | 是 |
-| \`arm64\` | \`s5m-agent-routeros-arm64\` | 是 |
+| \`x86_64\` | \`generic Linux no-SmartDNS AMD64\` | 是 |
+| \`arm64\` | \`generic Linux no-SmartDNS ARM64\` | 是 |
 | \`arm\` / \`arm32\` | 无 | 否 |
 | 其他架构 | 无 | 否 |
 
