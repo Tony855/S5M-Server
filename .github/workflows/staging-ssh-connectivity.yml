@@ -1,0 +1,75 @@
+name: Staging SSH Connectivity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-ssh-connectivity
+  cancel-in-progress: true
+
+jobs:
+  connect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required secrets
+        env:
+          HOST: ${{ secrets.S5M_STAGING_HOST }}
+          PORT: ${{ secrets.S5M_STAGING_PORT }}
+          USER: ${{ secrets.S5M_STAGING_USER }}
+          KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.S5M_STAGING_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in HOST PORT USER KEY KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub Actions secret for $name"
+              exit 1
+            fi
+          done
+          [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 ))
+      - name: Configure pinned SSH identity
+        env:
+          SSH_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.S5M_STAGING_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/staging_key
+          chmod 600 ~/.ssh/staging_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Read-only SSH connectivity and host preflight
+        env:
+          HOST: ${{ secrets.S5M_STAGING_HOST }}
+          PORT: ${{ secrets.S5M_STAGING_PORT }}
+          USER: ${{ secrets.S5M_STAGING_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/staging_key -p "$PORT" \
+            -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$USER@$HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          echo "=== staging SSH preflight ==="
+          date -u +%FT%TZ
+          printf 'hostname='; hostname
+          printf 'os='; . /etc/os-release; echo "${PRETTY_NAME:-unknown}"
+          printf 'kernel='; uname -r
+          printf 'arch='; uname -m
+          printf 'uid='; id -u
+          printf 'docker='; if command -v docker >/dev/null 2>&1; then docker version --format '{{.Server.Version}}' 2>/dev/null || echo unavailable; else echo missing; fi
+          printf 'docker_access='; if docker info >/dev/null 2>&1; then echo yes; else echo no; fi
+          printf 'nft='; command -v nft || true
+          printf 'tcpdump='; command -v tcpdump || true
+          printf 'tshark='; command -v tshark || true
+          printf 'ip='; command -v ip || true
+          printf 'nsenter='; command -v nsenter || true
+          printf 'python3='; python3 --version 2>&1 || true
+          echo "=== interfaces ==="
+          ip -brief address 2>/dev/null || true
+          echo "=== staging preflight complete (read-only) ==="
+          REMOTE
