@@ -340,6 +340,10 @@ rules:
 func TestProbeSmartDNSUpstreamRouteSkipsRejectedFamilyWithoutUsingSharedFallback(t *testing.T) {
 	requests := map[string]int{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/proxies/SMARTDNS-PROXY" {
+			fmt.Fprint(w, `{"name":"SMARTDNS-PROXY","type":"Fallback","now":"node-v4","all":["node-v4"]}`)
+			return
+		}
 		target := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
 		requests[target]++
 		if target != "node-v4" {
