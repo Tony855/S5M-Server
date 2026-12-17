@@ -15,7 +15,7 @@ from typing import Callable
 
 from quarantine_policy import TABLE, compile_quarantine_policy, validate_policy
 
-OWNER = 'comment "managed-by:s5m-agent-quarantine-v1"'
+OWNER = 'comment "managed-by:s5m-agent-quarantine-v2"'
 TABLE_RE = re.compile(r"^s5m_agent_quarantine(?:_lab_[A-Za-z0-9_-]{1,64})?$")
 
 
