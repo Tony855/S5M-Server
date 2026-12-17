@@ -84,7 +84,7 @@ def _verify_readback(table: str, expected: str, actual: str) -> None:
         )
 
 
-def _deny_only_policy(addresses: list[str], table: str) -> str:
+def _deny_only_policy(addresses: list[str], interfaces: list[str], table: str) -> str:
     parsed = []
     for raw in addresses:
         try:
@@ -97,9 +97,17 @@ def _deny_only_policy(addresses: list[str], table: str) -> str:
             parsed.append(address)
     if {item.version for item in parsed} != {4, 6}:
         raise QuarantineTransactionError("deny-only fallback requires both IPv4 and IPv6 source addresses")
+    if not isinstance(interfaces, list) or not interfaces:
+        raise QuarantineTransactionError("deny-only fallback requires exact host veth interfaces")
+    if any(not isinstance(name, str) or not re.fullmatch(r"veth[A-Za-z0-9_.-]{0,10}", name) for name in interfaces):
+        raise QuarantineTransactionError("deny-only fallback received an invalid host veth interface")
+    if len(set(interfaces)) != len(interfaces):
+        raise QuarantineTransactionError("deny-only fallback received duplicate host veth interfaces")
     lines = [f"table inet {table} {{", f"  {OWNER};"]
     for chain, hook in (("input_quarantine", "input"), ("forward_quarantine", "forward")):
         lines.extend([f"  chain {chain} {{", f"    type filter hook {hook} priority -5; policy accept;"])
+        for interface in sorted(interfaces):
+            lines.append(f'    iifname "{interface}" drop')
         for address in sorted(parsed, key=lambda item: (item.version, int(item))):
             family = "ip" if address.version == 4 else "ip6"
             lines.append(f"    {family} saddr {address} drop")
@@ -157,6 +165,7 @@ def apply_quarantine_policy(
 
 def apply_deny_only_quarantine(
     addresses: list[str],
+    interfaces: list[str],
     *,
     table: str = TABLE,
     runner: Callable = subprocess.run,
@@ -169,7 +178,7 @@ def apply_deny_only_quarantine(
     """
     if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
         raise QuarantineTransactionError("invalid or unsupported quarantine table name")
-    candidate = _deny_only_policy(addresses, table)
+    candidate = _deny_only_policy(addresses, interfaces, table)
     existed = _require_owned(runner, table) is not None
     _replace_owned_table(runner, table, candidate, existed)
     actual = _run(runner, ["nft", "list", "table", "inet", table])
