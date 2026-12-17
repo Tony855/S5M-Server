@@ -10,6 +10,8 @@ class DockerEventLifecycleCaptureTests(unittest.TestCase):
         lifecycle = lab.split("# Recreate the same named container", 1)[1]
         self.assertIn('event_monitor.py" monitor --config "$CONFIG"', lab)
         self.assertIn('EVENT_MONITOR_PID="$!"', lab)
+        self.assertIn('/proc/$EVENT_MONITOR_PID/task/$EVENT_MONITOR_PID/children', lab)
+        self.assertIn("stop_event_monitor", lab)
         self.assertIn('grep -q "egress rules reconciled"', lab)
         self.assertIn('docker rm -f "$CONTAINER"', lifecycle)
         self.assertIn('--ip "$NEW_CONTAINER_IP"', lifecycle)
