@@ -219,9 +219,14 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 	if state.Mode == agentRuntimeManagedPending && generation != state.Generation {
 		return fmt.Errorf("Agent has an unresolved policy transaction; only its exact generation may be resumed")
 	}
-	if state.Mode == agentRuntimeLocked {
-		return fmt.Errorf("Agent runtime is Locked; refusing config apply until explicit recovery")
+	if state.Mode == agentRuntimeLocked && generation <= state.Generation {
+		return fmt.Errorf("Agent runtime is Locked; recovery requires a strictly newer authenticated policy generation")
 	}
+	// This validator is reached only inside an authenticated Master WebSocket
+	// session. A Locked Agent may therefore begin recovery with a strictly newer
+	// generation; beginAgentManagedPolicyApply additionally records PendingFrom
+	// as Locked and preserves the immutable ever-managed latch. Legacy generation
+	// zero and stale/replayed generations remain rejected above.
 	return nil
 }
 
