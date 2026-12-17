@@ -141,9 +141,9 @@ Q_DOT="dot-$STAMP.example.com"
 Q_DOQ="doq-$STAMP.example.com"
 Q_DOH3="doh3-$STAMP.example.com"
 for qtype in A AAAA; do
-  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode dot --name "$Q_DOT" --type "$qtype" --timeout 5 >/dev/null 2>&1 || true
-  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doq --name "$Q_DOQ" --type "$qtype" --timeout 5 >/dev/null 2>&1 || true
-  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doh3 --name "$Q_DOH3" --type "$qtype" --timeout 8 >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode dot --name "$Q_DOT" --type "$qtype" --timeout 5 >"$WORK/guarded-dot-$qtype.json" 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doq --name "$Q_DOQ" --type "$qtype" --timeout 5 >"$WORK/guarded-doq-$qtype.json" 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doh3 --name "$Q_DOH3" --type "$qtype" --timeout 8 >"$WORK/guarded-doh3-$qtype.json" 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
@@ -237,6 +237,13 @@ count_external_query() {
   echo "external_tcp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_doh3_udp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_doh3_udp443_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  for mode in dot doq doh3; do
+    for qtype in A AAAA; do
+      success=0
+      grep -q '"success": true' "$WORK/guarded-$mode-$qtype.json" && success=1
+      echo "${mode}_${qtype,,}_query_success=$success"
+    done
+  done
   echo "bridge_dot_tcp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_dot_tcp853_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_doq_udp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
