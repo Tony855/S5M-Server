@@ -266,6 +266,9 @@ func TestAgentRuntimeLifecycleLKGRestoreRequiresVerifiedDigest(t *testing.T) {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatal(err) }
 	if state.Mode != agentRuntimeLocked { t.Fatalf("unverified LKG rollback must lock, got %+v", state) }
+	if state.LockReason != agentRuntimeLockReasonTransactionRecovery {
+		t.Fatalf("failed rollback from Managed must retain a recoverable transaction lock cause, got %q", state.LockReason)
+	}
 
 	// Re-create a known Managed state and prove only the exact restored LKG
 	// digest can return the runtime to Managed after an interrupted update.
