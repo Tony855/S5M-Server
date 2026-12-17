@@ -127,4 +127,23 @@ if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bi
   exit 1
 fi
 
+
+# An all-excluded configuration has no default upstream at all. The primary
+# listener still depends on the default group, so this must fail closed.
+cat > "$TMP/smartdns-no-default.conf" <<'NO_DEFAULT_CONFIG'
+server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
+NO_DEFAULT_CONFIG
+no_default_output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  sh "$DIAGNOSTIC" "$TMP/smartdns-no-default.conf" 2>&1 || true
+)"
+printf '%s\n' "$no_default_output" | grep -Fq 'DoT group summary: default 0/0 healthy'
+printf '%s\n' "$no_default_output" | grep -Fq 'one or more SmartDNS upstream groups have no verified DNS endpoint'
+if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" sh "$DIAGNOSTIC" "$TMP/smartdns-no-default.conf" >/dev/null 2>&1; then
+  echo "diagnostic passed without any default-group upstream" >&2
+  exit 1
+fi
+
 echo "Per-upstream DoT diagnostic contract tests passed"
