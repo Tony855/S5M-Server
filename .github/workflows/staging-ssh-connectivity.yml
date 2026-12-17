@@ -62,10 +62,7 @@ jobs:
           USER: ${{ vars.S5M_STAGING_USER }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/staging_key -p "$PORT" \\
-            -o BatchMode=yes -o IdentitiesOnly=yes \\
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \\
-            "$USER@$HOST" 'bash -s' <<'REMOTE'
+          ssh -i ~/.ssh/staging_key -p "$PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "$USER@$HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           echo "=== staging SSH preflight ==="
           date -u +%FT%TZ
