@@ -133,13 +133,13 @@ and external-interface counts separately. The harness also executes the existing
 `capture-acceptance.json`. The report fails closed when a required container-loopback or bridge-side
 positive-control query is absent, when a matching DNS query or TCP/UDP 853
 probe appears on the external interface, or when a required counter is missing.
-The report distinguishes a passing capture contract from untested protocols:
-UDP/853 is a port-level datagram probe, not a QUIC handshake or DNS-over-QUIC
-query, and TCP/853 is a connection probe, not proof of valid DoT application
-data. The harness performs a certificate-validated IPv4 DoH lookup and, when
-dual-stack mode is enabled, a separate certificate-validated IPv6 DoH lookup;
-neither probe exercises HTTP/3 DNS. This remains a staging-host capture
-acceptance test, not proof of every production route.
+The report treats protocol-level query evidence separately from port counters.
+DoT and DoQ are real DNS application queries; after the guard is applied, their
+attempts must appear on the bridge, fail to complete, and remain absent from
+the external interface. DoH3 is a real DNS wire-format query over HTTP/3. The
+current narrow guard does not block arbitrary UDP/443, so direct DoH3 external
+visibility is an expected policy-gap finding and must fail acceptance. This
+remains a staging-host capture test, not proof of every production route.
 
 Before enabling this guard in production, use a disposable Docker host to:
 
