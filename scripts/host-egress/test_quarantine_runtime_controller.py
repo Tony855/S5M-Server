@@ -81,10 +81,10 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
     def publish_inputs(self, **kwargs):
         directory = Path(kwargs["output_dir"])
         (directory / "ed25519-public.pem").write_text(
-            "-----BEGIN PUBLIC KEY-----\\ntest\\n-----END PUBLIC KEY-----\\n", encoding="ascii"
+            "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n", encoding="ascii"
         )
         (directory / "host-boot-id").write_text(
-            "01234567-89ab-cdef-0123-456789abcdef\\n", encoding="ascii"
+            "01234567-89ab-cdef-0123-456789abcdef\n", encoding="ascii"
         )
         return {"host_boot_id": "01234567-89ab-cdef-0123-456789abcdef"}
 
