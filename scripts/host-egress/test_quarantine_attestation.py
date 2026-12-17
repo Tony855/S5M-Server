@@ -68,18 +68,19 @@ class QuarantineAttestationTests(unittest.TestCase):
         self.temp.cleanup()
 
     def issue(self, **kwargs):
-        return issue_quarantine_attestation(
-            identity=identity(),
-            generation=17,
-            policy_sha256="c" * 64,
-            nft_readback_sha256="d" * 64,
-            private_key_path=self.private,
-            output_path=self.output,
-            boot_id_path=self.boot_id,
-            now=1_800_000_000,
-            require_root=False,
-            **kwargs,
-        )
+        args = {
+            "identity": identity(),
+            "generation": 17,
+            "policy_sha256": "c" * 64,
+            "nft_readback_sha256": "d" * 64,
+            "private_key_path": self.private,
+            "output_path": self.output,
+            "boot_id_path": self.boot_id,
+            "now": 1_800_000_000,
+            "require_root": False,
+        }
+        args.update(kwargs)
+        return issue_quarantine_attestation(**args)
 
     def test_issues_domain_separated_ed25519_proof_with_exact_identity(self):
         result = self.issue()
