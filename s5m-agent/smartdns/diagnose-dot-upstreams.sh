@@ -37,6 +37,8 @@ ipv6_total=0
 ipv6_ok=0
 total=0
 index=0
+GROUP_RESULTS="$TMP_DIR/group-results.tsv"
+: > "$GROUP_RESULTS"
 
 while IFS= read -r line; do
   # SmartDNS config validation accepts CRLF; normalize each line before token parsing.
@@ -68,6 +70,8 @@ while IFS= read -r line; do
 
   host_name=""
   verify_name=""
+  upstream_group="default"
+  exclude_default_group=0
   verification_disabled=0
   server_line="server-tls $endpoint"
   shift 2
@@ -75,9 +79,11 @@ while IFS= read -r line; do
     case "$1" in
       -group)
         [ "$#" -ge 2 ] || break
+        upstream_group="$2"
         shift 2
         ;;
       -exclude-default-group)
+        exclude_default_group=1
         shift
         ;;
       -host-name)
@@ -113,8 +119,11 @@ while IFS= read -r line; do
 
   index=$((index + 1))
   total=$((total + 1))
+  group_label=default
+  if [ "$exclude_default_group" -eq 1 ]; then group_label="$upstream_group"; fi
   if [ "$verification_disabled" -eq 1 ] || [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
-    printf '%s FAIL %s (TLS certificate verification is disabled or hostname verification is missing/mismatched)\n' "$family" "$endpoint"
+    printf '%s FAIL %s (group=%s, SNI=%s, verify=%s, reason=TLS_CERTIFICATE)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name"
+    printf '%s\t%s\tfailed\n' "$group_label" "$family" >> "$GROUP_RESULTS"
     continue
   fi
   port=$((30000 + index))
@@ -150,7 +159,8 @@ while IFS= read -r line; do
   PROBE_PID=""
 
   if [ "$result" = ok ]; then
-    printf '%s OK %s (SNI=%s, verify=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name"
+    printf '%s OK %s (group=%s, SNI=%s, verify=%s)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name"
+    printf '%s\t%s\tok\n' "$group_label" "$family" >> "$GROUP_RESULTS"
     if [ "$family" = IPv4 ]; then ipv4_ok=$((ipv4_ok + 1)); else ipv6_ok=$((ipv6_ok + 1)); fi
   else
     failure_reason=NO_VALID_DNS_RESPONSE
@@ -169,12 +179,25 @@ while IFS= read -r line; do
     elif grep -Eiq 'communications error|no servers could be reached' "$dig_log"; then
       failure_reason=DNS_QUERY_FAILED
     fi
-    printf '%s FAIL %s (SNI=%s, verify=%s, reason=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name" "$failure_reason"
+    printf '%s FAIL %s (group=%s, SNI=%s, verify=%s, reason=%s)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name" "$failure_reason"
+    printf '%s\t%s\tfailed\n' "$group_label" "$family" >> "$GROUP_RESULTS"
   fi
 done < "$CONFIG_PATH"
 
 [ "$total" -gt 0 ] || fail "no server-tls upstreams were found"
 printf 'DoT summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4_total" "$ipv6_ok" "$ipv6_total"
+
+# A healthy endpoint in another SmartDNS group must not mask a listener outage.
+group_status=0
+if awk -F '\t' '{ total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoT group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
+  :
+else
+  group_status=1
+fi
+cat "$TMP_DIR/group-summary"
+if [ "$group_status" -ne 0 ]; then
+  printf 'WARNING: at least one SmartDNS upstream group has no verified endpoint; its listener cannot resolve reliably\n' >&2
+fi
 
 if [ "$ipv4_total" -gt 0 ] && [ "$ipv4_ok" -eq 0 ]; then
   printf 'WARNING: all IPv4 DoT upstream probes failed\n' >&2
@@ -187,4 +210,5 @@ fi
 # serving through any healthy upstream; fail only when no configured DoT server
 # can complete a verified DNS query.
 [ $((ipv4_ok + ipv6_ok)) -gt 0 ] || fail "no DoT upstream completed a verified DNS query"
+[ "$group_status" -eq 0 ] || fail "one or more SmartDNS upstream groups have no verified DNS endpoint"
 exit 0
