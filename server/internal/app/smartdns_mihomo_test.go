@@ -124,15 +124,23 @@ proxies:
 }
 
 
-func TestApplySmartDNSPerClientListenersPinsLoopbackSOCKSToExactOutbound(t *testing.T) {
+func TestApplySmartDNSPerClientListenersPinsBothFamiliesToExactOutbounds(t *testing.T) {
 	input := `proxies:
-  - name: Mihomo-IPv6-24580
+  - name: node-v4-a
     type: socks5
     server: 192.0.2.10
     port: 1080
-  - name: Mihomo-IPv6-24581
+  - name: node-v6-a
+    type: socks5
+    server: 2001:db8::10
+    port: 1080
+  - name: node-v4-b
     type: socks5
     server: 192.0.2.11
+    port: 1080
+  - name: node-v6-b
+    type: socks5
+    server: 2001:db8::11
     port: 1080
 listeners: []
 rules:
@@ -141,10 +149,10 @@ rules:
 `
 	plan := SmartDNSRoutingPlan{
 		Mode: SmartDNSProxyModePerClient,
-		ProxyNames: []string{"Mihomo-IPv6-24580", "Mihomo-IPv6-24581"},
+		ProxyNames: []string{"node-v4-a", "node-v6-a", "node-v4-b", "node-v6-b"},
 		Clients: []SmartDNSClientRoute{
-			{ClientCIDR: "192.168.18.23/32", ProxyName: "Mihomo-IPv6-24580", ListenPort: 16080},
-			{ClientCIDR: "192.168.18.33/32", ProxyName: "Mihomo-IPv6-24581", ListenPort: 16081},
+			{ClientCIDR: "192.168.18.23/32", IPv4ProxyName: "node-v4-a", IPv6ProxyName: "node-v6-a", IPv4ListenPort: 16080, IPv6ListenPort: 26080},
+			{ClientCIDR: "192.168.18.33/32", IPv4ProxyName: "node-v4-b", IPv6ProxyName: "node-v6-b", IPv4ListenPort: 16081, IPv6ListenPort: 26081},
 		},
 	}
 	got, err := applySmartDNSPerClientListeners(input, plan)
@@ -152,15 +160,18 @@ rules:
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	listeners := doc["listeners"].([]any)
-	if len(listeners) != 2 { t.Fatalf("got %d listeners, want 2", len(listeners)) }
-	for i, want := range []struct{ port int; proxy string }{
-		{16080, "Mihomo-IPv6-24580"}, {16081, "Mihomo-IPv6-24581"},
-	} {
+	if len(listeners) != 4 { t.Fatalf("got %d listeners, want 4", len(listeners)) }
+	want := []struct{ name string; port int; proxy string }{
+		{"s5m-smartdns-ipv4-16080",16080,"node-v4-a"},
+		{"s5m-smartdns-ipv6-26080",26080,"node-v6-a"},
+		{"s5m-smartdns-ipv4-16081",16081,"node-v4-b"},
+		{"s5m-smartdns-ipv6-26081",26081,"node-v6-b"},
+	}
+	for i, expected := range want {
 		item := listeners[i].(map[string]any)
-		if item["type"] != "socks" || item["listen"] != "127.0.0.1" ||
-			item["udp"] != true || item["proxy"] != want.proxy ||
-			item["port"] != want.port {
-			t.Fatalf("listener %d is not isolated as expected: %#v", i, item)
+		if item["name"] != expected.name || item["type"] != "socks" || item["listen"] != "127.0.0.1" ||
+			item["udp"] != true || item["proxy"] != expected.proxy || item["port"] != expected.port {
+			t.Fatalf("listener %d is not family-isolated as expected: %#v", i, item)
 		}
 	}
 	rules := doc["rules"].([]any)
@@ -168,7 +179,6 @@ rules:
 		t.Fatalf("existing routing rules were modified: %#v", rules)
 	}
 }
-
 func TestApplySmartDNSPerClientListenersRejectsUnknownProxyAndPortCollision(t *testing.T) {
 	input := `proxies:
   - name: node-a
