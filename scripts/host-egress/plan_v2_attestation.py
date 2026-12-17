@@ -158,6 +158,15 @@ def issue_plan_v2_attestation(
     }
 
 
+def _unique_json_members(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise PlanV2AttestationError(f"duplicate JSON member: {key}")
+        value[key] = item
+    return value
+
+
 def _read_protected_verification_file(path: Path, *, require_root: bool, limit: int = 16 * 1024) -> bytes:
     from host_attestation_pipeline import _read_protected_public_file
     return _read_protected_public_file(Path(path), require_root=require_root, limit=limit)
