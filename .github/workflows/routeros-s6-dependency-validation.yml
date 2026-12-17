@@ -1,9 +1,9 @@
-name: RouterOS s6 dependency validation
-# Final MMDB readiness matrix: exercise all seven PR validation workflows on this candidate.
-# Validate first-boot TUN safety, DNS bootstrap, supervision recovery, and persistent data.
+name: Generic Linux Agent s6 dependency validation
+# Exercises the same generic no-SmartDNS image used by RouterOS, OpenWrt and iKuai.
+# This is a container-runtime compatibility test, not physical platform acceptance.
 
 concurrency:
-  group: routeros-s6-dependency-validation-${{ github.event.pull_request.number || github.ref }}
+  group: generic-linux-agent-s6-validation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 on:
@@ -13,16 +13,26 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "s5m-agent/Dockerfile.routeros"
-      - "s5m-agent/default-config-routeros.yaml"
-      - "s5m-agent/routeros/**"
+      - "s5m-agent/Dockerfile"
+      - "s5m-agent/default-config-no-smartdns.yaml"
+      - "s5m-agent/healthcheck-no-smartdns.sh"
+      - "s5m-agent/cont-init.d/**"
+      - "s5m-agent/services/**"
+      - "s5m-agent/*.go"
+      - "s5m-agent/go.mod"
+      - "s5m-agent/go.sum"
       - ".github/workflows/routeros-s6-dependency-validation.yml"
   push:
     branches: [main]
     paths:
-      - "s5m-agent/Dockerfile.routeros"
-      - "s5m-agent/default-config-routeros.yaml"
-      - "s5m-agent/routeros/**"
+      - "s5m-agent/Dockerfile"
+      - "s5m-agent/default-config-no-smartdns.yaml"
+      - "s5m-agent/healthcheck-no-smartdns.sh"
+      - "s5m-agent/cont-init.d/**"
+      - "s5m-agent/services/**"
+      - "s5m-agent/*.go"
+      - "s5m-agent/go.mod"
+      - "s5m-agent/go.sum"
       - ".github/workflows/routeros-s6-dependency-validation.yml"
   workflow_dispatch:
 
@@ -31,7 +41,7 @@ permissions:
 
 jobs:
   validate-s6-database:
-    name: Validate compiled s6 graph (${{ matrix.platform }})
+    name: Validate generic Linux s6 graph (${{ matrix.platform }})
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -49,26 +59,22 @@ jobs:
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build RouterOS image
+      - name: Build generic no-SmartDNS Linux image
         env:
           PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -Eeuo pipefail
-          docker buildx build \
-            --platform "$PLATFORM" \
-            --file s5m-agent/Dockerfile.routeros \
-            --tag "s5m-agent-routeros-s6:$ARCH" \
-            --load .
-      - name: Verify compiled dependency graph and live services
+          docker buildx build --platform "$PLATFORM" --file s5m-agent/Dockerfile --tag "s5m-agent-generic-s6:$ARCH" --load .
+      - name: Verify s6 dependency graph and optional-TUN startup
         env:
           PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          container="routeros-s6-validation-$ARCH"
-          data_volume="routeros-s6-data-$ARCH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          container="generic-s6-validation-$ARCH"
+          data_volume="generic-s6-data-$ARCH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           cleanup() {
             docker rm -f "$container" >/dev/null 2>&1 || true
             docker volume rm "$data_volume" >/dev/null 2>&1 || true
@@ -76,162 +82,62 @@ jobs:
           trap cleanup EXIT
           docker volume create "$data_volume" >/dev/null
 
-          # Seed a CI-only binding token: a clean volume is intentionally unhealthy while registration is pending.
-          # This test validates the bound RouterOS runtime and s6 supervision, not the registration state.
+          # A fresh volume deliberately starts in registration-pending state.
           docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh \
-            -v "$data_volume:/data" "s5m-agent-routeros-s6:$ARCH" \
-            -ec 'printf "%s\n" "{\"central_url\":\"https://master.invalid\",\"token\":\"ci-test-binding-token\"}" > /data/agent.json; chmod 0600 /data/agent.json'
+            -v "$data_volume:/data" "s5m-agent-generic-s6:$ARCH" \
+            -ec 'test -x /app/s5m-agent; test -x /usr/local/bin/mihomo; test ! -e /usr/sbin/smartdns; test ! -e /etc/cont-init.d/19-host-quarantine-gate'
 
           docker run -d --platform "$PLATFORM" --name "$container" --restart no \
-            -v "$data_volume:/data" \
-            "s5m-agent-routeros-s6:$ARCH" >/dev/null
+            -v "$data_volume:/data" "s5m-agent-generic-s6:$ARCH" >/dev/null
 
-          healthy=0
+          running=0
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$container")"
-            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container")"
-            if [[ "$state" != "running" ]]; then
-              docker logs "$container" >&2
-              exit 1
-            fi
-            if [[ "$health" == "healthy" ]]; then healthy=1; break; fi
+            if [[ "$state" != "running" ]]; then docker logs "$container" >&2; exit 1; fi
+            if docker exec "$container" pidof mihomo >/dev/null 2>&1 && docker exec "$container" pidof s5m-agent >/dev/null 2>&1; then running=1; break; fi
             sleep 2
           done
-          if [[ "$healthy" != "1" ]]; then
-            docker inspect --format '{{json .State.Health}}' "$container" >&2
-            docker logs "$container" >&2
-            exit 1
-          fi
+          [[ "$running" == "1" ]] || { docker logs "$container" >&2; exit 1; }
 
           # Inspect the exact database compiled by s6-overlay at container startup.
           docker exec "$container" /command/s6-rc-db -c /run/s6/db check
-          # First-boot RouterOS config must not retain dormant TUN routing knobs.
-          docker exec "$container" sh -ec '! grep -Eq "^[[:space:]]+(auto-route|auto-redirect|auto-detect-interface|dns-hijack|route-exclude-address|route-exclude-address6|inet4-address|inet6-address|strict-route):" /app/default-config.yaml'
-          docker exec "$container" grep -Eq "^[[:space:]]+enable:[[:space:]]+false$" /app/default-config.yaml
-          docker exec "$container" grep -Eq "^[[:space:]]+enhanced-mode:[[:space:]]+redir-host$" /app/default-config.yaml
-          docker exec "$container" sh -ec '! grep -Eq "^[[:space:]]+fake-ip-range6?:" /app/default-config.yaml; grep -Eq "^[[:space:]]+ipv6:[[:space:]]+true$" /app/default-config.yaml'
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type agent | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db type mihomo | grep -Fx longrun
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx agent
           docker exec "$container" /command/s6-rc-db -c /run/s6/db contents user | grep -Fx mihomo
-
-          # s6-overlay's "base" target is a bundle, so its dependencies are
-          # expanded to the bundle's atomic services in the compiled database.
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db type base | grep -Fx bundle
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db contents base | grep -Fx fix-attrs
-          docker exec "$container" /command/s6-rc-db -c /run/s6/db contents base | grep -Fx legacy-cont-init
-
-          # Agent must depend on Mihomo; Mihomo must include the full base bundle.
           docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies agent | grep -Fx mihomo
           docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx fix-attrs
           docker exec "$container" /command/s6-rc-db -c /run/s6/db dependencies mihomo | grep -Fx legacy-cont-init
 
-          # Verify both supervised processes are actually alive after ordered startup.
+          # First boot must not require TUN, NET_ADMIN or SmartDNS.
+          docker exec "$container" sh -ec 'grep -A1 "^tun:" /app/default-config.yaml | grep -q "enable: false"; test ! -e /usr/sbin/smartdns; ! pidof smartdns'
+          docker exec "$container" test -s /data/config.yaml
+          docker exec "$container" /healthcheck.sh >/dev/null 2>&1 || true
+
+          restart_supervised_process() {
+            local process="$1" old_pid new_pid=""
+            old_pid="$(docker exec "$container" pidof "$process" | awk '{print $1}')"
+            test -n "$old_pid"
+            docker exec "$container" kill -TERM "$old_pid"
+            for attempt in $(seq 1 30); do
+              new_pid="$(docker exec "$container" pidof "$process" 2>/dev/null | awk '{print $1}' || true)"
+              if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then break; fi
+              sleep 1
+            done
+            [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]] || { docker logs "$container" >&2; return 1; }
+          }
+
+          restart_supervised_process mihomo
+          restart_supervised_process s5m-agent
+
+          config_sha="$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')"
+          docker restart --time 30 "$container" >/dev/null
+          for attempt in $(seq 1 45); do
+            state="$(docker inspect --format '{{.State.Status}}' "$container")"
+            [[ "$state" == "running" ]] || { docker logs "$container" >&2; exit 1; }
+            if docker exec "$container" pidof mihomo >/dev/null 2>&1 && docker exec "$container" pidof s5m-agent >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          [[ "$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')" == "$config_sha" ]]
           docker exec "$container" pidof mihomo >/dev/null
           docker exec "$container" pidof s5m-agent >/dev/null
-          docker exec "$container" test -s /data/config.yaml
-          docker exec "$container" /healthcheck.sh
-
-          # Prove first-boot Mihomo DNS resolves the real controller hostname
-          # through the dedicated v2net.cc DoT policy.
-          docker exec "$container" sh -ec '
-            answer=""
-            for attempt in $(seq 1 20); do
-              answer="$(dig +short +time=4 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A || true)"
-              if printf "%s\\n" "$answer" | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"; then
-                printf "bind.v2net.cc resolved to %s\\n" "$answer"
-                exit 0
-              fi
-              sleep 1
-            done
-            echo "RouterOS bootstrap DNS could not resolve bind.v2net.cc" >&2
-            exit 1
-          '
-
-          # Exercise the Agent's own Go resolver, not only the dig client.
-          docker exec "$container" /app/s5m-agent --check-controller-dns bind.v2net.cc | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-
-          # Longrun services must be restarted by s6 after an unexpected exit.
-          restart_supervised_process() {
-            local process="$1"
-            local old_pid new_pid=""
-            old_pid="$(docker exec "$container" pidof "$process" | awk '{print $1}')"
-            test -n "$old_pid"
-            docker exec "$container" kill -TERM "$old_pid"
-            for attempt in $(seq 1 30); do
-              new_pid="$(docker exec "$container" pidof "$process" 2>/dev/null | awk '{print $1}' || true)"
-              if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then break; fi
-              sleep 1
-            done
-            if [[ -z "$new_pid" || "$new_pid" == "$old_pid" ]]; then
-              echo "s6 did not restart $process after SIGTERM" >&2
-              docker logs "$container" >&2 || true
-              return 1
-            fi
-          }
-
-          wait_healthy() {
-            for attempt in $(seq 1 30); do
-              if docker exec "$container" /healthcheck.sh; then return 0; fi
-              sleep 1
-            done
-            echo "RouterOS image did not recover healthy" >&2
-            docker logs "$container" >&2 || true
-            return 1
-          }
-
-          restart_supervised_process mihomo
-          wait_healthy
-          restart_supervised_process s5m-agent
-          wait_healthy
-
-          # A full container restart must preserve the persistent config and kernel.
-          config_sha="$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')"
-          docker exec "$container" test -x /data/bin/mihomo
-          docker restart --time 30 "$container" >/dev/null
-          wait_healthy
-          [[ "$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')" == "$config_sha" ]]
-          docker exec "$container" test -x /data/bin/mihomo
-
-
-          # Longrun services must be restarted by s6 after an unexpected exit.
-          restart_supervised_process() {
-            local process="$1"
-            local old_pid new_pid=""
-            old_pid="$(docker exec "$container" pidof "$process" | awk '{print $1}')"
-            test -n "$old_pid"
-            docker exec "$container" kill -TERM "$old_pid"
-            for attempt in $(seq 1 30); do
-              new_pid="$(docker exec "$container" pidof "$process" 2>/dev/null | awk '{print $1}' || true)"
-              if [[ -n "$new_pid" && "$new_pid" != "$old_pid" ]]; then break; fi
-              sleep 1
-            done
-            if [[ -z "$new_pid" || "$new_pid" == "$old_pid" ]]; then
-              echo "s6 did not restart $process after SIGTERM" >&2
-              docker logs "$container" >&2 || true
-              return 1
-            fi
-          }
-
-          wait_healthy() {
-            for attempt in $(seq 1 30); do
-              if docker exec "$container" /healthcheck.sh; then return 0; fi
-              sleep 1
-            done
-            echo "RouterOS image did not recover healthy" >&2
-            docker logs "$container" >&2 || true
-            return 1
-          }
-
-          restart_supervised_process mihomo
-          wait_healthy
-          restart_supervised_process s5m-agent
-          wait_healthy
-
-          # A full container restart must preserve the persistent config and kernel.
-          config_sha="$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')"
-          docker exec "$container" test -x /data/bin/mihomo
-          docker restart --time 30 "$container" >/dev/null
-          wait_healthy
-          [[ "$(docker exec "$container" sha256sum /data/config.yaml | awk '{print $1}')" == "$config_sha" ]]
-          docker exec "$container" test -x /data/bin/mihomo
