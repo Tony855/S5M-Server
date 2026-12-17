@@ -18,7 +18,7 @@ import plan
 TABLE = "s5m_agent_dns_egress"
 TABLE_RE = re.compile(r"^s5m_agent_dns_egress(?:_lab_[A-Za-z0-9_-]{1,64})?$")
 OWNER = 'comment "managed-by:s5m-agent-dns-egress-v1"'
-_VETH = re.compile(r"^veth[A-Za-z0-9_.-]{0,10}$")
+_VETH = re.compile(r"^veth[A-Za-z0-9_.-]{0,11}$")
 
 
 class CompileError(ValueError):
