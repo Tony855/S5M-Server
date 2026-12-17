@@ -42,7 +42,7 @@ bootstrap_direct -> managed_pending -> managed
 managed -> managed_recovery -> managed
 managed_recovery -> locked
 managed -> locked
-locked -> managed_pending (only after trusted repair with valid monotonic generation)
+locked -> managed_pending (only after a fresh authenticated Master WebSocket session supplies a strictly newer policy generation)
 ```
 
 There is deliberately no transition from managed, managed_recovery, or locked
@@ -102,8 +102,10 @@ generation; if proof is missing or mismatched, enter Locked.
   not depend on the proxy route being established.
 - SmartDNS may use direct egress only while the durable state is
   `bootstrap_direct` and the Agent-generated bootstrap policy validates.
-- Managed SmartDNS startup requires the current ingress/source-IP proof and a
-  validated proxy route for the policy generation.
+- Managed SmartDNS startup requires a fully acknowledged and activated Managed
+  lifecycle generation, the current ingress/source-IP proof, and a validated
+  proxy route for that policy generation. Rebinding alone must never restart
+  SmartDNS with the previous generation's persisted configuration.
 - SmartDNS listeners remain loopback-only unless a separately validated
   ingress contract explicitly authorizes routed access.
 
