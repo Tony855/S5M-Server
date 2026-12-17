@@ -18,7 +18,7 @@ def identity(**overrides):
             NetworkIdentity("s5m-net", "b" * 64, "bridge", ("172.20.0.2", "fd00:1234::2")),
         ),
     )
-    return ContainerContainerIdentity(**{**value.__dict__, **overrides})
+    return ContainerIdentity(**{**value.__dict__, **overrides})
 
 ENDPOINTS = [
     {"address": "203.0.113.10", "protocol": "tcp", "port": 443},
