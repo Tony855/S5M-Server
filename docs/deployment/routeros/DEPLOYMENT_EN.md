@@ -118,7 +118,7 @@ Reserve adequate free space for image extraction, GeoIP data and runtime updates
 
 Download the installer from this repository revision:
 
-[RouterOS installer script](../../scripts/routeros/s5m-agent-routeros-install.rsc)
+[RouterOS installer script](../../../scripts/routeros/s5m-agent-routeros-install.rsc)
 
 Upload it to disk1/s5m-agent/. Review the site-specific variables at the top:
 
