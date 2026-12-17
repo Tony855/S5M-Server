@@ -241,16 +241,17 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				return fmt.Errorf("line %d: invalid per-client SOCKS port", lineNo+1)
 			}
 			name := fields[3]
-			expectedName := fmt.Sprintf("s5m-smartdns-%d", port)
-			if name != expectedName || proxies[name] != 0 {
-				return fmt.Errorf("line %d: proxy name/port mismatch or duplicate", lineNo+1)
+			mapping, mapped := mappingsByListener[name]
+			if mappingRequired && (!mapped || mapping.ListenerPort != port) {
+				return fmt.Errorf("line %d: SOCKS endpoint is not bound to the contract-assigned family listener", lineNo+1)
 			}
-			if mappingRequired {
-				mapping, ok := mappingsByListener[name]
-				if !ok || mapping.ListenerPort != port {
-					return fmt.Errorf("line %d: SOCKS endpoint is not bound to the contract-assigned listener", lineNo+1)
-				}
+			if mappingRequired && name != fmt.Sprintf("s5m-smartdns-%s-%d", mapping.Family, port) {
+				return fmt.Errorf("line %d: proxy name does not encode its assigned address family", lineNo+1)
 			}
+			if !mappingRequired && !strings.HasPrefix(name, "s5m-smartdns-") {
+				return fmt.Errorf("line %d: unmanaged per-client SOCKS proxy name", lineNo+1)
+			}
+			if proxies[name] != 0 { return fmt.Errorf("line %d: duplicate SOCKS proxy declaration", lineNo+1) }
 			proxies[name] = port
 		case "group-begin":
 			if len(fields) != 2 || activeGroup != "" {
@@ -556,6 +557,9 @@ func validateSmartDNSIngressBeforeServiceStart() error {
 // to the exact loopback-only Mihomo listener and outbound named by the ingress
 // contract. Both documents are applied in one durable transaction.
 func validateSmartDNSPerClientMihomoBindings(mihomoYAML []byte, contract smartDNSPerClientIngressContract) error {
+	if contract.MappingVersion != smartDNSPerClientMappingContractVersion || len(contract.Mappings) == 0 {
+		return fmt.Errorf("per-client Mihomo validation requires mapping contract v2")
+	}
 	if len(mihomoYAML) == 0 || len(mihomoYAML) > 2<<20 {
 		return fmt.Errorf("per-client Mihomo YAML is empty or exceeds 2 MiB")
 	}
