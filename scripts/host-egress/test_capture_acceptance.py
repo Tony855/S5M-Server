@@ -26,6 +26,8 @@ def metrics(ipv6=False):
         values[f"bridge_{transport}853_probe_frames"] = "1"
         values[f"external_{transport}853_probe_frames"] = "0"
     for qtype in ("a", "aaaa"):
+        for mode in ("dot", "doq", "doh3"):
+            values[f"{mode}_ipv4_{qtype}_baseline_success"] = "1"
         values[f"dot_{qtype}_query_success"] = "0"
         values[f"doq_{qtype}_query_success"] = "0"
         values[f"doh3_{qtype}_query_success"] = "1"
@@ -49,6 +51,8 @@ def metrics(ipv6=False):
             values[f"bridge_ipv6_{transport}853_probe_frames"] = "1"
             values[f"external_ipv6_{transport}853_probe_frames"] = "0"
         for qtype in ("a", "aaaa"):
+            for mode in ("dot", "doq", "doh3"):
+                values[f"{mode}_ipv6_{qtype}_baseline_success"] = "1"
             values[f"dot_ipv6_{qtype}_query_success"] = "0"
             values[f"doq_ipv6_{qtype}_query_success"] = "0"
             values[f"doh3_ipv6_{qtype}_query_success"] = "1"
