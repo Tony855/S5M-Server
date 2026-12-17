@@ -33,6 +33,11 @@ from quarantine_nft_transaction import (
     QuarantineTransactionError,
     apply_deny_only_quarantine,
     apply_quarantine_policy,
+    readback_quarantine_policy,
+)
+from quarantine_attestation import (
+    QuarantineAttestationError,
+    issue_quarantine_attestation,
 )
 
 CONFIG_KEYS = {
@@ -138,7 +143,7 @@ def _read_state(path: Path, *, require_root: bool) -> dict | None:
     for key in ("identity_sha256", "policy_sha256"):
         if not isinstance(value[key], str) or not _SHA256.fullmatch(value[key]):
             raise RuntimeQuarantineError(f"durable runtime quarantine {key} is invalid")
-    if value["status"] not in ("quarantined", "identity_changed_deny_only", "apply_failed"):
+    if value["status"] not in ("quarantined", "identity_changed_deny_only", "apply_failed", "proof_issue_failed"):
         raise RuntimeQuarantineError("durable runtime quarantine status is invalid")
     return value
 
@@ -192,6 +197,66 @@ def _controller_lock(path: Path, *, require_root: bool):
         os.close(fd)
 
 
+
+def _fsync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _invalidate_proof_files(proof_path: Path, staging_path: Path, *, require_root: bool) -> None:
+    parent = Path(proof_path).parent
+    if Path(staging_path).parent != parent or Path(staging_path) == Path(proof_path):
+        raise RuntimeQuarantineError("proof and staging files must be distinct paths in one directory")
+    parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    _check_directory(parent, require_root=require_root)
+    for path in (Path(proof_path), Path(staging_path)):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or (require_root and info.st_uid != 0)):
+            raise RuntimeQuarantineError(f"refusing to remove unsafe quarantine proof path: {path}")
+        path.unlink()
+    _fsync_directory(parent)
+
+
+def _publish_staged_proof(staging_path: Path, proof_path: Path, *, require_root: bool) -> str:
+    staging_path, proof_path = Path(staging_path), Path(proof_path)
+    if staging_path.parent != proof_path.parent or staging_path == proof_path:
+        raise RuntimeQuarantineError("proof and staging files must be distinct paths in one directory")
+    _check_directory(proof_path.parent, require_root=require_root)
+    try:
+        info = staging_path.lstat()
+    except OSError as exc:
+        raise RuntimeQuarantineError(f"staged quarantine proof is unavailable: {exc}") from exc
+    if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+            or info.st_size <= 0 or info.st_size > 16 * 1024
+            or (require_root and info.st_uid != 0)):
+        raise RuntimeQuarantineError("staged quarantine proof is not a bounded root-owned regular file")
+    if proof_path.exists() or proof_path.is_symlink():
+        raise RuntimeQuarantineError("quarantine proof appeared before atomic publication; refusing overwrite")
+    raw = staging_path.read_bytes()
+    if len(raw) != info.st_size:
+        raise RuntimeQuarantineError("staged quarantine proof changed before publication")
+    os.rename(staging_path, proof_path)
+    _fsync_directory(proof_path.parent)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _readback_digest(policy: dict, readback: Callable) -> str:
+    try:
+        listing = readback(policy)
+    except (OSError, subprocess.SubprocessError, QuarantineTransactionError, ValueError) as exc:
+        raise RuntimeQuarantineError(f"kernel quarantine readback failed: {exc}") from exc
+    if not isinstance(listing, str) or not listing:
+        raise RuntimeQuarantineError("kernel quarantine readback returned no table listing")
+    return hashlib.sha256(listing.encode("utf-8")).hexdigest()
+
+
 def _identity_addresses(identity: ContainerIdentity) -> list[str]:
     return sorted({
         address
@@ -225,19 +290,28 @@ def reconcile_runtime_quarantine(
     *,
     state_path: Path = Path("/var/lib/s5m-agent-quarantine/state.json"),
     lock_path: Path = Path("/run/s5m-agent-quarantine/controller.lock"),
+    proof_path: Path = Path("/run/s5m-agent-quarantine/proof.json"),
+    proof_staging_path: Path | None = None,
+    private_key_path: Path = Path("/etc/s5m-agent-egress/attestation-keys/ed25519-private.pem"),
     inspector: Callable[[str], ContainerIdentity] = inspect_container_identity,
     apply_policy: Callable = apply_quarantine_policy,
     apply_deny_only: Callable = apply_deny_only_quarantine,
+    readback_policy: Callable = readback_quarantine_policy,
+    issue_proof: Callable = issue_quarantine_attestation,
     require_root: bool = True,
 ) -> dict:
-    """Install quarantine, rechecking exact Docker identity around nft commit.
+    """Install quarantine and publish a signed proof only after final readback.
 
-    This command never releases quarantine. A changed identity during apply
-    triggers a deny-only policy for the union of both observed address sets.
-    Missing evidence, stale generations, nft failures or persistence failures
-    return non-zero; callers must keep readiness blocked.
+    A previous proof is invalidated before any config/identity work. The new
+    proof is first written to a private staging name, then the exact Docker
+    identity and kernel table are independently rechecked before atomic
+    publication. Any error leaves the public proof absent. This command never
+    releases quarantine.
     """
+    proof_path = Path(proof_path)
+    staging_path = Path(proof_staging_path) if proof_staging_path else proof_path.with_name(proof_path.name + ".pending")
     with _controller_lock(lock_path, require_root=require_root):
+        _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
         config = load_config(Path(config_path), require_root=require_root)
         Path(state_path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         _check_directory(Path(state_path).parent, require_root=require_root)
@@ -261,7 +335,7 @@ def reconcile_runtime_quarantine(
                 and binding["container_id"] == previous["container_id"]
                 and binding["identity_sha256"] == previous["identity_sha256"]
                 and policy_sha256 == previous["policy_sha256"]
-                and previous["status"] in ("quarantined", "apply_failed")
+                and previous["status"] in ("quarantined", "apply_failed", "proof_issue_failed")
             )
             if config["generation"] == previous["generation"] and not same_request:
                 raise RuntimeQuarantineError("same-generation policy or Docker identity mutation rejected")
@@ -311,14 +385,109 @@ def reconcile_runtime_quarantine(
                                    policy_sha256, "apply_failed", require_root)
             raise
 
+        # The apply primitive already performed an independent readback. Read
+        # the kernel table again here and bind its exact listing digest into the
+        # proof. The second post-sign readback below closes the proof-publication
+        # window against an intervening policy mutation.
+        try:
+            nft_readback_sha256 = _readback_digest(policy, readback_policy)
+        except RuntimeQuarantineError as exc:
+            try:
+                apply_deny_only(_identity_addresses(after_apply), _identity_interfaces(after_apply))
+            except Exception as deny_error:
+                _persist_failure_state(Path(state_path), config["generation"], binding,
+                                       policy_sha256, "apply_failed", require_root)
+                raise RuntimeQuarantineError(
+                    f"kernel quarantine readback failed and deny-only fallback failed: {deny_error}"
+                ) from deny_error
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "apply_failed", require_root)
+            raise RuntimeQuarantineError(
+                f"kernel quarantine readback failed; deny-only quarantine installed: {exc}"
+            ) from exc
+        try:
+            proof_result = issue_proof(
+                identity=after_apply,
+                generation=config["generation"],
+                policy_sha256=policy_sha256,
+                nft_readback_sha256=nft_readback_sha256,
+                private_key_path=Path(private_key_path),
+                output_path=staging_path,
+                require_root=require_root,
+            )
+            if not isinstance(proof_result, dict) or proof_result.get("generation") != config["generation"]:
+                raise RuntimeQuarantineError("quarantine proof issuer returned an invalid result")
+        except Exception as exc:
+            _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "proof_issue_failed", require_root)
+            raise RuntimeQuarantineError(f"quarantine policy is installed but signed proof issuance failed: {exc}") from exc
+
+        final_identity = after_apply
+        try:
+            final_identity = inspector(config["container"])
+            final_binding = build_identity_bound_policy(
+                final_identity,
+                generation=config["generation"],
+                controller_endpoints=config["controller_endpoints"],
+                bootstrap_dot_addresses=config["bootstrap_dot_addresses"],
+            )
+            require_same_identity_binding(binding, final_binding)
+            final_readback_sha256 = _readback_digest(policy, readback_policy)
+            if final_readback_sha256 != nft_readback_sha256:
+                raise RuntimeQuarantineError("kernel quarantine policy changed while the signed proof was staged")
+        except IdentityPolicyError as exc:
+            _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
+            union = sorted(set(_identity_addresses(before) + _identity_addresses(final_identity)),
+                           key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
+            interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(final_identity)))
+            apply_deny_only(union, interfaces)
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "identity_changed_deny_only", require_root)
+            raise RuntimeQuarantineError("Docker identity changed during proof publication; deny-only quarantine installed") from exc
+        except RuntimeQuarantineError as exc:
+            _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
+            try:
+                addresses = sorted(set(_identity_addresses(before) + _identity_addresses(final_identity)),
+                                   key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
+                interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(final_identity)))
+                apply_deny_only(addresses, interfaces)
+            except Exception as deny_error:
+                _persist_failure_state(Path(state_path), config["generation"], binding,
+                                       policy_sha256, "apply_failed", require_root)
+                raise RuntimeQuarantineError(
+                    f"quarantine proof final verification failed and deny-only fallback failed: {deny_error}"
+                ) from deny_error
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "apply_failed", require_root)
+            raise RuntimeQuarantineError(
+                f"quarantine proof final verification failed; deny-only quarantine installed: {exc}"
+            ) from exc
+        except Exception as exc:
+            _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "proof_issue_failed", require_root)
+            raise RuntimeQuarantineError(f"quarantine proof final verification failed: {exc}") from exc
+
         _persist_failure_state(Path(state_path), config["generation"], binding,
                                policy_sha256, "quarantined", require_root)
+        try:
+            proof_sha256 = _publish_staged_proof(staging_path, proof_path, require_root=require_root)
+        except Exception as exc:
+            _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "proof_issue_failed", require_root)
+            raise RuntimeQuarantineError(f"quarantine proof could not be atomically published: {exc}") from exc
         return {
             "status": "quarantined",
             "generation": config["generation"],
             "container_id": binding["container_id"],
             "identity_sha256": binding["identity_sha256"],
             "policy_sha256": policy_sha256,
+            "nft_readback_sha256": nft_readback_sha256,
+            "proof_sha256": proof_sha256,
+            "proof_expires_at": proof_result.get("expires_at"),
+            "proof_path": str(proof_path),
             "state_path": str(state_path),
         }
 

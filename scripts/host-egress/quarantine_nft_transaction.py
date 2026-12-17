@@ -166,6 +166,22 @@ def apply_quarantine_policy(
         ) from readback_error
 
 
+
+def readback_quarantine_policy(
+    policy: object,
+    *,
+    table: str = TABLE,
+    runner: Callable = subprocess.run,
+) -> str:
+    """Return the exact kernel table listing after verifying candidate rules."""
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise QuarantineTransactionError("invalid or unsupported quarantine table name")
+    candidate = compile_quarantine_policy(policy, table=table)
+    actual = _run(runner, ["nft", "list", "table", "inet", table])
+    _verify_readback(table, candidate, actual)
+    return actual
+
+
 def apply_deny_only_quarantine(
     addresses: list[str],
     interfaces: list[str],

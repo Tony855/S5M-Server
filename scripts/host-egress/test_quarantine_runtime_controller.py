@@ -43,9 +43,13 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         self.config = self.root / "config.json"
         self.state = self.root / "state" / "state.json"
         self.lock = self.root / "run" / "controller.lock"
+        self.proof = self.root / "run" / "proof.json"
+        self.staging = self.proof.with_name("proof.json.pending")
         self.write_config(generation=7)
         self.applied = []
         self.deny_only = []
+        self.readbacks = []
+        self.proof_issues = 0
 
     def tearDown(self):
         self.temp.cleanup()
@@ -69,6 +73,16 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
     def deny(self, addresses, interfaces):
         self.deny_only.append((tuple(addresses), tuple(interfaces)))
 
+    def readback(self, policy):
+        if self.readbacks:
+            return self.readbacks.pop(0)
+        return json.dumps(policy, sort_keys=True, separators=(",", ":"))
+
+    def issue_proof(self, **kwargs):
+        self.proof_issues += 1
+        Path(kwargs["output_path"]).write_text("test-signed-quarantine-proof", encoding="ascii")
+        return {"generation": kwargs["generation"], "expires_at": 1_800_000_060}
+
     def run_controller(self, inspector):
         return reconcile_runtime_quarantine(
             self.config,
@@ -77,6 +91,10 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             inspector=inspector,
             apply_policy=self.apply,
             apply_deny_only=self.deny,
+            readback_policy=self.readback,
+            issue_proof=self.issue_proof,
+            proof_path=self.proof,
+            private_key_path=self.root / "unused-private.pem",
             require_root=False,
         )
 
@@ -84,7 +102,11 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         result = self.run_controller(lambda _name: identity())
         self.assertEqual(result["status"], "quarantined")
         self.assertEqual(result["generation"], 7)
+        self.assertEqual(result["proof_path"], str(self.proof))
+        self.assertTrue(self.proof.is_file())
+        self.assertFalse(self.staging.exists())
         self.assertEqual(len(self.applied), 1)
+        self.assertEqual(self.proof_issues, 1)
         state = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertEqual(state["status"], "quarantined")
         self.assertEqual(state["container_id"], "a" * 64)
@@ -126,6 +148,8 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         self.assertEqual(set(self.deny_only[0][1]), {"vethabc123", "vethdef456"})
         state = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertEqual(state["status"], "identity_changed_deny_only")
+        self.assertFalse(self.proof.exists())
+        self.assertFalse(self.staging.exists())
 
     def test_apply_failure_is_persisted_and_readiness_remains_blocked(self):
         def fail(_policy):
@@ -138,6 +162,10 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 inspector=lambda _name: identity(),
                 apply_policy=fail,
                 apply_deny_only=self.deny,
+                readback_policy=self.readback,
+                issue_proof=self.issue_proof,
+                proof_path=self.proof,
+                private_key_path=self.root / "unused-private.pem",
                 require_root=False,
             )
         state = json.loads(self.state.read_text(encoding="utf-8"))
@@ -154,10 +182,71 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 inspector=lambda _name: identity(),
                 apply_policy=fail,
                 apply_deny_only=self.deny,
+                readback_policy=self.readback,
+                issue_proof=self.issue_proof,
+                proof_path=self.proof,
+                private_key_path=self.root / "unused-private.pem",
                 require_root=False,
             )
         result = self.run_controller(lambda _name: identity())
         self.assertEqual(result["status"], "quarantined")
+
+
+    def test_invalidates_stale_proof_before_firewall_apply(self):
+        self.proof.parent.mkdir(parents=True, exist_ok=True)
+        self.proof.write_text("stale-proof", encoding="ascii")
+        observed = []
+        def apply_and_observe(policy):
+            observed.append(not self.proof.exists())
+            self.applied.append(policy)
+        reconcile_runtime_quarantine(
+            self.config,
+            state_path=self.state,
+            lock_path=self.lock,
+            proof_path=self.proof,
+            private_key_path=self.root / "unused-private.pem",
+            inspector=lambda _name: identity(),
+            apply_policy=apply_and_observe,
+            apply_deny_only=self.deny,
+            readback_policy=self.readback,
+            issue_proof=self.issue_proof,
+            require_root=False,
+        )
+        self.assertEqual(observed, [True])
+
+    def test_proof_issuer_failure_leaves_no_public_proof_and_can_retry_same_generation(self):
+        def fail_proof(**_kwargs):
+            raise RuntimeError("signer unavailable")
+        with self.assertRaisesRegex(RuntimeQuarantineError, "proof issuance failed"):
+            reconcile_runtime_quarantine(
+                self.config,
+                state_path=self.state,
+                lock_path=self.lock,
+                proof_path=self.proof,
+                private_key_path=self.root / "unused-private.pem",
+                inspector=lambda _name: identity(),
+                apply_policy=self.apply,
+                apply_deny_only=self.deny,
+                readback_policy=self.readback,
+                issue_proof=fail_proof,
+                require_root=False,
+            )
+        self.assertFalse(self.proof.exists())
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "proof_issue_failed")
+        result = self.run_controller(lambda _name: identity())
+        self.assertEqual(result["status"], "quarantined")
+        self.assertTrue(self.proof.exists())
+
+    def test_kernel_readback_change_during_proof_staging_installs_deny_only(self):
+        self.readbacks = ["candidate-table", "changed-table"]
+        with self.assertRaisesRegex(RuntimeQuarantineError, "final verification failed"):
+            self.run_controller(lambda _name: identity())
+        self.assertFalse(self.proof.exists())
+        self.assertFalse(self.staging.exists())
+        self.assertEqual(len(self.deny_only), 1)
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "apply_failed")
 
 
 if __name__ == "__main__":

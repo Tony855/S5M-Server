@@ -22,7 +22,8 @@ systemctl is-active --quiet docker.service || {
 python3 "$ROOT/controller.py" check --config "$CONFIG"
 
 install -d -o root -g root -m 0755 "$DEST" /etc/s5m-agent-egress
-for module in controller.py event_monitor.py container_identity.py nft_transaction.py active_runtime_config.py active_runtime_lifecycle.py attestation.py host_attestation_pipeline.py; do
+install -d -o root -g root -m 0700 /etc/s5m-agent-quarantine /var/lib/s5m-agent-quarantine
+for module in controller.py event_monitor.py container_identity.py nft_transaction.py active_runtime_config.py active_runtime_lifecycle.py attestation.py host_attestation_pipeline.py quarantine_policy.py quarantine_identity_binding.py quarantine_nft_transaction.py quarantine_attestation.py quarantine_runtime_controller.py; do
   install -o root -g root -m 0755 "$ROOT/$module" "$DEST/$module"
 done
 install -o root -g root -m 0755 "$ROOT/provision_attestation_keys.py" "$DEST/provision_attestation_keys.py"
