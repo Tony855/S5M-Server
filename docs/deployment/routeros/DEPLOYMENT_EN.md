@@ -1,6 +1,6 @@
 # S5M Agent for MikroTik RouterOS — Deployment Guide
 
-> Image scope: S5M Agent + Mihomo only. The RouterOS image does not contain SmartDNS and is distributed as a GitHub Release archive, not a GHCR image. RouterOS is not a general-purpose Linux host: do not run the Linux Bash/Docker installer on RouterOS.
+> Image scope: the RouterOS container uses the same generic Linux **Agent + Mihomo (no-SmartDNS)** image as OpenWrt, iKuai and standard Linux Docker. There is no RouterOS-specific image. RouterOS itself is not a general-purpose Linux host: do not run the Linux Bash/Docker installer on RouterOS.
 
 - Audience: administrators familiar with RouterOS, Container, VETH, firewall and storage.
 - Supported image architectures: arm64 and x86_64 (x86_64 maps to the project's amd64 archive).
@@ -48,8 +48,8 @@ Official reference: [MikroTik Container documentation](https://manual.mikrotik.c
 
 1. Open [S5M-Server GitHub Releases](https://github.com/Tony855/S5M-Server/releases).
 2. Select a formal release and download the matching archive:
-   - s5m-agent-VERSION-routeros-arm64.tar.gz
-   - s5m-agent-VERSION-routeros-amd64.tar.gz
+   - s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz
+   - s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz
 3. Download SHA256SUMS from the same release.
 4. On the computer, run:
 
@@ -62,7 +62,7 @@ The selected archive must report OK. If only one archive was downloaded, compare
 5. Decompress the verified archive on the computer:
 
 ~~~bash
-gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
+gzip -dk s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz
 ~~~
 
 Use the amd64 filename for an x86_64 router. The release archive decompresses to a versioned filename; rename the extracted tar because the installer expects an architecture-specific filename:
@@ -70,16 +70,16 @@ Use the amd64 filename for an x86_64 router. The release archive decompresses to
 ~~~bash
 # ARM64
 gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
-mv s5m-agent-VERSION-routeros-arm64.tar s5m-agent-routeros-arm64.tar
+mv s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar s5m-agent-no-smartdns-linux-arm64.docker.tar
 
 # x86_64 (the release asset is named amd64)
-gzip -dk s5m-agent-VERSION-routeros-amd64.tar.gz
-mv s5m-agent-VERSION-routeros-amd64.tar s5m-agent-routeros-x86_64.tar
+gzip -dk s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz
+mv s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar s5m-agent-no-smartdns-linux-amd64.docker.tar
 ~~~
 
 Use only the block for the router's actual architecture. Create disk1/s5m-agent/ in WinBox Files (replace disk1 with the actual mounted disk name) and upload the renamed tar into that directory.
 
-Important: the RouterOS script does not calculate or verify SHA-256. Its imageSHA256Verified variable is a manual confirmation gate only. Set it to yes only after the computer-side checksum comparison succeeds. Do not use a GHCR pull command for this RouterOS image; GitHub Release archives are the supported distribution channel.
+Important: the RouterOS script does not calculate or verify SHA-256. Its imageSHA256Verified variable is a manual confirmation gate only. Set it to yes only after the computer-side checksum comparison succeeds. The archive contains the same generic no-SmartDNS Linux image used by the other supported container platforms. The equivalent multi-architecture GHCR image is ghcr.io/tony855/s5m-agent-no-smartdns.
 
 Successful GitHub Actions artifacts are for development/testing and are not formal production release assets.
 
@@ -99,7 +99,7 @@ Expected layout:
 ~~~text
 disk1/
 ├── s5m-agent/
-│   ├── s5m-agent-routeros-arm64.tar
+│   ├── s5m-agent-no-smartdns-linux-arm64.docker.tar
 │   ├── s5m-agent-routeros-install.rsc
 │   ├── root/
 │   └── data/
@@ -191,9 +191,9 @@ Enter the complete S5M-Server HTTPS base URL and the registration token generate
 
 ## 7. Configure proxy resources and validate Mihomo
 
-The RouterOS image includes Agent and Mihomo, but no SmartDNS. The default proxy list is empty. Registration alone does not provide proxy egress.
+The selected generic image includes Agent and Mihomo, but no SmartDNS. RouterOS, OpenWrt and iKuai use the same image artifact; only the platform container configuration differs. Registration alone does not provide proxy egress.
 
-The current RouterOS Mihomo configuration deliberately uses DNS redir-host mode, keeps TUN disabled, binds the Mihomo controller to container loopback and does not publish controller port 8088 or proxy port 7890.
+The generic Agent detects TUN capability from inside the container. The RouterOS installer does not map /dev/net/tun or grant NET_ADMIN, so the expected report is tun_supported=false and the runtime copy keeps TUN disabled. The Master TUN switch remains authoritative: when the container has no TUN capability, only the runtime copy is adjusted; the original Master configuration and its hash are preserved. The Mihomo controller remains on container loopback and ports 8088/7890 are not published.
 
 Configure a valid proxy resource and node configuration in S5M-Server. Then check:
 
