@@ -226,6 +226,8 @@ def reconcile_runtime_quarantine(
     """
     with _controller_lock(lock_path, require_root=require_root):
         config = load_config(Path(config_path), require_root=require_root)
+        Path(state_path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _check_directory(Path(state_path).parent, require_root=require_root)
         previous = _read_state(Path(state_path), require_root=require_root)
         before = inspector(config["container"])
         binding = build_identity_bound_policy(
@@ -246,7 +248,7 @@ def reconcile_runtime_quarantine(
                 and binding["container_id"] == previous["container_id"]
                 and binding["identity_sha256"] == previous["identity_sha256"]
                 and policy_sha256 == previous["policy_sha256"]
-                and previous["status"] == "quarantined"
+                and previous["status"] in ("quarantined", "apply_failed")
             )
             if config["generation"] == previous["generation"] and not same_request:
                 raise RuntimeQuarantineError("same-generation policy or Docker identity mutation rejected")
