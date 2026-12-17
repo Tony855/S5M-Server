@@ -110,7 +110,8 @@ func TestAgentHTTPControlPlaneUsesIndependentBootstrapDNSWhenSmartDNSIsUnavailab
 		t.Fatal(err)
 	}
 	target := "http://control-plane.test:" + serverURL.Port() + "/health"
-	client := newAgentHTTPClient(3 * time.Second)
+	client := newAgentRegistrationHTTPClient()
+	client.Timeout = 3 * time.Second
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok {
 		t.Fatalf("HTTP transport type = %T", client.Transport)
