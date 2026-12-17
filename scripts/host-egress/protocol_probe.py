@@ -26,7 +26,7 @@ def build_dns_query(name: str, qtype: str) -> tuple[bytes, int]:
     if not labels or any(not label or len(label.encode("idna")) > 63 for label in labels):
         raise ValueError("invalid DNS query name")
     question = b"".join(bytes([len(label.encode("idna"))]) + label.encode("idna") for label in labels) + b"\0"
-    question += struct.pack("!HH", 1, 1 if qtype == "A" else 28)
+    question += struct.pack("!HH", 1 if qtype == "A" else 28, 1)
     return struct.pack("!HHHHHH", query_id, 0x0100, 1, 0, 0, 0) + question, query_id
 
 
