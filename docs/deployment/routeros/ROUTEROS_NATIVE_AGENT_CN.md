@@ -9,7 +9,7 @@
 
 ## 快速一键部署（推荐）
 
-仓库提供 RouterOS 原生脚本：[`scripts/routeros/s5m-agent-routeros-install.rsc`](../scripts/routeros/s5m-agent-routeros-install.rsc)。脚本适用于 ARM64 / AMD64，会按设备 `architecture-name` 自动选择镜像文件。它不会在 RouterOS 上运行 Bash 或 Docker；镜像由电脑下载、校验并上传，亦可从 GHCR 获取对应多架构镜像后导出。
+仓库提供 RouterOS 原生脚本：[`scripts/routeros/s5m-agent-routeros-install.rsc`](../../../scripts/routeros/s5m-agent-routeros-install.rsc)。脚本适用于 ARM64 / AMD64，会按设备 `architecture-name` 自动选择镜像文件。它不会在 RouterOS 上运行 Bash 或 Docker；镜像由电脑下载、校验并上传，亦可从 GHCR 获取对应多架构镜像后导出。
 
 ### A. 在电脑上准备镜像
 
