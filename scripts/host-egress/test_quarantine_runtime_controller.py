@@ -25,8 +25,14 @@ def identity(container_id="a" * 64, ipv4="192.0.2.10", ipv6="2001:db8::10"):
                 network_id="b" * 64,
                 driver="bridge",
                 addresses=(ipv4, ipv6),
+                host_veth="vethabc123",
+                host_veth_ifindex=123,
+                host_veth_iflink=2,
+                container_ifname="eth0",
+                container_ifindex=2,
             ),
         ),
+        netns_inode=777,
     )
 
 
@@ -60,8 +66,8 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
     def apply(self, policy):
         self.applied.append(policy)
 
-    def deny(self, addresses):
-        self.deny_only.append(tuple(addresses))
+    def deny(self, addresses, interfaces):
+        self.deny_only.append((tuple(addresses), tuple(interfaces)))
 
     def run_controller(self, inspector):
         return reconcile_runtime_quarantine(
