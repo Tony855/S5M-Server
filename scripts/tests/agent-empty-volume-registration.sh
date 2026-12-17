@@ -86,7 +86,13 @@ docker exec "$container" sh -exc '
 '
 
 host_port="$(docker port "$container" 80/tcp | sed 's/.*://')"
-curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${host_port}/" | grep -Fq '等待绑定主控'
+# Read the complete response before matching. With pipefail, grep -q can close
+# the pipe early and make curl exit 23 (CURLE_WRITE_ERROR) on a valid page.
+registration_page="$(curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${host_port}/")"
+[[ "$registration_page" == *'等待绑定主控'* ]] || {
+  echo "Registration page is missing the expected pending-binding text" >&2
+  exit 1
+}
 curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${host_port}/api/config" >/dev/null
 
 echo "PASS: fresh empty volume remains running and unhealthy, registration UI is reachable, DNS is fail-closed"
