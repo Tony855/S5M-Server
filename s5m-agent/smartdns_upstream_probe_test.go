@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -241,6 +242,7 @@ func TestParseSmartDNSFamilyDoTRouteRequiresExactGeneratedRule(t *testing.T) {
 func TestProbeSmartDNSUpstreamRouteRecoversEachAddressFamilyIndependently(t *testing.T) {
 	states := map[string]bool{"node-v4": true, "node-v6": false}
 	requests := map[string]int{}
+	var requestsMu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
 		requests[target]++
@@ -345,7 +347,9 @@ func TestProbeSmartDNSUpstreamRouteSkipsRejectedFamilyWithoutUsingSharedFallback
 			return
 		}
 		target := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
+		requestsMu.Lock()
 		requests[target]++
+		requestsMu.Unlock()
 		if target != "node-v4" {
 			t.Errorf("unexpected probe target %q; IPv6 is explicitly REJECT", target)
 			http.NotFound(w, r)
@@ -375,6 +379,8 @@ rules:
 	if err := probeSmartDNSUpstreamRoute([]byte(config), server.Client()); err != nil {
 		t.Fatalf("healthy IPv4 route should keep SmartDNS ready while IPv6 is rejected: %v", err)
 	}
+	requestsMu.Lock()
+	defer requestsMu.Unlock()
 	if requests["node-v4"] != 1 || requests["node-v6"] != 0 || requests["SMARTDNS-PROXY"] != 0 {
 		t.Fatalf("unexpected probes; family isolation was bypassed: %#v", requests)
 	}
