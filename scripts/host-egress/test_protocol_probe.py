@@ -14,8 +14,8 @@ class ProtocolProbeTests(unittest.TestCase):
         aaaa, _ = protocol_probe.build_dns_query("probe.example", "AAAA")
         self.assertEqual(query_id, 0x5A5A)
         self.assertNotEqual(a, aaaa)
-        self.assertEqual(struct.unpack("!H", a[-4:])[0], 1)
-        self.assertEqual(struct.unpack("!H", aaaa[-4:])[0], 28)
+        self.assertEqual(struct.unpack("!H", a[-4:-2])[0], 1)
+        self.assertEqual(struct.unpack("!H", aaaa[-4:-2])[0], 28)
 
     def test_rejects_mismatched_dns_response(self):
         with self.assertRaisesRegex(ValueError, "does not match"):
