@@ -335,3 +335,76 @@ rules:
 		})
 	}
 }
+
+
+func TestProbeSmartDNSUpstreamRouteSkipsRejectedFamilyWithoutUsingSharedFallback(t *testing.T) {
+	requests := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
+		requests[target]++
+		if target != "node-v4" {
+			t.Errorf("unexpected probe target %q; IPv6 is explicitly REJECT", target)
+			http.NotFound(w, r)
+			return
+		}
+		if got, want := r.URL.Query().Get("url"), smartDNSUpstreamProbeURL; got != want {
+			t.Errorf("IPv4 probe URL = %q, want %q", got, want)
+		}
+		fmt.Fprint(w, `{"delay":25}`)
+	}))
+	defer server.Close()
+
+	config := fmt.Sprintf(`external-controller: %s
+proxies:
+  - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: [node-v4]
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT
+  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - MATCH,REJECT
+`, server.URL)
+
+	if err := probeSmartDNSUpstreamRoute([]byte(config), server.Client()); err != nil {
+		t.Fatalf("healthy IPv4 route should keep SmartDNS ready while IPv6 is rejected: %v", err)
+	}
+	if requests["node-v4"] != 1 || requests["node-v6"] != 0 || requests["SMARTDNS-PROXY"] != 0 {
+		t.Fatalf("unexpected probes; family isolation was bypassed: %#v", requests)
+	}
+}
+
+func TestProbeSmartDNSUpstreamRouteRejectsWhenBothFamiliesAreRejected(t *testing.T) {
+	config := `external-controller: http://127.0.0.1:9090
+proxy-groups:
+  - name: SMARTDNS-PROXY
+    type: fallback
+    proxies: []
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT
+  - PROCESS-NAME,smartdns,REJECT
+  - MATCH,REJECT
+`
+	err := probeSmartDNSUpstreamRoute([]byte(config), nil)
+	if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+		t.Fatalf("error = %v, want fail-closed route-not-ready", err)
+	}
+}
+
+func TestProbeSmartDNSUpstreamRouteRejectsMissingAddressFamilyRule(t *testing.T) {
+	config := `external-controller: http://127.0.0.1:9090
+proxies:
+  - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
+  - PROCESS-NAME,smartdns,node-v4
+  - MATCH,REJECT
+`
+	err := probeSmartDNSUpstreamRoute([]byte(config), nil)
+	if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+		t.Fatalf("error = %v, want missing IPv6 family to fail closed", err)
+	}
+}
