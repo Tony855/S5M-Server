@@ -1,0 +1,33 @@
+name: Quarantine Packet Capture
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/host-egress/quarantine-packet-capture-test.sh"
+      - "scripts/host-egress/quarantine_policy.py"
+      - "scripts/host-egress/quarantine_nft_transaction.py"
+      - ".github/workflows/quarantine-packet-capture.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/host-egress/quarantine-packet-capture-test.sh"
+      - "scripts/host-egress/quarantine_policy.py"
+      - "scripts/host-egress/quarantine_nft_transaction.py"
+      - ".github/workflows/quarantine-packet-capture.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dual-stack-packet-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packet-capture prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iproute2 nftables tcpdump
+      - name: Run IPv4/IPv6 quarantine packet-capture acceptance
+        run: sudo bash scripts/host-egress/quarantine-packet-capture-test.sh
