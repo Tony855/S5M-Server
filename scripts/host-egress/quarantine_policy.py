@@ -13,7 +13,7 @@ import re
 
 TABLE = "s5m_agent_quarantine"
 TABLE_RE = re.compile(r"^s5m_agent_quarantine(?:_lab_[A-Za-z0-9_-]{1,64})?$")
-OWNER = 'comment "managed-by:s5m-agent-quarantine-v1"'
+OWNER = 'comment "managed-by:s5m-agent-quarantine-v2"'
 POLICY_KEYS = {
     "schema_version", "generation", "container_id", "container_addresses",
     "host_veth_interfaces", "controller_endpoints", "bootstrap_dot_addresses",
@@ -55,9 +55,9 @@ def _address_list(value: object, field: str) -> list:
 
 def validate_policy(value: object) -> dict:
     if not isinstance(value, dict) or set(value) != POLICY_KEYS:
-        raise QuarantinePolicyError("policy must contain exactly the required schema-v1 fields")
-    if type(value["schema_version"]) is not int or value["schema_version"] != 1:
-        raise QuarantinePolicyError("schema_version 1 is required")
+        raise QuarantinePolicyError("policy must contain exactly the required schema-v2 fields")
+    if type(value["schema_version"]) is not int or value["schema_version"] != 2:
+        raise QuarantinePolicyError("schema_version 2 is required")
     if type(value["generation"]) is not int or value["generation"] <= 0:
         raise QuarantinePolicyError("generation must be a positive integer")
     container_id = value["container_id"]
