@@ -313,7 +313,7 @@ def _publish_quarantine_verifier_inputs(
     public_output = output_dir / "ed25519-public.pem"
     boot_output = output_dir / "host-boot-id"
     _atomic_publish_runtime_file(public_output, public_key, mode=0o644, require_root=require_root)
-    _atomic_publish_runtime_file(boot_output, (boot_id + "\\n").encode("ascii"), mode=0o444, require_root=require_root)
+    _atomic_publish_runtime_file(boot_output, (boot_id + "\n").encode("ascii"), mode=0o444, require_root=require_root)
     return {
         "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
         "host_boot_id": boot_id,
