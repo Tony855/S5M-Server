@@ -485,6 +485,13 @@ func validateSmartDNSAgentBindingConfig(data []byte) error {
 	return nil
 }
 
+func validateSmartDNSRuntimeLifecycleState(state agentRuntimeLifecycleState) error {
+	if activatedRuntimeConfigGeneration(state) == 0 {
+		return fmt.Errorf("SmartDNS requires a fully acknowledged and activated Managed policy; current lifecycle mode is %q", state.Mode)
+	}
+	return nil
+}
+
 func validateSmartDNSIngressBeforeServiceStart() error {
 	if !smartDNSFeatureSupported() {
 		return fmt.Errorf("SmartDNS runtime is not included in this Agent image")
@@ -494,6 +501,13 @@ func validateSmartDNSIngressBeforeServiceStart() error {
 		return fmt.Errorf("read Agent binding before SmartDNS service start: %w", err)
 	}
 	if err := validateSmartDNSAgentBindingConfig(bindingData); err != nil {
+		return err
+	}
+	lifecycleState, err := readAgentRuntimeLifecycleState()
+	if err != nil {
+		return fmt.Errorf("read Agent runtime lifecycle before SmartDNS service start: %w", err)
+	}
+	if err := validateSmartDNSRuntimeLifecycleState(lifecycleState); err != nil {
 		return err
 	}
 	data, err := readSmartDNSConfig()
