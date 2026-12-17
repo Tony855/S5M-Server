@@ -146,4 +146,24 @@ if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bi
   exit 1
 fi
 
+
+# A named group without -exclude-default-group belongs to both that group
+# and default; its failure must be visible even if another default server works.
+cat > "$TMP/smartdns-shared-group.conf" <<'SHARED_GROUP_CONFIG'
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
+server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot
+SHARED_GROUP_CONFIG
+shared_group_output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  sh "$DIAGNOSTIC" "$TMP/smartdns-shared-group.conf" 2>&1 || true
+)"
+printf '%s\n' "$shared_group_output" | grep -Fq 'DoT group summary: default 1/2 healthy'
+printf '%s\n' "$shared_group_output" | grep -Fq 'DoT group summary: china-dot 0/1 healthy'
+if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" sh "$DIAGNOSTIC" "$TMP/smartdns-shared-group.conf" >/dev/null 2>&1; then
+  echo "diagnostic passed despite an unavailable named upstream group" >&2
+  exit 1
+fi
+
 echo "Per-upstream DoT diagnostic contract tests passed"
