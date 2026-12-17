@@ -565,7 +565,9 @@ jobs:
           # whose lifecycle is Locked; this smoke test explicitly models the
           # post-ACK/activate state and leaves the empty-volume test separate.
           policy_sha256="$(printf 's5m-ci-activated-managed-policy-v1' | sha256sum | awk '{print $1}')"
-          printf '%s\\n' "{\\"schema_version\\":2,\\"mode\\":\\"managed\\",\\"ever_managed\\":true,\\"policy_activated\\":true,\\"generation\\":1,\\"applied_generation\\":1,\\"acknowledged_generation\\":1,\\"activated_generation\\":1,\\"policy_sha256\\":\\"$policy_sha256\\",\\"last_known_good_sha256\\":\\"$policy_sha256\\",\\"last_known_good_generation\\":1,\\"capability\\":\\"smartdns\\"}" > "$data_dir/.s5m-runtime-state.json"
+          cat > "$data_dir/.s5m-runtime-state.json" <<EOF
+          {"schema_version":2,"mode":"managed","ever_managed":true,"policy_activated":true,"generation":1,"applied_generation":1,"acknowledged_generation":1,"activated_generation":1,"policy_sha256":"$policy_sha256","last_known_good_sha256":"$policy_sha256","last_known_good_generation":1,"capability":"smartdns"}
+          EOF
           chmod 0600 "$data_dir/.s5m-runtime-state.json"
 
           # The combined image defaults to TUN enabled; provide the same
