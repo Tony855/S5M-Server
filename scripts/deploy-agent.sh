@@ -72,7 +72,7 @@ PROXY_BIND_IP="127.0.0.1"
 DNS_PORT="0"
 DATA_DIR="/opt/s5m-agent/data"
 RESTART_POLICY="unless-stopped"
-ENABLE_TUN="1"
+ENABLE_TUN="auto"
 # Optional source-preserving routed DNS ingress. Disabled by default.
 ENABLE_PER_CLIENT_INGRESS="0"
 ENABLE_PER_CLIENT_INGRESS_IPV6="0"
@@ -134,7 +134,7 @@ PROXY_BIND_IP="${PROXY_BIND_IP:-$BIND_IP}"
 DNS_PORT="${DNS_PORT:-0}"
 DATA_DIR="${DATA_DIR:-/opt/s5m-agent/data}"
 RESTART_POLICY="${RESTART_POLICY:-unless-stopped}"
-ENABLE_TUN="${ENABLE_TUN:-1}"
+ENABLE_TUN="${ENABLE_TUN:-auto}"
 ENABLE_PER_CLIENT_INGRESS="${ENABLE_PER_CLIENT_INGRESS:-0}"
 ENABLE_PER_CLIENT_INGRESS_IPV6="${ENABLE_PER_CLIENT_INGRESS_IPV6:-0}"
 EXTRA_ENV_FILE="${EXTRA_ENV_FILE:-}"
@@ -160,7 +160,11 @@ if (( DNS_PORT > 0 )); then
 fi
 [[ -n "$IMAGE" && -n "$CONTAINER_NAME" && -n "$DATA_DIR" ]] || die "IMAGE、CONTAINER_NAME、DATA_DIR 不能为空。"
 [[ "$CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || die "CONTAINER_NAME 格式不合法。"
-[[ "$ENABLE_TUN" == "0" || "$ENABLE_TUN" == "1" ]] || die "ENABLE_TUN 只能是 0 或 1。"
+case "$ENABLE_TUN" in
+  auto) if [[ -c /dev/net/tun ]]; then ENABLE_TUN=1; else ENABLE_TUN=0; fi ;;
+  0|1) ;;
+  *) die "ENABLE_TUN 只能是 auto、0 或 1。" ;;
+esac
 [[ "$ENABLE_PER_CLIENT_INGRESS" == "0" || "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS 只能是 0 或 1。"
 [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS_IPV6 只能是 0 或 1。"
 if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
