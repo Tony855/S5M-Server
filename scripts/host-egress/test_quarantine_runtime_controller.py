@@ -8,6 +8,7 @@ from pathlib import Path
 from container_identity import ContainerIdentity, NetworkIdentity
 from quarantine_runtime_controller import (
     RuntimeQuarantineError,
+    _publish_quarantine_verifier_inputs,
     reconcile_runtime_quarantine,
 )
 
@@ -209,6 +210,26 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         result = self.run_controller(lambda _name: identity())
         self.assertEqual(result["status"], "quarantined")
 
+
+    def test_publishes_read_only_public_key_and_live_procfs_boot_id(self):
+        public_key = self.root / "public.pem"
+        public_key.write_text(
+            "-----BEGIN PUBLIC KEY-----\ntest\n-----END PUBLIC KEY-----\n",
+            encoding="ascii",
+        )
+        result = _publish_quarantine_verifier_inputs(
+            public_key_path=public_key,
+            boot_id_path=Path("/proc/sys/kernel/random/boot_id"),
+            output_dir=self.proof.parent,
+            require_root=False,
+        )
+        self.assertEqual(result["host_boot_id"], (self.proof.parent / "host-boot-id").read_text().strip())
+        self.assertEqual(
+            (self.proof.parent / "ed25519-public.pem").read_text(encoding="ascii"),
+            public_key.read_text(encoding="ascii"),
+        )
+        self.assertEqual((self.proof.parent / "ed25519-public.pem").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.proof.parent / "host-boot-id").stat().st_mode & 0o777, 0o444)
 
     def test_invalidates_stale_proof_before_firewall_apply(self):
         self.proof.parent.mkdir(parents=True, exist_ok=True)
