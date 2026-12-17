@@ -14,7 +14,11 @@ on:
       - "docs/deployment/routeros/ROUTEROS_NATIVE_AGENT_CN.md"
       - "scripts/routeros/**"
       - "scripts/tests/routeros-deploy-script.test.py"
+      - "scripts/tests/routeros-agent-egress-contract.test.py"
+      - "docs/dns/egress/ROUTEROS-AGENT-EGRESS-ALLOWLIST-CN.md"
       - "scripts/tests/agent-upgrade-doc-safety.sh"
+      - "scripts/tests/routeros-agent-egress-contract.test.py"
+      - "docs/dns/egress/ROUTEROS-AGENT-EGRESS-ALLOWLIST-CN.md"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/tests/installer-final-result-summary.sh"
@@ -230,6 +234,8 @@ jobs:
           '
       - name: Verify RouterOS one-click installer safety contract
         run: python3 scripts/tests/routeros-deploy-script.test.py
+      - name: Verify RouterOS dual-stack Agent egress allowlist contract
+        run: python3 scripts/tests/routeros-agent-egress-contract.test.py
 
       - name: Verify admin UI stylesheet contract
         run: python3 scripts/tests/admin-ui-style-contract.test.py
