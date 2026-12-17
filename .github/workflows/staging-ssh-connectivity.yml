@@ -118,6 +118,12 @@ jobs:
             set -e
             printf 'manual_healthcheck_exit=%s\n' "$health_status"
             printf '%s\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | sed -E 's/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' || true
+            set +e
+            bootstrap_output="$(docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc 2>&1)"
+            bootstrap_status=$?
+            set -e
+            printf 'bootstrap_dns_exit=%s\n' "$bootstrap_status"
+            printf '%s\n' "$bootstrap_output" | grep -E '^(Agent 控制面 DNS|[0-9a-fA-F:.]+$)' | cut -c1-256 || true
           else
             echo "s5m-agent=not_found"
           fi
