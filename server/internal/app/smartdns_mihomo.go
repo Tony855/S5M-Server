@@ -315,16 +315,16 @@ func applySmartDNSPerClientListenersWithMappings(document string, plan SmartDNSR
 		clientIndex := i / 2
 		family := "ipv4"
 		if i%2 == 1 { family = "ipv6" }
-		groupName := fmt.Sprintf("s5m-smartdns-group-%d-%d", 0, 0)
 		// The pair identity is copied from the deterministic listener port pair.
 		// Re-read the matching generated listener pair to avoid deriving a proxy
 		// or listener assignment independently from SmartDNS output.
 		pairStart := clientIndex * 2
 		pairV4 := listeners[len(listeners)-len(plan.Clients)*2+pairStart].(map[string]any)
 		pairV6 := listeners[len(listeners)-len(plan.Clients)*2+pairStart+1].(map[string]any)
-		v4Port, _ := pairV4["port"].(int)
-		v6Port, _ := pairV6["port"].(int)
-		groupName = fmt.Sprintf("s5m-smartdns-group-%d-%d", v4Port, v6Port)
+		v4Port, v4PortOK := pairV4["port"].(int)
+		v6Port, v6PortOK := pairV6["port"].(int)
+		if !v4PortOK || !v6PortOK { return "", nil, fmt.Errorf("generated family listener pair has invalid ports") }
+		groupName := fmt.Sprintf("s5m-smartdns-group-%d-%d", v4Port, v6Port)
 		mappings = append(mappings, SmartDNSClientRuntimeMapping{
 			ClientCIDR: plan.Clients[clientIndex].ClientCIDR, Family: family, GroupName: groupName,
 			ProxyName: proxy, ListenerName: name,
