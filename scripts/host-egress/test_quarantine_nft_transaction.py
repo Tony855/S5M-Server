@@ -5,6 +5,7 @@ from quarantine_nft_transaction import (
     OWNER,
     QuarantineTransactionError,
     apply_quarantine_policy,
+    readback_quarantine_policy,
 )
 
 POLICY = {
@@ -105,6 +106,19 @@ class QuarantineNftTransactionTests(unittest.TestCase):
         fake = FakeNft(fail_candidate_readback=True, fail_fallback=True)
         with self.assertRaisesRegex(QuarantineTransactionError, "CRITICAL"):
             apply_quarantine_policy(POLICY, runner=fake)
+
+    def test_explicit_readback_helper_returns_only_verified_kernel_snapshot(self):
+        fake = FakeNft()
+        apply_quarantine_policy(POLICY, runner=fake)
+        snapshot = readback_quarantine_policy(POLICY, runner=fake)
+        self.assertEqual(snapshot, fake.table)
+
+    def test_explicit_readback_helper_rejects_drifted_kernel_snapshot(self):
+        fake = FakeNft()
+        apply_quarantine_policy(POLICY, runner=fake)
+        fake.table = "table inet s5m_agent_quarantine {\\n}"
+        with self.assertRaisesRegex(QuarantineTransactionError, "rule set differs"):
+            readback_quarantine_policy(POLICY, runner=fake)
 
     def test_invalid_table_and_incomplete_policy_fail_before_nft(self):
         fake = FakeNft()
