@@ -191,8 +191,9 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 	groups := make(map[string]*smartDNSPerClientGroup)
 	var activeGroup string
 	serverGroups := make(map[string]bool)
-	serverProxyByGroup := make(map[string]string)
+	serverProxyByGroupFamily := make(map[string]map[string]string)
 	upstreamCounts := make(map[string]int)
+	upstreamCountsByGroupFamily := make(map[string]int)
 
 	for lineNo, raw := range lines {
 		line := strings.TrimSpace(raw)
@@ -331,22 +332,38 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded {
 				return fmt.Errorf("line %d: every per-client DoT upstream must be pinned to one group/proxy and exclude the default group", lineNo+1)
 			}
-			expectedProxy := strings.Replace(group, "s5m-smartdns-group-", "s5m-smartdns-", 1)
-			if expectedProxy == group || proxy != expectedProxy {
-				return fmt.Errorf("line %d: upstream group/proxy mapping mismatch", lineNo+1)
+			host, _, splitErr := net.SplitHostPort(fields[1])
+			endpointIP, ipErr := netip.ParseAddr(strings.Trim(host, "[]"))
+			if splitErr != nil || ipErr != nil {
+				return fmt.Errorf("line %d: per-client DoT endpoint must use a literal IP address", lineNo+1)
 			}
+			family := "ipv6"
+			if endpointIP.Is4() { family = "ipv4" }
 			if _, ok := proxies[proxy]; !ok {
 				return fmt.Errorf("line %d: upstream references an undeclared proxy", lineNo+1)
 			}
 			if endpointErr := validateSmartDNSUpstreamEndpoint("server-tls", fields[1], fields[2:]); endpointErr != nil {
 				return fmt.Errorf("line %d: invalid encrypted upstream: %w", lineNo+1, endpointErr)
 			}
-			serverGroups[group] = true
-			if existingProxy, ok := serverProxyByGroup[group]; ok && existingProxy != proxy {
-				return fmt.Errorf("line %d: one client group references multiple proxy listeners", lineNo+1)
+			if mappingRequired {
+				var expected *smartDNSPerClientIngressMapping
+				for _, pair := range mappingsByCIDR {
+					for _, candidate := range pair {
+						if candidate.GroupName == group && candidate.Family == family { copy := candidate; expected = &copy; break }
+					}
+				}
+				if expected == nil || expected.ListenerName != proxy {
+					return fmt.Errorf("line %d: DoT endpoint family is not pinned to its contract-assigned listener", lineNo+1)
+				}
 			}
-			serverProxyByGroup[group] = proxy
+			serverGroups[group] = true
+			if serverProxyByGroupFamily[group] == nil { serverProxyByGroupFamily[group] = make(map[string]string) }
+			if existingProxy, ok := serverProxyByGroupFamily[group][family]; ok && existingProxy != proxy {
+				return fmt.Errorf("line %d: one client group family references multiple proxy listeners", lineNo+1)
+			}
+			serverProxyByGroupFamily[group][family] = proxy
 			upstreamCounts[group]++
+			upstreamCountsByGroupFamily[group+"|"+family]++
 			sharedConfig.WriteString(line + "\n")
 		default:
 			sharedConfig.WriteString(line + "\n")
@@ -363,26 +380,28 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 	if len(ingressUDP) != len(ingressAddresses) || len(ingressTCP) != len(ingressAddresses) {
 		return fmt.Errorf("unexpected or duplicate ingress listener address")
 	}
-	if len(groups) != len(cidrs) || len(proxies) != len(cidrs) {
-		return fmt.Errorf("per-client group/proxy count does not match the attested CIDR set")
+	if len(groups) != len(cidrs) || len(proxies) != len(cidrs)*2 {
+		return fmt.Errorf("per-client group/proxy count does not match the attested CIDR and address-family set")
 	}
 	seenCIDRs := make(map[string]bool, len(groups))
 	for group, entry := range groups {
 		if entry.cidr == "" || upstreamCounts[group] == 0 || !serverGroups[group] {
 			return fmt.Errorf("group %s has no matching CIDR or encrypted upstream", group)
 		}
-		if seenCIDRs[entry.cidr] {
-			return fmt.Errorf("multiple groups map to the same client CIDR")
-		}
+		if seenCIDRs[entry.cidr] { return fmt.Errorf("multiple groups map to the same client CIDR") }
 		seenCIDRs[entry.cidr] = true
 		if mappingRequired {
-			mapping, ok := mappingsByCIDR[entry.cidr]
-			if !ok || group != fmt.Sprintf("s5m-smartdns-group-%d", mapping.ListenerPort) || serverProxyByGroup[group] != mapping.ListenerName {
-				return fmt.Errorf("group %s does not match its contract-bound client/proxy listener mapping", group)
+			pair := mappingsByCIDR[entry.cidr]
+			v4, v4ok := pair["ipv4"]; v6, v6ok := pair["ipv6"]
+			if !v4ok || !v6ok || group != v4.GroupName || group != v6.GroupName {
+				return fmt.Errorf("group %s does not match its contract-bound client family pair", group)
 			}
-			if _, ok := proxies[mapping.ListenerName]; !ok {
-				return fmt.Errorf("group %s has no contract-assigned SOCKS listener", group)
+			if serverProxyByGroupFamily[group]["ipv4"] != v4.ListenerName || serverProxyByGroupFamily[group]["ipv6"] != v6.ListenerName ||
+				upstreamCountsByGroupFamily[group+"|ipv4"] == 0 || upstreamCountsByGroupFamily[group+"|ipv6"] == 0 {
+				return fmt.Errorf("group %s does not contain both contract-bound family upstream routes", group)
 			}
+			if _, ok := proxies[v4.ListenerName]; !ok { return fmt.Errorf("group %s has no contract-assigned IPv4 SOCKS listener", group) }
+			if _, ok := proxies[v6.ListenerName]; !ok { return fmt.Errorf("group %s has no contract-assigned IPv6 SOCKS listener", group) }
 		}
 	}
 	for cidr := range cidrs {
@@ -392,15 +411,11 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 	}
 	for proxy := range proxies {
 		used := false
-		for group := range serverGroups {
-			if strings.Replace(group, "s5m-smartdns-group-", "s5m-smartdns-", 1) == proxy {
-				used = true
-				break
-			}
+		for _, familyProxies := range serverProxyByGroupFamily {
+			for _, upstreamProxy := range familyProxies { if upstreamProxy == proxy { used = true; break } }
+			if used { break }
 		}
-		if !used {
-			return fmt.Errorf("declared per-client proxy is not used by an upstream")
-		}
+		if !used { return fmt.Errorf("declared per-client proxy is not used by a family-specific upstream") }
 	}
 	if err := validateSmartDNSConfig([]byte(sharedConfig.String())); err != nil {
 		return fmt.Errorf("shared resolver policy validation failed: %w", err)
