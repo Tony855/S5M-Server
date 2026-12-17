@@ -1894,7 +1894,7 @@ func TestValidateSmartDNSRoutingConfigUsesOnlyDeviceOwnedProxies(t *testing.T) {
 		{Name:"proxy-b", MachineCode:"node-b", Enabled:true},
 	}
 	for _, strategy := range []string{"fallback", "url-test", "select"} {
-		raw := `{"mode":"shared","strategy":"`+strategy+`","ipv4_proxy_name":"node-a-proxy","ipv6_proxy_name":"node-a-proxy"}`
+		raw := `{"mode":"shared","strategy":"`+strategy+`","ipv4_proxy_name":"proxy-a","ipv6_proxy_name":"proxy-a"}`
 		if _, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a"); err != nil {
 			t.Fatalf("node A should accept %s with its own proxy: %v", strategy, err)
 		}
