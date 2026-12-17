@@ -127,9 +127,15 @@ route. The harness resolves the bridge interface from Docker network options
 (or Docker's documented default bridge naming convention) and refuses to start
 capture if that interface is absent. When the IPv6 egress interface differs
 from IPv4, it requires a non-empty dedicated IPv6 capture; when they are the
-same, it counts IPv6 DNS/DoT frames in the shared capture. The dual-stack probe
-also sends a UDP/853 datagram to the IPv6 test resolver and reports bridge-side
-and external-interface counts separately. The harness also executes the existing certificate-validated IPv4 DoH lookup with curl, pins the DoH endpoint bootstrap to 8.8.8.8, and records its bridge/external TCP/443 frame counts. Separate DoH3 probes use Cloudflare DNS over HTTP/3 with a literal resolver pin and validate the DNS wire response. In dual-stack mode it also executes a certificate-validated IPv6 DoH lookup pinned to `2606:4700:4700::1111`, with separate bridge and external-interface counters. Because the current narrow guard does not block arbitrary TCP/443, direct DoH visibility on the external interface is expected to fail acceptance and demonstrates the remaining policy gap. A separate permitted IPv4 and (in dual-stack mode) IPv6 TCP/443 control probe proves that the external capture interface is live. The harness now runs `capture_acceptance.py` against those counters and writes
+same, it counts IPv6 DNS/DoT/DoQ/DoH3 frames in the shared capture. The dual-stack
+protocol probes use IPv6-specific literal resolver pins and report bridge-side
+and external-interface counts separately. After the first capture, the harness
+removes and recreates the same temporary container with a different IPv4
+address, explicitly reruns controller reconciliation, verifies the nft table
+contains only the new container address, then captures a unique DNS query on
+the bridge and external interface. This proves the manual reconcile path after
+IP replacement; it does not prove that the optional systemd event watcher or
+timer ran automatically. The harness also executes the existing certificate-validated IPv4 DoH lookup with curl, pins the DoH endpoint bootstrap to 8.8.8.8, and records its bridge/external TCP/443 frame counts. Separate DoH3 probes use Cloudflare DNS over HTTP/3 with a literal resolver pin and validate the DNS wire response. In dual-stack mode it also executes a certificate-validated IPv6 DoH lookup pinned to `2606:4700:4700::1111`, with separate bridge and external-interface counters. Because the current narrow guard does not block arbitrary TCP/443, direct DoH visibility on the external interface is expected to fail acceptance and demonstrates the remaining policy gap. A separate permitted IPv4 and (in dual-stack mode) IPv6 TCP/443 control probe proves that the external capture interface is live. The harness now runs `capture_acceptance.py` against those counters and writes
 `capture-acceptance.json`. The report fails closed when a required container-loopback or bridge-side
 positive-control query is absent, when a matching DNS query or TCP/UDP 853
 probe appears on the external interface, or when a required counter is missing.
