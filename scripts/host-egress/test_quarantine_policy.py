@@ -8,7 +8,7 @@ from quarantine_policy import (
 
 
 BASE = {
-    "schema_version": 1,
+    "schema_version": 2,
     "generation": 9,
     "container_id": "a" * 64,
     "container_addresses": ["172.20.0.2", "fd00:1234::2"],
