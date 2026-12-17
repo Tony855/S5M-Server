@@ -97,8 +97,9 @@ func TestAgentHTTPControlPlaneUsesIndependentBootstrapDNSWhenSmartDNSIsUnavailab
 	t.Setenv("https_proxy", "")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != "control-plane.test" {
-			t.Errorf("Host header = %q, want control-plane.test", r.Host)
+		host, _, splitErr := net.SplitHostPort(r.Host)
+		if splitErr != nil || host != "control-plane.test" {
+			t.Errorf("Host header = %q, want control-plane.test with port", r.Host)
 		}
 		fmt.Fprint(w, "control-plane-ok")
 	}))
