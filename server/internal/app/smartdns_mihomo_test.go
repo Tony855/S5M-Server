@@ -381,19 +381,22 @@ func TestBuildSmartDNSClientRuntimeMappingsAreSharedAndDeterministic(t *testing.
 	usedNames := map[string]bool{"operator-listener": true}
 	got, err := buildSmartDNSClientRuntimeMappings(plan, usedPorts, usedNames)
 	if err != nil { t.Fatal(err) }
-	if len(got) != 2 { t.Fatalf("got %d mappings, want 2", len(got)) }
-	if got[0].ClientCIDR != "192.168.1.20/32" || got[0].ListenerPort != 16002 ||
-		got[0].ListenerName != "s5m-smartdns-16002" || got[0].ListenerAddress != "127.0.0.1" ||
-		got[0].ProxyName != "node-b" {
-		t.Fatalf("unexpected auto mapping: %#v", got[0])
+	if len(got) != 4 { t.Fatalf("got %d mappings, want 4", len(got)) }
+	if got[0].ClientCIDR != "192.168.1.20/32" || got[0].Family != "ipv4" || got[0].ListenerPort != 16002 || got[0].ListenerName != "s5m-smartdns-ipv4-16002" || got[0].ProxyName != "node-b" {
+		t.Fatalf("unexpected auto IPv4 mapping: %#v", got[0])
 	}
-	if got[1].ClientCIDR != "192.168.1.10/32" || got[1].ListenerPort != 16008 ||
-		got[1].ListenerName != "s5m-smartdns-16008" || got[1].ProxyName != "node-a" {
-		t.Fatalf("unexpected explicit mapping: %#v", got[1])
+	if got[1].ClientCIDR != "192.168.1.20/32" || got[1].Family != "ipv6" || got[1].ListenerPort != 26000 || got[1].ListenerName != "s5m-smartdns-ipv6-26000" || got[1].ProxyName != "node-b" {
+		t.Fatalf("unexpected auto IPv6 mapping: %#v", got[1])
+	}
+	if got[2].ClientCIDR != "192.168.1.10/32" || got[2].Family != "ipv4" || got[2].ListenerPort != 16008 || got[2].ListenerName != "s5m-smartdns-ipv4-16008" || got[2].ProxyName != "node-a" {
+		t.Fatalf("unexpected explicit IPv4 mapping: %#v", got[2])
+	}
+	if got[3].ClientCIDR != "192.168.1.10/32" || got[3].Family != "ipv6" || got[3].ListenerPort != 26001 || got[3].ListenerName != "s5m-smartdns-ipv6-26001" || got[3].ProxyName != "node-a" {
+		t.Fatalf("unexpected auto IPv6 mapping: %#v", got[3])
 	}
 	// The same resolved value is suitable for both Mihomo listener creation
 	// and a downstream SmartDNS proxy-server generator; allocation is not rerun.
-	if !usedPorts[16002] || !usedPorts[16008] {
+	if !usedPorts[16002] || !usedPorts[26000] || !usedPorts[16008] || !usedPorts[26001] {
 		t.Fatalf("allocated ports were not reserved: %#v", usedPorts)
 	}
 }
@@ -440,14 +443,14 @@ rules: [MATCH,DIRECT]
 	}
 	mihomo, mappings, err := applySmartDNSPerClientListenersWithMappings(input, plan)
 	if err != nil { t.Fatal(err) }
-	if len(mappings) != 1 { t.Fatalf("got %d mappings, want 1", len(mappings)) }
+	if len(mappings) != 2 { t.Fatalf("got %d mappings, want 2", len(mappings)) }
 	if mappings[0].ListenerPort != 16001 || mappings[0].ListenerAddress != "127.0.0.1" ||
-		mappings[0].ListenerName != "s5m-smartdns-16001" || mappings[0].ProxyName != "node-a" {
+		mappings[0].ListenerName != "s5m-smartdns-ipv4-16001" || mappings[0].Family != "ipv4" || mappings[0].ProxyName != "node-a" {
 		t.Fatalf("unexpected mapping: %#v", mappings[0])
 	}
 	smartdns, err := buildSmartDNSPerClientConfig(mappings)
 	if err != nil { t.Fatal(err) }
-	for _, want := range []string{"127.0.0.1:16001", "s5m-smartdns-16001", "192.168.1.0/24"} {
+	for _, want := range []string{"127.0.0.1:16001", "s5m-smartdns-ipv4-16001", "s5m-smartdns-ipv6-26000", "192.168.1.0/24"} {
 		if !strings.Contains(smartdns, want) { t.Fatalf("SmartDNS config missing %q: %s", want, smartdns) }
 	}
 	var doc map[string]any
@@ -680,11 +683,11 @@ rules:
 		{Name: "node-a", Enabled: true}, {Name: "node-b", Enabled: true},
 	})
 	if err != nil { t.Fatalf("build isolated runtime: %v", err) }
-	if len(mappings) != 2 { t.Fatalf("got %d mappings, want 2", len(mappings)) }
+	if len(mappings) != 4 { t.Fatalf("got %d mappings, want 4", len(mappings)) }
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(mihomo), &doc); err != nil { t.Fatal(err) }
 	listeners := doc["listeners"].([]any)
-	if len(listeners) != 3 { t.Fatalf("operator listener was not preserved or managed listeners missing: %#v", listeners) }
+	if len(listeners) != 5 { t.Fatalf("operator listener was not preserved or managed listeners missing: %#v", listeners) }
 	for _, mapping := range mappings {
 		found := false
 		for _, raw := range listeners {
@@ -755,7 +758,7 @@ rules: [MATCH,REJECT]
 	proxies := []SmartDNSProxyRef{{Name: "node-v4", Enabled: true}, {Name: "node-v6", Enabled: true}}
 	mihomo, smartdns, mappings, err := buildSmartDNSPerClientRuntimeConfigsWithIngress(input, cfg, proxies, "172.31.0.10", "2001:db8:31::10")
 	if err != nil { t.Fatalf("build ingress runtime: %v", err) }
-	if len(mappings) != 2 || !strings.Contains(mihomo, "s5m-smartdns-") {
+	if len(mappings) != 4 || !strings.Contains(mihomo, "s5m-smartdns-ipv4-") || !strings.Contains(mihomo, "s5m-smartdns-ipv6-") {
 		t.Fatalf("Mihomo listener mappings were not preserved: %#v", mappings)
 	}
 	for _, want := range []string{
@@ -854,8 +857,8 @@ func TestPerClientSmartDNSEgressIndependentOfBusinessRoutingModes(t *testing.T) 
 			if err != nil {
 				t.Fatalf("build per-client DNS runtime: %v", err)
 			}
-			if len(mappings) != 2 {
-				t.Fatalf("got %d mappings, want 2", len(mappings))
+			if len(mappings) != 4 {
+				t.Fatalf("got %d mappings, want 4", len(mappings))
 			}
 			if baselineMappings == nil {
 				baselineMappings = append([]SmartDNSClientRuntimeMapping(nil), mappings...)
@@ -878,8 +881,8 @@ func TestPerClientSmartDNSEgressIndependentOfBusinessRoutingModes(t *testing.T) 
 				t.Fatalf("decode generated Mihomo config: %v", err)
 			}
 			listeners, ok := doc["listeners"].([]any)
-			if !ok || len(listeners) != 2 {
-				t.Fatalf("expected exactly two managed per-client listeners, got %#v", doc["listeners"])
+			if !ok || len(listeners) != 4 {
+				t.Fatalf("expected exactly four managed family listeners, got %#v", doc["listeners"])
 			}
 			for i, mapping := range mappings {
 				listener, ok := listeners[i].(map[string]any)
