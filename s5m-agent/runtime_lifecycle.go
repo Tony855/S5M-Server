@@ -23,6 +23,11 @@ const (
 
 const agentRuntimeStateSchemaVersion = 2
 
+const (
+	agentRuntimeLockReasonAuthorizationRevoked = "authorization_revoked"
+	agentRuntimeLockReasonTransactionRecovery = "transaction_rollback_pending_recovery"
+)
+
 type agentRuntimeLifecycleState struct {
 	SchemaVersion int `json:"schema_version"`
 	Mode agentRuntimeMode `json:"mode"`
@@ -45,6 +50,7 @@ type agentRuntimeLifecycleState struct {
 	LastActivatedRequestID string `json:"last_activated_request_id,omitempty"`
 	ActivationReceiptPending bool `json:"activation_receipt_pending,omitempty"`
 	Capability string `json:"capability"`
+	LockReason string `json:"lock_reason,omitempty"`
 }
 
 var errAgentRuntimeStateCorrupt = errors.New("Agent runtime lifecycle state is corrupt")
@@ -344,6 +350,7 @@ func activateAgentManagedPolicy(generation uint64, requestID, digest string) err
 	}
 	state.Mode = agentRuntimeManaged
 	state.PendingFrom = ""
+	state.LockReason = ""
 	state.EverManaged = true
 	state.PolicyActivated = true
 	state.ActivatedGeneration = generation
@@ -417,8 +424,8 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	if err != nil {
 		return err
 	}
-	if state.Mode != agentRuntimeLocked || !state.EverManaged ||
-		state.LastKnownGoodGeneration == 0 || state.LastKnownGoodSHA256 == "" ||
+	if state.Mode != agentRuntimeLocked || state.LockReason != agentRuntimeLockReasonTransactionRecovery ||
+		!state.EverManaged || state.LastKnownGoodGeneration == 0 || state.LastKnownGoodSHA256 == "" ||
 		state.Generation <= state.LastKnownGoodGeneration || !record.Mihomo.Existed {
 		return nil
 	}
@@ -449,6 +456,7 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	}
 
 	state.Mode = agentRuntimeManaged
+	state.LockReason = ""
 	state.Generation = state.LastKnownGoodGeneration
 	state.AppliedGeneration = state.LastKnownGoodGeneration
 	state.AcknowledgedGeneration = state.LastKnownGoodGeneration
@@ -472,6 +480,6 @@ func lockAgentRuntimeLifecycle(reason string) error {
 	state.PendingPolicySHA256 = ""
 	state.PendingSmartDNSSHA256 = ""
 	if reason == "" { reason = "unspecified" }
-	_ = reason
+	state.LockReason = reason
 	return writeAgentRuntimeLifecycleState(state)
 }
