@@ -83,3 +83,33 @@ func TestNormalizeMihomoTUNForRuntimeRejectsMalformedTUNWhenUnsupported(t *testi
 		t.Fatal("expected non-mapping root to be rejected")
 	}
 }
+
+func TestNormalizeMihomoTUNForRuntimeRejectsInvalidEnableType(t *testing.T) {
+	for _, input := range []string{
+		"tun:\n  enable: \"true\"\n",
+		"tun:\n  enable: 1\n",
+		"tun:\n",
+	} {
+		if _, err := normalizeMihomoTUNForRuntime([]byte(input), false); err == nil {
+			t.Errorf("expected invalid tun.enable to fail closed: %q", input)
+		}
+	}
+}
+
+func TestControllerTUNCapabilityResync(t *testing.T) {
+	controller := []byte("tun:\n  enable: true\n")
+	runtimeDisabled := []byte("tun:\n  enable: false\n")
+	runtimeEnabled := []byte("tun:\n  enable: true\n")
+	if !controllerTUNNeedsCapabilityResync(controller, runtimeDisabled, true) {
+		t.Fatal("newly available TUN capability should force a controller config refresh")
+	}
+	if controllerTUNNeedsCapabilityResync(controller, runtimeDisabled, false) {
+		t.Fatal("unsupported container must not repeatedly request the same controller config")
+	}
+	if controllerTUNNeedsCapabilityResync(controller, runtimeEnabled, true) {
+		t.Fatal("already enabled runtime must not request a refresh")
+	}
+	if controllerTUNNeedsCapabilityResync([]byte("tun:\n  enable: false\n"), runtimeDisabled, true) {
+		t.Fatal("Master-disabled TUN must not request a refresh")
+	}
+}
