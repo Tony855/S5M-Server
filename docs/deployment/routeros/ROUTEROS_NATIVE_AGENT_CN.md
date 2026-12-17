@@ -311,5 +311,5 @@ dig +short +time=4 +tries=1 @127.0.0.1 -p 5353 bind.v2net.cc A
 - [MikroTik RouterOS Container 官方手册](https://manual.mikrotik.com/docs/containers/)
 - [MikroTik RouterOS VETH 官方手册](https://manual.mikrotik.com/docs/containers/veth/)
 - [S5M Agent + SmartDNS GitHub Actions](https://github.com/Tony855/S5M-Server/actions)
-- [通用 Linux Agent Dockerfile（无 SmartDNS）](../../s5m-agent/Dockerfile)
-- [通用 Linux Agent Dockerfile（带 SmartDNS）](../../s5m-agent/Dockerfile.smartdns)
+- [通用 Linux Agent Dockerfile（无 SmartDNS）](../../../s5m-agent/Dockerfile)
+- [通用 Linux Agent Dockerfile（带 SmartDNS）](../../../s5m-agent/Dockerfile.smartdns)
