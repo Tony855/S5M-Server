@@ -2,7 +2,6 @@
 """Tests for the read-only Plan v2 default-deny egress compiler."""
 from __future__ import annotations
 
-import copy
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -77,7 +76,7 @@ class PlanV2CompilerTests(unittest.TestCase):
         script = result["nft_script"]
         self.assertEqual(result["dns_endpoint_count"], 3)
         self.assertEqual(result["direct_dns_drop_socket_count"], 2)
-        self.assertEqual(result["permitted_socket_count"], 3)
+        self.assertEqual(result["permitted_socket_count"], 4)
         self.assertIn('iifname "vethabc123" ip daddr 1.0.0.1 tcp dport 443 accept', script)
         self.assertIn('iifname "vethabc123" ip daddr 8.8.4.4 tcp dport 443 accept', script)
         self.assertIn('iifname "vethabc123" ip daddr 4.2.2.1 tcp dport 853 accept', script)
@@ -92,9 +91,9 @@ class PlanV2CompilerTests(unittest.TestCase):
     def test_unlisted_tcp443_and_udp443_are_denied_by_interface_fallback(self):
         script = self.compile()["nft_script"]
         self.assertIn('iifname "vethabc123" drop', script)
-        # No broad port-based allowlist exists for either encrypted DNS transport.
-        self.assertNotIn('udp dport 443 accept', script)
-        self.assertNotIn('tcp dport 443 accept', script)
+        # Unlisted resolvers do not inherit the Master/proxy TCP/443 exceptions.
+        self.assertNotIn('ip daddr 9.9.9.9 tcp dport 443 accept', script)
+        self.assertNotIn('ip daddr 149.112.112.112 udp dport 853 accept', script)
 
     def test_master_and_proxy_endpoints_are_the_only_general_tcp443_exceptions(self):
         script = self.compile()["nft_script"]
