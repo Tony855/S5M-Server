@@ -248,8 +248,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if heartbeatAck.Type != "heartbeat.ack" || heartbeatAck.ID != heartbeatID || !heartbeatAck.OK {
 			return fmt.Errorf("主控端状态心跳确认无效: %s", heartbeatAck.Message)
 		}
-		if err := sendPendingHostEgressAck(conn, verifiedHostEgress, hostEgressVerifyErr); err != nil {
-			return err
+		if !isRouterOSRuntime() {
+			if err := sendPendingHostEgressAck(conn, verifiedHostEgress, hostEgressVerifyErr); err != nil {
+				return err
+			}
 		}
 
 		// 2. Fetch config on the same socket. A hash prevents needless YAML transfers.
