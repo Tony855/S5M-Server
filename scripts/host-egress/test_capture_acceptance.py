@@ -79,8 +79,8 @@ class CaptureAcceptanceTests(unittest.TestCase):
         self.assertEqual(report["status"], "pass")
         self.assertEqual(report["checks_failed"], 0)
         self.assertTrue(any("IPv6 DoH is probed only in dual-stack mode" in item for item in report["limitations"]))
-        self.assertTrue(any("no QUIC handshake" in item for item in report["limitations"]))
-        self.assertTrue(any("No HTTP/3 DNS request" in item for item in report["limitations"]))
+        self.assertTrue(any("real DNS queries" in item for item in report["limitations"]))
+        self.assertTrue(any("arbitrary UDP/443" in item for item in report["limitations"]))
 
     def test_ipv6_capture_contract_requires_both_families_and_transports(self):
         report = verify(metrics(ipv6=True), self.names, True)
