@@ -90,6 +90,7 @@ on:
       - ".github/workflows/smartdns-dns-ingress-lab.yml"
       - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/s5m-agent-smartdns.yml"
+      - ".github/workflows/staging-ssh-connectivity.yml"
       - ".github/workflows/installer-validation.yml"
       - ".github/workflows/release.yml"
   push:
