@@ -519,5 +519,13 @@ Applying Plan v2 invalidates any existing v1 host attestation. This path does
 not issue a Plan v2 attestation, enable readiness, or prove zero DNS leakage.
 Readiness must remain blocked until the separate v2 attestation/deployment
 integration and real-protocol packet-capture acceptance are complete. The
-compiler blocks direct access only to DNS endpoints explicitly listed in the
-Plan; arbitrary unlisted DoH/HTTPS over TCP/443 remains outside its scope.
+Plan v2 compiler now binds rules to the exact host veth interfaces and applies
+an explicit direct-egress allowlist: only the Plan's Master control-plane,
+proxy-node, data-source and Bootstrap DoT sockets are accepted. All other
+direct egress from those interfaces is dropped, including unlisted TCP/443
+DoH and UDP/443 DoH3 attempts. Routed DNS upstream sockets are never added to
+the direct allowlist. This is a compiler-level policy result, not packet-level
+proof: Docker embedded-DNS upstream forwarding, daemon restart/startup races
+and real Master/proxy connectivity still require disposable-host capture
+acceptance. The Plan v2 path remains opt-in and is not wired into production
+deployment or readiness.
