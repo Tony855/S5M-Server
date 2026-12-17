@@ -22,8 +22,8 @@ GUEST_ADDRS = [{
         {"family": "inet6", "local": "fd00:1::2"},
     ],
 }]
-GUEST_LINKS = "1: lo: <LOOPBACK> mtu 65536 state UNKNOWN\\n2: eth0@if123: <BROADCAST,MULTICAST,UP> mtu 1500 state UP\\n"
-HOST_LINKS = "1: lo: <LOOPBACK> mtu 65536 state UNKNOWN\\n123: vethabc123@if2: <BROADCAST,MULTICAST,UP> mtu 1500 state UP\\n"
+GUEST_LINKS = "1: lo: <LOOPBACK> mtu 65536 state UNKNOWN\n2: eth0@if123: <BROADCAST,MULTICAST,UP> mtu 1500 state UP\n"
+HOST_LINKS = "1: lo: <LOOPBACK> mtu 65536 state UNKNOWN\n123: vethabc123@if2: <BROADCAST,MULTICAST,UP> mtu 1500 state UP\n"
 
 
 def record(*, driver="bridge", running=True, privileged=False, mode="bridge",
@@ -184,7 +184,7 @@ class ContainerIdentityTests(unittest.TestCase):
                     return SimpleNamespace(returncode=0, stdout=json.dumps(GUEST_ADDRS), stderr="")
                 return SimpleNamespace(returncode=0, stdout=GUEST_LINKS, stderr="")
             if args == ["ip", "-o", "link", "show"]:
-                return SimpleNamespace(returncode=0, stdout="1: lo: <LOOPBACK>\\n", stderr="")
+                return SimpleNamespace(returncode=0, stdout="1: lo: <LOOPBACK>\n", stderr="")
             if args[:3] == ["docker", "network", "inspect"]:
                 return SimpleNamespace(returncode=0, stdout=json.dumps([{"Id": NETWORK_ID, "Driver": "bridge"}]), stderr="")
             raise AssertionError(args)
