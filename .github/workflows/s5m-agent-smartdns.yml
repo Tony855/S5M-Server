@@ -281,19 +281,19 @@ jobs:
           check "TUN Compose syntax" docker compose -f s5m-agent/docker-compose.yml -f s5m-agent/docker-compose.tun.yml config --quiet
           default_compose="$(docker compose -f s5m-agent/docker-compose.yml config)"
           tun_compose="$(docker compose -f s5m-agent/docker-compose.yml -f s5m-agent/docker-compose.tun.yml config)"
-          check "default Compose grants TUN permissions" bash -c 'grep -q NET_ADMIN <<<"$1" && grep -q "target: /dev/net/tun" <<<"$1"' _ "$default_compose"
+          check "default Compose does not require TUN permissions" bash -c '! grep -q NET_ADMIN <<<"$1" && ! grep -q "target: /dev/net/tun" <<<"$1"' _ "$default_compose"
           check "TUN overlay adds NET_ADMIN" grep -q NET_ADMIN <<<"$tun_compose"
           check "TUN overlay mounts tun device" grep -q 'target: /dev/net/tun' <<<"$tun_compose"
-          check "default Mihomo config enables TUN" grep -q 'enable: true' s5m-agent/default-config.yaml
-          check "default SmartDNS config enables TUN" grep -q 'enable: true' s5m-agent/smartdns/default-config-smartdns.yaml
+          check "default Mihomo config keeps TUN off until Master policy" grep -q 'enable: false' s5m-agent/default-config.yaml
+          check "default SmartDNS config keeps TUN off until Master policy" grep -q 'enable: false' s5m-agent/smartdns/default-config-smartdns.yaml
           check "s5m-deploy shell syntax" bash -n scripts/s5m-deploy.sh
-          check "s5m-deploy defaults TUN on" grep -q 'ENABLE_TUN=.*:-1' scripts/s5m-deploy.sh
-          check "s5m-deploy grants TUN by default" grep -Fq 'TUN_ARGS+=(--cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun)' scripts/s5m-deploy.sh
+          check "s5m-deploy defaults to TUN auto-detection" grep -q 'ENABLE_TUN=.*:-auto' scripts/s5m-deploy.sh
+          check "s5m-deploy grants TUN only when detected or explicitly enabled" grep -Fq 'if [ "$ENABLE_TUN" = "1" ]; then' scripts/s5m-deploy.sh
           check "s5m-deploy checks missing tun device" grep -Fq 'ENABLE_TUN=1' scripts/s5m-deploy.sh
           check "s5m-deploy detects existing TUN config" grep -q 'config_uses_tun' scripts/s5m-deploy.sh
           check "standalone deploy shell syntax" bash -n scripts/deploy-agent.sh
           check "standalone deploy detects existing TUN config" grep -q 'config_uses_tun' scripts/deploy-agent.sh
-          check "standalone deploy defaults TUN on" grep -q 'ENABLE_TUN="1"' scripts/deploy-agent.sh
+          check "standalone deploy defaults to TUN auto-detection" grep -q 'ENABLE_TUN="auto"' scripts/deploy-agent.sh
           check "rollback keeps previous container" grep -q 'BACKUP_NAME=.*rollback' scripts/s5m-deploy.sh
           check "rollback renames previous container" grep -Fq 'docker rename "$CONTAINER" "$BACKUP_NAME"' scripts/s5m-deploy.sh
           check "rollback restore function exists" grep -q 'restore_previous()' scripts/s5m-deploy.sh
@@ -362,8 +362,8 @@ jobs:
           grep -q '^  ipv6: true' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q '^  fake-ip-range6: fd42:6b7c:8d9e::1/64' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'fd42:6b7c:8d9e:1::1/126' s5m-agent/smartdns/default-config-smartdns.yaml
-          grep -q 'enable: true' s5m-agent/default-config.yaml
-          grep -q 'enable: true' s5m-agent/smartdns/default-config-smartdns.yaml
+          grep -q 'enable: false' s5m-agent/default-config.yaml
+          grep -q 'enable: false' s5m-agent/smartdns/default-config-smartdns.yaml
           docker run --rm --entrypoint /bin/sh s5m-agent-smartdns:test -ec '
             test -x /app/s5m-agent
             test -x /usr/local/bin/mihomo
@@ -378,7 +378,7 @@ jobs:
             test -s /usr/share/licenses/smartdns/LICENSE
             test -s /usr/share/licenses/smartdns/SOURCE_COMMIT
             grep -q "127.0.0.1:6053" /app/default-config.yaml
-            grep -q "enable: true" /app/default-config.yaml
+            grep -q "enable: false" /app/default-config.yaml
             /usr/local/bin/mihomo -v
             /usr/sbin/smartdns -h >/dev/null 2>&1 || true
           '
@@ -437,8 +437,8 @@ jobs:
           EOF
           chmod 0600 "$data_dir/.s5m-runtime-state.json"
 
-          # The combined image defaults to TUN enabled; provide the same
-          # device and capability that the production Compose deployment grants.
+          # The CI fixture below explicitly enables TUN in its Master config;
+          # the image seed itself stays TUN-off until Master policy is applied.
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then
             sudo mkdir -p /dev/net
@@ -781,7 +781,7 @@ jobs:
           printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
-          # Match production TUN permissions for the default TUN-enabled image.
+          # This CI runtime fixture explicitly tests the TUN-enabled policy path.
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then
             sudo mkdir -p /dev/net
