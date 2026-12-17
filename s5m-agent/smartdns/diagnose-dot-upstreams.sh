@@ -120,6 +120,7 @@ while IFS= read -r line; do
   port=$((30000 + index))
   probe_config="$TMP_DIR/probe-$index.conf"
   probe_log="$TMP_DIR/probe-$index.log"
+  dig_log="$TMP_DIR/dig-$index.log"
   {
     printf 'bind 127.0.0.1:%s\n' "$port"
     printf 'bind-tcp 127.0.0.1:%s\n' "$port"
@@ -137,7 +138,7 @@ while IFS= read -r line; do
   attempt=0
   while [ "$attempt" -lt 3 ]; do
     sleep 0.2
-    if "$DIG_BIN" +time=2 +tries=1 +short @127.0.0.1 -p "$port" example.com A 2>/dev/null |
+    if "$DIG_BIN" +time=2 +tries=1 +short @127.0.0.1 -p "$port" example.com A 2>"$dig_log" |
         grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then
       result=ok
       break
@@ -152,8 +153,23 @@ while IFS= read -r line; do
     printf '%s OK %s (SNI=%s, verify=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name"
     if [ "$family" = IPv4 ]; then ipv4_ok=$((ipv4_ok + 1)); else ipv6_ok=$((ipv6_ok + 1)); fi
   else
-    printf '%s FAIL %s (SNI=%s, verify=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name"
-    if [ -s "$probe_log" ]; then sed 's/^/  /' "$probe_log" >&2; fi
+    failure_reason=NO_VALID_DNS_RESPONSE
+    if grep -Eiq 'certificate verify failed|certificate.*(invalid|expired)|x509|verify error|unknown ca' "$probe_log"; then
+      failure_reason=TLS_CERTIFICATE
+    elif grep -Eiq 'handshake|tls.*(alert|error|fail)|unexpected eof' "$probe_log"; then
+      failure_reason=TLS_HANDSHAKE
+    elif grep -Eiq 'network is unreachable|no route to host|address not available' "$probe_log"; then
+      failure_reason=NETWORK_UNREACHABLE
+    elif grep -Eiq 'connection refused' "$probe_log"; then
+      failure_reason=CONNECTION_REFUSED
+    elif grep -Eiq 'connection reset|broken pipe' "$probe_log"; then
+      failure_reason=CONNECTION_RESET
+    elif grep -Eiq 'timed out|i/o timeout|timeout' "$probe_log" "$dig_log"; then
+      failure_reason=TIMEOUT
+    elif grep -Eiq 'communications error|no servers could be reached' "$dig_log"; then
+      failure_reason=DNS_QUERY_FAILED
+    fi
+    printf '%s FAIL %s (SNI=%s, verify=%s, reason=%s)\n' "$family" "$endpoint" "$host_name" "$verify_name" "$failure_reason"
   fi
 done < "$CONFIG_PATH"
 
