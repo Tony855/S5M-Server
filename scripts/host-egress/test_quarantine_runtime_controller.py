@@ -179,6 +179,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 apply_policy=fail,
                 apply_deny_only=self.deny,
                 readback_policy=self.readback,
+                publish_inputs=self.publish_inputs,
                 issue_proof=self.issue_proof,
                 proof_path=self.proof,
                 private_key_path=self.root / "unused-private.pem",
@@ -199,6 +200,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 apply_policy=fail,
                 apply_deny_only=self.deny,
                 readback_policy=self.readback,
+                publish_inputs=self.publish_inputs,
                 issue_proof=self.issue_proof,
                 proof_path=self.proof,
                 private_key_path=self.root / "unused-private.pem",
@@ -225,6 +227,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
             apply_policy=apply_and_observe,
             apply_deny_only=self.deny,
             readback_policy=self.readback,
+            publish_inputs=self.publish_inputs,
             issue_proof=self.issue_proof,
             require_root=False,
         )
@@ -244,6 +247,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
                 apply_policy=self.apply,
                 apply_deny_only=self.deny,
                 readback_policy=self.readback,
+                publish_inputs=self.publish_inputs,
                 issue_proof=fail_proof,
                 require_root=False,
             )
