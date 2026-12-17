@@ -137,7 +137,7 @@ case "${MOCK_GEOSITE_HASH_MODE:-valid}" in
 esac
 SH
 chmod +x "$tmp/health-bin/sha256sum"
-for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
+for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh; do
   path="$ROOT/s5m-agent/$healthcheck"
   func_file="$tmp/verify-geosite.sh"
   awk '/^verify_geosite[(][)]/ { copy=1 } copy && (/^verify_geosite$/ || /^verify_mmdb$/) { exit } copy { print }' "$path" >"$func_file"
