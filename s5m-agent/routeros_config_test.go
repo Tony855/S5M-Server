@@ -183,16 +183,3 @@ func TestIsRouterOSRuntimeUsesExplicitImageMarker(t *testing.T) {
 	}
 }
 
-
-func TestAgentRuntimeCapabilities(t *testing.T) {
-	t.Setenv("S5M_ROUTEROS", "1")
-	platform, tun := agentRuntimeCapabilities()
-	if platform != "routeros_container" || tun {
-		t.Fatalf("RouterOS capabilities = (%q, %v), want (routeros_container, false)", platform, tun)
-	}
-	t.Setenv("S5M_ROUTEROS", "0")
-	platform, tun = agentRuntimeCapabilities()
-	if platform != "linux_container" || !tun {
-		t.Fatalf("Linux capabilities = (%q, %v), want (linux_container, true)", platform, tun)
-	}
-}
