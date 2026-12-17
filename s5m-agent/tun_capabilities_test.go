@@ -85,13 +85,16 @@ func TestNormalizeMihomoTUNForRuntimeRejectsMalformedTUNWhenUnsupported(t *testi
 }
 
 func TestNormalizeMihomoTUNForRuntimeRejectsInvalidEnableType(t *testing.T) {
-	for _, input := range []string{
-		"tun:\n  enable: \"true\"\n",
-		"tun:\n  enable: 1\n",
-		"tun:\n",
-	} {
-		if _, err := normalizeMihomoTUNForRuntime([]byte(input), false); err == nil {
-			t.Errorf("expected invalid tun.enable to fail closed: %q", input)
+	for _, tunSupported := range []bool{false, true} {
+		for _, input := range []string{
+			"tun:\n  enable: \"true\"\n",
+			"tun:\n  enable: 1\n",
+			"tun:\n",
+			"tun: true\n",
+		} {
+			if _, err := normalizeMihomoTUNForRuntime([]byte(input), tunSupported); err == nil {
+				t.Errorf("tunSupported=%t: expected invalid tun config to fail closed: %q", tunSupported, input)
+			}
 		}
 	}
 }
