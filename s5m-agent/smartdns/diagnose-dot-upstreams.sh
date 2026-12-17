@@ -40,6 +40,15 @@ index=0
 GROUP_RESULTS="$TMP_DIR/group-results.tsv"
 : > "$GROUP_RESULTS"
 
+record_group_result() {
+  result_status="$1"
+  printf '%s\t%s\t%s\n' "$group_label" "$family" "$result_status" >> "$GROUP_RESULTS"
+  # SmartDNS adds named-group servers to default unless explicitly excluded.
+  if [ "$exclude_default_group" -eq 0 ] && [ "$upstream_group" != "default" ]; then
+    printf '%s\t%s\t%s\n' "$upstream_group" "$family" "$result_status" >> "$GROUP_RESULTS"
+  fi
+}
+
 while IFS= read -r line; do
   # SmartDNS config validation accepts CRLF; normalize each line before token parsing.
   line=${line%"$CR"}
@@ -123,7 +132,7 @@ while IFS= read -r line; do
   if [ "$exclude_default_group" -eq 1 ]; then group_label="$upstream_group"; fi
   if [ "$verification_disabled" -eq 1 ] || [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
     printf '%s FAIL %s (group=%s, SNI=%s, verify=%s, reason=TLS_CERTIFICATE)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name"
-    printf '%s\t%s\tfailed\n' "$group_label" "$family" >> "$GROUP_RESULTS"
+    record_group_result failed
     continue
   fi
   port=$((30000 + index))
@@ -160,7 +169,7 @@ while IFS= read -r line; do
 
   if [ "$result" = ok ]; then
     printf '%s OK %s (group=%s, SNI=%s, verify=%s)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name"
-    printf '%s\t%s\tok\n' "$group_label" "$family" >> "$GROUP_RESULTS"
+    record_group_result ok
     if [ "$family" = IPv4 ]; then ipv4_ok=$((ipv4_ok + 1)); else ipv6_ok=$((ipv6_ok + 1)); fi
   else
     failure_reason=NO_VALID_DNS_RESPONSE
