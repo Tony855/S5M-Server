@@ -59,6 +59,8 @@ jobs:
       - name: Build the production DNS extractor
         working-directory: server
         run: go build -trimpath -o "$RUNNER_TEMP/dns-plan-extractor" ./cmd/dns-plan-extractor
+      - name: Validate host egress lab shell syntax
+        run: bash -n scripts/host-egress/docker-dns-capture-lab.sh
       - name: Compile host egress Python modules
         run: python3 -m compileall -q scripts/host-egress
       - name: Run host egress unit tests

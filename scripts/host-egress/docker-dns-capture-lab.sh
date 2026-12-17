@@ -95,6 +95,9 @@ docker exec "$CONTAINER" sh -c 'command -v curl >/dev/null && curl --help all | 
   echo "The pinned lab image must provide curl with DoH support (--doh-url)" >&2
   exit 2
 }
+docker exec "$CONTAINER" command -v kdig >/dev/null || { echo "The pinned lab image must provide kdig with DoT and DoQ support" >&2; exit 2; }
+docker exec "$CONTAINER" curl -V | grep -qi HTTP3 || { echo "The pinned lab image must provide curl built with HTTP/3 support" >&2; exit 2; }
+docker cp "$ROOT/scripts/host-egress/protocol_probe.py" "$CONTAINER:/tmp/s5m-protocol-probe.py" >/dev/null
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
 CONFIG_CREATED=1
@@ -102,6 +105,17 @@ printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[],"t
 chown root:root "$CONFIG"
 chmod 0600 "$CONFIG"
 python3 "$CONTROLLER" check --config "$CONFIG"
+# Prove the selected clients can complete actual encrypted DNS queries before installing the guard.
+for qtype in A AAAA; do
+  for mode in dot doq doh3; do
+    probe_name="baseline-$mode-$STAMP.example.com"
+    [[ "$mode" == "doh3" ]] && probe_name="example.com"
+    docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode "$mode" --family 4 --name "$probe_name" --type "$qtype" --timeout 8 >"$WORK/baseline-$mode-ipv4-$qtype.json" || { echo "Real IPv4 $mode baseline query failed ($qtype)" >&2; exit 1; }
+    if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+      docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode "$mode" --family 6 --name "$probe_name" --type "$qtype" --timeout 8 >"$WORK/baseline-$mode-ipv6-$qtype.json" || { echo "Real IPv6 $mode baseline query failed ($qtype)" >&2; exit 1; }
+    fi
+  done
+done
 # Cleanup also handles interruption immediately after the atomic nft transaction.
 TABLE_PRESENT=1
 python3 "$CONTROLLER" apply --config "$CONFIG"
@@ -113,7 +127,7 @@ Q_UDP="udp-$STAMP.example.com"
 Q_TCP="tcp-$STAMP.example.com"
 Q_V6="v6-$STAMP.example.com"
 Q_V6_TCP="v6tcp-$STAMP.example.com"
-FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853 or tcp port 443)'
+FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853 or tcp port 443 or udp port 443)'
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
 tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
@@ -134,7 +148,13 @@ done
 # Capture both the embedded resolver path and explicit direct attempts.
 # Probe both A and AAAA for each path; -6 selects IPv6 transport, while
 # -t AAAA selects the DNS record type (these are independent dimensions).
+Q_DOT="dot-$STAMP.example.com"
+Q_DOQ="doq-$STAMP.example.com"
+Q_DOH3="doh3-$STAMP.example.com"
 for qtype in A AAAA; do
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode dot --name "$Q_DOT" --type "$qtype" --timeout 5 >"$WORK/guarded-dot-$qtype.json" 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doq --name "$Q_DOQ" --type "$qtype" --timeout 5 >"$WORK/guarded-doq-$qtype.json" 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doh3 --name "example.com" --type "$qtype" --timeout 8 >"$WORK/guarded-doh3-$qtype.json" 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
@@ -143,6 +163,16 @@ for qtype in A AAAA; do
     docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6_TCP" "$qtype" >/dev/null 2>&1 || true
   fi
 done
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  for qtype in A AAAA; do
+    for mode in dot doq doh3; do
+      name="$Q_DOT"
+      [[ "$mode" == "doq" ]] && name="$Q_DOQ"
+      [[ "$mode" == "doh3" ]] && name="example.com"
+      docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode "$mode" --family 6 --name "$name" --type "$qtype" --timeout 8 >"$WORK/guarded-${mode}-ipv6-$qtype.json" 2>&1 || true
+    done
+  done
+fi
 # Execute a real DoH lookup through a pinned literal endpoint address.
 # The DNS endpoint hostname is certificate-validated by curl; --resolve avoids
 # using the container's ordinary resolver to bootstrap dns.google itself.
@@ -200,6 +230,18 @@ count_external_query() {
 }
 {
   echo "capture_timestamp_utc=$STAMP"
+  for mode in dot doq doh3; do
+    for qtype in A AAAA; do
+      success=0
+      grep -q '"success": true' "$WORK/baseline-$mode-ipv4-$qtype.json" && success=1
+      echo "${mode}_ipv4_${qtype,,}_baseline_success=$success"
+      if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+        success=0
+        grep -q '"success": true' "$WORK/baseline-$mode-ipv6-$qtype.json" && success=1
+        echo "${mode}_ipv6_${qtype,,}_baseline_success=$success"
+      fi
+    done
+  done
   echo "external_interface_ipv4=$EXT_IF"
   echo "external_interface_ipv6=${EXT_IF6:-not-requested}"
   echo "ipv6_mode=${S5M_EGRESS_LAB_IPV6:-0}"
@@ -226,6 +268,19 @@ count_external_query() {
   echo "external_udp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_tcp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_tcp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_doh3_udp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_doh3_udp443_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  for mode in dot doq doh3; do
+    for qtype in A AAAA; do
+      success=0
+      grep -q '"success": true' "$WORK/guarded-$mode-$qtype.json" && success=1
+      echo "${mode}_${qtype,,}_query_success=$success"
+    done
+  done
+  echo "bridge_dot_tcp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_dot_tcp853_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_doq_udp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_doq_udp853_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_tcp443_control_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_tcp443_control_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "doh_query_success=$DOH_QUERY_SUCCESS"
@@ -237,6 +292,19 @@ count_external_query() {
     echo "ipv6_doh_query_success=$DOH_V6_QUERY_SUCCESS"
     echo "bridge_ipv6_doh_tcp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "external_ipv6_doh_tcp443_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_doh3_udp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_doh3_udp443_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'udp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_dot_tcp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_dot_tcp853_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_doq_udp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_doq_udp853_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    for mode in dot doq doh3; do
+      for qtype in A AAAA; do
+        success=0
+        grep -q '"success": true' "$WORK/guarded-$mode-ipv6-$qtype.json" && success=1
+        echo "${mode}_ipv6_${qtype,,}_query_success=$success"
+      done
+    done
   fi
 
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
