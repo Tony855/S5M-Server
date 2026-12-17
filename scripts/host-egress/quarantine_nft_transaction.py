@@ -71,11 +71,16 @@ def _verify_readback(table: str, expected: str, actual: str) -> None:
         if line.strip() and not line.strip().startswith(("table ", "comment ", "chain ", "type "))
         and line.strip() not in ("}",)
     ]
-    actual_rules = [_normalize_rule(line) for line in actual.splitlines()]
-    missing = [rule for rule in expected_rules if not any(rule in observed for observed in actual_rules)]
-    if missing:
+    actual_rules = [
+        _normalize_rule(line)
+        for line in actual.splitlines()
+        if line.strip()
+        and not line.strip().startswith(("table ", "comment ", "chain ", "type "))
+        and line.strip() not in ("}",)
+    ]
+    if actual_rules != expected_rules:
         raise QuarantineTransactionError(
-            "kernel read-back is missing candidate rules: " + "; ".join(missing[:4])
+            "kernel read-back rule set differs from the exact candidate policy"
         )
 
 
