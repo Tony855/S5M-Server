@@ -371,100 +371,6 @@ jobs:
           docker exec "$name" /healthcheck.sh
           docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; grep -q "127.0.0.1:5353" /app/default-config.yaml'
 
-  test-routeros:
-    name: RouterOS image build and runtime verification (${{ matrix.arch }})
-    needs: [prepare, agent-go-validation]
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            arch: amd64
-          - platform: linux/arm64
-            arch: arm64
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build and export RouterOS image
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          ARCH: ${{ matrix.arch }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          mkdir -p dist
-          archive="s5m-agent-${VERSION}-routeros-${ARCH}.tar"
-          docker buildx build \
-            --platform "$PLATFORM" \
-            --file s5m-agent/Dockerfile.routeros \
-            --tag "s5m-agent-routeros:${ARCH}" \
-            --output "type=docker,dest=dist/${archive}" \
-            .
-          docker load --input "dist/${archive}"
-          actual_arch="$(docker image inspect "s5m-agent-routeros:${ARCH}" --format '{{.Architecture}}')"
-          test "$actual_arch" = "$ARCH"
-          docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh "s5m-agent-routeros:${ARCH}" -ec '
-            set -eu
-            test -x /init
-            test -x /app/s5m-agent
-            test -x /usr/local/bin/mihomo.initial
-            test -s /app/default-config.yaml
-            test ! -e /usr/sbin/smartdns
-            ! command -v smartdns
-            ! grep -Eq "127\\.0\\.0\\.1:605[34]" /app/default-config.yaml
-            grep -Eq "^[[:space:]]+enable:[[:space:]]+false" /app/default-config.yaml
-            test -s /etc/s6-overlay/s6-rc.d/agent/run
-            test -s /etc/s6-overlay/s6-rc.d/mihomo/run
-          '
-          runtime="s5m-release-routeros-${ARCH}"
-          data_dir="$(mktemp -d)"
-          cleanup() {
-            docker rm -f "$runtime" >/dev/null 2>&1 || true
-            sudo rm -rf "$data_dir"
-          }
-          trap cleanup EXIT
-          # The empty-volume test above verifies registration-pending remains
-          # running but unhealthy. Seed a separate bound fixture for the
-          # healthy-runtime assertions below; RouterOS healthcheck correctly
-          # refuses to report DNS-ready before Agent binding.
-          install -m 0600 s5m-agent/default-config-routeros.yaml "$data_dir/config.yaml"
-          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
-          chmod 0600 "$data_dir/agent.json"
-          docker run -d --platform "$PLATFORM" --name "$runtime" --restart no \
-            -p 127.0.0.1::80 -v "$data_dir:/data" \
-            "s5m-agent-routeros:${ARCH}" >/dev/null
-          for attempt in $(seq 1 60); do
-            state="$(docker inspect --format '{{.State.Status}}' "$runtime")"
-            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$runtime")"
-            [[ "$state" == running ]] || { docker logs "$runtime"; exit 1; }
-            [[ "$health" == healthy ]] && break
-            sleep 2
-          done
-          [[ "$(docker inspect --format '{{.State.Health.Status}}' "$runtime")" == healthy ]] || {
-            docker inspect --format '{{json .State.Health}}' "$runtime"
-            docker logs "$runtime"
-            exit 1
-          }
-          port="$(docker port "$runtime" 80/tcp | sed 's/.*://')"
-          curl --fail --show-error --silent "http://127.0.0.1:${port}/api/config" >/dev/null
-          docker exec "$runtime" pidof mihomo >/dev/null
-          docker exec "$runtime" /healthcheck.sh
-          gzip -9 "dist/${archive}"
-          sha256sum "dist/${archive}.gz" > "dist/${archive}.gz.sha256"
-      - name: Upload RouterOS Release artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: s5m-agent-routeros-release-${{ matrix.arch }}
-          path: |
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-routeros-${{ matrix.arch }}.tar.gz
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-routeros-${{ matrix.arch }}.tar.gz.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
 
   publish:
     concurrency:
@@ -698,7 +604,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags, server-container-release]
+    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, publish, publish-no-smartdns, promote-stable-tags, server-container-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -707,12 +613,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Download verified RouterOS architecture archives
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: s5m-agent-routeros-release-*
-          path: dist
-          merge-multiple: true
       - name: Build downloadable deployment assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -805,8 +705,6 @@ jobs:
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-arm64.docker.tar.gz
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-amd64.docker.tar.gz
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-arm64.docker.tar.gz
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-routeros-amd64.tar.gz
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-routeros-arm64.tar.gz
             dist/SHA256SUMS
           append_body: true
           body: |
@@ -815,7 +713,6 @@ jobs:
             Release assets include:
             - Deployment bundle (.tar.gz and .zip) with the interactive deployment script and Compose examples.
             - Docker-loadable image archives for SmartDNS and no-SmartDNS, each for linux/amd64 and linux/arm64.
-            - RouterOS-only Agent + Mihomo image archives for AMD64 and ARM64. RouterOS images are Release attachments only and are not published to GHCR.
             - SHA256SUMS for integrity verification. Verify with: sha256sum -c SHA256SUMS.
 
             To import a downloaded image archive, decompress it and run docker load -i <image-archive.tar>.
