@@ -60,6 +60,8 @@ data directory. The record must include at least:
 - separate applied, Master-acknowledged, and activated generations
 - active policy digest and last-known-good policy digest plus LKG generation
 - image capability (`smartdns`, `no_smartdns`, or `routeros`)
+- durable lock cause (`authorization_revoked`,
+  `transaction_rollback_pending_recovery`, or an unknown/legacy cause)
 - integrity metadata sufficient to reject truncation, unknown fields, symlinks,
   duplicate JSON keys, and unsupported schema versions
 
@@ -92,6 +94,20 @@ generation must never be lowered or reused. Restoring LKG restores the prior
 active policy, not the generation counter. Returning to Managed after rollback
 requires verifying the restored bytes against the recorded LKG SHA-256 and
 generation; if proof is missing or mismatched, enter Locked.
+
+A Locked state is not interchangeable with every other Locked state. A
+revocation lock (`authorization_revoked`) must never be cleared by local
+snapshot recovery, even when the restored bytes exactly match LKG. Only a lock
+explicitly classified as an interrupted Managed transaction rollback may be
+recovered from a prepared journal whose restored Mihomo and SmartDNS snapshots
+match the durable LKG digests. Missing/unknown lock causes, including older
+state records without a cause, remain Locked. A fresh authenticated Master
+session must supply a strictly newer generation to recover a revoked Agent.
+
+This lifecycle gate does not by itself prove that existing Mihomo proxy traffic
+is network-isolated. Production revocation acceptance still requires a
+separately verified quarantine/egress control that blocks IPv4/IPv6 TCP/UDP
+proxy bypass while preserving the direct Master Bootstrap path.
 
 ## Image-specific behavior
 
