@@ -183,6 +183,8 @@ createApp({
       smartdnsRoutingLoadGeneration++;
       smartdnsApplyGeneration++;
       smartdnsPerClientLocked.value = true;
+      smartdnsRoutingMode.value = 'shared';
+      smartdnsPerClientRoutesInput.value = '[]';
       smartdnsRoutingStrategy.value = 'fallback';
       smartdnsIPv4ProxyName.value = '';
       smartdnsIPv6ProxyName.value = '';
