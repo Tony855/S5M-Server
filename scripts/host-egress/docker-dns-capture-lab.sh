@@ -95,6 +95,9 @@ docker exec "$CONTAINER" sh -c 'command -v curl >/dev/null && curl --help all | 
   echo "The pinned lab image must provide curl with DoH support (--doh-url)" >&2
   exit 2
 }
+docker exec "$CONTAINER" command -v kdig >/dev/null || { echo "The pinned lab image must provide kdig with DoT and DoQ support" >&2; exit 2; }
+docker exec "$CONTAINER" curl -V | grep -qi HTTP3 || { echo "The pinned lab image must provide curl built with HTTP/3 support" >&2; exit 2; }
+docker cp "$ROOT/scripts/host-egress/protocol_probe.py" "$CONTAINER:/tmp/s5m-protocol-probe.py" >/dev/null
 
 # The controller discovers the container's live bridge addresses and installs only its owned table.
 CONFIG_CREATED=1
@@ -113,7 +116,7 @@ Q_UDP="udp-$STAMP.example.com"
 Q_TCP="tcp-$STAMP.example.com"
 Q_V6="v6-$STAMP.example.com"
 Q_V6_TCP="v6tcp-$STAMP.example.com"
-FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853 or tcp port 443)'
+FILTER='(udp port 53 or tcp port 53 or udp port 853 or tcp port 853 or tcp port 443 or udp port 443)'
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/bridge.pcap" "$FILTER" >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
 tcpdump -U -n -i "$EXT_IF" -w "$WORK/external.pcap" "$FILTER" >/dev/null 2>&1 &
@@ -134,7 +137,13 @@ done
 # Capture both the embedded resolver path and explicit direct attempts.
 # Probe both A and AAAA for each path; -6 selects IPv6 transport, while
 # -t AAAA selects the DNS record type (these are independent dimensions).
+Q_DOT="dot-$STAMP.example.com"
+Q_DOQ="doq-$STAMP.example.com"
+Q_DOH3="doh3-$STAMP.example.com"
 for qtype in A AAAA; do
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode dot --name "$Q_DOT" --type "$qtype" --timeout 5 >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doq --name "$Q_DOQ" --type "$qtype" --timeout 5 >/dev/null 2>&1 || true
+  docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode doh3 --name "$Q_DOH3" --type "$qtype" --timeout 8 >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 "$Q_EMBED" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_UDP" "$qtype" >/dev/null 2>&1 || true
   docker exec "$CONTAINER" dig +tcp +time=2 +tries=1 @8.8.8.8 "$Q_TCP" "$qtype" >/dev/null 2>&1 || true
@@ -226,6 +235,12 @@ count_external_query() {
   echo "external_udp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_tcp853_probe_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_tcp853_probe_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_doh3_udp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_doh3_udp443_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_dot_tcp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_dot_tcp853_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "bridge_doq_udp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+  echo "external_doq_udp853_frames=$(tshark -r "$WORK/external.pcap" -Y 'udp.dstport == 853 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "bridge_tcp443_control_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "external_tcp443_control_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 443 && ip.dst == 1.1.1.1' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
   echo "doh_query_success=$DOH_QUERY_SUCCESS"
