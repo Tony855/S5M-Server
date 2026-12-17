@@ -1197,3 +1197,34 @@ func TestConfigTransactionRollbackStateReportsOnlyObservedOutcomes(t *testing.T)
 		t.Fatalf("wrapped rollback failure state = %q, want failed", got)
 	}
 }
+
+
+func TestConfigTransactionSkipsMihomoReloadWhenMergeIsUnchanged(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
+	reloadCalls := 0
+	transactionReloadMihomo = func() error { reloadCalls++; return nil }
+	transactionWriteControllerConfig = func([]byte) error { return nil }
+
+	if err := applyAgentConfigTransaction([]byte("same-controller-config"), nil, false, ""); err != nil {
+		t.Fatalf("unchanged config transaction: %v", err)
+	}
+	if reloadCalls != 0 {
+		t.Fatalf("unchanged Mihomo config must not reload the core, got %d reloads", reloadCalls)
+	}
+}
+
+func TestConfigTransactionReloadsMihomoWhenMergeChangesConfig(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return true, nil }
+	reloadCalls := 0
+	transactionReloadMihomo = func() error { reloadCalls++; return nil }
+	transactionWriteControllerConfig = func([]byte) error { return nil }
+
+	if err := applyAgentConfigTransaction([]byte("new-controller-config"), nil, false, ""); err != nil {
+		t.Fatalf("changed config transaction: %v", err)
+	}
+	if reloadCalls != 1 {
+		t.Fatalf("changed Mihomo config must reload exactly once, got %d reloads", reloadCalls)
+	}
+}
