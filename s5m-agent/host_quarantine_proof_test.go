@@ -67,7 +67,7 @@ func TestCanonicalHostQuarantinePayloadRejectsInvalidOrUnsortedIdentity(t *testi
 		{"zero generation", func(p *hostQuarantineProofPayload) { p.Generation = 0 }},
 		{"invalid container id", func(p *hostQuarantineProofPayload) { p.ContainerID = "abc" }},
 		{"missing IPv6", func(p *hostQuarantineProofPayload) { p.Interfaces[0].Addresses = []string{"172.18.0.2"} }},
-		{"unsorted interfaces", func(p *hostQuarantineProofPayload) { p.Interfaces = append(p.Interfaces, hostQuarantineInterface{Name:"eth1", IfIndex:3, Addresses:[]string{"172.19.0.2"}}) }},
+		{"unsorted interfaces", func(p *hostQuarantineProofPayload) { p.Interfaces = append([]hostQuarantineInterface{{Name:"eth1", IfIndex:3, Addresses:[]string{"172.19.0.3", "fd00:2::3"}}}, p.Interfaces...) }},
 		{"duplicate interface", func(p *hostQuarantineProofPayload) { p.Interfaces = []hostQuarantineInterface{p.Interfaces[0], p.Interfaces[0]} }},
 		{"invalid address", func(p *hostQuarantineProofPayload) { p.Interfaces[0].Addresses[0] = "127.0.0.1" }},
 		{"excessive lifetime", func(p *hostQuarantineProofPayload) { p.ExpiresAt = p.ObservedAt + 61 }},
