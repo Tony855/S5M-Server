@@ -13,6 +13,22 @@ import (
 
 const hostEgressTrustDirectory = "/run/s5m-host-egress"
 
+func hostEgressAttestationEnabled(routerOS bool, trustDirectory string) bool {
+	if routerOS {
+		return false
+	}
+	// A mounted trust directory is the opt-in signal that a Linux host
+	// reconciler is managing Host Egress for this container. If the path is
+	// absent, do not run Linux host-proof verification on ordinary router
+	// containers (OpenWrt/iKuai) or generic Docker deployments.
+	_, err := os.Lstat(trustDirectory)
+	return err == nil || !errors.Is(err, os.ErrNotExist)
+}
+
+func hostEgressAttestationRuntimeEnabled() bool {
+	return hostEgressAttestationEnabled(isRouterOSRuntime(), hostEgressTrustDirectory)
+}
+
 func readHostEgressTrustFile(path string, limit int64) ([]byte, error) {
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 	if err != nil {
