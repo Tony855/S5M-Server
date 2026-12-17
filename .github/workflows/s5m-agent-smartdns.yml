@@ -94,7 +94,6 @@ on:
     paths:
       - "s5m-agent/Dockerfile.smartdns"
       - "s5m-agent/docker-compose.yml"
-      - "s5m-agent/Dockerfile.routeros"
       - "s5m-agent/Dockerfile"
       - "s5m-agent/default-config.yaml"
       - "s5m-agent/default-config-no-smartdns.yaml"
@@ -124,10 +123,8 @@ on:
       - "s5m-agent/go.sum"
       - "s5m-agent/index.html"
       - "s5m-agent/healthcheck.sh"
-      - "s5m-agent/healthcheck-routeros.sh"
       - "s5m-agent/cont-init.d/**"
       - "s5m-agent/services/**"
-      - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
@@ -212,8 +209,6 @@ jobs:
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-no-smartdns.yaml
-          grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-routeros.yaml
-          ! grep -R -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' s5m-agent/default-config.yaml s5m-agent/default-config-no-smartdns.yaml s5m-agent/default-config-routeros.yaml s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'PROCESS-NAME,smartdns,%s' server/internal/app/configgen*.go
           grep -q 'MATCH,REJECT' s5m-agent/smartdns/default-config-smartdns.yaml
           ! grep -q 'PROCESS-NAME,smartdns,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
