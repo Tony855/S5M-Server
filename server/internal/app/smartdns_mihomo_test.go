@@ -110,7 +110,7 @@ proxies:
     server: 192.0.2.1
     port: 1080
 `
-	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback, ProxyNames: []string{"node-a"}}
+	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback, ProxyNames: []string{"node-a"}, IPv4ProxyName: "node-a", IPv6ProxyName: "node-a"}
 	got, err := applySmartDNSSharedFallback(input, plan)
 	if err != nil { t.Fatal(err) }
 	var doc map[string]any
@@ -567,7 +567,7 @@ proxies:
     server: 192.0.2.1
     port: 1080
 `
-	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback, ProxyNames: []string{"node-a"}}
+	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback, ProxyNames: []string{"node-a"}, IPv4ProxyName: "node-a", IPv6ProxyName: "node-a"}
 	got, err := applySmartDNSSharedFallback(input, plan)
 	if err != nil { t.Fatalf("normalize duplicate SmartDNS rules: %v", err) }
 	var doc map[string]any
