@@ -50,10 +50,7 @@ func calculateMihomoSpeeds(upload, download uint64, now time.Time) (uint64, uint
 }
 
 func agentRuntimeCapabilities() (string, bool) {
-	if isRouterOSRuntime() {
-		return "routeros_container", false
-	}
-	return "linux_container", true
+	return "linux_container", tunRuntimeSupported()
 }
 
 func collectMihomoStatus() map[string]any {
