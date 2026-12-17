@@ -31,7 +31,8 @@ class FakeNft:
 
     def rendered_deny_all(self):
         return (
-            "table inet s5m_agent_quarantine {\n"
+            "table inet s5m_agent_quarantine {
+"
             f"  {OWNER};\n"
             "  chain input_quarantine {\n"
             "    type filter hook input priority -5; policy accept;\n"
