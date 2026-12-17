@@ -105,6 +105,17 @@ printf '{"version":1,"container":"%s","bootstrap_ipv4":[],"bootstrap_ipv6":[],"t
 chown root:root "$CONFIG"
 chmod 0600 "$CONFIG"
 python3 "$CONTROLLER" check --config "$CONFIG"
+# Prove the selected clients can complete actual encrypted DNS queries before installing the guard.
+for qtype in A AAAA; do
+  for mode in dot doq doh3; do
+    probe_name="baseline-$mode-$STAMP.example.com"
+    [[ "$mode" == "doh3" ]] && probe_name="example.com"
+    docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode "$mode" --family 4 --name "$probe_name" --type "$qtype" --timeout 8 >"$WORK/baseline-$mode-ipv4-$qtype.json" || { echo "Real IPv4 $mode baseline query failed ($qtype)" >&2; exit 1; }
+    if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+      docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode "$mode" --family 6 --name "$probe_name" --type "$qtype" --timeout 8 >"$WORK/baseline-$mode-ipv6-$qtype.json" || { echo "Real IPv6 $mode baseline query failed ($qtype)" >&2; exit 1; }
+    fi
+  done
+done
 # Cleanup also handles interruption immediately after the atomic nft transaction.
 TABLE_PRESENT=1
 python3 "$CONTROLLER" apply --config "$CONFIG"
@@ -265,6 +276,18 @@ LIFECYCLE_NEW_IP="$NEW_CONTAINER_IP"
 
 {
   echo "capture_timestamp_utc=$STAMP"
+  for mode in dot doq doh3; do
+    for qtype in A AAAA; do
+      success=0
+      grep -q '"success": true' "$WORK/baseline-$mode-ipv4-$qtype.json" && success=1
+      echo "${mode}_ipv4_${qtype,,}_baseline_success=$success"
+      if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+        success=0
+        grep -q '"success": true' "$WORK/baseline-$mode-ipv6-$qtype.json" && success=1
+        echo "${mode}_ipv6_${qtype,,}_baseline_success=$success"
+      fi
+    done
+  done
   echo "lifecycle_old_container_ipv4=$LIFECYCLE_OLD_IP"
   echo "lifecycle_new_container_ipv4=$LIFECYCLE_NEW_IP"
   echo "lifecycle_bridge_dns_frames=$LIFECYCLE_BRIDGE_FRAMES"
