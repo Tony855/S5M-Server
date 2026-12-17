@@ -5,6 +5,13 @@ on:
     branches: [main, "feat/host-egress-**"]
     paths:
       - "scripts/host-egress/**"
+      - "scripts/tests/test-host-quarantine-startup-gate.sh"
+      - "s5m-agent/host_quarantine_proof.go"
+      - "s5m-agent/host_quarantine_proof_test.go"
+      - "s5m-agent/main.go"
+      - "s5m-agent/cont-init.d/19-host-quarantine-gate"
+      - "s5m-agent/Dockerfile"
+      - "s5m-agent/Dockerfile.smartdns"
       - "server/cmd/dns-plan-extractor/**"
       - "server/internal/app/mihomo_dns_upstream_extract.go"
       - "server/internal/app/mihomo_dns_upstream_extract_test.go"
@@ -70,6 +77,11 @@ jobs:
           python3 -u -m unittest discover -s scripts/host-egress -p 'test_*.py' -v
           printf "Finished at: "; date -u --iso-8601=seconds
           echo "::endgroup::"
+      - name: Validate Linux container quarantine startup gate
+        run: |
+          bash -n s5m-agent/cont-init.d/19-host-quarantine-gate
+          bash -n scripts/tests/test-host-quarantine-startup-gate.sh
+          bash scripts/tests/test-host-quarantine-startup-gate.sh
       - name: Run protected Go-to-Plan-v2 end-to-end integration
         run: |
           sudo env S5M_DNS_PLAN_EXTRACTOR="$RUNNER_TEMP/dns-plan-extractor" \
