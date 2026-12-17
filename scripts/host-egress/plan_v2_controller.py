@@ -87,7 +87,12 @@ def compile_candidate(config_path: Path, plan_path: Path):
     addresses = controller.identity_addresses(identity)
     try:
         candidate = plan_v2_compiler.compile_plan_v2(
-            value, [str(address) for address in addresses], table=cfg["table"]
+            value,
+            [str(address) for address in addresses],
+            host_veth_interfaces=sorted({
+                network.host_veth for network in identity.networks if network.host_veth
+            }),
+            table=cfg["table"],
         )
     except plan_v2_compiler.CompileError as exc:
         raise PlanV2ApplyError(str(exc)) from exc

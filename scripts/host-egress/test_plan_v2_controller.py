@@ -23,9 +23,11 @@ class PlanV2ControllerTests(unittest.TestCase):
         self.config = {
             "container": "s5m-agent",
             "table": controller.TABLE,
-            "bootstrap": {4: [ipaddress.ip_address("4.2.2.1")], 6: []},
+            "bootstrap": {4: [ipaddress.ip_address("4.2.2.1")], 6: [ipaddress.ip_address("2001:4860:4860::8888")]},
         }
-        self.identity = object()
+        self.identity = type("Identity", (), {
+            "networks": [type("Network", (), {"host_veth": "vethabc123"})()]
+        })()
 
     def patches_for_candidate(self):
         return (
