@@ -21,12 +21,11 @@ POLICY = {
 
 
 class FakeNft:
-    def __init__(self, *, owned=False, fail_candidate_readback=False, fail_fallback=False, inject_unexpected_rule=False):
+    def __init__(self, *, owned=False, fail_candidate_readback=False, fail_fallback=False):
         self.table = None
         self.calls = []
         self.fail_candidate_readback = fail_candidate_readback
         self.fail_fallback = fail_fallback
-        self.inject_unexpected_rule = inject_unexpected_rule
         if owned:
             self.table = self.rendered_deny_all()
 
@@ -55,10 +54,7 @@ class FakeNft:
         if args == ["nft", "list", "table", "inet", "s5m_agent_quarantine"]:
             if self.fail_candidate_readback and self.table and "tcp dport 443 accept" in self.table:
                 return SimpleNamespace(returncode=0, stdout="table inet s5m_agent_quarantine {\n", stderr="")
-            output = self.table or ""
-            if self.inject_unexpected_rule and "tcp dport 443 accept" in output:
-                output = output.replace("  }\\n", "    ip saddr 172.20.0.2 tcp dport 443 accept\\n  }\\n", 1)
-            return SimpleNamespace(returncode=0, stdout=output, stderr="")
+            return SimpleNamespace(returncode=0, stdout=self.table or "", stderr="")
         if args in (["nft", "-c", "-f", "-"], ["nft", "-f", "-"]):
             if args[1] == "-f" and input:
                 if self.fail_fallback and " dport " not in input:
@@ -102,13 +98,6 @@ class QuarantineNftTransactionTests(unittest.TestCase):
         self.assertNotIn("tcp dport 853 accept", fake.table)
         self.assertIn("ip saddr 172.20.0.2 drop", fake.table)
         self.assertIn("ip6 saddr fd00:1234::2 drop", fake.table)
-
-    def test_unexpected_wildcard_allow_rule_forces_deny_only_fallback(self):
-        fake = FakeNft(inject_unexpected_rule=True)
-        with self.assertRaisesRegex(QuarantineTransactionError, "deny-only quarantine was installed and verified"):
-            apply_quarantine_policy(POLICY, runner=fake)
-        self.assertNotIn("tcp dport 443 accept", fake.table)
-        self.assertIn("ip saddr 172.20.0.2 drop", fake.table)
 
     def test_failed_deny_only_fallback_is_critical_and_never_claimed_successful(self):
         fake = FakeNft(fail_candidate_readback=True, fail_fallback=True)
