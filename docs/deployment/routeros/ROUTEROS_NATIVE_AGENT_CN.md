@@ -9,13 +9,13 @@
 
 ## 快速一键部署（推荐）
 
-仓库提供 RouterOS 原生脚本：[`scripts/routeros/s5m-agent-routeros-install.rsc`](../scripts/routeros/s5m-agent-routeros-install.rsc)。脚本适用于 ARM64 / AMD64，会按设备 `architecture-name` 自动选择镜像文件。它不会在 RouterOS 上运行 Bash、Docker 或下载 GHCR 镜像。
+仓库提供 RouterOS 原生脚本：[`scripts/routeros/s5m-agent-routeros-install.rsc`](../scripts/routeros/s5m-agent-routeros-install.rsc)。脚本适用于 ARM64 / AMD64，会按设备 `architecture-name` 自动选择镜像文件。它不会在 RouterOS 上运行 Bash 或 Docker；镜像由电脑下载、校验并上传，亦可从 GHCR 获取对应多架构镜像后导出。
 
 ### A. 在电脑上准备镜像
 
 1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Server/releases)，选择目标正式版本。
 2. 下载 `s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz`（RB5009 应以设备报告的 `arm64` 为准）或 `s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz`，并同时下载 `SHA256SUMS`。
-3. 如需使用未正式发布的 CI 构建产物，才从 [Actions](https://github.com/Tony855/S5M-Server/actions) 下载对应 workflow run 的 RouterOS artifact。
+3. 生产环境使用正式版本归档；PR CI 产物仅用于验证，不作为生产发布渠道。
 4. 在电脑上校验镜像：
 
 ```bash
