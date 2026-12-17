@@ -78,7 +78,7 @@ proxies:
     server: 192.0.2.1
     port: 1080
 `
-	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback, ProxyNames: []string{"node-a"}}
+	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategyFallback, ProxyNames: []string{"node-a"}, IPv4ProxyName: "node-a", IPv6ProxyName: "node-a"}
 	got, err := applySmartDNSSharedFallback(input, plan)
 	if err != nil { t.Fatal(err) }
 	var doc map[string]any
@@ -974,11 +974,15 @@ rules:
 			ipv4: "new-v4",
 			want: []string{
 				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),new-v4",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
 			},
 		},
 		{
 			name: "both family overrides removed",
-			want: nil,
+			want: []string{
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+			},
 		},
 	}
 
