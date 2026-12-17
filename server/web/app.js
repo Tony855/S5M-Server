@@ -2083,7 +2083,7 @@ createApp({
         if (generation !== smartdnsRoutingLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
         if (!String(data.config || '').trim()) {
           smartdnsPerClientLocked.value = false;
-          smartdnsRoutingStrategy.value = 'legacy';
+          smartdnsRoutingStrategy.value = 'fallback';
           smartdnsIPv4ProxyName.value = '';
           smartdnsIPv6ProxyName.value = '';
         } else {
@@ -2114,14 +2114,18 @@ createApp({
         return;
       }
       const strategy = String(smartdnsRoutingStrategy.value || 'fallback');
-      if (!['url-test', 'select', 'fallback', 'legacy'].includes(strategy)) {
+      if (!['url-test', 'select', 'fallback'].includes(strategy)) {
         showMsg('SmartDNS 出口策略无效', 'error');
         return;
       }
-      const routing = strategy === 'legacy' ? '' : JSON.stringify({
+      const ipv4ProxyName = String(smartdnsIPv4ProxyName.value || '').trim();
+      const ipv6ProxyName = String(smartdnsIPv6ProxyName.value || '').trim();
+      if (!ipv4ProxyName) return showMsg('必须指定 IPv4 DoT 专用代理节点', 'warning');
+      if (!ipv6ProxyName) return showMsg('必须指定 IPv6 DoT 专用代理节点', 'warning');
+      const routing = JSON.stringify({
         mode: 'shared', strategy,
-        ipv4_proxy_name: String(smartdnsIPv4ProxyName.value || '').trim(),
-        ipv6_proxy_name: String(smartdnsIPv6ProxyName.value || '').trim()
+        ipv4_proxy_name: ipv4ProxyName,
+        ipv6_proxy_name: ipv6ProxyName
       });
       savingSmartDNSRouting.value = true;
       try {
