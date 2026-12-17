@@ -83,6 +83,53 @@ func TestCanonicalHostQuarantinePayloadRejectsInvalidOrUnsortedIdentity(t *testi
 	}
 }
 
+
+func TestVerifyHostQuarantineProofAcceptsFreshSignedProofWithMatchingIdentity(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	dir := t.TempDir()
+	payload := validQuarantinePayload(now)
+	proofPath, publicPath := writeSignedQuarantineProof(t, dir, payload)
+	bootPath := filepath.Join(dir, "boot-id")
+	if err := os.WriteFile(bootPath, []byte(payload.HostBootID+"\\n"), 0444); err != nil { t.Fatal(err) }
+	called := false
+	got, err := verifyHostQuarantineProofWithIdentity(
+		proofPath, publicPath, bootPath, "/unused/netns", now,
+		func(actual hostQuarantineProofPayload, _ string) error {
+			called = true
+			if actual.Generation != payload.Generation || actual.ContainerID != payload.ContainerID {
+				t.Fatal("identity verifier received a different signed payload")
+			}
+			return nil
+		},
+	)
+	if err != nil { t.Fatalf("valid signed proof rejected: %v", err) }
+	if !called { t.Fatal("container identity verifier was not called") }
+	if got.Generation != payload.Generation { t.Fatalf("generation = %d, want %d", got.Generation, payload.Generation) }
+}
+
+func TestReadHostQuarantineBootIDSupportsProcfsPseudoFile(t *testing.T) {
+	value, err := readHostBootID("/proc/sys/kernel/random/boot_id")
+	if err != nil { t.Fatalf("read procfs boot ID: %v", err) }
+	if !hostQuarantineBootIDPattern.MatchString(value) {
+		t.Fatalf("procfs boot ID is malformed: %q", value)
+	}
+}
+
+func TestHostQuarantineProofPathsCanBeOverriddenByDeployment(t *testing.T) {
+	t.Setenv("S5M_HOST_QUARANTINE_PROOF_PATH", "/mounted/quarantine/proof.json")
+	t.Setenv("S5M_HOST_QUARANTINE_PUBLIC_KEY_PATH", "/mounted/quarantine/public.pem")
+	t.Setenv("S5M_HOST_QUARANTINE_BOOT_ID_PATH", "/mounted/quarantine/boot-id")
+	if got := hostQuarantineProofPathFromEnvironment("S5M_HOST_QUARANTINE_PROOF_PATH", "/default/proof.json"); got != "/mounted/quarantine/proof.json" {
+		t.Fatalf("proof path = %q", got)
+	}
+	if got := hostQuarantineProofPathFromEnvironment("S5M_HOST_QUARANTINE_PUBLIC_KEY_PATH", "/default/public.pem"); got != "/mounted/quarantine/public.pem" {
+		t.Fatalf("public key path = %q", got)
+	}
+	if got := hostQuarantineProofPathFromEnvironment("S5M_HOST_QUARANTINE_BOOT_ID_PATH", "/default/boot-id"); got != "/mounted/quarantine/boot-id" {
+		t.Fatalf("boot ID path = %q", got)
+	}
+}
+
 func TestVerifyHostQuarantineProofRejectsTamperingAndWrongBoot(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	dir := t.TempDir()
