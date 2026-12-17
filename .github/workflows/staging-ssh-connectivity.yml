@@ -81,5 +81,25 @@ jobs:
           printf 'python3='; python3 --version 2>&1 || true
           echo "=== interfaces ==="
           ip -brief address 2>/dev/null || true
+          echo "=== docker containers (read-only) ==="
+          docker ps --all --no-trunc --format 'table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
+          echo "=== docker networks (read-only) ==="
+          docker network ls || true
+          echo "=== docker daemon summary ==="
+          docker info --format 'server={{.ServerVersion}} cgroup={{.CgroupDriver}} storage={{.Driver}} logging={{.LoggingDriver}} root={{.DockerRootDir}}' 2>/dev/null || true
+          echo "=== nftables structure summary (no rule contents) ==="
+          if command -v nft >/dev/null 2>&1; then
+            nft -j list ruleset 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); ts=d.get("nftables", []); tables=[x["table"] for x in ts if "table" in x]; chains=[x["chain"] for x in ts if "chain" in x]; rules=[x["rule"] for x in ts if "rule" in x]; print("tables="+str(len(tables))); [print("table="+t["family"]+"/"+t["name"]) for t in tables]; print("chains="+str(len(chains))); [print("chain="+c["family"]+"/"+c["table"]+"/"+c["name"]+" hook="+str(c.get("hook","-"))+" policy="+str(c.get("policy","-"))) for c in chains]; print("rules="+str(len(rules)))' || echo "nftables_summary=unavailable"
+          else
+            echo "nftables_summary=tool_missing"
+          fi
+          echo "=== routing and forwarding (read-only) ==="
+          ip -4 route show || true
+          ip -6 route show || true
+          ip rule show || true
+          ip -6 rule show || true
+          sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding 2>/dev/null || true
+          echo "=== listening sockets (read-only) ==="
+          ss -lntup 2>/dev/null || true
           echo "=== staging preflight complete (read-only) ==="
           REMOTE
