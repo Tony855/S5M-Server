@@ -140,7 +140,7 @@ RUN chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.
     /etc/s6-overlay/s6-rc.d/mihomo/run \
     /etc/s6-overlay/s6-rc.d/agent/run \
     && chmod 0644 /etc/s6-overlay/s6-rc.d/mihomo/type \
-    /etc/s6-overlay/s6-rc.d/agent/type \\
+    /etc/s6-overlay/s6-rc.d/agent/type \
     && sh -n /etc/cont-init.d/19-host-quarantine-gate
 ENV S6_KEEP_ENV=1 \
     S6_CMD_WAIT_FOR_SERVICES=1 \
