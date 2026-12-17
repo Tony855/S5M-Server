@@ -73,7 +73,7 @@ class QuarantineNftTransactionTests(unittest.TestCase):
         commands = [args for args, _ in fake.calls]
         self.assertIn(["nft", "-c", "-f", "-"], commands)
         self.assertIn(["nft", "-f", "-"], commands)
-        self.assertIn("udp dport 853 accept", fake.table)
+        self.assertIn("tcp dport 853 accept", fake.table)\n        self.assertNotIn("udp dport 853 accept", fake.table)
         self.assertIn("ip saddr 172.20.0.2 drop", fake.table)
 
     def test_owned_table_is_replaced_in_one_scoped_batch(self):
