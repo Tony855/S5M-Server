@@ -22,7 +22,9 @@ const (
 // instance for it; generating PROCESS-NAME rules for one shared process is invalid.
 type SmartDNSClientRoute struct {
 	ClientCIDR string `json:"client_cidr"`
-	ProxyName  string `json:"proxy_name"`
+	ProxyName  string `json:"proxy_name,omitempty"`
+	IPv4ProxyName string `json:"ipv4_proxy_name"`
+	IPv6ProxyName string `json:"ipv6_proxy_name"`
 	ListenPort int    `json:"listen_port,omitempty"`
 }
 
@@ -116,7 +118,15 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 	for i, route := range cfg.Clients {
 		route.ClientCIDR = strings.TrimSpace(route.ClientCIDR)
 		route.ProxyName = strings.TrimSpace(route.ProxyName)
-		if route.ClientCIDR == "" || route.ProxyName == "" {
+		route.IPv4ProxyName = strings.TrimSpace(route.IPv4ProxyName)
+		route.IPv6ProxyName = strings.TrimSpace(route.IPv6ProxyName)
+		// proxy_name remains a legacy shorthand for both address families.
+		if route.IPv4ProxyName == "" { route.IPv4ProxyName = route.ProxyName }
+		if route.IPv6ProxyName == "" { route.IPv6ProxyName = route.ProxyName }
+		if route.IPv4ProxyName == "" || route.IPv6ProxyName == "" {
+			return SmartDNSRoutingPlan{}, fmt.Errorf("第 %d 条客户端 DNS 映射必须分别指定 IPv4 和 IPv6 DoT 代理节点", i+1)
+		}
+		if route.ClientCIDR == "" || route.IPv4ProxyName == "" || route.IPv6ProxyName == "" {
 			return SmartDNSRoutingPlan{}, fmt.Errorf("第 %d 条客户端 DNS 映射缺少 CIDR 或代理节点", i+1)
 		}
 		prefix, err := netip.ParsePrefix(route.ClientCIDR)
@@ -136,7 +146,10 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 		}
 		networks = append(networks, prefix)
 		seen[route.ClientCIDR] = true
-		if !available[route.ProxyName] { return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 引用了不存在或已禁用的代理 %q", route.ClientCIDR, route.ProxyName) }
+		if !available[route.IPv4ProxyName] { return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 IPv4 DoT 引用了不存在或已禁用的代理 %q", route.ClientCIDR, route.IPv4ProxyName) }
+		if !available[route.IPv6ProxyName] { return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 IPv6 DoT 引用了不存在或已禁用的代理 %q", route.ClientCIDR, route.IPv6ProxyName) }
+		// Keep the legacy field populated only when both families share one node.
+		if route.IPv4ProxyName == route.IPv6ProxyName { route.ProxyName = route.IPv4ProxyName } else { route.ProxyName = "" }
 		// Zero requests deterministic auto-allocation. Explicit ports must be
 		// unprivileged because the generated Mihomo SOCKS listener is managed
 		// by the Agent and must obey the same range as the YAML synthesizer.
