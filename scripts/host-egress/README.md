@@ -168,6 +168,31 @@ does not perform this packet-capture audit automatically. Optional systemd
 event and timer units do provide eventual rule reconciliation, but they do not
 prove the embedded-DNS forwarding path or provide a signed readiness result.
 
+## Identity-bound full-protocol quarantine compiler (in progress)
+
+The separate `quarantine_policy.py` compiler now binds the drop policy to the
+exact host-side veth peer interfaces discovered from the running container's
+network namespace. `container_identity.py` correlates Docker-assigned network
+addresses with container interface indexes and the host's veth peer indexes,
+and includes the network-namespace inode and veth ifindex/iflink pair in the
+identity digest. The compiler places exact Master endpoint and TCP/853
+Bootstrap exceptions before an unconditional `iifname "<host-veth>" drop`
+in both host `input` and `forward` hooks. It no longer relies on source-IP
+matching for the primary drop decision, so changing or spoofing packet source
+addresses does not bypass the interface-bound rule. The deny-only emergency
+fallback also drops on the old and newly observed veth interfaces.
+
+This is a stronger enforcement primitive for packets that actually enter the
+host through the inspected Docker bridge veth. It is not yet a complete
+runtime quarantine: the reconciler still inspects an already-running
+container, there is no pre-network-attachment gate, no signed container-side
+quarantine proof, no authorization-lifecycle wiring, and no packet-capture
+acceptance of TCP/UDP across both families or the Mihomo TUN/direct-bypass
+paths. Docker embedded DNS may also create host-originated upstream traffic
+that does not enter through the Agent veth; that path remains separately
+unproven. Keep readiness and Staging blocked until those dependencies are
+implemented and packet-level acceptance passes.
+
 ## What it does not enforce
 
 This guard does **not** block arbitrary DoH or other HTTPS over TCP/443.

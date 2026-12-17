@@ -8,10 +8,11 @@ from quarantine_nft_transaction import (
 )
 
 POLICY = {
-    "schema_version": 1,
+    "schema_version": 2,
     "generation": 11,
     "container_id": "a" * 64,
     "container_addresses": ["172.20.0.2", "fd00:1234::2"],
+    "host_veth_interfaces": ["vethabc123"],
     "controller_endpoints": [
         {"address": "203.0.113.10", "protocol": "tcp", "port": 443},
         {"address": "2001:db8::10", "protocol": "tcp", "port": 443},
@@ -75,7 +76,7 @@ class QuarantineNftTransactionTests(unittest.TestCase):
         self.assertIn(["nft", "-f", "-"], commands)
         self.assertIn("tcp dport 853 accept", fake.table)
         self.assertNotIn("udp dport 853 accept", fake.table)
-        self.assertIn("ip saddr 172.20.0.2 drop", fake.table)
+        self.assertIn('iifname "vethabc123" drop', fake.table)
 
     def test_owned_table_is_replaced_in_one_scoped_batch(self):
         fake = FakeNft(owned=True)

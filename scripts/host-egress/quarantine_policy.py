@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Pure compiler for the S5M Agent host-side egress quarantine policy.
 
-This module only validates an explicit, already-resolved policy and renders
-nftables text. It does not apply rules, attest container identity, or claim
-that quarantine is active. Runtime integration must install the result before
-Agent traffic can escape and verify kernel readback.
+The policy is bound to the exact host veth ingress interfaces. Source-IP-only
+filters are insufficient because a container with packet capabilities can
+spoof a different source address. This module only validates and renders
+nftables text; it does not install rules or prove lifecycle readiness.
 """
 from __future__ import annotations
 
@@ -13,12 +13,13 @@ import re
 
 TABLE = "s5m_agent_quarantine"
 TABLE_RE = re.compile(r"^s5m_agent_quarantine(?:_lab_[A-Za-z0-9_-]{1,64})?$")
-OWNER = 'comment "managed-by:s5m-agent-quarantine-v1"'
+OWNER = 'comment "managed-by:s5m-agent-quarantine-v2"'
 POLICY_KEYS = {
     "schema_version", "generation", "container_id", "container_addresses",
-    "controller_endpoints", "bootstrap_dot_addresses",
+    "host_veth_interfaces", "controller_endpoints", "bootstrap_dot_addresses",
 }
 ENDPOINT_KEYS = {"address", "protocol", "port"}
+_VETH = re.compile(r"^veth[A-Za-z0-9_.-]{0,10}$")
 
 
 class QuarantinePolicyError(ValueError):
@@ -54,9 +55,9 @@ def _address_list(value: object, field: str) -> list:
 
 def validate_policy(value: object) -> dict:
     if not isinstance(value, dict) or set(value) != POLICY_KEYS:
-        raise QuarantinePolicyError("policy must contain exactly the required schema-v1 fields")
-    if type(value["schema_version"]) is not int or value["schema_version"] != 1:
-        raise QuarantinePolicyError("schema_version 1 is required")
+        raise QuarantinePolicyError("policy must contain exactly the required schema-v2 fields")
+    if type(value["schema_version"]) is not int or value["schema_version"] != 2:
+        raise QuarantinePolicyError("schema_version 2 is required")
     if type(value["generation"]) is not int or value["generation"] <= 0:
         raise QuarantinePolicyError("generation must be a positive integer")
     container_id = value["container_id"]
@@ -66,6 +67,17 @@ def validate_policy(value: object) -> dict:
     addresses = _address_list(value["container_addresses"], "container_addresses")
     if {address.version for address in addresses} != {4, 6}:
         raise QuarantinePolicyError("container_addresses must include both IPv4 and IPv6")
+
+    interfaces = value["host_veth_interfaces"]
+    if not isinstance(interfaces, list) or not interfaces:
+        raise QuarantinePolicyError("host_veth_interfaces must be a non-empty list")
+    normalized_interfaces = []
+    for name in interfaces:
+        if not isinstance(name, str) or not _VETH.fullmatch(name):
+            raise QuarantinePolicyError("host_veth_interfaces must contain exact Linux veth interface names")
+        if name in normalized_interfaces:
+            raise QuarantinePolicyError("host_veth_interfaces contains a duplicate interface")
+        normalized_interfaces.append(name)
 
     endpoints = value["controller_endpoints"]
     if not isinstance(endpoints, list) or not endpoints:
@@ -93,6 +105,7 @@ def validate_policy(value: object) -> dict:
         "generation": value["generation"],
         "container_id": container_id,
         "container_addresses": addresses,
+        "host_veth_interfaces": sorted(normalized_interfaces),
         "controller_endpoints": sorted(
             controller, key=lambda item: (item[0].version, int(item[0]), item[1], item[2])
         ),
@@ -101,13 +114,12 @@ def validate_policy(value: object) -> dict:
 
 
 def compile_quarantine_policy(value: object, *, table: str = TABLE) -> str:
-    """Render input/forward default-deny chains for exact Agent source IPs.
+    """Render interface-bound input/forward default-deny chains.
 
-    Only explicit Master controller socket tuples and TCP/853 Bootstrap DoT
-    destinations are accepted. Every other packet sourced by an Agent address
-    is dropped, including arbitrary TCP/443 and UDP/443. This is a compiler
-    only: it does not prove that the rules are installed or survive lifecycle
-    transitions.
+    Exact Master endpoint tuples and TCP/853 Bootstrap DoT are the only
+    exceptions. Every other packet entering the host from an Agent veth is
+    dropped regardless of its source address, covering source spoofing,
+    userspace TUN egress and direct bypass on the same interface.
     """
     if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
         raise QuarantinePolicyError("invalid or unsupported quarantine table name")
@@ -118,25 +130,20 @@ def compile_quarantine_policy(value: object, *, table: str = TABLE) -> str:
             f"  chain {chain_name} {{",
             f"    type filter hook {hook} priority -5; policy accept;",
         ])
-        for source in policy["container_addresses"]:
-            src_family = "ip" if source.version == 4 else "ip6"
+        for interface in policy["host_veth_interfaces"]:
             for destination, protocol, port in policy["controller_endpoints"]:
-                if destination.version != source.version:
-                    continue
                 dst_family = "ip" if destination.version == 4 else "ip6"
                 lines.append(
-                    f"    {src_family} saddr {source} {dst_family} daddr {destination} "
+                    f'    iifname "{interface}" {dst_family} daddr {destination} '
                     f"{protocol} dport {port} accept"
                 )
             for destination in policy["bootstrap_dot_addresses"]:
-                if destination.version != source.version:
-                    continue
                 dst_family = "ip" if destination.version == 4 else "ip6"
                 lines.append(
-                    f"    {src_family} saddr {source} {dst_family} daddr {destination} "
+                    f'    iifname "{interface}" {dst_family} daddr {destination} '
                     "tcp dport 853 accept"
                 )
-            lines.append(f"    {src_family} saddr {source} drop")
+            lines.append(f'iifname "{interface}" drop')
         lines.append("  }")
     lines.append("}")
     return "\n".join(lines) + "\n"

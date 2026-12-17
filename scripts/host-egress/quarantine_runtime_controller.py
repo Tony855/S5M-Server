@@ -200,6 +200,13 @@ def _identity_addresses(identity: ContainerIdentity) -> list[str]:
     }, key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
 
 
+def _identity_interfaces(identity: ContainerIdentity) -> list[str]:
+    interfaces = sorted({network.host_veth for network in identity.networks if network.host_veth})
+    if not interfaces or len(interfaces) != len(identity.networks):
+        raise RuntimeQuarantineError("Docker identity is missing one or more exact host veth interfaces")
+    return interfaces
+
+
 def _persist_failure_state(state_path: Path, generation: int, binding: dict,
                            policy_sha256: str, status: str, require_root: bool) -> None:
     value = {
@@ -272,7 +279,8 @@ def reconcile_runtime_quarantine(
         except IdentityPolicyError as exc:
             union = sorted(set(_identity_addresses(before) + _identity_addresses(before_apply)),
                            key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
-            apply_deny_only(union)
+            interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(before_apply)))
+            apply_deny_only(union, interfaces)
             _persist_failure_state(Path(state_path), config["generation"], binding,
                                    policy_sha256, "identity_changed_deny_only", require_root)
             raise RuntimeQuarantineError("Docker identity changed before nft commit; deny-only quarantine installed") from exc
@@ -293,7 +301,8 @@ def reconcile_runtime_quarantine(
                 after_apply = inspector(config["container"])
             union = sorted(set(_identity_addresses(before) + _identity_addresses(after_apply)),
                            key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
-            apply_deny_only(union)
+            interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(after_apply)))
+            apply_deny_only(union, interfaces)
             _persist_failure_state(Path(state_path), config["generation"], binding,
                                    policy_sha256, "identity_changed_deny_only", require_root)
             raise RuntimeQuarantineError("Docker identity changed during nft commit; deny-only quarantine installed") from exc
