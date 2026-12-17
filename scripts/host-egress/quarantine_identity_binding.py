@@ -36,6 +36,10 @@ def build_identity_bound_policy(
         raise IdentityPolicyError("identity must be a validated ContainerIdentity snapshot")
     if identity.running is not True or identity.privileged is not False:
         raise IdentityPolicyError("Agent container must be running and explicitly unprivileged")
+    if (not isinstance(identity.network_mode, str) or not identity.network_mode
+            or identity.network_mode == "host" or identity.network_mode == "none"
+            or identity.network_mode.startswith(("container:", "service:"))):
+        raise IdentityPolicyError("host, none, container and service network modes are not supported")
     if not identity.networks:
         raise IdentityPolicyError("Agent container must have at least one attached Docker network")
     if any(network.driver != "bridge" for network in identity.networks):
@@ -81,7 +85,8 @@ def require_same_identity_binding(before: dict, after: dict) -> None:
         raise IdentityPolicyError("identity bindings must be objects")
     expected = before.get("identity_sha256")
     observed = after.get("identity_sha256")
-    if not isinstance(expected, str) or len(expected) != 64 or expected != observed:
+    if (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+            or expected != observed):
         raise IdentityPolicyError("Docker identity binding changed during quarantine transaction")
     if before.get("container_id") != after.get("container_id"):
         raise IdentityPolicyError("Docker container ID changed during quarantine transaction")
