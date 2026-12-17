@@ -96,6 +96,7 @@ func TestVerifyHostQuarantineProofRejectsTamperingAndWrongBoot(t *testing.T) {
 		t.Fatal("proof for another network namespace unexpectedly accepted")
 	}
 
+	if err := os.Chmod(bootPath, 0644); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(bootPath, []byte("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n"), 0444); err != nil { t.Fatal(err) }
 	if _, err := VerifyHostQuarantineProof(proofPath, publicPath, bootPath, "/proc/self/ns/net", now); err == nil {
 		t.Fatal("proof from another host boot unexpectedly accepted")
