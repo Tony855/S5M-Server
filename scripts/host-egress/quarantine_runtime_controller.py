@@ -85,7 +85,7 @@ def _read_private_json(path: Path, *, limit: int, require_root: bool) -> dict:
         raise RuntimeQuarantineError(f"cannot safely open protected file {path}: {exc}") from exc
     try:
         info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077
+        if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o177
                 or info.st_size <= 0 or info.st_size > limit
                 or (require_root and info.st_uid != 0)):
             raise RuntimeQuarantineError(f"protected file must be a bounded root-owned regular file mode 0600: {path}")
@@ -178,7 +178,7 @@ def _controller_lock(path: Path, *, require_root: bool):
     fd = os.open(path, flags, 0o600)
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or (require_root and info.st_uid != 0):
+        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o177 or (require_root and info.st_uid != 0):
             raise RuntimeQuarantineError("runtime quarantine lock must be a private root-owned regular file")
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -255,13 +255,13 @@ def reconcile_runtime_quarantine(
 
         # Re-inspect before committing any nftables changes.
         before_apply = inspector(config["container"])
-        second_binding = build_identity_bound_policy(
-            before_apply,
-            generation=config["generation"],
-            controller_endpoints=config["controller_endpoints"],
-            bootstrap_dot_addresses=config["bootstrap_dot_addresses"],
-        )
         try:
+            second_binding = build_identity_bound_policy(
+                before_apply,
+                generation=config["generation"],
+                controller_endpoints=config["controller_endpoints"],
+                bootstrap_dot_addresses=config["bootstrap_dot_addresses"],
+            )
             require_same_identity_binding(binding, second_binding)
         except IdentityPolicyError as exc:
             union = sorted(set(_identity_addresses(before) + _identity_addresses(before_apply)),
@@ -271,6 +271,7 @@ def reconcile_runtime_quarantine(
                                    policy_sha256, "identity_changed_deny_only", require_root)
             raise RuntimeQuarantineError("Docker identity changed before nft commit; deny-only quarantine installed") from exc
 
+        after_apply = None
         try:
             apply_policy(policy)
             after_apply = inspector(config["container"])
@@ -282,6 +283,8 @@ def reconcile_runtime_quarantine(
             )
             require_same_identity_binding(binding, third_binding)
         except IdentityPolicyError as exc:
+            if after_apply is None:
+                after_apply = inspector(config["container"])
             union = sorted(set(_identity_addresses(before) + _identity_addresses(after_apply)),
                            key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
             apply_deny_only(union)
