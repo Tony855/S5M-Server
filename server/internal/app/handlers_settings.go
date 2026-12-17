@@ -114,7 +114,7 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" { return "", nil } // legacy mode for this node
+	if raw == "" { return "", fmt.Errorf("必须分别指定 IPv4 DoT 和 IPv6 DoT 出口节点；不允许使用共享出口回退") }
 	var cfg SmartDNSRoutingConfig
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil { return "", fmt.Errorf("SmartDNS 路由设置必须是有效 JSON: %w", err) }
 	if cfg.Mode == SmartDNSProxyModePerClient {
@@ -126,6 +126,12 @@ func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode stri
 	if cfg.Strategy == "" { cfg.Strategy = SmartDNSDefaultStrategy }
 	cfg.IPv4ProxyName = strings.TrimSpace(cfg.IPv4ProxyName)
 	cfg.IPv6ProxyName = strings.TrimSpace(cfg.IPv6ProxyName)
+	if cfg.Mode == SmartDNSProxyModeShared && cfg.IPv4ProxyName == "" {
+		return "", fmt.Errorf("必须指定 IPv4 DoT 专用代理节点")
+	}
+	if cfg.Mode == SmartDNSProxyModeShared && cfg.IPv6ProxyName == "" {
+		return "", fmt.Errorf("必须指定 IPv6 DoT 专用代理节点")
+	}
 	if cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
 		return "", fmt.Errorf("SmartDNS 策略必须是 fallback、url-test 或 select")
 	}
