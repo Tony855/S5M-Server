@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"os"
 	"path/filepath"
 	"testing"
@@ -364,17 +363,27 @@ func TestAgentPendingPolicyTransactionResumesOnlyExactIdentityAfterReconnect(t *
 
 
 func TestAgentManagedSmartDNSDigestExcludesAgentLocalConfig(t *testing.T) {
-	localConfig := "bind :6053\ncache-size 4096\n"
-	if strings.TrimSpace(localConfig) == "" {
+	localConfig := []byte("bind :6053\ncache-size 4096\n")
+	if len(localConfig) == 0 {
 		t.Fatal("fixture must represent an existing Agent-local SmartDNS config")
 	}
 	if got := agentManagedSmartDNSTargetDigest("", "", true); got != "" {
 		t.Fatalf("omitted controller SmartDNS snapshot must have empty Managed digest, got %q", got)
 	}
+	if got := agentManagedSmartDNSObservedDigest(localConfig, ""); got != "" {
+		t.Fatalf("Agent-local SmartDNS must not enter Managed unchanged digest, got %q", got)
+	}
 	managed := "bind :6054\ncache-size 8192\n"
 	managedDigest := controllerConfigHash([]byte(managed))
 	if got := agentManagedSmartDNSTargetDigest(managed, managedDigest, true); got != managedDigest {
 		t.Fatalf("controller-managed SmartDNS snapshot digest=%q want %q", got, managedDigest)
+	}
+	observed := controllerConfigHash(localConfig)
+	if got := agentManagedSmartDNSObservedDigest(localConfig, managedDigest); got != observed {
+		t.Fatalf("managed SmartDNS must report the observed local digest=%q want %q", got, observed)
+	}
+	if got := agentManagedSmartDNSObservedDigest(nil, managedDigest); got != "" {
+		t.Fatalf("missing local SmartDNS file must report empty observed digest, got %q", got)
 	}
 	if got := agentManagedSmartDNSTargetDigest(managed, managedDigest, false); got != "" {
 		t.Fatalf("unsupported SmartDNS capability must not bind a Managed digest, got %q", got)

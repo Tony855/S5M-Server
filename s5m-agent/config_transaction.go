@@ -395,6 +395,10 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 		return cleanupPrepared(fmt.Errorf("持久化联合配置事务恢复记录失败，拒绝修改运行配置: %w", err))
 	}
 
+	// Once merge reports a changed controller config, the live Mihomo
+	// process must be reloaded both for the candidate and, on rollback, for
+	// the restored snapshot. An unchanged merge must never trigger a reload.
+	mihomoReloadRequired := false
 	rollback := func(cause error) error {
 		var rollbackErrors []error
 		// If the commit-marker rename reached disk but its directory fsync
@@ -469,8 +473,10 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 				}
 			}
 		}
-		if err := transactionReloadMihomo(); err != nil {
-			rollbackErrors = append(rollbackErrors, fmt.Errorf("回滚后的 Mihomo 未通过运行规则验证: %w", err))
+		if mihomoReloadRequired {
+			if err := transactionReloadMihomo(); err != nil {
+				rollbackErrors = append(rollbackErrors, fmt.Errorf("回滚后的 Mihomo 未通过运行规则验证: %w", err))
+			}
 		}
 		if restored && restoreErr != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("SmartDNS 配置内容已恢复但目录持久化未确认: %w", restoreErr))
@@ -484,11 +490,19 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 		return &configTransactionRollbackError{cause: cause, state: "succeeded"}
 	}
 
-	if _, err := transactionMergeMihomo(mihomoYAML, centralURL); err != nil {
+	mihomoChanged, err := transactionMergeMihomo(mihomoYAML, centralURL)
+	if err != nil {
+		// A failed merge may have written part of the candidate before returning
+		// its error. Treat the runtime as potentially changed so rollback reloads
+		// and verifies the restored snapshot.
+		mihomoReloadRequired = true
 		return rollback(fmt.Errorf("应用 Mihomo 配置失败: %w", err))
 	}
-	if err := transactionReloadMihomo(); err != nil {
-		return rollback(fmt.Errorf("Mihomo 联合事务健康检查失败: %w", err))
+	if mihomoChanged {
+		mihomoReloadRequired = true
+		if err := transactionReloadMihomo(); err != nil {
+			return rollback(fmt.Errorf("Mihomo 联合事务健康检查失败: %w", err))
+		}
 	}
 	if verifyFallbackDNS && (transactionProbeMihomoDNS == nil || !transactionProbeMihomoDNS(mihomoYAML)) {
 		return rollback(fmt.Errorf("Mihomo 备用 DNS 的 A/AAAA 实际查询探测失败，拒绝停止 SmartDNS"))

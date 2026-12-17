@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,32 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 		snapshot["config_generation"] == float64(existing.Generation) &&
 		snapshot["sha256"] == existing.DesiredSHA256 &&
 		snapshotSmartDNSHash == existing.SmartDNSSHA256
+}
+
+
+// sameSmartDNSAgentIngressContract compares only stable ingress identity. The
+// generation and content digests are assigned after the unchanged decision;
+// including them here would make every per-client heartbeat look different.
+func sameSmartDNSAgentIngressContract(previous, current *SmartDNSAgentIngressContract) bool {
+	if previous == nil || current == nil {
+		return previous == nil && current == nil
+	}
+	return previous.Version == current.Version &&
+		previous.Ready == current.Ready &&
+		previous.IPv4Address == current.IPv4Address &&
+		previous.IPv6Address == current.IPv6Address &&
+		reflect.DeepEqual(previous.ClientCIDRs, current.ClientCIDRs) &&
+		reflect.DeepEqual(previous.Mappings, current.Mappings)
+}
+
+func activeTransactionIngressMatches(payload json.RawMessage, current *SmartDNSAgentIngressContract) bool {
+	var snapshot struct {
+		IngressContract *SmartDNSAgentIngressContract `json:"ingress_contract"`
+	}
+	if len(payload) == 0 || json.Unmarshal(payload, &snapshot) != nil {
+		return false
+	}
+	return sameSmartDNSAgentIngressContract(snapshot.IngressContract, current)
 }
 
 // failedAgentWSConfigCanBeSuperseded requires both a verified local rollback
@@ -367,13 +394,14 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		activeTransaction.DesiredSHA256 == hash &&
 		activeTransaction.AppliedSHA256 == hash &&
 		activeTransaction.SmartDNSSHA256 == smartDNSHash &&
-		activeTransaction.SmartDNSAppliedSHA256 == smartDNSHash
+		activeTransaction.SmartDNSAppliedSHA256 == smartDNSHash &&
+		activeTransactionIngressMatches(activeTransaction.Payload, ingressContract)
 	// A matching file hash is not proof that this Agent volume still owns the
 	// activated generation. Reinstallation clears the local lifecycle state while
 	// the controller retains its transaction; require the Agent to report the
 	// exact durable Managed generation before returning config.unchanged.
 	if currentGeneration > 0 && clientGeneration == currentGeneration &&
-		activeTransactionValid && ingressContract == nil && clientHash == hash &&
+		activeTransactionValid && clientHash == hash &&
 		clientSmartDNSHash == smartDNSHash {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.unchanged", "id": requestID, "sha256": hash,
