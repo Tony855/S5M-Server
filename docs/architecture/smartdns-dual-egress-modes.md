@@ -31,9 +31,10 @@ Each client route contains:
 - required `ipv4_proxy_name`;
 - required `ipv6_proxy_name`;
 - optional legacy `proxy_name`, accepted only as a compatibility shorthand when a family-specific value is absent;
-- optional legacy `listen_port`, interpreted as the base of a consecutive pair: IPv4 listener uses the base port and IPv6 listener uses base + 1. The pair must be valid, unique, unprivileged, and outside reserved service ports. Auto-allocation finds a free consecutive pair.
+- optional `ipv4_listen_port` and `ipv6_listen_port`, independently assigned and globally unique across managed listeners;
+- optional legacy `listen_port`, retained as the IPv4 listener preference only when `ipv4_listen_port` is absent. IPv6 is allocated independently; no assumption is made that adjacent ports are free or that legacy single-listener assignments can migrate as consecutive pairs.
 
-Family-specific values always take precedence over the legacy shorthand. If the two family-specific nodes differ, the legacy shorthand is empty in normalized output.
+All explicit family ports must be unprivileged, valid, unique, and outside reserved service ports. A zero/omitted family port requests deterministic auto-allocation. Family-specific proxy and port values take precedence over legacy shorthand. If the two family-specific proxy nodes differ, the legacy proxy shorthand is empty in normalized output.
 
 ## Per-client runtime topology
 
