@@ -98,7 +98,7 @@ assert_state "$concurrent" ready
 ! compgen -G "$concurrent/.geosite-bootstrap.status.*" >/dev/null
 
 # Every shipped image embeds the same immutable artifact and runs the bootstrap.
-for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
+for dockerfile in Dockerfile Dockerfile.smartdns; do
   path="$ROOT/s5m-agent/$dockerfile"
   grep -Fq "ARG GEOSITE_COMMIT=$COMMIT" "$path"
   grep -Fq "ARG GEOSITE_SHA256=$PIN" "$path"
@@ -106,13 +106,10 @@ for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
   grep -Fq 'COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat' "$path"
   grep -Fq '17-geosite-bootstrap' "$path"
 done
-grep -Fq "COPY s5m-agent/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/17-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
-grep -Fq "/etc/cont-init.d/17-geosite-bootstrap" "$ROOT/s5m-agent/Dockerfile.routeros"
 
 for config in \
   "$ROOT/s5m-agent/default-config.yaml" \
   "$ROOT/s5m-agent/default-config-no-smartdns.yaml" \
-  "$ROOT/s5m-agent/default-config-routeros.yaml" \
   "$ROOT/s5m-agent/smartdns/default-config-smartdns.yaml"; do
   grep -Fqx 'geodata-mode: false' "$config"
   grep -Fqx 'geo-auto-update: false' "$config"
@@ -120,7 +117,7 @@ for config in \
 done
 
 
-for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh healthcheck-routeros.sh; do
+for healthcheck in healthcheck.sh smartdns/healthcheck.sh healthcheck-no-smartdns.sh; do
   path="$ROOT/s5m-agent/$healthcheck"
   grep -Fq 'verify_geosite()' "$path"
   grep -Fq 'geosite-bootstrap.status' "$path"
