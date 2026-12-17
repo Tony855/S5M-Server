@@ -147,6 +147,12 @@ def _write_state(path: Path, value: dict, *, require_root: bool) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     _check_directory(path.parent, require_root=require_root)
+    if path.exists() or path.is_symlink():
+        existing = path.lstat()
+        if (not stat.S_ISREG(existing.st_mode) or stat.S_ISLNK(existing.st_mode)
+                or stat.S_IMODE(existing.st_mode) & 0o177
+                or (require_root and existing.st_uid != 0)):
+            raise RuntimeQuarantineError("refusing to replace unsafe durable runtime quarantine state")
     raw = (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
     if len(raw) > MAX_STATE_BYTES:
         raise RuntimeQuarantineError("durable runtime quarantine state exceeds its size limit")
