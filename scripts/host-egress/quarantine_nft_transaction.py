@@ -153,3 +153,24 @@ def apply_quarantine_policy(
             "candidate read-back failed; deny-only quarantine was installed and verified, "
             "controller must keep readiness blocked: " + str(readback_error)
         ) from readback_error
+
+
+def apply_deny_only_quarantine(
+    addresses: list[str],
+    *,
+    table: str = TABLE,
+    runner: Callable = subprocess.run,
+) -> None:
+    """Atomically replace the owned table with verified IPv4/IPv6 source drops.
+
+    This emergency path deliberately contains no Master or Bootstrap allowlist.
+    It is used when Docker identity changes during a transaction; callers must
+    keep readiness blocked even after this deny-only table is confirmed.
+    """
+    if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
+        raise QuarantineTransactionError("invalid or unsupported quarantine table name")
+    candidate = _deny_only_policy(addresses, table)
+    existed = _require_owned(runner, table) is not None
+    _replace_owned_table(runner, table, candidate, existed)
+    actual = _run(runner, ["nft", "list", "table", "inet", table])
+    _verify_readback(table, candidate, actual)
