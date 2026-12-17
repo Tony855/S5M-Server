@@ -69,7 +69,7 @@ Use the amd64 filename for an x86_64 router. The release archive decompresses to
 
 ~~~bash
 # ARM64
-gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
+gzip -dk s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz
 mv s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar s5m-agent-no-smartdns-linux-arm64.docker.tar
 
 # x86_64 (the release asset is named amd64)
