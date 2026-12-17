@@ -156,3 +156,137 @@ def issue_plan_v2_attestation(
         "policy_sha256": policy_sha256,
         "host_attestation_sha256": hashlib.sha256(payload_bytes).hexdigest(),
     }
+
+
+def _read_protected_verification_file(path: Path, *, require_root: bool, limit: int = 16 * 1024) -> bytes:
+    from host_attestation_pipeline import _read_protected_public_file
+    return _read_protected_public_file(Path(path), require_root=require_root, limit=limit)
+
+
+def verify_plan_v2_attestation(
+    *,
+    identity,
+    active_config,
+    lifecycle,
+    plan_generation: int,
+    plan_sha256: str,
+    policy_sha256: str,
+    table: str,
+    expected_nft_listing: str,
+    readback_nft_listing: str,
+    public_key_path: Path,
+    output_path: Path,
+    identity_output_path: Path,
+    now: int | None = None,
+    require_root: bool = True,
+) -> dict[str, Any]:
+    """Verify the current signed v2 proof against the exact active runtime and kernel policy."""
+    import json
+    import base64
+    import hashlib
+    import subprocess
+    import tempfile
+
+    from container_identity import ContainerIdentity
+    from nft_transaction import normalize_nft_listing, require_matching_readback
+
+    if not isinstance(identity, ContainerIdentity):
+        raise PlanV2AttestationError("a validated live Docker identity is required")
+    if active_config.container_id != identity.container_id or lifecycle.container_id != identity.container_id:
+        raise PlanV2AttestationError("active config/lifecycle belongs to another container")
+    if lifecycle.runtime_config_sha256 != active_config.sha256 or lifecycle.generation <= 0 or not lifecycle.request_id:
+        raise PlanV2AttestationError("active lifecycle does not bind the current runtime config")
+    if type(plan_generation) is not int or plan_generation <= 0:
+        raise PlanV2AttestationError("Plan generation must be positive")
+    if not DIGEST.fullmatch(plan_sha256) or not DIGEST.fullmatch(policy_sha256):
+        raise PlanV2AttestationError("Plan/policy digest is invalid")
+
+    try:
+        require_matching_readback(table, expected_nft_listing, readback_nft_listing)
+        expected = normalize_nft_listing(table, expected_nft_listing).encode("utf-8")
+        readback = normalize_nft_listing(table, readback_nft_listing).encode("utf-8")
+    except ValueError as exc:
+        raise PlanV2AttestationError(f"active Plan v2 nft readback is invalid: {exc}") from exc
+
+    identity_bytes = json.dumps(identity.as_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    try:
+        published_identity = _read_protected_verification_file(
+            Path(identity_output_path), require_root=require_root
+        )
+        raw = _read_protected_verification_file(Path(output_path), require_root=require_root)
+        public_key = _read_protected_verification_file(Path(public_key_path), require_root=require_root)
+        envelope = json.loads(raw, object_pairs_hook=_unique_json_members)
+    except (OSError, ValueError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
+        raise PlanV2AttestationError(f"current Plan v2 proof or trust material is unavailable/invalid: {exc}") from exc
+    if published_identity != identity_bytes:
+        raise PlanV2AttestationError("published Docker identity does not match the live container")
+    if not isinstance(envelope, dict) or tuple(envelope) != ("schema", "payload", "signature_ed25519"):
+        raise PlanV2AttestationError("Plan v2 attestation envelope fields/order are invalid")
+    if envelope["schema"] != SCHEMA or not isinstance(envelope["payload"], dict):
+        raise PlanV2AttestationError("Plan v2 attestation schema is invalid")
+    payload = envelope["payload"]
+    try:
+        payload_bytes = _canonical_payload(payload)
+    except (PlanV2AttestationError, TypeError, ValueError) as exc:
+        raise PlanV2AttestationError(f"Plan v2 attestation payload is invalid: {exc}") from exc
+
+    observed = int(time.time()) if now is None else now
+    if type(observed) is not int or payload["observed_at"] > observed or payload["expires_at"] <= observed or observed - payload["observed_at"] > 120:
+        raise PlanV2AttestationError("Plan v2 attestation is future-dated, expired or stale")
+
+    expected_bindings = {
+        "plan_generation": plan_generation,
+        "plan_sha256": plan_sha256,
+        "policy_sha256": policy_sha256,
+        "config_request_id": lifecycle.request_id,
+        "config_generation": lifecycle.generation,
+        "runtime_config_sha256": active_config.sha256,
+        "container_id": identity.container_id,
+        "network_identity_sha256": hashlib.sha256(identity_bytes).hexdigest(),
+        "nft_expected_sha256": hashlib.sha256(expected).hexdigest(),
+        "nft_readback_sha256": hashlib.sha256(readback).hexdigest(),
+    }
+    if any(payload.get(key) != value for key, value in expected_bindings.items()):
+        raise PlanV2AttestationError("Plan v2 attestation does not match the exact active generation, identity and nft policy")
+
+    signature_text = envelope["signature_ed25519"]
+    if not isinstance(signature_text, str):
+        raise PlanV2AttestationError("Plan v2 signature encoding is invalid")
+    try:
+        signature = base64.b64decode(signature_text, validate=True)
+    except (ValueError, TypeError) as exc:
+        raise PlanV2AttestationError("Plan v2 signature encoding is invalid") from exc
+    if len(signature) != 64:
+        raise PlanV2AttestationError("Plan v2 Ed25519 signature must be 64 bytes")
+
+    with tempfile.TemporaryDirectory(prefix="s5m-plan-v2-verify-") as directory:
+        root = Path(directory)
+        key_file, input_file, signature_file = root / "public.pem", root / "signed-input", root / "signature"
+        key_file.write_bytes(public_key)
+        input_file.write_bytes(SIGNING_PREFIX + payload_bytes)
+        signature_file.write_bytes(signature)
+        for item in (key_file, input_file, signature_file):
+            os.chmod(item, 0o600)
+        try:
+            result = subprocess.run(
+                ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(key_file),
+                 "-rawin", "-in", str(input_file), "-sigfile", str(signature_file)],
+                text=True, capture_output=True, timeout=5, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise PlanV2AttestationError(f"OpenSSL Ed25519 verification failed: {exc}") from exc
+        if result.returncode:
+            raise PlanV2AttestationError("Plan v2 Ed25519 signature verification failed")
+
+    return {
+        "host_egress_generation": payload["host_egress_generation"],
+        "plan_generation": payload["plan_generation"],
+        "config_generation": payload["config_generation"],
+        "config_request_id": payload["config_request_id"],
+        "runtime_config_sha256": payload["runtime_config_sha256"],
+        "container_id": payload["container_id"],
+        "network_identity_sha256": payload["network_identity_sha256"],
+        "policy_sha256": payload["policy_sha256"],
+        "attestation_sha256": hashlib.sha256(payload_bytes).hexdigest(),
+        "expires_at": payload["expires_at"],
+    }
