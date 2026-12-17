@@ -242,7 +242,7 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         self.assertFalse(self.staging.exists())
         self.assertEqual(len(self.deny_only), 1)
         state = json.loads(self.state.read_text(encoding="utf-8"))
-        self.assertEqual(state["status"], "proof_issue_failed")
+        self.assertEqual(state["status"], "apply_failed")
 
 
 if __name__ == "__main__":
