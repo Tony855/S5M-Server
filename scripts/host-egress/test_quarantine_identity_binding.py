@@ -18,7 +18,7 @@ def identity(**overrides):
             NetworkIdentity("s5m-net", "b" * 64, "bridge", ("172.20.0.2", "fd00:1234::2")),
         ),
     )
-    return ContainerIdentity(**{**value.__dict__, **overrides})
+    return ContainerContainerIdentity(**{**value.__dict__, **overrides})
 
 ENDPOINTS = [
     {"address": "203.0.113.10", "protocol": "tcp", "port": 443},
@@ -42,7 +42,7 @@ class IdentityBoundPolicyTests(unittest.TestCase):
     def test_aggregates_addresses_across_bridge_networks(self):
         original = identity()
         second = NetworkIdentity("s5m-extra", "c" * 64, "bridge", ("172.21.0.2",))
-        updated = Identity(**{**original.__dict__, "networks": original.networks + (second,)})
+        updated = ContainerIdentity(**{**original.__dict__, "networks": original.networks + (second,)})
         result = build_identity_bound_policy(
             updated, generation=9, controller_endpoints=ENDPOINTS,
             bootstrap_dot_addresses=BOOTSTRAP,
@@ -53,7 +53,7 @@ class IdentityBoundPolicyTests(unittest.TestCase):
     def test_rejects_missing_ipv6_even_when_ipv4_is_present(self):
         original = identity()
         only_v4 = NetworkIdentity("s5m-net", "b" * 64, "bridge", ("172.20.0.2",))
-        updated = Identity(**{**original.__dict__, "networks": (only_v4,)})
+        updated = ContainerIdentity(**{**original.__dict__, "networks": (only_v4,)})
         with self.assertRaises(IdentityPolicyError):
             build_identity_bound_policy(
                 updated, generation=9, controller_endpoints=ENDPOINTS,
@@ -64,14 +64,14 @@ class IdentityBoundPolicyTests(unittest.TestCase):
         original = identity()
         with self.assertRaises(IdentityPolicyError):
             build_identity_bound_policy(
-                Identity(**{**original.__dict__, "network_mode": "host"}),
+                ContainerIdentity(**{**original.__dict__, "network_mode": "host"}),
                 generation=9, controller_endpoints=ENDPOINTS,
                 bootstrap_dot_addresses=BOOTSTRAP,
             )
         unsupported = NetworkIdentity("macvlan", "d" * 64, "macvlan", ("172.20.0.2", "fd00:1234::2"))
         with self.assertRaises(IdentityPolicyError):
             build_identity_bound_policy(
-                Identity(**{**original.__dict__, "networks": (unsupported,)}),
+                ContainerIdentity(**{**original.__dict__, "networks": (unsupported,)}),
                 generation=9, controller_endpoints=ENDPOINTS,
                 bootstrap_dot_addresses=BOOTSTRAP,
             )
@@ -81,7 +81,7 @@ class IdentityBoundPolicyTests(unittest.TestCase):
         for overrides in ({"running": False}, {"privileged": True}):
             with self.assertRaises(IdentityPolicyError):
                 build_identity_bound_policy(
-                    Identity(**{**original.__dict__, **overrides}),
+                    ContainerIdentity(**{**original.__dict__, **overrides}),
                     generation=9, controller_endpoints=ENDPOINTS,
                     bootstrap_dot_addresses=BOOTSTRAP,
                 )
