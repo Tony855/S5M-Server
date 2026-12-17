@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
-from container_identity import ContainerIdentity, IdentityError
+from container_identity import ContainerIdentity
 from quarantine_policy import validate_policy, QuarantinePolicyError
 
 
