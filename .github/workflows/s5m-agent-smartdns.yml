@@ -505,6 +505,7 @@ jobs:
             test -x /init
             test -x /command/s6-svc
             test -x /etc/s6-overlay/s6-rc.d/smartdns/run
+            test ! -e /etc/cont-init.d/19-host-quarantine-gate
             test -s /etc/s6-overlay/s6-rc.d/smartdns/type
             test -e /etc/s6-overlay/s6-rc.d/user/contents.d/smartdns
             test -e /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/smartdns
