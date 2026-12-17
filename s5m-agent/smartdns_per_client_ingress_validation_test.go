@@ -86,7 +86,7 @@ func TestValidateSmartDNSConfigWithIngressRejectsCIDRAndProxyMismatches(t *testi
 		{name: "unmapped CIDR", config: strings.Replace(string(config), "192.168.50.10/32", "192.168.50.11/32", 1), contract: contract},
 		{name: "extra firewall CIDR", config: string(config), contract: smartDNSPerClientIngressContract{Version: 1, Ready: true, IPv4Address: "172.31.0.10", ClientCIDRs: []string{"192.168.50.10/32", "192.168.50.11/32"}}},
 		{name: "wrong proxy endpoint", config: strings.Replace(string(config), "socks5://127.0.0.1:16000", "socks5://0.0.0.0:16000", 1), contract: contract},
-		{name: "wrong proxy mapping", config: strings.Replace(string(config), "-proxy s5m-smartdns-16000", "-proxy s5m-smartdns-16001", 1), contract: contract},
+		{name: "wrong proxy mapping", config: strings.Replace(string(config), "-proxy s5m-smartdns-ipv4-16000", "-proxy s5m-smartdns-ipv6-26000", 1), contract: contract},
 		{name: "missing default-group exclusion", config: strings.Replace(string(config), " -exclude-default-group", "", 1), contract: contract},
 		{name: "unmapped upstream", config: strings.Replace(string(config), "-group s5m-smartdns-group-16000", "-group default", 1), contract: contract},
 		{name: "missing TCP ingress", config: strings.Replace(string(config), "bind-tcp 172.31.0.10:6055\n", "", 1), contract: contract},
@@ -132,6 +132,7 @@ func TestValidateSmartDNSConfigWithIngressRejectsNonCanonicalGroupMatchCIDR(t *t
 	config, contract := validPerClientIngressFixture()
 	contract.ClientCIDRs = []string{"192.168.50.0/24"}
 	contract.Mappings[0].ClientCIDR = "192.168.50.0/24"
+	contract.Mappings[1].ClientCIDR = "192.168.50.0/24"
 	canonical := bytes.Replace(config, []byte("192.168.50.10/32"), []byte("192.168.50.0/24"), 1)
 	if err := validateSmartDNSConfigWithIngress(canonical, contract); err != nil {
 		t.Fatalf("canonical group-match CIDR rejected: %v", err)
