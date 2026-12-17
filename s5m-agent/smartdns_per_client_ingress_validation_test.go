@@ -88,7 +88,7 @@ func TestValidateSmartDNSConfigWithIngressRejectsCIDRAndProxyMismatches(t *testi
 		{name: "wrong proxy endpoint", config: strings.Replace(string(config), "socks5://127.0.0.1:16000", "socks5://0.0.0.0:16000", 1), contract: contract},
 		{name: "wrong proxy mapping", config: strings.Replace(string(config), "-proxy s5m-smartdns-ipv4-16000", "-proxy s5m-smartdns-ipv6-26000", 1), contract: contract},
 		{name: "missing default-group exclusion", config: strings.Replace(string(config), " -exclude-default-group", "", 1), contract: contract},
-		{name: "unmapped upstream", config: strings.Replace(string(config), "-group s5m-smartdns-group-16000", "-group default", 1), contract: contract},
+		{name: "unmapped upstream", config: strings.Replace(string(config), "-group s5m-smartdns-group-16000-26000", "-group default", 1), contract: contract},
 		{name: "missing TCP ingress", config: strings.Replace(string(config), "bind-tcp 172.31.0.10:6055\n", "", 1), contract: contract},
 	}
 	for _, tt := range tests {
@@ -184,9 +184,9 @@ func TestHasPerClientSmartDNSDirectives(t *testing.T) {
 	}{
 		{name: "shared loopback", config: "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853", want: false},
 		{name: "dedicated ingress listener", config: "bind 172.31.0.10:6055", want: true},
-		{name: "proxy declaration", config: "proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-16000", want: true},
+		{name: "proxy declaration", config: "proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-ipv4-16000", want: true},
 		{name: "client match group", config: "group-match -client-ip 192.168.50.0/24", want: true},
-		{name: "managed per-client upstream without proxy declaration", config: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000 -proxy s5m-smartdns-16000", want: true},
+		{name: "managed per-client upstream without proxy declaration", config: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000-26000 -proxy s5m-smartdns-ipv4-16000", want: true},
 		{name: "comments ignored", config: "# proxy-server\n; group-match\nbind 127.0.0.1:6053", want: false},
 	}
 	for _, tt := range tests {
@@ -314,8 +314,8 @@ func TestValidateSmartDNSConfigWithIngressRejectsDefaultDoHAndUnknownDoTOptions(
 		t.Fatal("ungrouped DoH upstream accepted in per-client mode")
 	}
 	withUnknownOption := strings.Replace(string(config),
-		"-proxy s5m-smartdns-16000 -exclude-default-group",
-		"-proxy s5m-smartdns-16000 -exclude-default-group -bootstrap-dns 1.1.1.1", 1)
+		"-proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
+		"-proxy s5m-smartdns-ipv4-16000 -exclude-default-group -bootstrap-dns 1.1.1.1", 1)
 	if err := validateSmartDNSConfigWithIngress([]byte(withUnknownOption), contract); err == nil {
 		t.Fatal("unknown per-client DoT option accepted")
 	}
@@ -357,7 +357,7 @@ func TestValidateSmartDNSConfigWithIngressRequiresExactContractListenerMapping(t
 
 func TestValidateSmartDNSPerClientMihomoBindings(t *testing.T) {
 	_, contract := validPerClientIngressFixture()
-	valid := []byte("proxies:\n  - name: node-a-egress\n    type: socks5\n    server: 192.0.2.10\n    port: 1080\nlisteners:\n  - name: s5m-smartdns-16000\n    type: socks\n    listen: 127.0.0.1\n    port: 16000\n    udp: true\n    proxy: node-a-egress\n")
+	valid := []byte("proxies:\n  - name: node-v4-egress\n    type: socks5\n    server: 192.0.2.10\n    port: 1080\n  - name: node-v6-egress\n    type: socks5\n    server: 2001:db8::10\n    port: 1080\nlisteners:\n  - name: s5m-smartdns-ipv4-16000\n    type: socks\n    listen: 127.0.0.1\n    port: 16000\n    udp: true\n    proxy: node-v4-egress\n  - name: s5m-smartdns-ipv6-26000\n    type: socks\n    listen: 127.0.0.1\n    port: 26000\n    udp: true\n    proxy: node-v6-egress\n")
 	if err := validateSmartDNSPerClientMihomoBindings(valid, contract); err != nil {
 		t.Fatalf("valid contract-bound Mihomo listener rejected: %v", err)
 	}
@@ -383,17 +383,17 @@ func TestValidateSmartDNSPerClientMihomoBindings(t *testing.T) {
 
 func TestValidateSmartDNSPerClientMihomoBindingsRejectsSmartDNSServicePorts(t *testing.T) {
 	_, contract := validPerClientIngressFixture()
-	valid := "proxies:\n  - name: node-a-egress\n    type: socks5\n    server: 192.0.2.10\n    port: 1080\nlisteners:\n  - name: s5m-smartdns-16000\n    type: socks\n    listen: 127.0.0.1\n    port: 16000\n    udp: true\n    proxy: node-a-egress\n"
+	valid := "proxies:\n  - name: node-v4-egress\n    type: socks5\n    server: 192.0.2.10\n    port: 1080\n  - name: node-v6-egress\n    type: socks5\n    server: 2001:db8::10\n    port: 1080\nlisteners:\n  - name: s5m-smartdns-ipv4-16000\n    type: socks\n    listen: 127.0.0.1\n    port: 16000\n    udp: true\n    proxy: node-v4-egress\n  - name: s5m-smartdns-ipv6-26000\n    type: socks\n    listen: 127.0.0.1\n    port: 26000\n    udp: true\n    proxy: node-v6-egress\n"
 	for _, tc := range []struct {
 		port int
 		name string
-	}{{6053, "s5m-smartdns-6053"}, {6054, "s5m-smartdns-6054"}} {
+	}{{6053, "s5m-smartdns-ipv4-6053"}, {6054, "s5m-smartdns-ipv4-6054"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := contract
 			changed.Mappings = append([]smartDNSPerClientIngressMapping(nil), contract.Mappings...)
 			changed.Mappings[0].ListenerPort = tc.port
 			changed.Mappings[0].ListenerName = tc.name
-			yaml := strings.ReplaceAll(valid, "s5m-smartdns-16000", tc.name)
+			yaml := strings.ReplaceAll(valid, "s5m-smartdns-ipv4-16000", tc.name)
 			yaml = strings.ReplaceAll(yaml, "port: 16000", fmt.Sprintf("port: %d", tc.port))
 			if err := validateSmartDNSPerClientMihomoBindings([]byte(yaml), changed); err == nil {
 				t.Fatalf("SmartDNS-owned service port %d accepted for Mihomo SOCKS listener", tc.port)
