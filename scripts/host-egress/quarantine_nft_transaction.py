@@ -133,7 +133,8 @@ def apply_quarantine_policy(
     Existing tables must carry the exact ownership marker. The candidate is
     syntax-checked and applied as one nft batch. A failed read-back triggers
     a second atomic transaction that drops every packet sourced by the Agent
-    addresses. The function never removes the table or restores old rules.
+    host-veth interfaces and observed addresses. The function never removes
+    the table or restores old rules.
     """
     if not isinstance(table, str) or not TABLE_RE.fullmatch(table):
         raise QuarantineTransactionError("invalid or unsupported quarantine table name")
@@ -146,7 +147,9 @@ def apply_quarantine_policy(
         _verify_readback(table, candidate, actual)
     except Exception as readback_error:
         fallback = _deny_only_policy(
-            [str(address) for address in normalized["container_addresses"]], table
+            [str(address) for address in normalized["container_addresses"]],
+            normalized["host_veth_interfaces"],
+            table,
         )
         try:
             _replace_owned_table(runner, table, fallback, True)
