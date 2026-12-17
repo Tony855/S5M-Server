@@ -80,7 +80,7 @@ func normalizeMihomoTUNForRuntime(data []byte, tunSupported bool) ([]byte, error
 	if !ok {
 		return nil, fmt.Errorf("Mihomo tun.enable must be a boolean")
 	}
-	if !enabled {
+	if tunSupported || !enabled {
 		return data, nil
 	}
 	for _, key := range []string{
