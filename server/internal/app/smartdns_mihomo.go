@@ -251,14 +251,20 @@ func buildSmartDNSClientRuntimeMappings(plan SmartDNSRoutingPlan, usedPorts map[
 	}
 	mappings := make([]SmartDNSClientRuntimeMapping, 0, len(plan.Clients)*2)
 	for _, client := range plan.Clients {
-		v4Port, err := allocateSmartDNSFamilyListenerPort(client.IPv4ListenPort, 16000, usedPorts)
+		v4Proxy, v6Proxy := strings.TrimSpace(client.IPv4ProxyName), strings.TrimSpace(client.IPv6ProxyName)
+		if v4Proxy == "" { v4Proxy = strings.TrimSpace(client.ProxyName) }
+		if v6Proxy == "" { v6Proxy = strings.TrimSpace(client.ProxyName) }
+		if v4Proxy == "" || v6Proxy == "" { return nil, fmt.Errorf("客户端 %s 缺少 IPv4/IPv6 代理节点", client.ClientCIDR) }
+		v4Preferred := client.IPv4ListenPort
+		if v4Preferred == 0 { v4Preferred = client.ListenPort }
+		v4Port, err := allocateSmartDNSFamilyListenerPort(v4Preferred, 16000, usedPorts)
 		if err != nil { return nil, fmt.Errorf("客户端 %s IPv4 Listener: %w", client.ClientCIDR, err) }
 		v6Port, err := allocateSmartDNSFamilyListenerPort(client.IPv6ListenPort, 26000, usedPorts)
 		if err != nil { return nil, fmt.Errorf("客户端 %s IPv6 Listener: %w", client.ClientCIDR, err) }
 		groupName := fmt.Sprintf("s5m-smartdns-group-%d-%d", v4Port, v6Port)
 		for _, item := range []struct{ family, proxy string; port int }{
-			{"ipv4", client.IPv4ProxyName, v4Port},
-			{"ipv6", client.IPv6ProxyName, v6Port},
+			{"ipv4", v4Proxy, v4Port},
+			{"ipv6", v6Proxy, v6Port},
 		} {
 			name := fmt.Sprintf("s5m-smartdns-%s-%d", item.family, item.port)
 			if usedNames[name] { return nil, fmt.Errorf("Mihomo Listener 名称 %q 已被占用", name) }
