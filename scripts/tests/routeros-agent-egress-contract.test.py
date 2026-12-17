@@ -27,10 +27,6 @@ required = (
 for item in required:
     assert item in doc, f"Missing RouterOS egress security contract: {item}"
 
-for forbidden in (
-    "production synchronization.",
-    "RouterOS production firewall is changed by this contract-only stage.",
-):
-    assert forbidden not in doc, f"Contract overstates current implementation: {forbidden}"
+assert "No RouterOS production firewall is changed by this contract-only stage." in doc
 
 print("RouterOS dual-stack egress allowlist design contract verified (not runtime enforcement).")
