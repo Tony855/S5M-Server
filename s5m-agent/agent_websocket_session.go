@@ -212,7 +212,15 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	for {
 		// 1. Status/heartbeat is WebSocket-only.
 		status := collectMihomoStatus()
-		verifiedHostEgress, hostEgressVerifyErr := applyHostEgressAttestationStatus(status, time.Now())
+		var verifiedHostEgress hostEgressVerifiedAttestation
+		var hostEgressVerifyErr error
+		if !isRouterOSRuntime() {
+			if hostEgressAttestationRuntimeEnabled() {
+				verifiedHostEgress, hostEgressVerifyErr = applyHostEgressAttestationStatus(status, time.Now())
+			} else {
+				hostEgressVerifyErr = os.ErrNotExist
+			}
+		}
 		configSyncError, routeSyncError := agentControlSyncErrors()
 		controlError := configSyncError
 		if routeSyncError != "" {
