@@ -59,27 +59,56 @@ type hostQuarantineProofEnvelope struct {
 	SignatureEd25519 string                     `json:"signature_ed25519"`
 }
 
+func openNoFollowRegularFile(path string, limit int64, requireNonEmpty bool) (*os.File, os.FileInfo, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open %s without following symlinks: %w", path, err)
+	}
+	file := os.NewFile(uintptr(fd), path)
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		(requireNonEmpty && info.Size() <= 0) || (info.Size() > 0 && info.Size() > limit) {
+		file.Close()
+		return nil, nil, fmt.Errorf("%s must be a bounded regular non-symlink file", path)
+	}
+	return file, info, nil
+}
+
 func readBoundedRegularFile(path string, limit int64) ([]byte, error) {
-	info, err := os.Lstat(path)
+	file, info, err := openNoFollowRegularFile(path, limit, true)
 	if err != nil {
-		return nil, fmt.Errorf("inspect %s: %w", path, err)
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > limit {
-		return nil, fmt.Errorf("%s must be a bounded regular non-symlink file", path)
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, err
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if int64(len(data)) > limit || int64(len(data)) != info.Size() {
+	if int64(len(data)) > limit || (info.Size() > 0 && int64(len(data)) != info.Size()) {
 		return nil, fmt.Errorf("%s changed or exceeded its size limit", path)
 	}
 	return data, nil
+}
+
+func readHostBootID(path string) (string, error) {
+	file, _, err := openNoFollowRegularFile(path, 128, false)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 129))
+	if err != nil || len(data) == 0 || len(data) > 128 {
+		return "", fmt.Errorf("host boot ID file is unavailable or exceeds its size limit")
+	}
+	value := strings.TrimSpace(string(data))
+	if !hostQuarantineBootIDPattern.MatchString(value) {
+		return "", fmt.Errorf("host boot ID file is malformed")
+	}
+	return value, nil
 }
 
 func canonicalHostQuarantinePayload(payload hostQuarantineProofPayload) ([]byte, error) {
