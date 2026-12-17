@@ -15,26 +15,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Validate required secrets
+      - name: Validate connection configuration
         env:
-          HOST: ${{ secrets.S5M_STAGING_HOST }}
-          PORT: ${{ secrets.S5M_STAGING_PORT }}
-          USER: ${{ secrets.S5M_STAGING_USER }}
+          HOST: ${{ vars.S5M_STAGING_HOST }}
+          PORT: ${{ vars.S5M_STAGING_PORT }}
+          USER: ${{ vars.S5M_STAGING_USER }}
+          KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
           KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ secrets.S5M_STAGING_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          for name in HOST PORT USER KEY KNOWN_HOSTS; do
+          for name in HOST PORT USER KNOWN_HOSTS KEY; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing GitHub Actions secret for $name"
+              echo "::error::Missing Actions variable/secret required for $name"
               exit 1
             fi
           done
           [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 ))
+
       - name: Configure pinned SSH identity
         env:
           SSH_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ secrets.S5M_STAGING_KNOWN_HOSTS }}
+          KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
@@ -42,11 +43,12 @@ jobs:
           chmod 600 ~/.ssh/staging_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
       - name: Read-only SSH connectivity and host preflight
         env:
-          HOST: ${{ secrets.S5M_STAGING_HOST }}
-          PORT: ${{ secrets.S5M_STAGING_PORT }}
-          USER: ${{ secrets.S5M_STAGING_USER }}
+          HOST: ${{ vars.S5M_STAGING_HOST }}
+          PORT: ${{ vars.S5M_STAGING_PORT }}
+          USER: ${{ vars.S5M_STAGING_USER }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/staging_key -p "$PORT" \
