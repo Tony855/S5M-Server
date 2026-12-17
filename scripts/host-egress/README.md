@@ -168,6 +168,40 @@ does not perform this packet-capture audit automatically. Optional systemd
 event and timer units do provide eventual rule reconciliation, but they do not
 prove the embedded-DNS forwarding path or provide a signed readiness result.
 
+## Runtime publication of the signed quarantine proof
+
+The runtime reconciler now invalidates any previous public proof before it
+reads config or Docker identity, installs the identity-bound nft policy,
+performs an additional kernel table readback, signs a 60-second proof to a
+staging file, then rechecks both Docker identity and the exact kernel listing.
+Only after those checks and durable state persistence does it atomically
+publish `/run/s5m-agent-quarantine/proof.json`. If signing, identity
+revalidation, kernel readback or publication fails, the public proof remains
+absent. A post-sign kernel drift installs the deny-only policy and keeps
+readiness blocked. The reconciler records `proof_issue_failed` separately so
+a same-generation retry can recover without accepting a lower generation.
+
+The existing `install-host-controller.sh` now installs the quarantine
+publisher modules and provisions the host-only Ed25519 keypair. After
+creating a root-owned mode-0600 `/etc/s5m-agent-quarantine/config.json` with
+the exact Agent container name, monotonically increasing generation, literal
+Master TCP endpoint tuples and Bootstrap DoT IPs, the host operator can invoke:
+
+```sh
+sudo /usr/local/libexec/s5m-agent-egress/quarantine_runtime_controller.py apply \
+  --config /etc/s5m-agent-quarantine/config.json
+```
+
+The private signing key remains at
+`/etc/s5m-agent-egress/attestation-keys/ed25519-private.pem`; the public proof
+is written to the ephemeral `/run/s5m-agent-quarantine/proof.json` path.
+Never mount the private key into the container. This publisher is still an
+opt-in host operation: deployment scripts do not yet invoke it, the proof,
+public key and host boot ID are not yet mounted into the container, and no
+s6 startup gate consumes the proof. Do not treat the proof file as readiness
+until the following integration layer is merged and packet-level acceptance
+passes.
+
 ## Signed host quarantine proof contract (verification primitive)
 
 The next integration layer uses a separate domain-separated Ed25519 proof:
