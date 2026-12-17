@@ -185,7 +185,7 @@ func TestNoSmartDNSImageDefaultConfigFailsClosedForTransparentProxy(t *testing.T
 		if raw == "MATCH,DIRECT" { t.Fatal("default transparent-proxy policy must not leak unmatched traffic direct") }
 	}
 	tun, ok := root["tun"].(map[string]any)
-	if !ok || tun["enable"] != true { t.Fatalf("TUN must remain enabled by default: %#v", root["tun"]) }
+	if !ok || tun["enable"] != false { t.Fatalf("first-boot default must keep TUN disabled until Master policy arrives: %#v", root["tun"]) }
 }
 
 func TestMigrateNoSmartDNSConfigRemovesSmartDNSOnlyRouting(t *testing.T) {
