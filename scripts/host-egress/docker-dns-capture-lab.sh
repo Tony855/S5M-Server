@@ -36,7 +36,7 @@ EVENT_MONITOR_PID=0
 cleanup() {
   set +e
   for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
-  if [[ "$EVENT_MONITOR_PID" -gt 0 ]]; then kill "$EVENT_MONITOR_PID" 2>/dev/null; wait "$EVENT_MONITOR_PID" 2>/dev/null; fi
+  if [[ "$EVENT_MONITOR_PID" -gt 0 ]]; then kill -INT "$EVENT_MONITOR_PID" 2>/dev/null; wait "$EVENT_MONITOR_PID" 2>/dev/null; fi
   if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove --config "$CONFIG" >/dev/null 2>&1; fi
   if [[ $CONTAINER_CREATED -eq 1 ]]; then docker rm -f "$CONTAINER" >/dev/null 2>&1; fi
   if [[ $NETWORK_CREATED -eq 1 ]]; then docker network rm "$NETWORK" >/dev/null 2>&1; fi
@@ -288,7 +288,7 @@ LIFECYCLE_EXTERNAL_FRAMES="$(count_query "$WORK/lifecycle-external.pcap" "$Q_LIF
 [[ "$LIFECYCLE_BRIDGE_FRAMES" -gt 0 && "$LIFECYCLE_EXTERNAL_FRAMES" -eq 0 ]] || { echo "Lifecycle capture did not prove bridge-only DNS after IP reconciliation" >&2; exit 1; }
 LIFECYCLE_OLD_IP="$OLD_CONTAINER_IP"
 LIFECYCLE_NEW_IP="$NEW_CONTAINER_IP"
-kill "$EVENT_MONITOR_PID" 2>/dev/null || true
+kill -INT "$EVENT_MONITOR_PID" 2>/dev/null || true
 wait "$EVENT_MONITOR_PID" 2>/dev/null || true
 EVENT_MONITOR_PID=0
 
