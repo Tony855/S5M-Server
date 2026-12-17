@@ -101,18 +101,18 @@ Container 是高权限攻击面。只运行可信镜像，限制管理入口，�
 
 ## 2. 获取并校验镜像
 
-### 从 GitHub 正式 Release 下载（唯一正式分发渠道）
+### 从 GHCR 或 GitHub Release 获取通用 Linux 镜像
 
 1. 打开本仓库 [Releases](https://github.com/Tony855/S5M-Server/releases)。
 2. 下载与设备架构匹配的 `s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz` 或 `s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz`，以及同一 Release 的 `SHA256SUMS`。
 3. 在电脑上执行 `sha256sum -c SHA256SUMS`，确认全部归档校验通过。
-4. 使用 `gzip -dk <routeros-archive>.tar.gz` 解压，上传生成的 Docker image `.tar` 到 RouterOS 外接磁盘。
+4. 使用 `gzip -dk <no-smartdns-archive>.docker.tar.gz` 解压，并将文件重命名为 `s5m-agent-no-smartdns-linux-amd64.docker.tar` 或 `s5m-agent-no-smartdns-linux-arm64.docker.tar`，上传到 RouterOS 外接磁盘的 `disk1/s5m-agent/`。
 
 该归档是通用 Linux no-SmartDNS 镜像，不是 RouterOS 专用构建。相同镜像也发布到 GHCR：`ghcr.io/tony855/s5m-agent-no-smartdns`。
 
-### CI 临时构建产物
+### 镜像变体
 
-开发和验收阶段可从 [GitHub Actions](https://github.com/Tony855/S5M-Server/actions) 的成功运行下载 RouterOS artifact。CI artifact 只用于测试，不等同于正式版本；生产部署应优先使用带版本号的 GitHub Release 附件和对应的 `SHA256SUMS`。
+本手册的安装脚本使用无 SmartDNS 变体。需要 SmartDNS 时，可改用同一通用 Linux SmartDNS 镜像；不要再寻找或下载 RouterOS 专用镜像。两个变体均支持 AMD64 / ARM64。
 
 ## 3. 准备持久化目录
 
