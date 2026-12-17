@@ -683,8 +683,6 @@ jobs:
             "dist/s5m-agent-${VERSION}-smartdns-linux-arm64.docker.tar.gz" \
             "dist/s5m-agent-${VERSION}-no-smartdns-linux-amd64.docker.tar.gz" \
             "dist/s5m-agent-${VERSION}-no-smartdns-linux-arm64.docker.tar.gz" \
-            "dist/s5m-agent-${VERSION}-routeros-amd64.tar.gz" \
-            "dist/s5m-agent-${VERSION}-routeros-arm64.tar.gz" \
             "dist/SHA256SUMS"; do
             test -s "$required" || { echo "Missing release asset: $required" >&2; exit 1; }
           done
