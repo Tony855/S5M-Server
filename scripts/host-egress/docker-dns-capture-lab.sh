@@ -152,6 +152,16 @@ for qtype in A AAAA; do
     docker exec "$CONTAINER" dig -6 +tcp +time=2 +tries=1 @2606:4700:4700::1111 "$Q_V6_TCP" "$qtype" >/dev/null 2>&1 || true
   fi
 done
+if [[ "${S5M_EGRESS_LAB_IPV6:-0}" == "1" ]]; then
+  for qtype in A AAAA; do
+    for mode in dot doq doh3; do
+      name="$Q_DOT"
+      [[ "$mode" == "doq" ]] && name="$Q_DOQ"
+      [[ "$mode" == "doh3" ]] && name="example.com"
+      docker exec "$CONTAINER" python3 /tmp/s5m-protocol-probe.py --mode "$mode" --family 6 --name "$name" --type "$qtype" --timeout 8 >"$WORK/guarded-${mode}-ipv6-$qtype.json" 2>&1 || true
+    done
+  done
+fi
 # Execute a real DoH lookup through a pinned literal endpoint address.
 # The DNS endpoint hostname is certificate-validated by curl; --resolve avoids
 # using the container's ordinary resolver to bootstrap dns.google itself.
@@ -259,6 +269,19 @@ count_external_query() {
     echo "ipv6_doh_query_success=$DOH_V6_QUERY_SUCCESS"
     echo "bridge_ipv6_doh_tcp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
     echo "external_ipv6_doh_tcp443_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'tcp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_doh3_udp443_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_doh3_udp443_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'udp.dstport == 443 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_dot_tcp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_dot_tcp853_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'tcp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "bridge_ipv6_doq_udp853_frames=$(tshark -r "$WORK/bridge.pcap" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    echo "external_ipv6_doq_udp853_frames=$(tshark -r "$IPV6_DOH_CAPTURE" -Y 'udp.dstport == 853 && ipv6.dst == 2606:4700:4700::1111' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
+    for mode in dot doq doh3; do
+      for qtype in A AAAA; do
+        success=0
+        grep -q '"success": true' "$WORK/guarded-$mode-ipv6-$qtype.json" && success=1
+        echo "${mode}_ipv6_${qtype,,}_query_success=$success"
+      done
+    done
   fi
 
   echo "external_dot_frames=$(tshark -r "$WORK/external.pcap" -Y 'tcp.dstport == 853 || tcp.srcport == 853 || udp.port == 853' -T fields -e frame.number 2>/dev/null | wc -l | tr -d ' ')"
