@@ -228,6 +228,52 @@ count_external_query() {
   fi
   printf '%s' "$count"
 }
+# Recreate the same named container with a different IPv4 address, then explicitly reconcile.
+OLD_CONTAINER_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER")"
+NETWORK_IPAM="$(docker network inspect "$NETWORK")"
+SUBNET="$(python3 -c 'import json,sys; cfg=json.loads(sys.stdin.read())[0]["IPAM"]["Config"]; print(next(item["Subnet"] for item in cfg if ":" not in item["Subnet"]))' <<<"$NETWORK_IPAM")"
+GATEWAY="$(python3 -c 'import json,sys; cfg=json.loads(sys.stdin.read())[0]["IPAM"]["Config"]; print(next(item["Gateway"] for item in cfg if ":" not in item["Subnet"]))' <<<"$NETWORK_IPAM")"
+NEW_CONTAINER_IP="$(python3 - "$SUBNET" "$GATEWAY" "$OLD_CONTAINER_IP" <<'PY'
+import ipaddress, sys
+network = ipaddress.ip_network(sys.argv[1], strict=False)
+gateway, old = sys.argv[2], sys.argv[3]
+for address in network.hosts():
+    candidate = str(address)
+    if candidate not in {gateway, old}:
+        print(candidate)
+        break
+else:
+    raise SystemExit("no alternate IPv4 address available in disposable lab subnet")
+PY
+)"
+[[ -n "$OLD_CONTAINER_IP" && -n "$NEW_CONTAINER_IP" && "$OLD_CONTAINER_IP" != "$NEW_CONTAINER_IP" ]] || { echo "Could not select a distinct lifecycle-test IPv4 address" >&2; exit 1; }
+docker rm -f "$CONTAINER" >/dev/null
+CONTAINER_CREATED=1
+docker run -d --name "$CONTAINER" --network "$NETWORK" --ip "$NEW_CONTAINER_IP" "$S5M_EGRESS_LAB_IMAGE" sleep infinity >/dev/null
+docker cp "$ROOT/scripts/host-egress/protocol_probe.py" "$CONTAINER:/tmp/s5m-protocol-probe.py" >/dev/null
+docker inspect "$CONTAINER" >"$WORK/container-inspect-after-recreate.json"
+python3 "$CONTROLLER" apply --config "$CONFIG"
+nft list table inet "$LAB_TABLE" >"$WORK/installed-rules-after-recreate.nft"
+grep -Fq "$NEW_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft" || { echo "Reconciled nft table does not contain the recreated container IP" >&2; exit 1; }
+if grep -Fq "$OLD_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft"; then echo "Stale container IP remains in the reconciled nft table" >&2; exit 1; fi
+Q_LIFECYCLE="lifecycle-$STAMP.example.com"
+tcpdump -U -n -i "$BRIDGE" -w "$WORK/lifecycle-bridge.pcap" '(udp port 53 or tcp port 53)' >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
+tcpdump -U -n -i "$EXT_IF" -w "$WORK/lifecycle-external.pcap" '(udp port 53 or tcp port 53)' >/dev/null 2>&1 &
+CAP_PIDS+=("$!")
+sleep 2
+for pid in "${CAP_PIDS[@]}"; do kill -0 "$pid" 2>/dev/null || { echo "Lifecycle packet capture failed to start" >&2; exit 1; }; done
+docker exec "$CONTAINER" dig +time=2 +tries=1 @8.8.8.8 "$Q_LIFECYCLE" A >/dev/null 2>&1 || true
+sleep 2
+for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
+CAP_PIDS=()
+[[ -s "$WORK/lifecycle-bridge.pcap" && -s "$WORK/lifecycle-external.pcap" ]] || { echo "Lifecycle packet capture output is missing" >&2; exit 1; }
+LIFECYCLE_BRIDGE_FRAMES="$(count_query "$WORK/lifecycle-bridge.pcap" "$Q_LIFECYCLE" 1)"
+LIFECYCLE_EXTERNAL_FRAMES="$(count_query "$WORK/lifecycle-external.pcap" "$Q_LIFECYCLE" 1)"
+[[ "$LIFECYCLE_BRIDGE_FRAMES" -gt 0 && "$LIFECYCLE_EXTERNAL_FRAMES" -eq 0 ]] || { echo "Lifecycle capture did not prove bridge-only DNS after IP reconciliation" >&2; exit 1; }
+LIFECYCLE_OLD_IP="$OLD_CONTAINER_IP"
+LIFECYCLE_NEW_IP="$NEW_CONTAINER_IP"
+
 {
   echo "capture_timestamp_utc=$STAMP"
   for mode in dot doq doh3; do
@@ -242,6 +288,10 @@ count_external_query() {
       fi
     done
   done
+  echo "lifecycle_old_container_ipv4=$LIFECYCLE_OLD_IP"
+  echo "lifecycle_new_container_ipv4=$LIFECYCLE_NEW_IP"
+  echo "lifecycle_bridge_dns_frames=$LIFECYCLE_BRIDGE_FRAMES"
+  echo "lifecycle_external_dns_frames=$LIFECYCLE_EXTERNAL_FRAMES"
   echo "external_interface_ipv4=$EXT_IF"
   echo "external_interface_ipv6=${EXT_IF6:-not-requested}"
   echo "ipv6_mode=${S5M_EGRESS_LAB_IPV6:-0}"
