@@ -25,6 +25,16 @@ def metrics(ipv6=False):
     for transport in ("udp", "tcp"):
         values[f"bridge_{transport}853_probe_frames"] = "1"
         values[f"external_{transport}853_probe_frames"] = "0"
+    for qtype in ("a", "aaaa"):
+        values[f"dot_{qtype}_query_success"] = "0"
+        values[f"doq_{qtype}_query_success"] = "0"
+        values[f"doh3_{qtype}_query_success"] = "1"
+    values["bridge_dot_tcp853_frames"] = "1"
+    values["external_dot_tcp853_frames"] = "0"
+    values["bridge_doq_udp853_frames"] = "1"
+    values["external_doq_udp853_frames"] = "0"
+    values["bridge_doh3_udp443_frames"] = "1"
+    values["external_doh3_udp443_frames"] = "0"
     if ipv6:
         for path, name in (("udp", "v6.example.com"), ("tcp", "v6t.example.com")):
             for label in ("a", "aaaa"):
@@ -121,6 +131,13 @@ class CaptureAcceptanceTests(unittest.TestCase):
         report = verify(values, self.names, False)
         self.assertEqual(report["status"], "fail")
 
+    def test_direct_doh3_external_egress_fails(self):
+        values = metrics()
+        values["external_doh3_udp443_frames"] = "1"
+        report = verify(values, self.names, False)
+        self.assertEqual(report["status"], "fail")
+        failed = {item["name"] for item in report["checks"] if not item["passed"]}
+        self.assertIn("doh3_a_external_negative", failed)
     def test_external_udp853_and_tcp853_leaks_fail(self):
         for transport in ("udp", "tcp"):
             values = metrics()
