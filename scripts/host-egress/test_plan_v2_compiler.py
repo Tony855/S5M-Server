@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the read-only Plan v2 DNS endpoint nftables compiler."""
+"""Tests for the read-only Plan v2 default-deny egress compiler."""
 from __future__ import annotations
 
 import copy
@@ -28,7 +28,7 @@ def make_plan():
             "purpose": "control-plane", "source": "active-config",
             "resolved_addresses": ["1.0.0.1"], "resolution_ttl_seconds": 600,
         },
-        "bootstrap": {"dot_ipv4": ["4.2.2.1"], "dot_ipv6": []},
+        "bootstrap": {"dot_ipv4": ["4.2.2.1"], "dot_ipv6": ["2001:4860:4860::8888"]},
         "proxy_endpoints": [{
             "host": "proxy.example.net", "port": 443, "transport": "tcp",
             "purpose": "proxy-node", "source": "active-config",
@@ -65,33 +65,55 @@ def make_plan():
 
 
 class PlanV2CompilerTests(unittest.TestCase):
-    def test_renders_dual_stack_guard_and_only_exact_bootstrap_exception(self):
-        result = plan_v2_compiler.compile_plan_v2(
-            make_plan(), ["172.19.0.9", "fd00:1234::9"]
+    def compile(self, value=None, addresses=None, interfaces=None):
+        return plan_v2_compiler.compile_plan_v2(
+            value or make_plan(),
+            addresses or ["172.19.0.9", "fd00:1234::9"],
+            host_veth_interfaces=interfaces or ["vethabc123"],
         )
+
+    def test_renders_interface_bound_dual_stack_default_deny(self):
+        result = self.compile()
         script = result["nft_script"]
         self.assertEqual(result["dns_endpoint_count"], 3)
         self.assertEqual(result["direct_dns_drop_socket_count"], 2)
-        self.assertIn("ip saddr 172.19.0.9 udp dport { 53, 853 } drop", script)
-        self.assertIn("ip6 saddr fd00:1234::9 tcp dport 53 drop", script)
-        self.assertIn("ip saddr 172.19.0.9 tcp dport 853 ip daddr { 4.2.2.1 } accept", script)
-        self.assertIn("ip saddr 172.19.0.9 ip daddr 9.9.9.9 tcp dport 443 drop", script)
-        self.assertIn("ip saddr 172.19.0.9 ip daddr 149.112.112.112 udp dport 853 drop", script)
-        self.assertNotIn("ip daddr 9.9.9.9 tcp dport 443 accept", script)
-        self.assertIn("does not block arbitrary unlisted DoH/HTTPS", result["scope_warning"])
+        self.assertEqual(result["permitted_socket_count"], 3)
+        self.assertIn('iifname "vethabc123" ip daddr 1.0.0.1 tcp dport 443 accept', script)
+        self.assertIn('iifname "vethabc123" ip daddr 8.8.4.4 tcp dport 443 accept', script)
+        self.assertIn('iifname "vethabc123" ip daddr 4.2.2.1 tcp dport 853 accept', script)
+        self.assertIn('iifname "vethabc123" ip6 daddr 2001:4860:4860::8888 tcp dport 853 accept', script)
+        self.assertIn('iifname "vethabc123" drop', script)
+        self.assertIn('iifname "vethabc123" ip daddr 9.9.9.9 tcp dport 443 drop', script)
+        self.assertIn('iifname "vethabc123" ip daddr 149.112.112.112 udp dport 853 drop', script)
+        self.assertNotIn("policy drop", script)
+        self.assertIn("unlisted DoH over TCP/443", script)
+        self.assertIn("Docker embedded-DNS upstream forwarding", result["scope_warning"])
+
+    def test_unlisted_tcp443_and_udp443_are_denied_by_interface_fallback(self):
+        script = self.compile()["nft_script"]
+        self.assertIn('iifname "vethabc123" drop', script)
+        # No broad port-based allowlist exists for either encrypted DNS transport.
+        self.assertNotIn('udp dport 443 accept', script)
+        self.assertNotIn('tcp dport 443 accept', script)
+
+    def test_master_and_proxy_endpoints_are_the_only_general_tcp443_exceptions(self):
+        script = self.compile()["nft_script"]
+        self.assertIn('ip daddr 1.0.0.1 tcp dport 443 accept', script)
+        self.assertIn('ip daddr 8.8.4.4 tcp dport 443 accept', script)
+        self.assertNotIn('ip daddr 9.9.9.9 tcp dport 443 accept', script)
 
     def test_rejects_bootstrap_endpoint_outside_exact_bootstrap_allowlist(self):
         value = make_plan()
         value["dns_upstreams"][2]["resolved_addresses"] = ["4.2.2.2"]
         value["dns_upstreams"][2]["host"] = "4.2.2.2"
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "exact bootstrap allowlist"):
-            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+            self.compile(value)
 
     def test_rejects_dns_endpoint_socket_collision_with_proxy_node(self):
         value = make_plan()
         value["dns_upstreams"][0]["resolved_addresses"] = ["8.8.4.4"]
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "conflicts"):
-            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+            self.compile(value)
 
     def test_rejects_routed_dot_endpoint_that_overlaps_bootstrap_exception(self):
         value = make_plan()
@@ -100,25 +122,31 @@ class PlanV2CompilerTests(unittest.TestCase):
             "resolved_addresses": ["4.2.2.1"],
             "source_path": "dns.nameserver[3]",
         })
-        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "bootstrap socket"):
-            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "conflicts"):
+            self.compile(value)
 
     def test_rejects_invalid_container_addresses(self):
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "unicast"):
-            plan_v2_compiler.compile_plan_v2(make_plan(), ["127.0.0.1"])
+            self.compile(addresses=["127.0.0.1"])
+
+    def test_requires_exact_host_veth_interfaces(self):
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "veth"):
+            self.compile(interfaces=["eth0"])
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "duplicate"):
+            self.compile(interfaces=["vethabc123", "vethabc123"])
 
     def test_requires_schema_v2_and_dns_endpoints(self):
         value = make_plan()
         value["schema_version"] = 1
         value.pop("dns_upstreams")
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "Plan v2 is required"):
-            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+            self.compile(value)
 
     def test_rejects_direct_upstream_even_if_plan_object_is_tampered(self):
         value = make_plan()
         value["dns_upstreams"][0]["endpoint_role"] = "direct-upstream"
         with self.assertRaises(plan_v2_compiler.CompileError):
-            plan_v2_compiler.compile_plan_v2(value, ["172.19.0.9"])
+            self.compile(value)
 
 
 if __name__ == "__main__":
