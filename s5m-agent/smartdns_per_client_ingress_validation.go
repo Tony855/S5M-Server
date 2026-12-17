@@ -17,6 +17,7 @@ import (
 )
 
 const smartDNSPerClientIngressContractVersion = 1
+const smartDNSPerClientMappingContractVersion = 2
 
 // smartDNSPerClientIngressContract is supplied only after the host-side
 // ingress controller has provisioned and attested the routed dataplane.
@@ -24,6 +25,8 @@ const smartDNSPerClientIngressContractVersion = 1
 // shared-mode policy remains unchanged and never accepts non-loopback binds.
 type smartDNSPerClientIngressMapping struct {
 	ClientCIDR      string `json:"client_cidr"`
+	Family          string `json:"family"`
+	GroupName       string `json:"group_name"`
 	ProxyName       string `json:"proxy_name"`
 	ListenerName    string `json:"listener_name"`
 	ListenerAddress string `json:"listener_address"`
@@ -32,6 +35,7 @@ type smartDNSPerClientIngressMapping struct {
 
 type smartDNSPerClientIngressContract struct {
 	Version      int      `json:"version"`
+	MappingVersion int `json:"mapping_version,omitempty"`
 	Ready        bool     `json:"ready"`
 	IPv4Address  string   `json:"ipv4_address"`
 	IPv6Address  string   `json:"ipv6_address"`
@@ -44,7 +48,7 @@ type smartDNSPerClientIngressContract struct {
 }
 
 type smartDNSPerClientGroup struct {
-	cidr       string
+	cidr string
 }
 
 func validateSmartDNSConfigWithIngress(data []byte, contract smartDNSPerClientIngressContract) error {
@@ -109,13 +113,16 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 		return fmt.Errorf("per-client ingress contract has no client CIDRs")
 	}
 	mappingRequired := requireMappings || len(contract.Mappings) > 0
-	if requireMappings && len(contract.Mappings) != len(cidrs) {
-		return fmt.Errorf("per-client ingress contract must bind exactly one proxy listener to every client CIDR")
+	if mappingRequired && contract.MappingVersion != smartDNSPerClientMappingContractVersion {
+		return fmt.Errorf("per-client mapping contract version is missing or unsupported")
 	}
-	if len(contract.Mappings) > 0 && len(contract.Mappings) != len(cidrs) {
-		return fmt.Errorf("per-client ingress contract contains an incomplete proxy listener mapping set")
+	if requireMappings && len(contract.Mappings) != len(cidrs)*2 {
+		return fmt.Errorf("per-client ingress contract must bind exactly one IPv4 and one IPv6 listener to every client CIDR")
 	}
-	mappingsByCIDR := make(map[string]smartDNSPerClientIngressMapping, len(contract.Mappings))
+	if len(contract.Mappings) > 0 && len(contract.Mappings) != len(cidrs)*2 {
+		return fmt.Errorf("per-client ingress contract contains an incomplete family listener mapping set")
+	}
+	mappingsByCIDR := make(map[string]map[string]smartDNSPerClientIngressMapping, len(cidrs))
 	mappingsByListener := make(map[string]smartDNSPerClientIngressMapping, len(contract.Mappings))
 	usedListenerPorts := make(map[int]bool, len(contract.Mappings))
 	for _, mapping := range contract.Mappings {
@@ -123,17 +130,33 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 		if err != nil || prefix.String() != mapping.ClientCIDR || prefix != prefix.Masked() || !cidrs[mapping.ClientCIDR] {
 			return fmt.Errorf("per-client ingress mapping contains an invalid or unattested CIDR")
 		}
-		if mapping.ProxyName == "" || mapping.ProxyName != strings.TrimSpace(mapping.ProxyName) ||
+		if mapping.Family != "ipv4" && mapping.Family != "ipv6" {
+			return fmt.Errorf("per-client ingress mapping has an invalid address family")
+		}
+		if (mapping.Family == "ipv4") != prefix.Addr().Is4() {
+			return fmt.Errorf("per-client ingress mapping family does not match its client CIDR")
+		}
+		expectedPrefix := "s5m-smartdns-" + mapping.Family + "-"
+		if mapping.ProxyName == "" || mapping.ProxyName != strings.TrimSpace(mapping.ProxyName) || mapping.GroupName == "" ||
 			mapping.ListenerAddress != "127.0.0.1" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||
-			mapping.ListenerName != fmt.Sprintf("s5m-smartdns-%d", mapping.ListenerPort) {
-			return fmt.Errorf("per-client ingress mapping contains an invalid proxy or loopback listener assignment")
+			mapping.ListenerName != fmt.Sprintf("%s%d", expectedPrefix, mapping.ListenerPort) {
+			return fmt.Errorf("per-client ingress mapping contains an invalid proxy or family listener assignment")
 		}
-		if mappingsByCIDR[mapping.ClientCIDR].ClientCIDR != "" || mappingsByListener[mapping.ListenerName].ListenerName != "" || usedListenerPorts[mapping.ListenerPort] {
-			return fmt.Errorf("per-client ingress contract contains duplicate CIDR, listener name, or listener port")
+		if mappingsByCIDR[mapping.ClientCIDR] == nil { mappingsByCIDR[mapping.ClientCIDR] = make(map[string]smartDNSPerClientIngressMapping, 2) }
+		if _, duplicate := mappingsByCIDR[mapping.ClientCIDR][mapping.Family]; duplicate || mappingsByListener[mapping.ListenerName].ListenerName != "" || usedListenerPorts[mapping.ListenerPort] {
+			return fmt.Errorf("per-client ingress contract contains duplicate CIDR/family, listener name, or listener port")
 		}
-		mappingsByCIDR[mapping.ClientCIDR] = mapping
+		mappingsByCIDR[mapping.ClientCIDR][mapping.Family] = mapping
 		mappingsByListener[mapping.ListenerName] = mapping
 		usedListenerPorts[mapping.ListenerPort] = true
+	}
+	for cidr := range cidrs {
+		pair := mappingsByCIDR[cidr]
+		if mappingRequired && (pair["ipv4"].ListenerName == "" || pair["ipv6"].ListenerName == "" ||
+			pair["ipv4"].GroupName != pair["ipv6"].GroupName ||
+			pair["ipv4"].ListenerPort == pair["ipv6"].ListenerPort) {
+			return fmt.Errorf("client %s does not have one complete, uniquely pinned IPv4/IPv6 listener pair", cidr)
+		}
 	}
 
 	ingressAddresses := make(map[string]bool, 2)
