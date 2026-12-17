@@ -197,3 +197,12 @@ func TestBuildSmartDNSRoutingPlanRejectsDuplicateFamilyListenerPorts(t *testing.
 	})
 	if err == nil { t.Fatal("same listener port cannot be assigned to both address families") }
 }
+
+func TestBuildSmartDNSRoutingPlanRejectsMixedSharedAndPerClientSettings(t *testing.T) {
+	cfg := SmartDNSRoutingConfig{
+		Mode: SmartDNSProxyModePerClient, IPv4ProxyName: "node-a",
+		Clients: []SmartDNSClientRoute{{ClientCIDR: "192.168.1.10/32", IPv4ProxyName: "node-a", IPv6ProxyName: "node-b"}},
+	}
+	_, err := BuildSmartDNSRoutingPlan(cfg, []SmartDNSProxyRef{{Name: "node-a", Enabled: true}, {Name: "node-b", Enabled: true}})
+	if err == nil { t.Fatal("per-client mode must not carry shared-mode global proxy selections") }
+}
