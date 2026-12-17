@@ -91,6 +91,10 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
     # Real encrypted-DNS application queries are distinct from port probes.
     # DoT and DoQ must fail after the guard while attempts stay bridge-local.
     for qtype in ("a", "aaaa"):
+        for mode in ("dot", "doq", "doh3"):
+            baseline = count(values, f"{mode}_ipv4_{qtype}_baseline_success")
+            check(f"{mode}_{qtype}_baseline_positive", baseline == 1, baseline,
+                  "the real encrypted-DNS query must succeed before the guard is applied")
         dot_success = count(values, f"dot_{qtype}_query_success")
         dot_bridge = count(values, "bridge_dot_tcp853_frames")
         dot_external = count(values, "external_dot_tcp853_frames")
@@ -154,6 +158,10 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
               "direct IPv6 DoH traffic must not reach the external interface")
 
         for qtype in ("a", "aaaa"):
+            for mode in ("dot", "doq", "doh3"):
+                baseline = count(values, f"{mode}_ipv6_{qtype}_baseline_success")
+                check(f"ipv6_{mode}_{qtype}_baseline_positive", baseline == 1, baseline,
+                      "the real IPv6 encrypted-DNS query must succeed before the guard is applied")
             dot_success = count(values, f"dot_ipv6_{qtype}_query_success")
             dot_bridge = count(values, "bridge_ipv6_dot_tcp853_frames")
             dot_external = count(values, "external_ipv6_dot_tcp853_frames")
