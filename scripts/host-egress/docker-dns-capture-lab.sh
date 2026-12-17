@@ -32,9 +32,20 @@ NETWORK_CREATED=0
 CONTAINER_CREATED=0
 CONFIG_CREATED=0
 CAP_PIDS=()
+EVENT_MONITOR_PID=0
+stop_event_monitor() {
+  [[ "$EVENT_MONITOR_PID" -gt 0 ]] || return 0
+  local children child
+  children="$(cat "/proc/$EVENT_MONITOR_PID/task/$EVENT_MONITOR_PID/children" 2>/dev/null || true)"
+  for child in $children; do kill "$child" 2>/dev/null || true; done
+  kill "$EVENT_MONITOR_PID" 2>/dev/null || true
+  wait "$EVENT_MONITOR_PID" 2>/dev/null || true
+  EVENT_MONITOR_PID=0
+}
 cleanup() {
   set +e
   for pid in "${CAP_PIDS[@]}"; do kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; done
+  stop_event_monitor
   if [[ $TABLE_PRESENT -eq 1 ]]; then python3 "$CONTROLLER" remove --config "$CONFIG" >/dev/null 2>&1; fi
   if [[ $CONTAINER_CREATED -eq 1 ]]; then docker rm -f "$CONTAINER" >/dev/null 2>&1; fi
   if [[ $NETWORK_CREATED -eq 1 ]]; then docker network rm "$NETWORK" >/dev/null 2>&1; fi
@@ -228,7 +239,16 @@ count_external_query() {
   fi
   printf '%s' "$count"
 }
-# Recreate the same named container with a different IPv4 address, then explicitly reconcile.
+# Start the actual Docker event watcher; wait until its initial reconcile proves the event stream is connected.
+python3 "$ROOT/scripts/host-egress/event_monitor.py" monitor --config "$CONFIG" >"$WORK/docker-event-monitor.log" 2>&1 &
+EVENT_MONITOR_PID="$!"
+for attempt in {1..20}; do
+  grep -q "egress rules reconciled" "$WORK/docker-event-monitor.log" && break
+  kill -0 "$EVENT_MONITOR_PID" 2>/dev/null || { echo "Docker event monitor exited before connecting" >&2; exit 1; }
+  sleep 1
+done
+grep -q "egress rules reconciled" "$WORK/docker-event-monitor.log" || { echo "Docker event monitor did not complete its initial reconcile" >&2; exit 1; }
+# Recreate the same named container with a different IPv4 address; Docker events must trigger reconciliation.
 OLD_CONTAINER_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER")"
 NETWORK_IPAM="$(docker network inspect "$NETWORK")"
 SUBNET="$(python3 -c 'import json,sys; cfg=json.loads(sys.stdin.read())[0]["IPAM"]["Config"]; print(next(item["Subnet"] for item in cfg if ":" not in item["Subnet"]))' <<<"$NETWORK_IPAM")"
@@ -252,10 +272,14 @@ CONTAINER_CREATED=1
 docker run -d --name "$CONTAINER" --network "$NETWORK" --ip "$NEW_CONTAINER_IP" "$S5M_EGRESS_LAB_IMAGE" sleep infinity >/dev/null
 docker cp "$ROOT/scripts/host-egress/protocol_probe.py" "$CONTAINER:/tmp/s5m-protocol-probe.py" >/dev/null
 docker inspect "$CONTAINER" >"$WORK/container-inspect-after-recreate.json"
-python3 "$CONTROLLER" apply --config "$CONFIG"
-nft list table inet "$LAB_TABLE" >"$WORK/installed-rules-after-recreate.nft"
-grep -Fq "$NEW_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft" || { echo "Reconciled nft table does not contain the recreated container IP" >&2; exit 1; }
-if grep -Fq "$OLD_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft"; then echo "Stale container IP remains in the reconciled nft table" >&2; exit 1; fi
+for attempt in {1..30}; do
+  nft list table inet "$LAB_TABLE" >"$WORK/installed-rules-after-recreate.nft" || true
+  if grep -Fq "$NEW_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft" && ! grep -Fq "$OLD_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft"; then break; fi
+  sleep 1
+done
+grep -Fq "$NEW_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft" || { echo "Docker event monitor did not reconcile the recreated container IP" >&2; exit 1; }
+if grep -Fq "$OLD_CONTAINER_IP" "$WORK/installed-rules-after-recreate.nft"; then echo "Stale container IP remains after Docker event reconciliation" >&2; exit 1; fi
+grep -Eq "Docker container/(create|start) event" "$WORK/docker-event-monitor.log" || { echo "Docker event monitor did not record the recreated container event" >&2; exit 1; }
 Q_LIFECYCLE="lifecycle-$STAMP.example.com"
 tcpdump -U -n -i "$BRIDGE" -w "$WORK/lifecycle-bridge.pcap" '(udp port 53 or tcp port 53)' >/dev/null 2>&1 &
 CAP_PIDS+=("$!")
@@ -273,6 +297,7 @@ LIFECYCLE_EXTERNAL_FRAMES="$(count_query "$WORK/lifecycle-external.pcap" "$Q_LIF
 [[ "$LIFECYCLE_BRIDGE_FRAMES" -gt 0 && "$LIFECYCLE_EXTERNAL_FRAMES" -eq 0 ]] || { echo "Lifecycle capture did not prove bridge-only DNS after IP reconciliation" >&2; exit 1; }
 LIFECYCLE_OLD_IP="$OLD_CONTAINER_IP"
 LIFECYCLE_NEW_IP="$NEW_CONTAINER_IP"
+stop_event_monitor
 
 {
   echo "capture_timestamp_utc=$STAMP"
@@ -288,6 +313,7 @@ LIFECYCLE_NEW_IP="$NEW_CONTAINER_IP"
       fi
     done
   done
+  echo "lifecycle_reconcile_mode=docker-events"
   echo "lifecycle_old_container_ipv4=$LIFECYCLE_OLD_IP"
   echo "lifecycle_new_container_ipv4=$LIFECYCLE_NEW_IP"
   echo "lifecycle_bridge_dns_frames=$LIFECYCLE_BRIDGE_FRAMES"
