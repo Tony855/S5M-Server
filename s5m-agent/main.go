@@ -843,7 +843,7 @@ func clearRevokedAgentBinding(expectedGeneration uint64) (bool, error) {
 	// credential disappears. If lifecycle state is corrupt or unwritable, still
 	// remove the revoked credential: the SmartDNS ingress guard independently
 	// requires agent.json and will stop the resolver after the binding vanishes.
-	lifecycleErr := lockAgentRuntimeLifecycle("Master revoked Agent authorization")
+	lifecycleErr := lockAgentRuntimeLifecycle(agentRuntimeLockReasonAuthorizationRevoked)
 	removeErr := os.Remove(filepath.Join(mihomoHome(), "agent.json"))
 	if removeErr != nil && !os.IsNotExist(removeErr) {
 		return false, fmt.Errorf("清除已撤销的本地绑定凭证失败: %w", removeErr)
