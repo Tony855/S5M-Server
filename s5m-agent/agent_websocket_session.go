@@ -112,6 +112,16 @@ func agentManagedSmartDNSTargetDigest(managedYAML, managedSHA256 string, feature
 	return strings.TrimSpace(managedSHA256)
 }
 
+// agentManagedSmartDNSObservedDigest reports local bytes only when the active
+// Managed generation owns a SmartDNS snapshot. An Agent-local file is preserved
+// but excluded from the controller's unchanged comparison.
+func agentManagedSmartDNSObservedDigest(localConfig []byte, lastKnownGoodManagedDigest string) string {
+	if strings.TrimSpace(lastKnownGoodManagedDigest) == "" || len(localConfig) == 0 {
+		return ""
+	}
+	return controllerConfigHash(localConfig)
+}
+
 // agentManagedRollbackDigestsMatch verifies the active Mihomo LKG digest and,
 // when one exists, the SmartDNS digest tracked by the Managed lifecycle. An
 // empty SmartDNS LKG digest means SmartDNS is Agent-local/unmanaged and must not
@@ -249,13 +259,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if localData, readErr := configHashSource(); readErr == nil && len(localData) > 0 {
 			localHash = controllerConfigHash(localData)
 		}
-		localSmartDNSHash := ""
 		localSmartDNS, smartDNSReadErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
 		if smartDNSReadErr != nil && !os.IsNotExist(smartDNSReadErr) {
 			return recordAgentConfigSyncFailure(fmt.Errorf("读取本地 SmartDNS 配置摘要失败：%w", smartDNSReadErr))
-		}
-		if len(localSmartDNS) > 0 {
-			localSmartDNSHash = controllerConfigHash(localSmartDNS)
 		}
 		sendActivationReceipt := func(state agentRuntimeLifecycleState) error {
 			if !state.ActivationReceiptPending { return nil }
@@ -281,6 +287,12 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if err := sendActivationReceipt(lifecycleState); err != nil { return recordAgentConfigSyncFailure(err) }
 		lifecycleState, stateErr = readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
+		// Only compare the local file with Master when the active Managed
+		// generation owns a SmartDNS snapshot. Agent-local SmartDNS bytes are
+		// preserved, but must not prevent config.unchanged for an unmanaged file.
+		localSmartDNSHash := agentManagedSmartDNSObservedDigest(
+			localSmartDNS, lifecycleState.LastKnownGoodSmartDNSSHA256,
+		)
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
 		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" { configRequestID = lifecycleState.PendingRequestID }
 		if err := writeAgentWSJSON(conn, map[string]any{
