@@ -101,6 +101,8 @@ on:
       - "docs/deployment/DEPLOYMENT_GUIDE_CN.md"
       - "docs/deployment/INSTALL_DEPLOY_RUNBOOK_CN.md"
       - "scripts/tests/agent-upgrade-doc-safety.sh"
+      - "scripts/tests/routeros-agent-egress-contract.test.py"
+      - "docs/dns/egress/ROUTEROS-AGENT-EGRESS-ALLOWLIST-CN.md"
       - "scripts/install.sh"
       - "scripts/install-server.sh"
       - "scripts/install-server-native.sh"
