@@ -133,6 +133,13 @@ class PlanV2CompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(plan_v2_compiler.CompileError, "duplicate"):
             self.compile(interfaces=["vethabc123", "vethabc123"])
 
+    def test_accepts_maximum_length_linux_veth_name(self):
+        interface = "veth12345678901"  # Linux IFNAMSIZ permits 15 visible characters.
+        result = self.compile(interfaces=[interface])
+        self.assertIn(interface, result["nft_script"])
+        with self.assertRaisesRegex(plan_v2_compiler.CompileError, "veth"):
+            self.compile(interfaces=[interface + "x"])
+
     def test_requires_schema_v2_and_dns_endpoints(self):
         value = make_plan()
         value["schema_version"] = 1
