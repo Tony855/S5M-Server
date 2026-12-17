@@ -389,7 +389,22 @@ def reconcile_runtime_quarantine(
         # the kernel table again here and bind its exact listing digest into the
         # proof. The second post-sign readback below closes the proof-publication
         # window against an intervening policy mutation.
-        nft_readback_sha256 = _readback_digest(policy, readback_policy)
+        try:
+            nft_readback_sha256 = _readback_digest(policy, readback_policy)
+        except RuntimeQuarantineError as exc:
+            try:
+                apply_deny_only(_identity_addresses(after_apply), _identity_interfaces(after_apply))
+            except Exception as deny_error:
+                _persist_failure_state(Path(state_path), config["generation"], binding,
+                                       policy_sha256, "apply_failed", require_root)
+                raise RuntimeQuarantineError(
+                    f"kernel quarantine readback failed and deny-only fallback failed: {deny_error}"
+                ) from deny_error
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "apply_failed", require_root)
+            raise RuntimeQuarantineError(
+                f"kernel quarantine readback failed; deny-only quarantine installed: {exc}"
+            ) from exc
         try:
             proof_result = issue_proof(
                 identity=after_apply,
@@ -430,6 +445,25 @@ def reconcile_runtime_quarantine(
             _persist_failure_state(Path(state_path), config["generation"], binding,
                                    policy_sha256, "identity_changed_deny_only", require_root)
             raise RuntimeQuarantineError("Docker identity changed during proof publication; deny-only quarantine installed") from exc
+        except RuntimeQuarantineError as exc:
+            _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
+            try:
+                fallback_identity = final_identity if "final_identity" in locals() else after_apply
+                addresses = sorted(set(_identity_addresses(before) + _identity_addresses(fallback_identity)),
+                                   key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
+                interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(fallback_identity)))
+                apply_deny_only(addresses, interfaces)
+            except Exception as deny_error:
+                _persist_failure_state(Path(state_path), config["generation"], binding,
+                                       policy_sha256, "apply_failed", require_root)
+                raise RuntimeQuarantineError(
+                    f"quarantine proof final verification failed and deny-only fallback failed: {deny_error}"
+                ) from deny_error
+            _persist_failure_state(Path(state_path), config["generation"], binding,
+                                   policy_sha256, "apply_failed", require_root)
+            raise RuntimeQuarantineError(
+                f"quarantine proof final verification failed; deny-only quarantine installed: {exc}"
+            ) from exc
         except Exception as exc:
             _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
             _persist_failure_state(Path(state_path), config["generation"], binding,
