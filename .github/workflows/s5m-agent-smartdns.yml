@@ -899,6 +899,34 @@ jobs:
           printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
+          # This isolated smoke fixture represents a policy that has completed
+          # the authenticated Managed apply/ACK/activation lifecycle. Without
+          # this durable state, a bound-looking agent.json must remain Locked
+          # and the new SmartDNS service guard correctly refuses to start.
+          policy_sha256="$(printf 's5m-ci-activated-managed-policy-v1' | sha256sum | awk '{print $1}')"
+          python3 - "$data_dir/.s5m-runtime-state.json" "$policy_sha256" <<'PY'
+          import json, os, sys
+          path, digest = sys.argv[1:]
+          state = {
+              "schema_version": 2,
+              "mode": "managed",
+              "ever_managed": True,
+              "policy_activated": True,
+              "generation": 1,
+              "applied_generation": 1,
+              "acknowledged_generation": 1,
+              "activated_generation": 1,
+              "policy_sha256": digest,
+              "last_known_good_sha256": digest,
+              "last_known_good_generation": 1,
+              "capability": "smartdns",
+          }
+          fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+          with os.fdopen(fd, "w") as stream:
+              json.dump(state, stream, separators=(",", ":"))
+              stream.write("\\n")
+          PY
+
           # Match production TUN permissions for the default TUN-enabled image.
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then
