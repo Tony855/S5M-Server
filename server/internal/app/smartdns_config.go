@@ -106,51 +106,59 @@ func buildSmartDNSPerClientConfigInternal(mappings []SmartDNSClientRuntimeMappin
 	}
 	b.WriteString("\n# No default upstream: clients without an explicit CIDR mapping fail closed.\n")
 
-	seenCIDR := make(map[string]bool, len(ordered))
+	type clientPair struct { v4, v6 *SmartDNSClientRuntimeMapping }
+	pairs := make(map[string]*clientPair, len(ordered)/2)
 	seenProxy := make(map[string]bool, len(ordered))
-	seenNetworks := make([]netip.Prefix, 0, len(ordered))
-	for _, m := range ordered {
+	seenPorts := make(map[int]bool, len(ordered))
+	seenNetworks := make([]netip.Prefix, 0, len(ordered)/2)
+	for i := range ordered {
+		m := &ordered[i]
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(m.ClientCIDR))
-		if err != nil {
-			return "", fmt.Errorf("SmartDNS 客户端 CIDR %q 无效: %w", m.ClientCIDR, err)
+		if err != nil || prefix.String() != m.ClientCIDR || prefix != prefix.Masked() {
+			return "", fmt.Errorf("SmartDNS 客户端 CIDR %q 必须使用规范网段表示", m.ClientCIDR)
 		}
-		prefix = prefix.Masked()
-		cidr := prefix.String()
-		if seenCIDR[cidr] {
-			return "", fmt.Errorf("SmartDNS 客户端 CIDR %q 重复", cidr)
+		if m.Family != "ipv4" && m.Family != "ipv6" { return "", fmt.Errorf("客户端 %s 的 Listener 地址族无效", m.ClientCIDR) }
+		if m.Family == "ipv4" && !prefix.Addr().Is4() { return "", fmt.Errorf("客户端 %s 的 IPv4 Listener family 不匹配", m.ClientCIDR) }
+		if m.Family == "ipv6" && !prefix.Addr().Is6() { return "", fmt.Errorf("客户端 %s 的 IPv6 Listener family 不匹配", m.ClientCIDR) }
+		if m.ListenerAddress != "127.0.0.1" || m.ListenerPort < 1024 || m.ListenerPort > 65535 || m.ListenerPort == 6053 || m.ListenerPort == 6054 {
+			return "", fmt.Errorf("客户端 %s 的 SOCKS 映射必须绑定 127.0.0.1 且使用安全端口", m.ClientCIDR)
 		}
+		expectedName := fmt.Sprintf("s5m-smartdns-%s-%d", m.Family, m.ListenerPort)
+		if m.ListenerName != expectedName || strings.TrimSpace(m.ProxyName) == "" || strings.TrimSpace(m.GroupName) == "" {
+			return "", fmt.Errorf("客户端 %s 的 family Listener、代理或 group 映射无效", m.ClientCIDR)
+		}
+		if seenProxy[m.ListenerName] || seenPorts[m.ListenerPort] { return "", fmt.Errorf("SmartDNS family Listener 名称或端口重复") }
+		seenProxy[m.ListenerName], seenPorts[m.ListenerPort] = true, true
+		pair := pairs[m.ClientCIDR]
+		if pair == nil { pair = &clientPair{}; pairs[m.ClientCIDR] = pair }
+		if m.Family == "ipv4" { if pair.v4 != nil { return "", fmt.Errorf("客户端 %s 存在重复 IPv4 Listener", m.ClientCIDR) }; pair.v4 = m
+		} else { if pair.v6 != nil { return "", fmt.Errorf("客户端 %s 存在重复 IPv6 Listener", m.ClientCIDR) }; pair.v6 = m }
+	}
+	cidrs := make([]string, 0, len(pairs))
+	for cidr, pair := range pairs {
+		if pair.v4 == nil || pair.v6 == nil || pair.v4.GroupName != pair.v6.GroupName {
+			return "", fmt.Errorf("客户端 %s 必须具有共享 group identity 的 IPv4/IPv6 Listener pair", cidr)
+		}
+		prefix, _ := netip.ParsePrefix(cidr)
 		for _, existing := range seenNetworks {
-			if prefix.Addr().Is4() == existing.Addr().Is4() &&
-				(prefix.Contains(existing.Addr()) || existing.Contains(prefix.Addr())) {
+			if prefix.Addr().Is4() == existing.Addr().Is4() && (prefix.Contains(existing.Addr()) || existing.Contains(prefix.Addr())) {
 				return "", fmt.Errorf("SmartDNS 客户端 CIDR 存在重叠映射: %s 与 %s", cidr, existing.String())
 			}
 		}
 		seenNetworks = append(seenNetworks, prefix)
-		seenCIDR[cidr] = true
-		if m.ListenerAddress != "127.0.0.1" || m.ListenerPort < 1024 || m.ListenerPort > 65535 || m.ListenerPort == 6053 || m.ListenerPort == 6054 {
-			return "", fmt.Errorf("客户端 %s 的 SOCKS 映射必须绑定 127.0.0.1，端口在 1024-65535 且避开 SmartDNS 服务端口 6053/6054", cidr)
+		cidrs = append(cidrs, cidr)
+	}
+	sort.Strings(cidrs)
+	for _, cidr := range cidrs {
+		pair := pairs[cidr]
+		for _, m := range []*SmartDNSClientRuntimeMapping{pair.v4, pair.v6} {
+			fmt.Fprintf(&b, "proxy-server socks5://127.0.0.1:%d -name %s\n", m.ListenerPort, m.ListenerName)
 		}
-		if strings.TrimSpace(m.ListenerName) == "" || strings.TrimSpace(m.ProxyName) == "" {
-			return "", fmt.Errorf("客户端 %s 的 Mihomo Listener 或代理名称为空", cidr)
-		}
-		// The SmartDNS proxy name is derived from the exact Mihomo listener
-		// identity, not independently recreated from a port. This keeps both
-		// runtime components tied to the same assignment.
-		expectedListenerName := fmt.Sprintf("s5m-smartdns-%d", m.ListenerPort)
-		if m.ListenerName != expectedListenerName {
-			return "", fmt.Errorf("客户端 %s 的 Mihomo Listener 名称与端口映射不一致", cidr)
-		}
-		proxyName := m.ListenerName
-		groupName := fmt.Sprintf("s5m-smartdns-group-%d", m.ListenerPort)
-		if seenProxy[proxyName] {
-			return "", fmt.Errorf("SmartDNS SOCKS 代理名称 %q 重复", proxyName)
-		}
-		seenProxy[proxyName] = true
-		fmt.Fprintf(&b, "proxy-server socks5://127.0.0.1:%d -name %s\n", m.ListenerPort, proxyName)
-		fmt.Fprintf(&b, "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, proxyName)
-		fmt.Fprintf(&b, "server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, proxyName)
-		fmt.Fprintf(&b, "server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, proxyName)
-		fmt.Fprintf(&b, "server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, proxyName)
+		groupName := pair.v4.GroupName
+		fmt.Fprintf(&b, "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
+		fmt.Fprintf(&b, "server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
+		fmt.Fprintf(&b, "server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
+		fmt.Fprintf(&b, "server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
 		fmt.Fprintf(&b, "group-begin %s\ngroup-match -client-ip %s\ngroup-end\n\n", groupName, cidr)
 	}
 	b.WriteString("# Preserve A and AAAA answers; allow IPv6-only domains on dual-stack resolvers.\n")
