@@ -168,6 +168,28 @@ does not perform this packet-capture audit automatically. Optional systemd
 event and timer units do provide eventual rule reconciliation, but they do not
 prove the embedded-DNS forwarding path or provide a signed readiness result.
 
+## Signed host quarantine proof contract (verification primitive)
+
+The next integration layer uses a separate domain-separated Ed25519 proof:
+`s5m.agent-quarantine.attestation.v1`. Its canonical payload binds the
+quarantine generation, full Docker container ID, Docker/network identity
+digest, policy digest, kernel nftables readback digest, host boot ID, network
+namespace inode, and each Docker-attached container interface's exact name,
+ifindex, and IPv4/IPv6 address set. The proof lifetime is capped at 60 seconds.
+The host issuer uses the existing host-only Ed25519 private-key trust anchor;
+the private key is never copied into the Agent container. The container-side
+Go verifier receives only the public PEM, proof document, and read-only host
+boot-ID file, then checks the signature, freshness, boot ID, its own network
+namespace inode, and its live interface indexes/address sets.
+
+The issuer and verifier are intentionally delivered as contract primitives
+first. This commit does **not** publish the proof from the runtime reconciler,
+mount proof/key/boot-ID files, or gate s6 services. It also does not establish
+packet-level isolation for Docker embedded DNS, Mihomo TUN or direct bypass.
+Until the subsequent lifecycle integration and packet-capture acceptance are
+merged, no component may treat the existence of a proof file as readiness and
+Staging remains blocked.
+
 ## Identity-bound full-protocol quarantine compiler (in progress)
 
 The separate `quarantine_policy.py` compiler now binds the drop policy to the
