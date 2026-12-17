@@ -7,6 +7,7 @@ nftables, persist authorization state, or attest runtime readiness.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 from typing import Any
 
@@ -68,8 +69,8 @@ def build_identity_bound_policy(
         addresses.extend(network.addresses)
 
     addresses = sorted(set(addresses), key=lambda raw: (
-        __import__("ipaddress").ip_address(raw).version,
-        int(__import__("ipaddress").ip_address(raw)),
+        ipaddress.ip_address(raw).version,
+        int(ipaddress.ip_address(raw)),
     ))
     policy = {
         "schema_version": 1,
