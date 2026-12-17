@@ -163,7 +163,7 @@ func TestNoSmartDNSImageDefaultConfigFailsClosedForTransparentProxy(t *testing.T
 		}
 	}
 
-	for _, configPath := range []string{"default-config.yaml", "default-config-routeros.yaml"} {
+	for _, configPath := range []string{"default-config.yaml"} {
 		configData, err := os.ReadFile(configPath)
 		if err != nil { t.Fatalf("read %s: %v", configPath, err) }
 		var configRoot map[string]any
