@@ -13,14 +13,21 @@ import (
 // server's own address family, determines which selected node receives a DoT
 // connection.
 func smartDNSFamilyRouteRules(plan SmartDNSRoutingPlan) []string {
-	rules := make([]string, 0, 2)
-	if name := strings.TrimSpace(plan.IPv4ProxyName); name != "" {
-		rules = append(rules, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),"+name)
+	// Every DoT address family gets an explicit rule. An unset family is
+	// deliberately rejected instead of falling through to the shared group,
+	// whose members may not support that address family.
+	ipv4Target := strings.TrimSpace(plan.IPv4ProxyName)
+	if ipv4Target == "" {
+		ipv4Target = "REJECT"
 	}
-	if name := strings.TrimSpace(plan.IPv6ProxyName); name != "" {
-		rules = append(rules, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),"+name)
+	ipv6Target := strings.TrimSpace(plan.IPv6ProxyName)
+	if ipv6Target == "" {
+		ipv6Target = "REJECT"
 	}
-	return rules
+	return []string{
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0))," + ipv4Target,
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0))," + ipv6Target,
+	}
 }
 
 func isSmartDNSFamilyRouteRule(rule string) bool {

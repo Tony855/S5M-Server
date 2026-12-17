@@ -2738,6 +2738,38 @@ func TestPruneDanglingProxyReferencesCleansNestedGroupsAndRules(t *testing.T) {
 	}
 }
 
+func TestPruneDanglingProxyReferencesPreservesNestedSmartDNSFamilyRoutes(t *testing.T) {
+	proxies := []any{
+		map[string]any{"name": "node-v4"},
+		map[string]any{"name": "node-v6"},
+	}
+	rules := []any{
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6",
+		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
+		"MATCH,REJECT",
+	}
+	_, got, err := pruneDanglingProxyReferences(proxies, []any{}, rules)
+	if err != nil { t.Fatalf("prune family routes: %v", err) }
+	for i, want := range rules {
+		if got[i] != want { t.Fatalf("family rule %d changed: got=%q want=%q", i, got[i], want) }
+	}
+
+	// Missing family-specific nodes must rewrite only the final policy target,
+	// preserving the complete nested condition and keeping the route fail-closed.
+	_, got, err = pruneDanglingProxyReferences([]any{}, []any{}, rules)
+	if err != nil { t.Fatalf("prune missing family proxies: %v", err) }
+	want := []any{
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+		"PROCESS-NAME,smartdns,REJECT",
+		"MATCH,REJECT",
+	}
+	for i := range want {
+		if got[i] != want[i] { t.Fatalf("fail-closed rule %d = %q, want %q", i, got[i], want[i]) }
+	}
+}
+
 func TestSyncAuthorizedNodeConfigsKeepsTUNDNSSettingsPerNode(t *testing.T) {
 	store,err:=OpenStore(filepath.Join(t.TempDir(),"node-tun-dns-isolation.db"));if err!=nil{t.Fatal(err)};defer store.db.Close()
 	if err:=store.UpdateSettings(map[string]string{"agent_machine_node-a":"token-a","agent_machine_node-b":"token-b","agent_mihomo_secret_node-a":"secret-a","agent_mihomo_secret_node-b":"secret-b"});err!=nil{t.Fatal(err)}

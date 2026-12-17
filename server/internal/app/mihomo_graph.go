@@ -206,8 +206,11 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 				return fmt.Errorf("SmartDNS %s DoT 出口规则重复", family)
 			}
 			familyRouteIndexes[family] = i
-			if strings.EqualFold(target, "DIRECT") || mihomoBuiltinPolicies[strings.ToUpper(target)] {
-				return fmt.Errorf("SmartDNS %s DoT 出口不能使用内置策略 %q", family, target)
+			if strings.EqualFold(target, "DIRECT") ||
+				(mihomoBuiltinPolicies[strings.ToUpper(target)] &&
+					!strings.EqualFold(target, "REJECT") &&
+					!strings.EqualFold(target, "REJECT-DROP")) {
+				return fmt.Errorf("SmartDNS %s DoT 出口不能使用不安全的内置策略 %q", family, target)
 			}
 			if !validTarget(target) {
 				return fmt.Errorf("SmartDNS %s DoT 出口引用了不存在的代理 %q", family, target)

@@ -7,6 +7,22 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// mihomoRuleTargetIndex returns the policy target field for a Mihomo rule.
+// AND/OR/NOT rules contain nested commas, so their target is the final field;
+// treating field 2 as the target corrupts nested conditions such as SmartDNS
+// family-specific DoT routes.
+func mihomoRuleTargetIndex(parts []string) int {
+	if len(parts) == 0 { return -1 }
+	switch strings.ToUpper(strings.TrimSpace(parts[0])) {
+	case "MATCH":
+		return 1
+	case "AND", "OR", "NOT":
+		return len(parts) - 1
+	default:
+		return 2
+	}
+}
+
 func mergeManagedProxySections(customYAML, generatedYAML string) (string, error) {
 	var customNode, generatedNode yaml.Node
 	if err := yaml.Unmarshal([]byte(customYAML), &customNode); err != nil {
@@ -80,8 +96,9 @@ func mergeManagedProxySections(customYAML, generatedYAML string) (string, error)
 			rule, ok := raw.(string)
 			if !ok { continue }
 			parts := strings.Split(rule, ",")
-			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[2]), "PROXY") {
-				parts[2] = "REJECT"
+			targetIndex := mihomoRuleTargetIndex(parts)
+			if targetIndex >= 0 && targetIndex < len(parts) && strings.EqualFold(strings.TrimSpace(parts[targetIndex]), "PROXY") {
+				parts[targetIndex] = "REJECT"
 				mergedRules[i] = strings.Join(parts, ",")
 			}
 		}
@@ -165,9 +182,8 @@ func pruneDanglingProxyReferences(proxiesValue, groupsValue, rulesValue any) ([]
 		rule, ok := raw.(string)
 		if !ok || strings.TrimSpace(rule) == "" { return nil, nil, fmt.Errorf("合并后的规则必须是非空字符串") }
 		parts := strings.Split(rule, ",")
-		targetIndex := 2
-		if len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { targetIndex = 1 }
-		if len(parts) <= targetIndex { continue }
+		targetIndex := mihomoRuleTargetIndex(parts)
+		if targetIndex < 0 || len(parts) <= targetIndex { continue }
 		target := strings.TrimSpace(parts[targetIndex])
 		if !valid[target] {
 			parts[targetIndex] = "REJECT"

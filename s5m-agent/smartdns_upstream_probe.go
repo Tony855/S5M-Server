@@ -119,6 +119,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 	// outage must not make the healthy family's resolver unavailable.
 	familyRoutes := []struct{ family, target, probeURL string }{}
 	seenFamilies := make(map[string]bool, 2)
+	familyRoutesConfigured := false
 	for _, rule := range config.Rules {
 		family, target, ok := parseSmartDNSFamilyDoTRoute(rule)
 		if !ok {
@@ -127,10 +128,17 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			}
 			continue
 		}
+		familyRoutesConfigured = true
 		if seenFamilies[family] {
 			return fmt.Errorf("%w: SmartDNS %s DoT 地址族存在重复出口规则", errSmartDNSUpstreamRouteNotReady, family)
 		}
 		seenFamilies[family] = true
+		// REJECT is the intentional fail-closed route for an unconfigured
+		// or unavailable family. It must not be probed as a proxy and must
+		// never fall through to the shared SmartDNS process group.
+		if strings.EqualFold(target, "REJECT") {
+			continue
+		}
 		if !proxyNames[target] {
 			return fmt.Errorf("%w: SmartDNS %s DoT 出口节点 %q 不存在", errSmartDNSUpstreamRouteNotReady, family, target)
 		}
@@ -140,7 +148,13 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		}
 		familyRoutes = append(familyRoutes, struct{ family, target, probeURL string }{family, target, probeURL})
 	}
-	if len(familyRoutes) > 0 {
+	if familyRoutesConfigured {
+		if !seenFamilies["ipv4"] || !seenFamilies["ipv6"] {
+			return fmt.Errorf("%w: SmartDNS 必须同时具有 IPv4 与 IPv6 DoT 地址族规则", errSmartDNSUpstreamRouteNotReady)
+		}
+		if len(familyRoutes) == 0 {
+			return fmt.Errorf("%w: IPv4 与 IPv6 DoT 均未配置可用代理出口", errSmartDNSUpstreamRouteNotReady)
+		}
 		healthy := 0
 		for _, route := range familyRoutes {
 			query := url.Values{}
