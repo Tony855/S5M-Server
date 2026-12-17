@@ -242,7 +242,6 @@ func TestParseSmartDNSFamilyDoTRouteRequiresExactGeneratedRule(t *testing.T) {
 func TestProbeSmartDNSUpstreamRouteRecoversEachAddressFamilyIndependently(t *testing.T) {
 	states := map[string]bool{"node-v4": true, "node-v6": false}
 	requests := map[string]int{}
-	var requestsMu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
 		requests[target]++
@@ -341,6 +340,7 @@ rules:
 
 func TestProbeSmartDNSUpstreamRouteSkipsRejectedFamilyWithoutUsingSharedFallback(t *testing.T) {
 	requests := map[string]int{}
+	var requestsMu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/proxies/SMARTDNS-PROXY" {
 			fmt.Fprint(w, `{"name":"SMARTDNS-PROXY","type":"Fallback","now":"node-v4","all":["node-v4"]}`)

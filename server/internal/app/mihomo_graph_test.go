@@ -351,3 +351,32 @@ func TestValidateMihomoProxyGraphRejectsUnsafeFamilySpecificSmartDNSRoutes(t *te
 		})
 	}
 }
+
+
+func TestValidateMihomoProxyGraphAllowsExplicitFamilyRejectRules(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT-DROP
+  - PROCESS-NAME,smartdns,REJECT
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err != nil {
+		t.Fatalf("explicit family fail-closed rules should pass: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsUnsafeFamilyBuiltinTargets(t *testing.T) {
+	for _, target := range []string{"DIRECT", "PASS", "GLOBAL", "COMPATIBLE"} {
+		t.Run(target, func(t *testing.T) {
+			input := "proxies: []\\nproxy-groups: []\\nrules:\\n" +
+				"  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0))," + target + "\\n" +
+				"  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT\\n" +
+				"  - PROCESS-NAME,smartdns,REJECT\\n  - MATCH,REJECT\\n"
+			if err := validateMihomoProxyGraph(input, true); err == nil {
+				t.Fatalf("unsafe family target %q must be rejected", target)
+			}
+		})
+	}
+}
