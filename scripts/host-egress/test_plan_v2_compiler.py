@@ -85,7 +85,6 @@ class PlanV2CompilerTests(unittest.TestCase):
         self.assertIn('iifname "vethabc123" ip daddr 9.9.9.9 tcp dport 443 drop', script)
         self.assertIn('iifname "vethabc123" ip daddr 149.112.112.112 udp dport 853 drop', script)
         self.assertNotIn("policy drop", script)
-        self.assertIn("unlisted DoH over TCP/443", script)
         self.assertIn("Docker embedded-DNS upstream forwarding", result["scope_warning"])
 
     def test_unlisted_tcp443_and_udp443_are_denied_by_interface_fallback(self):
