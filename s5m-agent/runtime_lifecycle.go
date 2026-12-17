@@ -387,6 +387,7 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending { return fmt.Errorf("no Managed policy apply is pending") }
+	pendingFrom := state.PendingFrom
 	if !rollbackSucceeded {
 		state.Mode = agentRuntimeLocked
 	} else if state.PendingFrom == agentRuntimeBootstrapDirect && !state.EverManaged {
@@ -402,6 +403,15 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 		state.PolicySHA256 = state.LastKnownGoodSHA256
 	} else {
 		state.Mode = agentRuntimeLocked
+	}
+	if state.Mode == agentRuntimeLocked && state.LockReason == "" && pendingFrom == agentRuntimeManaged {
+		// A failed rollback from a previously Managed update may be unlocked
+		// after startup recovery proves the exact durable LKG snapshots. This
+		// classification is never assigned to a lock originating from revoke.
+		state.LockReason = agentRuntimeLockReasonTransactionRecovery
+	}
+	if state.Mode == agentRuntimeManaged {
+		state.LockReason = ""
 	}
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
