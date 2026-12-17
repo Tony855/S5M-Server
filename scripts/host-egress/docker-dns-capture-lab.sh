@@ -219,8 +219,9 @@ count_external_query() {
 }
 # Recreate the same named container with a different IPv4 address, then explicitly reconcile.
 OLD_CONTAINER_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER")"
-SUBNET="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$NETWORK")"
-GATEWAY="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$NETWORK")"
+NETWORK_IPAM="$(docker network inspect "$NETWORK")"
+SUBNET="$(python3 -c 'import json,sys; cfg=json.loads(sys.stdin.read())[0]["IPAM"]["Config"]; print(next(item["Subnet"] for item in cfg if ":" not in item["Subnet"]))' <<<"$NETWORK_IPAM")"
+GATEWAY="$(python3 -c 'import json,sys; cfg=json.loads(sys.stdin.read())[0]["IPAM"]["Config"]; print(next(item["Gateway"] for item in cfg if ":" not in item["Subnet"]))' <<<"$NETWORK_IPAM")"
 NEW_CONTAINER_IP="$(python3 - "$SUBNET" "$GATEWAY" "$OLD_CONTAINER_IP" <<'PY'
 import ipaddress, sys
 network = ipaddress.ip_network(sys.argv[1], strict=False)
