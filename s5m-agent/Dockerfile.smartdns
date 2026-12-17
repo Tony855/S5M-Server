@@ -133,8 +133,8 @@ RUN git init /src \
     && printf '%s\n' 'https://github.com/pymumu/smartdns' > /out/usr/share/licenses/smartdns/SOURCE_URL
 
 FROM ${ALPINE_IMAGE} AS runtime
-LABEL org.opencontainers.image.title="S5M Agent with SmartDNS" \
-      org.opencontainers.image.description="S5M Agent, Mihomo and local SmartDNS resolver in one image" \
+LABEL org.opencontainers.image.title="S5M Agent with SmartDNS (generic Linux)" \
+      org.opencontainers.image.description="Generic Linux S5M Agent, Mihomo and local SmartDNS resolver in one image" \
       org.opencontainers.image.source="https://github.com/Tony855/S5M-Server" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"
 RUN apk add --no-cache ca-certificates tzdata bind-tools libgcc libstdc++ libssl3 libcrypto3 zlib \
