@@ -34,6 +34,7 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 	state := agentRuntimeLifecycleState{
 		SchemaVersion: agentRuntimeStateSchemaVersion,
 		Mode: agentRuntimeLocked, EverManaged: true, PolicyActivated: true,
+		LockReason: agentRuntimeLockReasonTransactionRecovery,
 		Generation: 6, AppliedGeneration: 5, AcknowledgedGeneration: 5,
 		ActivatedGeneration: 5, PolicySHA256: policyHash,
 		LastKnownGoodSHA256: policyHash, LastKnownGoodSmartDNSSHA256: smartDNSHash,
@@ -55,6 +56,7 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 
 	// A snapshot that does not match the durable LKG must never unlock the Agent.
 	state.Mode = agentRuntimeLocked
+	state.LockReason = agentRuntimeLockReasonTransactionRecovery
 	state.Generation = 7
 	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
 	badRecord := record
@@ -66,6 +68,34 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 	if err != nil { t.Fatal(err) }
 	if got.Mode != agentRuntimeLocked {
 		t.Fatalf("mismatched prepared snapshot must remain Locked, got %q", got.Mode)
+	}
+
+	// Even an exact local LKG match must never undo an explicit authorization
+	// revocation. The old proxy policy is not re-authorized by file integrity.
+	state.Mode = agentRuntimeLocked
+	state.LockReason = agentRuntimeLockReasonAuthorizationRevoked
+	state.Generation = 6
+	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
+	if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record); err != nil {
+		t.Fatal(err)
+	}
+	got, err = readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if got.Mode != agentRuntimeLocked || got.LockReason != agentRuntimeLockReasonAuthorizationRevoked {
+		t.Fatalf("authorization revocation must remain Locked despite exact LKG snapshots: %+v", got)
+	}
+
+	// Older schema-v2 Locked records have no cause field. Treat their cause as
+	// unknown and fail closed rather than assuming they are rollback-recovery locks.
+	state.LockReason = ""
+	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
+	if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record); err != nil {
+		t.Fatal(err)
+	}
+	got, err = readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if got.Mode != agentRuntimeLocked {
+		t.Fatalf("legacy Locked state without a cause must remain Locked, got %q", got.Mode)
 	}
 }
 
