@@ -2656,7 +2656,7 @@ func TestClearRevokedAgentBindingRemovesOnlyLocalCredential(t *testing.T) {
 	}
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatalf("read lifecycle after revocation: %v", err) }
-	if state.Mode != agentRuntimeLocked || !state.EverManaged || !state.PolicyActivated || state.Generation != 1 {
+	if state.Mode != agentRuntimeLocked || state.LockReason != agentRuntimeLockReasonAuthorizationRevoked || !state.EverManaged || !state.PolicyActivated || state.Generation != 1 {
 		t.Fatalf("revocation must durably lock the previous Managed policy without lowering its generation: %+v", state)
 	}
 }
