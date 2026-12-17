@@ -1037,3 +1037,38 @@ rules:
 		})
 	}
 }
+
+
+func TestApplySmartDNSSharedFallbackRejectsUnassignedDoTFamilies(t *testing.T) {
+	input := `rules:
+  - PROCESS-NAME,smartdns,DIRECT
+  - MATCH,DIRECT
+`
+	got, err := applySmartDNSSharedFallback(input, SmartDNSRoutingPlan{
+		Mode: SmartDNSProxyModeShared,
+		Strategy: SmartDNSStrategyFallback,
+		ProxyNames: []string{"node-a"},
+		GroupName: SmartDNSGroupName,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(got), &doc); err != nil {
+		t.Fatal(err)
+	}
+	rules := doc["rules"].([]any)
+	want := []string{
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
+	}
+	if len(rules) < len(want) {
+		t.Fatalf("family-specific fail-closed rules missing: %#v", rules)
+	}
+	for i := range want {
+		if rules[i] != want[i] {
+			t.Fatalf("rules[%d] = %#v, want %#v", i, rules[i], want[i])
+		}
+	}
+}
