@@ -2357,7 +2357,7 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 			t.Errorf("SmartDNS default must exclude controller domain from Fake-IP: %q missing in %#v", required, filters)
 		}
 	}
-	tun, ok := config["tun"].(map[string]interface{})
+	tun, ok = config["tun"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
 	}
