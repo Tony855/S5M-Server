@@ -136,10 +136,12 @@ COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat
 COPY s5m-agent/index.html /app/index.html
 COPY s5m-agent/healthcheck-no-smartdns.sh /healthcheck.sh
 COPY s5m-agent/default-config-no-smartdns.yaml /app/default-config.yaml
-COPY s5m-agent/cont-init.d/ /etc/cont-init.d/
+COPY s5m-agent/cont-init.d/10-mihomo-config /etc/cont-init.d/10-mihomo-config
+COPY s5m-agent/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/15-no-smartdns-migrate
+COPY s5m-agent/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/17-geosite-bootstrap
+COPY s5m-agent/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/18-mmdb-bootstrap
 COPY s5m-agent/services/ /etc/s6-overlay/s6-rc.d/
-RUN rm -f /etc/cont-init.d/19-host-quarantine-gate \
-    && chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap \
+RUN chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap \
     /etc/s6-overlay/s6-rc.d/mihomo/run \
     /etc/s6-overlay/s6-rc.d/agent/run \
     && chmod 0644 /etc/s6-overlay/s6-rc.d/mihomo/type \
