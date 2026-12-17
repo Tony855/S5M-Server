@@ -189,7 +189,7 @@ printf 'DoT summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4
 
 # A healthy endpoint in another SmartDNS group must not mask a listener outage.
 group_status=0
-if awk -F '\t' '{ total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoT group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
+if awk -F '\t' 'BEGIN { total["default"] = 0 } { total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoT group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
   :
 else
   group_status=1
