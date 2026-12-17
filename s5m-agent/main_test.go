@@ -2627,6 +2627,7 @@ func TestClearRevokedAgentBindingRemovesOnlyLocalCredential(t *testing.T) {
 	if err := markAgentManagedPolicyApplied(1, "revoke-test-1", digest, ""); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(1, "revoke-test-1", digest); err != nil { t.Fatal(err) }
 	if err := activateAgentManagedPolicy(1, "revoke-test-1", digest); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedActivationReceipt(1, "revoke-test-1", digest, ""); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(configPath, []byte(`{"central_url":"https://controller.example","token":"revoked-token"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
