@@ -380,3 +380,35 @@ func TestAgentManagedSmartDNSDigestExcludesAgentLocalConfig(t *testing.T) {
 		t.Fatalf("unsupported SmartDNS capability must not bind a Managed digest, got %q", got)
 	}
 }
+
+func TestLockedLifecycleRecoversOnlyWithNewerAuthenticatedGeneration(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
+
+	digest := testRuntimeDigest('c')
+	if err := beginAgentManagedPolicyApply(4, "managed-before-revoke", digest, ""); err != nil { t.Fatal(err) }
+	if err := markAgentManagedPolicyApplied(4, "managed-before-revoke", digest, ""); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedPolicy(4, "managed-before-revoke", digest); err != nil { t.Fatal(err) }
+	if err := activateAgentManagedPolicy(4, "managed-before-revoke", digest); err != nil { t.Fatal(err) }
+	if err := lockAgentRuntimeLifecycle("test authorization revocation"); err != nil { t.Fatal(err) }
+
+	if err := validateAgentConfigGenerationForLifecycle(0); err == nil {
+		t.Fatal("Locked Agent must reject legacy generation-zero config")
+	}
+	if err := validateAgentConfigGenerationForLifecycle(4); err == nil {
+		t.Fatal("Locked Agent must reject replay of its previously activated generation")
+	}
+	if err := validateAgentConfigGenerationForLifecycle(5); err != nil {
+		t.Fatalf("fresh authenticated Master session should be eligible to recover with generation 5: %v", err)
+	}
+	if err := beginAgentManagedPolicyApply(5, "reauthenticated-recovery-5", testRuntimeDigest('d'), ""); err != nil {
+		t.Fatalf("begin trusted recovery transaction: %v", err)
+	}
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatal(err) }
+	if state.Mode != agentRuntimeManagedPending || state.PendingFrom != agentRuntimeLocked ||
+		!state.EverManaged || !state.PolicyActivated || state.Generation != 5 {
+		t.Fatalf("recovery must remain pending from Locked and preserve the activation latch: %+v", state)
+	}
+}
