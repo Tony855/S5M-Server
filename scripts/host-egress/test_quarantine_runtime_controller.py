@@ -12,7 +12,7 @@ from quarantine_runtime_controller import (
 )
 
 
-def identity(container_id="a" * 64, ipv4="192.0.2.10", ipv6="2001:db8::10"):
+def identity(container_id="a" * 64, ipv4="192.0.2.10", ipv6="2001:db8::10", veth="vethabc123"):
     return ContainerIdentity(
         container_id=container_id,
         name="s5m-agent",
@@ -25,7 +25,7 @@ def identity(container_id="a" * 64, ipv4="192.0.2.10", ipv6="2001:db8::10"):
                 network_id="b" * 64,
                 driver="bridge",
                 addresses=(ipv4, ipv6),
-                host_veth="vethabc123",
+                host_veth=veth,
                 host_veth_ifindex=123,
                 host_veth_iflink=2,
                 container_ifname="eth0",
@@ -113,16 +113,17 @@ class RuntimeQuarantineControllerTests(unittest.TestCase):
         snapshots = iter([
             identity(),
             identity(),
-            identity(container_id="c" * 64, ipv4="192.0.2.11", ipv6="2001:db8::11"),
+            identity(container_id="c" * 64, ipv4="192.0.2.11", ipv6="2001:db8::11", veth="vethdef456"),
         ])
         with self.assertRaisesRegex(RuntimeQuarantineError, "during nft commit"):
             self.run_controller(lambda _name: next(snapshots))
         self.assertEqual(len(self.applied), 1)
         self.assertEqual(len(self.deny_only), 1)
-        self.assertIn("192.0.2.10", self.deny_only[0])
-        self.assertIn("192.0.2.11", self.deny_only[0])
-        self.assertIn("2001:db8::10", self.deny_only[0])
-        self.assertIn("2001:db8::11", self.deny_only[0])
+        self.assertIn("192.0.2.10", self.deny_only[0][0])
+        self.assertIn("192.0.2.11", self.deny_only[0][0])
+        self.assertIn("2001:db8::10", self.deny_only[0][0])
+        self.assertIn("2001:db8::11", self.deny_only[0][0])
+        self.assertEqual(set(self.deny_only[0][1]), {"vethabc123", "vethdef456"})
         state = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertEqual(state["status"], "identity_changed_deny_only")
 
