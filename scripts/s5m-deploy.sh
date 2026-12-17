@@ -10,7 +10,7 @@ DATA_DIR="/opt/s5m-agent/data"
 PORT_WEB=80
 # 管理 Web 默认仅绑定本机；公网访问请显式设置 PORT_WEB_BIND 并配置防火墙/反向代理。
 PORT_WEB_BIND="${PORT_WEB_BIND:-127.0.0.1}"
-ENABLE_TUN="${ENABLE_TUN:-1}"
+ENABLE_TUN="${ENABLE_TUN:-auto}"
 BACKUP_NAME="${CONTAINER}.rollback.${BASHPID}"
 HAD_OLD=0
 NEW_STARTED=0
@@ -172,9 +172,12 @@ pin_imported_image() {
 }
 
 case "$ENABLE_TUN" in
+  auto)
+    if [[ -c /dev/net/tun ]]; then ENABLE_TUN=1; else ENABLE_TUN=0; fi
+    ;;
   0) ;;
   1) [ -c /dev/net/tun ] || die "ENABLE_TUN=1 但宿主机缺少字符设备 /dev/net/tun" ;;
-  *) die "ENABLE_TUN 只允许 0 或 1" ;;
+  *) die "ENABLE_TUN 只允许 auto、0 或 1" ;;
 esac
 
 if [ -z "${IMAGE_TAR:-}" ]; then
@@ -221,7 +224,7 @@ if [[ "$ENABLE_TUN" == "0" && -f "$DATA_DIR/config.yaml" ]] && config_uses_tun "
   die "现有 config.yaml 中 tun.enable=true；为避免升级后 TUN 失效，请使用 ENABLE_TUN=1 或先明确关闭 TUN。"
 fi
 
-# TUN 默认启用；可显式设置 ENABLE_TUN=0 关闭。
+# TUN 默认自动检测；也可显式设置 ENABLE_TUN=1/0。
 TUN_ARGS=()
 if [ "$ENABLE_TUN" = "1" ]; then
   TUN_ARGS+=(--cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun)
