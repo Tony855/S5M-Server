@@ -125,19 +125,15 @@ PORT_MAP=(
   "-p" "127.0.0.1:7890:7890/udp"
 )
 
-# TUN 设备映射：宿主机 /dev/net/tun → 容器 /dev/net/tun
-# 缺了它，Mihomo 会报 "configure tun interface: no such file or directory"
-DEVICE_MAP=(
-  "--device" "/dev/net/tun:/dev/net/tun"
-)
-
-# 容器 Capability：
-#   NET_ADMIN —— 创建/管理 TUN 接口、修改路由（必需）
-#   NET_RAW   —— 部分底层网络操作（建议，兼容 sniffer 等场景）
-CAP_ADD=(
-  "--cap-add" "NET_ADMIN"
-  "--cap-add" "NET_RAW"
-)
+# TUN is optional for the generic Linux image. Map it only when the host
+# actually exposes the character device; otherwise start without TUN permissions
+# so RouterOS/OpenWrt/iKuai containers can still run the normal proxy services.
+DEVICE_MAP=()
+CAP_ADD=()
+if [[ -c /dev/net/tun ]]; then
+  DEVICE_MAP=("--device" "/dev/net/tun:/dev/net/tun")
+  CAP_ADD=("--cap-add" "NET_ADMIN")
+fi
 
 # 额外环境变量（成对: -e KEY=VALUE）
 EXTRA_ENVS=()

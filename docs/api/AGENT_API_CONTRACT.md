@@ -21,13 +21,13 @@ This document records the currently implemented controller/Agent contract and di
 
 ## Runtime platform capabilities
 
-- Authenticated Agent heartbeats report `runtime_platform` and `tun_supported` alongside the existing OS and architecture fields.
-- The RouterOS image reports `runtime_platform=routeros_container` and `tun_supported=false`; a normal Linux Agent container reports `linux_container` and `tun_supported=true`.
-- The controller uses the authenticated, persisted capability report to create a per-node runtime YAML projection. For RouterOS, it forces `tun.enable=false` and removes TUN host-routing/DNS interception options without rewriting the operator's saved node YAML.
-- The Agent independently enforces the same RouterOS policy before validation, persistence, and Mihomo reload. This defense-in-depth means a controller regression cannot enable TUN in the RouterOS container.
-- When either runtime capability field is present, the Master accepts only a fresh server-stamped heartbeat snapshot with canonical, duplicate-free JSON member names and a consistent `runtime_platform` / `tun_supported` pair; partial, stale, ambiguous, unknown, or contradictory reports fail closed. Legacy Linux heartbeats that predate both fields remain compatible; the RouterOS Agent's local transaction guard remains authoritative and independently forces TUN off.
-- The exact controller-delivered YAML bytes remain the source for the WebSocket configuration SHA-256 acknowledgement. The runtime policy must be idempotent so the Agent's local guard does not cause an endless config-sync loop.
-- Missing or inconsistent RouterOS capability fields fail closed at delivery; the controller must not silently send a TUN-enabled configuration to a node that identifies itself as RouterOS.
+- Both published image variants are generic Linux containers: Agent + Mihomo, with or without SmartDNS. RouterOS, OpenWrt, iKuai and standard Linux Docker use the same image artifacts; no RouterOS-specific container image is built.
+- Authenticated Agent heartbeats report `runtime_platform=linux_container` and the actual `tun_supported` result alongside OS and architecture. TUN support is detected inside the container from the effective `CAP_NET_ADMIN` capability and usable `/dev/net/tun` character device.
+- The Master TUN switch remains authoritative and is not removed. The Master-generated YAML remains the original policy source. When the container supports TUN, the Agent applies the Master setting. When unsupported, the Agent disables TUN and removes TUN-only routing options only in the runtime configuration copy; it does not rewrite the saved Master YAML or its SHA-256 acknowledgement.
+- First-boot image defaults keep TUN disabled until the Agent receives the node policy. This prevents an unbound or restricted container from failing before capability reporting and configuration synchronization.
+- If TUN was previously unavailable and later becomes available, the Agent detects the mismatch between the original controller snapshot and its runtime copy and requests the controller configuration again. This restores the Master TUN setting without changing the controller-side source payload.
+- The exact controller-delivered YAML bytes remain the source for the WebSocket configuration SHA-256 acknowledgement. A capability-specific runtime projection must not cause an endless configuration-sync loop.
+- Legacy RouterOS runtime compatibility code may remain for already deployed older containers, but new builds do not set the RouterOS platform marker or produce a separate RouterOS image.
 
 ## Current limitations
 

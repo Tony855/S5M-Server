@@ -1,5 +1,5 @@
-# CI revalidation after rebasing current main
 # syntax=docker/dockerfile:1
+# Generic Linux variant: S5M Agent + Mihomo, without SmartDNS.
 # Official Docker Library multi-architecture manifest-list digest.
 ARG ALPINE_IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG MIHOMO_VERSION=v1.19.31
@@ -120,7 +120,9 @@ RUN set -eux; \
     tar -Jxpf /tmp/s6-overlay-${s6_arch}.tar.xz -C /out
 
 FROM ${ALPINE_IMAGE} AS runtime
-LABEL org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"
+LABEL org.opencontainers.image.title="S5M Agent without SmartDNS" \
+      org.opencontainers.image.description="Generic Linux S5M Agent and Mihomo container image without SmartDNS" \
+      org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"
 RUN apk add --no-cache ca-certificates tzdata bind-tools \
     && addgroup -S s5m && adduser -S -D -H -G s5m s5m \
     && mkdir -p /data /app
@@ -134,20 +136,21 @@ COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat
 COPY s5m-agent/index.html /app/index.html
 COPY s5m-agent/healthcheck-no-smartdns.sh /healthcheck.sh
 COPY s5m-agent/default-config-no-smartdns.yaml /app/default-config.yaml
-COPY s5m-agent/cont-init.d/ /etc/cont-init.d/
+COPY s5m-agent/cont-init.d/10-mihomo-config /etc/cont-init.d/10-mihomo-config
+COPY s5m-agent/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/15-no-smartdns-migrate
+COPY s5m-agent/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/17-geosite-bootstrap
+COPY s5m-agent/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/18-mmdb-bootstrap
 COPY s5m-agent/services/ /etc/s6-overlay/s6-rc.d/
-RUN chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/19-host-quarantine-gate \
+RUN chmod 0755 /healthcheck.sh /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap \
     /etc/s6-overlay/s6-rc.d/mihomo/run \
     /etc/s6-overlay/s6-rc.d/agent/run \
     && chmod 0644 /etc/s6-overlay/s6-rc.d/mihomo/type \
-    /etc/s6-overlay/s6-rc.d/agent/type \
-    && sh -n /etc/cont-init.d/19-host-quarantine-gate
+    /etc/s6-overlay/s6-rc.d/agent/type
 ENV S6_KEEP_ENV=1 \
     S6_CMD_WAIT_FOR_SERVICES=1 \
     S6_SERVICES_GRACETIME=15000 \
     S6_KILL_FINISH_MAXTIME=5000 \
     S5M_AGENT_PORT=80 \
-    S5M_HOST_QUARANTINE_REQUIRED=0 \
     MIHOMO_HOME=/data \
     MIHOMO_API=127.0.0.1:8088
 VOLUME ["/data"]

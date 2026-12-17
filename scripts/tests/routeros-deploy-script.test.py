@@ -12,7 +12,7 @@ required = (
     '$architecture != "arm64"',
     '$architecture != "x86_64"',
     'imageSHA256Verified != "yes"',
-    's5m-agent-routeros-',
+    's5m-agent-no-smartdns-linux-',
     'sha256sum -c',
     '/system/device-mode get container',
     '/system/package find where name="container" and disabled=no',

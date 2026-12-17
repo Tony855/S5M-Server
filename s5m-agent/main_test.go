@@ -2325,6 +2325,10 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 	if !ok {
 		t.Fatalf("SmartDNS default DNS section missing: %#v", config["dns"])
 	}
+	tun, ok := config["tun"].(map[string]interface{})
+	if !ok || tun["enable"] != false {
+		t.Fatalf("first-boot SmartDNS default must keep TUN disabled until Master policy arrives: %#v", config["tun"])
+	}
 	policy, ok := dns["nameserver-policy"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("SmartDNS default nameserver-policy missing: %#v", dns["nameserver-policy"])
@@ -2353,7 +2357,7 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 			t.Errorf("SmartDNS default must exclude controller domain from Fake-IP: %q missing in %#v", required, filters)
 		}
 	}
-	tun, ok := config["tun"].(map[string]interface{})
+	tun, ok = config["tun"].(map[string]interface{})
 	if !ok {
 		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
 	}

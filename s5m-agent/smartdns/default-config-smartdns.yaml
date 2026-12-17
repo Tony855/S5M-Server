@@ -70,7 +70,7 @@ rules:
   - MATCH,REJECT
 
 tun:
-  enable: true
+  enable: false
   stack: system
   inet6-address:
     - "fd42:6b7c:8d9e:1::1/126"

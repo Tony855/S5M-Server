@@ -4,13 +4,12 @@
 
 ## 1. Support status and boundaries
 
-The project maintains generic Linux Agent + Mihomo, generic Linux Agent + Mihomo + SmartDNS, and MikroTik RouterOS-specific Agent + Mihomo images. **There is no iKuai-specific image.**
+The project maintains exactly two generic Linux image variants: Agent + Mihomo without SmartDNS, and Agent + Mihomo + SmartDNS. Both are shared by RouterOS, OpenWrt, iKuai and standard Linux Docker; there are no platform-specific container images.
 
 Availability of the iKuai Docker plugin does not prove that containers can access TUN, NET_ADMIN, route management, DNS interception or persistent mounts. Until platform-specific validation is complete:
 
 - Do not describe iKuai as officially supported.
 - Do not run the RouterOS .rsc installer on iKuai.
-- Do not import the RouterOS-specific image into iKuai.
 - Do not use privileged containers or modify the router OS to bypass permission restrictions.
 - Do not enable unvalidated TUN, transparent proxy or DNS interception on a production network.
 
@@ -81,7 +80,7 @@ If the plugin offers only limited host/bridge network modes, validate isolation 
 
 ## 6. Mandatory TUN and transparent-proxy capability gate
 
-This is the most important compatibility check. The generic Linux Agent configuration expects Linux TUN and network-management permissions. A container showing running is not sufficient evidence.
+This is the most important compatibility check. The Master TUN switch remains available, while the Agent detects `/dev/net/tun` and effective `CAP_NET_ADMIN` inside the container. If unsupported, only the runtime config copy disables TUN; the original Master payload and hash remain unchanged. A container showing running is not sufficient evidence.
 
 | Capability | Pass condition | If it fails |
 |---|---|---|

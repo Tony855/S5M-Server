@@ -13,9 +13,5 @@ services:
       - "${WEB_BIND_IP:-0.0.0.0}:${WEB_PORT:-80}:80"
     volumes:
       - ./data:/data
-    # TUN is enabled by default in generated node configs; grant the required
-    # capability and device in the Agent container network namespace.
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
+    # TUN is opt-in via docker-compose.tun.yml. The default container starts
+    # without host TUN dependencies; Master policy is applied when supported.

@@ -258,6 +258,14 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		localHash := ""
 		if localData, readErr := configHashSource(); readErr == nil && len(localData) > 0 {
 			localHash = controllerConfigHash(localData)
+			// If TUN was previously disabled only in this container's runtime
+			// copy, a newly available /dev/net/tun + CAP_NET_ADMIN must restore
+			// the Master's original enable=true setting. Request the exact
+			// controller snapshot again instead of treating its hash as unchanged.
+			if runtimeData, runtimeErr := os.ReadFile(mihomoConfigPath()); runtimeErr == nil &&
+				controllerTUNNeedsCapabilityResync(localData, runtimeData, tunRuntimeSupported()) {
+				localHash = ""
+			}
 		}
 		localSmartDNSHash := ""
 		localSmartDNS, smartDNSReadErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)

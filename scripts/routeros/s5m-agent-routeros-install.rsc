@@ -6,7 +6,7 @@
 # 1) 确认外接磁盘名（默认 disk1）
 # 2) 修改 RouterOS LAN 地址、管理网段和 interface-list（默认 MikroTik 常见 LAN）
 # 3) 在电脑上执行 sha256sum -c，确认对应 tar.sha256 为 OK 后，把 IMAGE_SHA256_VERIFIED 改为 yes
-# 4) 上传解压后的 s5m-agent-routeros-<arch>.tar 到 disk1/s5m-agent/
+# 4) 上传解压并重命名后的 s5m-agent-no-smartdns-linux-<arch>.docker.tar 到 disk1/s5m-agent/
 #
 # 在 RouterOS 终端执行：
 # /import file-name=disk1/s5m-agent/routeros-install.rsc
@@ -49,7 +49,7 @@
 };
 
 :if (($architecture != "arm64") && ($architecture != "x86_64")) do={
-    :error ("不支持此架构: " . $architecture . "；仅支持 arm64 / x86_64");
+    :error ("不支持此架构: " . $architecture . "；仅支持 arm64 / x86_64（映射为 ARM64 / AMD64 通用 Linux 镜像）");
 };
 
 :if ($deviceModeContainer != "yes") do={
@@ -89,7 +89,9 @@
 :local rootDir ($baseDir . "/root");
 :local dataDir ($baseDir . "/data");
 :local tmpDir ($diskName . "/tmp");
-:local imageName ("s5m-agent-routeros-" . $architecture . ".tar");
+:local imageArch $architecture;
+:if ($architecture = "x86_64") do={ :set imageArch "amd64"; };
+:local imageName ("s5m-agent-no-smartdns-linux-" . $imageArch . ".docker.tar");
 :local imageFile ($baseDir . "/" . $imageName);
 
 :if ([:len [/file find where name=$imageFile]] = 0) do={

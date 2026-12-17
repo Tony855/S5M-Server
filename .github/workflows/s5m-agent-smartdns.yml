@@ -18,11 +18,9 @@ on:
       - "s5m-agent/default-config.yaml"
       - "s5m-agent/default-config-no-smartdns.yaml"
       - "s5m-agent/no_smartdns_migration.go"
-      - "s5m-agent/default-config-routeros.yaml"
       - "s5m-agent/smartdns/default-config-smartdns.yaml"
       - "s5m-agent/Dockerfile"
       - "scripts/s5m-deploy.sh"
-      - "s5m-agent/Dockerfile.routeros"
       - "docs/deployment/routeros/ROUTEROS_NATIVE_AGENT_CN.md"
       - "s5m-agent/smartdns/**"
       - "s5m-agent/main.go"
@@ -37,10 +35,8 @@ on:
       - "s5m-agent/index.html"
       - "s5m-agent/healthcheck.sh"
       - "s5m-agent/healthcheck-no-smartdns.sh"
-      - "s5m-agent/healthcheck-routeros.sh"
       - "s5m-agent/cont-init.d/**"
       - "s5m-agent/services/**"
-      - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/lib/agent-image-export.sh"
@@ -98,7 +94,6 @@ on:
     paths:
       - "s5m-agent/Dockerfile.smartdns"
       - "s5m-agent/docker-compose.yml"
-      - "s5m-agent/Dockerfile.routeros"
       - "s5m-agent/Dockerfile"
       - "s5m-agent/default-config.yaml"
       - "s5m-agent/default-config-no-smartdns.yaml"
@@ -128,10 +123,8 @@ on:
       - "s5m-agent/go.sum"
       - "s5m-agent/index.html"
       - "s5m-agent/healthcheck.sh"
-      - "s5m-agent/healthcheck-routeros.sh"
       - "s5m-agent/cont-init.d/**"
       - "s5m-agent/services/**"
-      - "s5m-agent/routeros/**"
       - "s5m-agent/tests/**"
       - "server/internal/app/agent_websocket.go"
       - "server/internal/app/agent_websocket_concurrency_test.go"
@@ -184,95 +177,7 @@ jobs:
     with:
       run_race: false
 
-  build-routeros:
-    name: Build RouterOS Container image (${{ matrix.platform }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            arch: amd64
-          - platform: linux/arm64
-            arch: arm64
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Validate GHCR Agent image publication serialization
-        run: bash scripts/tests/ghcr-agent-publication-serialization.sh
-      - name: Test pinned artifact downloader transient retries
-        run: python3 scripts/tests/test_https_allowlist_download.py
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build RouterOS image archive
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -Eeuxo pipefail
-          mkdir -p dist
-          docker buildx build \
-            --platform "$PLATFORM" \
-            --file s5m-agent/Dockerfile.routeros \
-            --tag "s5m-agent-routeros:${ARCH}" \
-            --output "type=docker,dest=dist/s5m-agent-routeros-${ARCH}.tar" \
-            .
-          docker load --input "dist/s5m-agent-routeros-${ARCH}.tar"
-          actual_arch="$(docker image inspect "s5m-agent-routeros:${ARCH}" --format '{{.Architecture}}')"
-          test "$actual_arch" = "$ARCH"
-          docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh "s5m-agent-routeros:${ARCH}" -ec '
-            set -eux
-            test -x /init
-            test -x /app/s5m-agent
-            test -x /usr/local/bin/mihomo.initial
-            test -s /app/default-config.yaml
-            ! test -e /usr/sbin/smartdns
-            ! grep -Eq "127\\.0\\.0\\.1:605[34]" /app/default-config.yaml
-            grep -Eq "^[[:space:]]+enable:[[:space:]]+false" /app/default-config.yaml
-            test -s /etc/s6-overlay/s6-rc.d/agent/run
-            test -f /etc/s6-overlay/s6-rc.d/agent/dependencies.d/mihomo
-            test -f /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/base
-            test -s /etc/s6-overlay/s6-rc.d/mihomo/run
-          '
-          # Exercise first-install registration state before testing a bound RouterOS Agent.
-          bash scripts/tests/agent-empty-volume-registration.sh "s5m-agent-routeros:${ARCH}"
-          # Exercise the RouterOS image entrypoint and its dedicated healthcheck without privileged TUN.
-          runtime_name="s5m-routeros-runtime-${ARCH}"
-          cleanup() { docker rm -f "$runtime_name" >/dev/null 2>&1 || true; }
-          trap cleanup EXIT
-          # Use an ephemeral tmpfs volume: the container intentionally chmods /data to 0700,
-          # which must not mutate runner-owned host directory permissions.
-          docker run -d --platform "$PLATFORM" --name "$runtime_name" --restart no -p 127.0.0.1::80 --tmpfs /data:rw,exec,nosuid,size=512m "s5m-agent-routeros:${ARCH}" >/dev/null
-          docker exec "$runtime_name" sh -c 'mkdir -p /data && printf "%s\\n" "{\"central_url\":\"https://master.invalid\",\"token\":\"ci-test-binding-token\"}" > /data/agent.json && chmod 0600 /data/agent.json'
-          for attempt in $(seq 1 45); do
-            state="$(docker inspect --format '{{.State.Status}}' "$runtime_name")"
-            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$runtime_name")"
-            [[ "$state" == running ]] || { docker logs "$runtime_name"; exit 1; }
-            [[ "$health" == healthy ]] && break
-            sleep 2
-          done
-          [[ "$(docker inspect --format '{{.State.Health.Status}}' "$runtime_name")" == healthy ]] || {
-            docker inspect --format '{{json .State.Health}}' "$runtime_name"
-            docker logs "$runtime_name"
-            exit 1
-          }
-          host_port="$(docker port "$runtime_name" 80/tcp | sed 's/.*://')"
-          curl --fail --show-error --silent "http://127.0.0.1:${host_port}/api/config" >/dev/null
-          docker exec "$runtime_name" /healthcheck.sh
-          docker exec "$runtime_name" pidof mihomo >/dev/null
-          docker exec "$runtime_name" test -s /data/config.yaml
-          sha256sum "dist/s5m-agent-routeros-${ARCH}.tar" > "dist/s5m-agent-routeros-${ARCH}.tar.sha256"
-      - name: Upload RouterOS image artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: s5m-agent-routeros-${{ matrix.arch }}
-          path: dist/s5m-agent-routeros-${{ matrix.arch }}.tar*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+
   test-amd64:
     name: Build and runtime smoke test (linux/amd64)
     runs-on: ubuntu-latest
@@ -304,8 +209,6 @@ jobs:
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config.yaml
           grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-no-smartdns.yaml
-          grep -q 'DOMAIN,bind.v2net.cc,DIRECT' s5m-agent/default-config-routeros.yaml
-          ! grep -R -q 'DOMAIN-SUFFIX,v2net.cc,DIRECT' s5m-agent/default-config.yaml s5m-agent/default-config-no-smartdns.yaml s5m-agent/default-config-routeros.yaml s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'PROCESS-NAME,smartdns,%s' server/internal/app/configgen*.go
           grep -q 'MATCH,REJECT' s5m-agent/smartdns/default-config-smartdns.yaml
           ! grep -q 'PROCESS-NAME,smartdns,DIRECT' s5m-agent/smartdns/default-config-smartdns.yaml
@@ -318,13 +221,6 @@ jobs:
           grep -q 'MATCH,REJECT' s5m-agent/default-config.yaml
           grep -q 'https://dns.cloudflare.com/dns-query' s5m-agent/default-config.yaml
           grep -q 'respect-rules: true' s5m-agent/default-config.yaml
-          grep -q 'COPY s5m-agent/default-config-routeros.yaml /app/default-config.yaml' s5m-agent/Dockerfile.routeros
-          grep -q '^  enhanced-mode: redir-host' s5m-agent/default-config-routeros.yaml
-          ! grep -Eq 'fake-ip-range(6)?:' s5m-agent/default-config-routeros.yaml
-          grep -q '^ipv6: true' s5m-agent/default-config-routeros.yaml
-          grep -q '^  ipv6: true' s5m-agent/default-config-routeros.yaml
-          grep -q '^  enable: false' s5m-agent/default-config-routeros.yaml
-          ! grep -q 'smartdns-builder' s5m-agent/Dockerfile.routeros
           grep -q '"geosite:cn": 127.0.0.1:6054' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'bind 127.0.0.1:6054 -group china-dot' s5m-agent/smartdns/smartdns.conf
           grep -q '^cache-persist yes$' s5m-agent/smartdns/smartdns.conf
@@ -354,11 +250,7 @@ jobs:
           ! grep -Eq '^  push:' .github/workflows/release.yml
           [[ "$(grep -Fc "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" .github/workflows/release.yml)" == "2" ]]
           grep -Fq 'needs: [prepare, publish, publish-no-smartdns]' .github/workflows/release.yml
-          grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags, server-container-release]' .github/workflows/release.yml
-          grep -Fq 'routeros-amd64.tar.gz' .github/workflows/release.yml
-          grep -Fq 'routeros-arm64.tar.gz' .github/workflows/release.yml
-          grep -Fq 'RouterOS images are Release attachments only' .github/workflows/release.yml
-          ! grep -q 'ghcr.io/tony855/s5m-agent-routeros' .github/workflows/s5m-agent-smartdns.yml
+          grep -Fq 'needs: [prepare, test-amd64, test-arm64, test-no-smartdns, publish, publish-no-smartdns, promote-stable-tags, server-container-release]' .github/workflows/release.yml
           grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-smartdns:' .github/workflows/release.yml
           grep -Fq 'docker pull ghcr.io/tony855/s5m-agent-no-smartdns:' .github/workflows/release.yml
           grep -Fq '/users/Tony855/packages/container/package/s5m-agent-smartdns' .github/workflows/release.yml
@@ -370,7 +262,6 @@ jobs:
           ! grep -Fq 'https://github.com/Tony855/S5M-Agent-SmartDNS' .github/workflows/s5m-agent.yml
           grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile
           grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile.smartdns
-          grep -Fq 'org.opencontainers.image.source="https://github.com/Tony855/S5M-Server"' s5m-agent/Dockerfile.routeros
 
 
       - name: Validate default and opt-in TUN deployment permissions
@@ -390,29 +281,19 @@ jobs:
           check "TUN Compose syntax" docker compose -f s5m-agent/docker-compose.yml -f s5m-agent/docker-compose.tun.yml config --quiet
           default_compose="$(docker compose -f s5m-agent/docker-compose.yml config)"
           tun_compose="$(docker compose -f s5m-agent/docker-compose.yml -f s5m-agent/docker-compose.tun.yml config)"
-          check "default Compose grants TUN permissions" bash -c 'grep -q NET_ADMIN <<<"$1" && grep -q "target: /dev/net/tun" <<<"$1"' _ "$default_compose"
+          check "default Compose does not require TUN permissions" bash -c '! grep -q NET_ADMIN <<<"$1" && ! grep -q "target: /dev/net/tun" <<<"$1"' _ "$default_compose"
           check "TUN overlay adds NET_ADMIN" grep -q NET_ADMIN <<<"$tun_compose"
           check "TUN overlay mounts tun device" grep -q 'target: /dev/net/tun' <<<"$tun_compose"
-          check "default Mihomo config enables TUN" grep -q 'enable: true' s5m-agent/default-config.yaml
-          check "RouterOS image copies complete Agent Go package" grep -Fq 'COPY s5m-agent/*.go ./' s5m-agent/Dockerfile.routeros
-          check "RouterOS image does not advertise public proxy port" bash -c '! grep -q "EXPOSE.*7890" s5m-agent/Dockerfile.routeros'
-          check "RouterOS init rejects symlinked persistent files" grep -Fq '[ ! -L "$path" ]' s5m-agent/routeros/cont-init.d/10-mihomo-config
-          check "RouterOS init always protects config credentials" grep -Fq 'chmod 0600 "${CONFIG_PATH}"' s5m-agent/routeros/cont-init.d/10-mihomo-config
-          check "RouterOS init uses exclusive kernel temp files" grep -Fq 'mktemp "${MIHOMO_BIN}.tmp.XXXXXX"' s5m-agent/routeros/cont-init.d/10-mihomo-config
-          check "RouterOS init shell syntax" sh -n s5m-agent/routeros/cont-init.d/10-mihomo-config
-          check "RouterOS healthcheck shell syntax" sh -n s5m-agent/healthcheck-routeros.sh
-          check "RouterOS image uses dedicated healthcheck" grep -Fq "COPY s5m-agent/healthcheck-routeros.sh /healthcheck.sh" s5m-agent/Dockerfile.routeros
-          check "RouterOS Agent waits for Mihomo service" test -f s5m-agent/routeros/services/agent/dependencies.d/mihomo
-          check "RouterOS Mihomo waits for base services" test -f s5m-agent/routeros/services/mihomo/dependencies.d/base
-          check "default SmartDNS config enables TUN" grep -q 'enable: true' s5m-agent/smartdns/default-config-smartdns.yaml
+          check "default Mihomo config keeps TUN off until Master policy" grep -q 'enable: false' s5m-agent/default-config.yaml
+          check "default SmartDNS config keeps TUN off until Master policy" grep -q 'enable: false' s5m-agent/smartdns/default-config-smartdns.yaml
           check "s5m-deploy shell syntax" bash -n scripts/s5m-deploy.sh
-          check "s5m-deploy defaults TUN on" grep -q 'ENABLE_TUN=.*:-1' scripts/s5m-deploy.sh
-          check "s5m-deploy grants TUN by default" grep -Fq 'TUN_ARGS+=(--cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun)' scripts/s5m-deploy.sh
+          check "s5m-deploy defaults to TUN auto-detection" grep -q 'ENABLE_TUN=.*:-auto' scripts/s5m-deploy.sh
+          check "s5m-deploy grants TUN only when detected or explicitly enabled" grep -Fq 'if [ "$ENABLE_TUN" = "1" ]; then' scripts/s5m-deploy.sh
           check "s5m-deploy checks missing tun device" grep -Fq 'ENABLE_TUN=1' scripts/s5m-deploy.sh
           check "s5m-deploy detects existing TUN config" grep -q 'config_uses_tun' scripts/s5m-deploy.sh
           check "standalone deploy shell syntax" bash -n scripts/deploy-agent.sh
           check "standalone deploy detects existing TUN config" grep -q 'config_uses_tun' scripts/deploy-agent.sh
-          check "standalone deploy defaults TUN on" grep -q 'ENABLE_TUN="1"' scripts/deploy-agent.sh
+          check "standalone deploy defaults to TUN auto-detection" grep -q 'ENABLE_TUN="auto"' scripts/deploy-agent.sh
           check "rollback keeps previous container" grep -q 'BACKUP_NAME=.*rollback' scripts/s5m-deploy.sh
           check "rollback renames previous container" grep -Fq 'docker rename "$CONTAINER" "$BACKUP_NAME"' scripts/s5m-deploy.sh
           check "rollback restore function exists" grep -q 'restore_previous()' scripts/s5m-deploy.sh
@@ -431,24 +312,9 @@ jobs:
       - name: Test Agent DNS ingress fail-closed preflight
         run: bash scripts/tests/deploy-agent-dns-ingress-guard.sh
 
-      - name: Test RouterOS persistent-volume initialization security
-        run: sh s5m-agent/routeros/tests/persistent-volume-init.sh
 
       - name: Test Mihomo persistent-volume initialization safety
         run: sh s5m-agent/tests/mihomo-init-safety.sh
-
-      - name: Build and inspect RouterOS image
-        run: |
-          docker build --platform linux/amd64 -f s5m-agent/Dockerfile.routeros -t s5m-agent-routeros:test .
-          docker run --rm --entrypoint /bin/sh s5m-agent-routeros:test -ec '
-            test -x /app/s5m-agent
-            command -v dig
-            test -x /usr/local/bin/mihomo.initial
-            ! test -e /usr/sbin/smartdns
-            ! grep -Eq "127\.0\.0\.1:605[34]" /app/default-config.yaml
-            grep -q "MATCH,REJECT" /app/default-config.yaml
-            grep -Eq '^[[:space:]]+enable:[[:space:]]+false' /app/default-config.yaml
-          '
 
       - name: Test SmartDNS config initialization failure handling
         run: sh s5m-agent/smartdns/tests/config-init-faults.sh
@@ -496,8 +362,8 @@ jobs:
           grep -q '^  ipv6: true' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q '^  fake-ip-range6: fd42:6b7c:8d9e::1/64' s5m-agent/smartdns/default-config-smartdns.yaml
           grep -q 'fd42:6b7c:8d9e:1::1/126' s5m-agent/smartdns/default-config-smartdns.yaml
-          grep -q 'enable: true' s5m-agent/default-config.yaml
-          grep -q 'enable: true' s5m-agent/smartdns/default-config-smartdns.yaml
+          grep -q 'enable: false' s5m-agent/default-config.yaml
+          grep -q 'enable: false' s5m-agent/smartdns/default-config-smartdns.yaml
           docker run --rm --entrypoint /bin/sh s5m-agent-smartdns:test -ec '
             test -x /app/s5m-agent
             test -x /usr/local/bin/mihomo
@@ -505,13 +371,14 @@ jobs:
             test -x /init
             test -x /command/s6-svc
             test -x /etc/s6-overlay/s6-rc.d/smartdns/run
+            test ! -e /etc/cont-init.d/19-host-quarantine-gate
             test -s /etc/s6-overlay/s6-rc.d/smartdns/type
             test -e /etc/s6-overlay/s6-rc.d/user/contents.d/smartdns
             test -e /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/smartdns
             test -s /usr/share/licenses/smartdns/LICENSE
             test -s /usr/share/licenses/smartdns/SOURCE_COMMIT
             grep -q "127.0.0.1:6053" /app/default-config.yaml
-            grep -q "enable: true" /app/default-config.yaml
+            grep -q "enable: false" /app/default-config.yaml
             /usr/local/bin/mihomo -v
             /usr/sbin/smartdns -h >/dev/null 2>&1 || true
           '
@@ -570,8 +437,8 @@ jobs:
           EOF
           chmod 0600 "$data_dir/.s5m-runtime-state.json"
 
-          # The combined image defaults to TUN enabled; provide the same
-          # device and capability that the production Compose deployment grants.
+          # The CI fixture below explicitly enables TUN in its Master config;
+          # the image seed itself stays TUN-off until Master policy is applied.
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then
             sudo mkdir -p /dev/net
@@ -914,7 +781,7 @@ jobs:
           printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
           chmod 0600 "$data_dir/agent.json"
 
-          # Match production TUN permissions for the default TUN-enabled image.
+          # This CI runtime fixture explicitly tests the TUN-enabled policy path.
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then
             sudo mkdir -p /dev/net

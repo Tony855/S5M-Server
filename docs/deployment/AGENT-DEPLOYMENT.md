@@ -29,7 +29,7 @@ chmod 0755 /usr/local/sbin/s5m-agent-deploy
 | `DNS_PORT` | `0` | 保留兼容字段；当前必须为 `0`。SmartDNS 只监听容器回环地址，Docker 发布端口无法到达该监听 |
 | `DATA_DIR` | `/opt/s5m-agent/data` | 持久化数据目录 |
 | `RESTART_POLICY` | `unless-stopped` | Docker 重启策略 |
-| `ENABLE_TUN` | `1` | 默认启用 TUN；设为 `0` 可关闭，启用时需要 NET_ADMIN 和 /dev/net/tun |
+| `ENABLE_TUN` | `auto` | 自动检测宿主机 `/dev/net/tun`；检测到时授予 NET_ADMIN 并映射设备，否则无 TUN 权限启动。可显式设为 `1` 或 `0` |
 | `EXTRA_ENV_FILE` | 空 | 可选 Docker env-file 路径 |
 | `PULL_IMAGE` | `1` | 是否先拉取镜像；设为 `0` 使用本地镜像 |
 
@@ -96,7 +96,7 @@ EXTRA_ENV_FILE="/etc/s5m-agent-smartdns.env"
 - `WEB_BIND_IP` 由部署脚本固定为 `0.0.0.0`，确保首次安装时注册页面可直接访问。
 - Agent 内部 API 端口 8088 不会映射到宿主机。
 - SmartDNS 当前只监听容器回环地址（`127.0.0.1` / `::1`）。旧版 `DNS_PORT` 的 Docker 端口映射并不能到达该监听，因此部署脚本现在拒绝任何非零 `DNS_PORT`，避免用户误以为 LAN DNS 已经可用。只有独立 DNS ingress 完成来源 IP 保留、UDP/TCP、IPv4/IPv6 和真实客户端出口验收后，才会重新开放 LAN DNS 发布。
-- TUN 默认启用。部署前确认宿主机存在 `/dev/net/tun`；脚本会授予容器 NET_ADMIN 和设备映射。若需关闭，显式设置 `ENABLE_TUN=0`。
+- TUN 默认自动检测：宿主机存在 `/dev/net/tun` 时才授予容器 NET_ADMIN 和设备映射；不存在时不因缺少 TUN 而阻止容器启动。主控端 TUN 开关仍是策略来源，Agent 会按容器内部实际能力决定是否在运行配置中启用 TUN。可通过 `ENABLE_TUN=1` 强制要求 TUN，或 `ENABLE_TUN=0` 明确关闭。
 - 普通部署/升级默认保留 `DATA_DIR`、绑定身份和节点配置；不需要重新绑定主控。只有显式完整重置才会暂存旧数据、创建空目录并要求重新绑定。
 - 完整重置必须经过精确确认；硬性启动、配置完整性或 ingress provisioning 失败时，脚本会尝试恢复原数据与旧容器。业务 readiness 降级（已绑定节点的代理出口/DNS 探测失败）不会回滚，部署会以 `DEPLOYED_WITH_WARNINGS` 状态保留候选容器，并继续清理暂存备份。若必须保留旧数据，请先自行备份且不要把显式完整重置当作普通升级。
 - 配置文件与额外 env 文件会设置为仅 root 可读写（权限 0600），并拒绝符号链接；持久化目录权限为 0700。IPv6 的 BIND_IP 会自动使用 Docker 端口映射所需的方括号格式。

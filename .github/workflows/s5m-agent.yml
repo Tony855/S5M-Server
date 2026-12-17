@@ -131,7 +131,7 @@ jobs:
             # CI validates DNS resolution above without depending on the live production controller.
           '
 
-          docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; ! grep -Eq "6053|6054|smartdns" /app/default-config.yaml; grep -q "127.0.0.1:5353" /app/default-config.yaml'
+          docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; test ! -e /etc/cont-init.d/19-host-quarantine-gate; ! grep -Eq "6053|6054|smartdns" /app/default-config.yaml; grep -q "127.0.0.1:5353" /app/default-config.yaml'
           if docker port "$name" 8088/tcp 2>/dev/null | grep -q .; then echo "Mihomo controller API 8088 must not be published" >&2; exit 1; fi
           # Upgrade-path smoke: seed an old SmartDNS config and prove startup
           # migrates DNS only while preserving identity, proxy and custom rules.

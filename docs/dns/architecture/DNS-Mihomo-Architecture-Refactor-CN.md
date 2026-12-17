@@ -157,7 +157,7 @@ SmartDNS 的 service run loop 必须区分：
 
 本重构必须覆盖四类配置源，不能只检查最终写入 `/data/config.yaml` 的结果：
 
-1. **镜像默认配置**：`s5m-agent/default-config-no-smartdns.yaml`、`s5m-agent/smartdns/default-config-smartdns.yaml`、`s5m-agent/default-config-routeros.yaml`。
+1. **镜像默认配置**：无 SmartDNS 的 `s5m-agent/default-config-no-smartdns.yaml` 与带 SmartDNS 的 `s5m-agent/smartdns/default-config-smartdns.yaml`；RouterOS、OpenWrt、爱快共用这两个通用 Linux 镜像变体。
 2. **Agent 初始化与迁移**：`cont-init.d/10-mihomo-config`、`15-no-smartdns-migrate`、SmartDNS 初始化脚本、已有 `/data/config.yaml` 保留/升级策略。
 3. **主控生成配置**：`server/internal/app/configgen.go` 的 `baseTemplate`、`normalizeAgentProxyConfig`、SmartDNS DNS 注入/回退、TUN route exclusion、节点和代理组生成。
 4. **管理员模板与合并**：`server/internal/app/template.go`、模板校验、模板发布/应用/回滚，以及 `mergeManagedProxySections` 等自定义配置合并逻辑。
@@ -175,7 +175,7 @@ SmartDNS 的 service run loop 必须区分：
 | `server/internal/app/configgen.go` 的 `baseTemplate` | 当前基准生成模板仍含 SmartDNS 6053/6054 引用、DoH fallback 和 GeoIP fallback；后续生成逻辑需按 SmartDNS desired state 与 ACK/路由模式处理 | 必须持续覆盖 SmartDNS disabled、未 ACK、per-client、shared 等分支，确认不会残留无效 listener 或不安全 DNS 路由；MMDB 独立 bootstrap 仍未完成 |
 | `s5m-agent/default-config.yaml` 与 `s5m-agent/default-config-no-smartdns.yaml` | 当前两份文件内容相同；测试明确要求保持一致，标准镜像实际从 `default-config-no-smartdns.yaml` 构建，前者作为兼容/验证别名保留 | 不要未经引用审计删除别名；若将来收敛为单一文件，需同步修改 Server egress inventory、CI path filters 和一致性测试 |
 | `s5m-agent/smartdns/default-config-smartdns.yaml` | 当前 SmartDNS flavor 使用 loopback 6053/6054 上游、`respect-rules: true` 和 `MATCH,REJECT`，并有受限的 controller/bootstrap DIRECT 例外 | 继续验证 bootstrap 例外的 host egress ACL、IPv4/IPv6、TCP/UDP 和抓包证据 |
-| `s5m-agent/default-config-routeros.yaml` | 当前 RouterOS 默认模板显式关闭 TUN，保留独立 DNS bootstrap 与 fail-closed 规则 | 必须独立验证 RouterOS Container 能力、宿主路由/防火墙约束和 IPv6，不得套用 Linux TUN 验收结果 |
+| 通用 Linux 镜像的 TUN 运行时处理 | 镜像首次启动默认关闭 TUN；Agent 根据容器内 `/dev/net/tun` 和 `CAP_NET_ADMIN` 决定是否能执行主控 TUN 策略 | 必须验证主控原始配置/hash 保持不变、运行副本降级以及能力恢复后的重新同步 |
 
 ### 9.2 默认配置必须按生命周期建模
 
@@ -214,14 +214,14 @@ SmartDNS 的 service run loop 必须区分：
 - SmartDNS 路由规则落在 `MATCH` 之后，或 catch-all 缺失/不是 REJECT；
 - DNS/代理 bootstrap 依赖自身代理链形成环路；
 - IPv6 DNS 被启用但 IPv6 TUN/egress enforcement 未配置；
-- RouterOS flavor 含不支持的 TUN/iptables/nftables 假设；
+- 通用镜像不得假设所有容器平台都提供 TUN、NET_ADMIN 或宿主机路由管理能力；
 - duplicate YAML keys、类型错配、合并后产生的策略覆盖。
 
 Validator 应返回稳定的错误码、JSON path、风险等级和修复提示，供主控 UI 与 Agent ACK 使用。不能只返回一段不稳定的 Mihomo CLI 原始日志。
 
 ### 9.5 统一配置产物与测试策略
 
-- 建立 canonical default fragments / typed config model，避免 SmartDNS、no-SmartDNS、RouterOS 三份默认配置复制粘贴漂移。
+- 建立 canonical default fragments / typed config model，避免 SmartDNS 与 no-SmartDNS 两份通用默认配置复制粘贴漂移。
 - 由同一构建器生成默认配置和主控配置；镜像内置配置只作为 clean bootstrap seed，主控生成配置必须经过同一 validator。
 - 对生成配置执行 Mihomo 对应版本的 `-t` 校验，再执行策略 validator；两者不能互相替代。
 - golden fixtures 覆盖全部 flavor/lifecycle/routing mode；测试配置结构，不只测试字符串。
@@ -290,7 +290,7 @@ Validator 应返回稳定的错误码、JSON path、风险等级和修复提示�
 代理图校验是控制面保证，不是网络层零泄露证明。对当前分支源码的检查确认：
 
 - `scripts/host-ingress/controller.py` 只管理独立的 `inet s5m_agent_ingress` 入站 nftables 表；其规则明确不管理 DNS 出站，也不修改普通 Docker bridge 默认出口。
-- 普通 Linux Agent 容器有 `NET_ADMIN` 和 TUN 设备，但运行镜像未安装 nftables；RouterOS Container 镜像也没有相同的 NET_ADMIN/TUN 能力契约。因此不能把 Linux 容器内 nftables 方案直接套用到 RouterOS。
+- 普通 Linux Agent 容器有 `NET_ADMIN` 和 TUN 设备，但运行镜像未安装 nftables；RouterOS Container 默认不映射 TUN 设备或授予 NET_ADMIN；通用 Agent 会在容器内检测实际能力。因此不能把 Linux 容器内 nftables 方案直接套用到 RouterOS。
 - `PROCESS-NAME,smartdns,...` 能约束 Mihomo 规则选择，但不能独立证明 TUN/Mihomo 不可用时不存在绕行出口。
 - SmartDNS `services/smartdns/run` 在 per-client 配置下每 5 秒重新检查 host ingress proof；proof 失效时会 TERM 当前 SmartDNS 并等待 proof 恢复。这是现有 fail-closed 生命周期行为，但仍需补充明确状态/失败原因与重启抖动验收，不能把所有 SIGTERM 都归因于配置更新。
 - 当前 run/healthcheck 对 DNS 结果的探测不能替代外部抓包和实际 proxy CONNECT 出口验证。
