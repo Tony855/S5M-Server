@@ -108,6 +108,9 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 		Mode: mode, Strategy: strategy, ProxyNames: names,
 		IPv4ProxyName: ipv4ProxyName, IPv6ProxyName: ipv6ProxyName,
 	}
+	if mode == SmartDNSProxyModePerClient && (ipv4ProxyName != "" || ipv6ProxyName != "") {
+		return SmartDNSRoutingPlan{}, fmt.Errorf("per-client 模式不能同时配置 shared 模式的全局 IPv4/IPv6 出口")
+	}
 	if mode == SmartDNSProxyModeShared {
 		plan.GroupName = SmartDNSGroupName
 		if strategy == SmartDNSStrategySelect { plan.GroupName = "PROXY" }
