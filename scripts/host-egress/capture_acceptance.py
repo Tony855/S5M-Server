@@ -159,9 +159,9 @@ def verify(values: dict[str, str], names: dict[str, str], ipv6: bool) -> dict:
     # cannot mistake port visibility for a successful encrypted-DNS exchange.
     limitations = [
         "IPv4 DoH is always probed; IPv6 DoH is probed only in dual-stack mode and requires a working IPv6 route and endpoint reachability.",
-        "TCP/853 is a port-level probe; TLS handshake success and a DNS-over-TLS query are not asserted.",
-        "UDP/853 is a datagram-level probe; no QUIC handshake or DNS-over-QUIC query is performed.",
-        "No HTTP/3 DNS request is performed or validated.",
+        "DoT and DoQ are issued as real DNS queries with kdig; post-guard success is expected to be false.",
+        "DoH3 is issued as a real DNS wire-format query over HTTP/3 using curl --http3-only.",
+        "The current narrow guard does not block arbitrary UDP/443; visible DoH3 external traffic is an acceptance failure."
         "This report does not prove that SmartDNS or Mihomo selected the intended proxy path.",
     ]
     return {"schema_version": 1, "status": "fail" if failed else "pass",
