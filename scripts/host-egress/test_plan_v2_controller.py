@@ -25,7 +25,9 @@ class PlanV2ControllerTests(unittest.TestCase):
             "table": controller.TABLE,
             "bootstrap": {4: [ipaddress.ip_address("4.2.2.1")], 6: []},
         }
-        self.identity = object()
+        self.identity = type("Identity", (), {
+            "networks": [type("Network", (), {"host_veth": "vethabc123"})()]
+        })()
 
     def patches_for_candidate(self):
         return (
