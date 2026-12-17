@@ -265,7 +265,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		if err != nil {
 			return fmt.Errorf("生成 per-client Mihomo/SmartDNS 联合运行配置失败: %w", err)
 		}
-		if len(mappings) != len(ingressContract.ClientCIDRs) {
+		if len(mappings) != len(ingressContract.ClientCIDRs)*2 {
 			return fmt.Errorf("per-client 路由映射与已验收 ingress CIDR 数量不一致")
 		}
 		ingressContract.Mappings = smartDNSAgentIngressMappingsFromRuntime(mappings)
