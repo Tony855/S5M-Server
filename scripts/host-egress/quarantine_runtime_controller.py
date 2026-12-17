@@ -208,8 +208,8 @@ def _fsync_directory(path: Path) -> None:
 
 def _invalidate_proof_files(proof_path: Path, staging_path: Path, *, require_root: bool) -> None:
     parent = Path(proof_path).parent
-    if Path(staging_path).parent != parent:
-        raise RuntimeQuarantineError("proof and staging files must share one directory")
+    if Path(staging_path).parent != parent or Path(staging_path) == Path(proof_path):
+        raise RuntimeQuarantineError("proof and staging files must be distinct paths in one directory")
     parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     _check_directory(parent, require_root=require_root)
     for path in (Path(proof_path), Path(staging_path)):
@@ -226,8 +226,8 @@ def _invalidate_proof_files(proof_path: Path, staging_path: Path, *, require_roo
 
 def _publish_staged_proof(staging_path: Path, proof_path: Path, *, require_root: bool) -> str:
     staging_path, proof_path = Path(staging_path), Path(proof_path)
-    if staging_path.parent != proof_path.parent:
-        raise RuntimeQuarantineError("proof and staging files must share one directory")
+    if staging_path.parent != proof_path.parent or staging_path == proof_path:
+        raise RuntimeQuarantineError("proof and staging files must be distinct paths in one directory")
     _check_directory(proof_path.parent, require_root=require_root)
     try:
         info = staging_path.lstat()
@@ -423,6 +423,7 @@ def reconcile_runtime_quarantine(
                                    policy_sha256, "proof_issue_failed", require_root)
             raise RuntimeQuarantineError(f"quarantine policy is installed but signed proof issuance failed: {exc}") from exc
 
+        final_identity = after_apply
         try:
             final_identity = inspector(config["container"])
             final_binding = build_identity_bound_policy(
@@ -437,10 +438,9 @@ def reconcile_runtime_quarantine(
                 raise RuntimeQuarantineError("kernel quarantine policy changed while the signed proof was staged")
         except IdentityPolicyError as exc:
             _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
-            changed_identity = final_identity if "final_identity" in locals() else after_apply
-            union = sorted(set(_identity_addresses(before) + _identity_addresses(changed_identity)),
+            union = sorted(set(_identity_addresses(before) + _identity_addresses(final_identity)),
                            key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
-            interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(changed_identity)))
+            interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(final_identity)))
             apply_deny_only(union, interfaces)
             _persist_failure_state(Path(state_path), config["generation"], binding,
                                    policy_sha256, "identity_changed_deny_only", require_root)
@@ -448,10 +448,9 @@ def reconcile_runtime_quarantine(
         except RuntimeQuarantineError as exc:
             _invalidate_proof_files(proof_path, staging_path, require_root=require_root)
             try:
-                fallback_identity = final_identity if "final_identity" in locals() else after_apply
-                addresses = sorted(set(_identity_addresses(before) + _identity_addresses(fallback_identity)),
+                addresses = sorted(set(_identity_addresses(before) + _identity_addresses(final_identity)),
                                    key=lambda raw: (ipaddress.ip_address(raw).version, int(ipaddress.ip_address(raw))))
-                interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(fallback_identity)))
+                interfaces = sorted(set(_identity_interfaces(before) + _identity_interfaces(final_identity)))
                 apply_deny_only(addresses, interfaces)
             except Exception as deny_error:
                 _persist_failure_state(Path(state_path), config["generation"], binding,
