@@ -151,6 +151,11 @@ grep -Fq '127.0.0.1:7890:7890/tcp' "$SCRIPT"
 grep -Fq '127.0.0.1:7890:7890/udp' "$SCRIPT"
 grep -Fq 'ALLOW_PUBLIC_WEB_BIND:-true' "$SCRIPT"
 grep -Fq 'HTTP 无 TLS' "$SCRIPT"
+# Generic Linux deployment must not require a host TUN device: map it and grant
+# NET_ADMIN only when the host exposes the TUN character device.
+grep -Fq 'if [[ -c /dev/net/tun ]]; then' "$SCRIPT"
+grep -Fq 'DEVICE_MAP=("--device" "/dev/net/tun:/dev/net/tun")' "$SCRIPT"
+grep -Fq 'CAP_ADD=("--cap-add" "NET_ADMIN")' "$SCRIPT"
 
 # Successful pull selects and persists only the no-SmartDNS image.
 cat > "$TMP/success.conf" <<'CONF'
