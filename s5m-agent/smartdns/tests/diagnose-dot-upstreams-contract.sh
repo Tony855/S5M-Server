@@ -22,6 +22,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$config" ]
 cp "$config" "$CAPTURE_DIR/$(basename "$config")"
+if [ -n "${FAKE_SMARTDNS_LOG:-}" ]; then printf '%s\n' "$FAKE_SMARTDNS_LOG" >&2; fi
 exec sleep 30
 FAKE_SMARTDNS
 
@@ -66,6 +67,16 @@ grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
 grep -Fq 'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
 ! grep -q -- '-group' "$captured"
 ! grep -q -- '-exclude-default-group' "$captured"
+
+failure_output="$(
+  CAPTURE_DIR="$TMP/captured" \
+  SMARTDNS_BIN="$TMP/bin/smartdns" \
+  DIG_BIN="$TMP/bin/dig" \
+  FAKE_DOT_FAIL_ALL=1 \
+  FAKE_SMARTDNS_LOG='TLS handshake failed: certificate verify failed (unknown ca)' \
+  sh "$DIAGNOSTIC" "$TMP/smartdns.conf" 2>&1 || true
+)"
+printf '%s\n' "$failure_output" | grep -Fq 'reason=TLS_CERTIFICATE'
 
 if CAPTURE_DIR="$TMP/captured" \
    SMARTDNS_BIN="$TMP/bin/smartdns" \
