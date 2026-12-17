@@ -2617,6 +2617,16 @@ func TestClearRevokedAgentBindingRemovesOnlyLocalCredential(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MIHOMO_HOME", home)
 	configPath := filepath.Join(home, "agent.json")
+	// Build a genuinely activated Managed state so this test proves that
+	// revocation locks previously active policy, not merely an unbound install.
+	if err := initializeAgentRuntimeLifecycleState(); err != nil {
+		t.Fatalf("initialize lifecycle: %v", err)
+	}
+	digest := testRuntimeDigest('a')
+	if err := beginAgentManagedPolicyApply(1, "revoke-test-1", digest, ""); err != nil { t.Fatal(err) }
+	if err := markAgentManagedPolicyApplied(1, "revoke-test-1", digest, ""); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedPolicy(1, "revoke-test-1", digest); err != nil { t.Fatal(err) }
+	if err := activateAgentManagedPolicy(1, "revoke-test-1", digest); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(configPath, []byte(`{"central_url":"https://controller.example","token":"revoked-token"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -2642,6 +2652,11 @@ func TestClearRevokedAgentBindingRemovesOnlyLocalCredential(t *testing.T) {
 	}
 	if agentConnectionFailed.Load() {
 		t.Fatal("connection error state must reset after revocation")
+	}
+	state, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatalf("read lifecycle after revocation: %v", err) }
+	if state.Mode != agentRuntimeLocked || !state.EverManaged || !state.PolicyActivated || state.Generation != 1 {
+		t.Fatalf("revocation must durably lock the previous Managed policy without lowering its generation: %+v", state)
 	}
 }
 
