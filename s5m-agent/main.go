@@ -952,7 +952,7 @@ func validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart() error {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--verify-host-quarantine-proof" {
 		if err := verifyHostQuarantineProofFromEnvironment(time.Now()); err != nil {
-			fmt.Fprintf(os.Stderr, "Host quarantine proof rejected: %v\\n", err)
+			fmt.Fprintf(os.Stderr, "Host quarantine proof rejected: %v\n", err)
 			os.Exit(1)
 		}
 		return
