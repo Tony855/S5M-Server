@@ -25,6 +25,13 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 		return false
 	}
 	snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
+	if existing.BaseGenerationKnown {
+		if existing.BaseGeneration >= existing.Generation {
+			return false
+		}
+	} else if existing.BaseGeneration != 0 {
+		return false
+	}
 	return snapshot["id"] == existing.ID &&
 		snapshot["config_generation"] == float64(existing.Generation) &&
 		snapshot["sha256"] == existing.DesiredSHA256 &&
@@ -61,15 +68,23 @@ func activeTransactionIngressMatches(payload json.RawMessage, current *SmartDNSA
 // and recovery of SmartDNS readiness since the failed receipt. A fresh request
 // ID alone is not enough: while the resolver remains fail-closed/unhealthy,
 // the Server sends a wait response instead of retrying the same failing Apply.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, clientSmartDNSHash, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
 	rollbackVerified := existing.RollbackState == "succeeded"
 	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
 		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
 	runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
+	generationMatches := existing.BaseGenerationKnown && activeGeneration == existing.BaseGeneration
+	// Legacy transactions did not persist their base generation. They may only
+	// be superseded after a successful rollback when both restored file digests
+	// exactly match the digests reported in the durable failure receipt.
+	legacyRollbackMatches := !existing.BaseGenerationKnown && rollbackVerified &&
+		activeGeneration > 0 && activeGeneration < existing.Generation &&
+		existing.AppliedSHA256 != "" && clientHash == existing.AppliedSHA256 &&
+		clientSmartDNSHash == existing.SmartDNSAppliedSHA256
 	if existing.State != "failed" || existing.ID == requestID ||
 		(!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
 		!validAgentWSConfigSnapshot(existing) ||
-		activeGeneration != existing.Generation-1 || !runtimeModeCompatible {
+		(!generationMatches && !legacyRollbackMatches) || !runtimeModeCompatible {
 		return false
 	}
 	desiredChanged := desiredSHA256 != existing.DesiredSHA256 || smartDNSSHA256 != existing.SmartDNSSHA256
@@ -106,8 +121,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 				(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
 			runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
 			if (!rollbackVerified && !recoveredFromPreparedJournal) || !runtimeModeCompatible ||
-				existing.Generation == 0 || clientGeneration != existing.Generation-1 ||
-				!validAgentWSConfigSnapshot(existing) {
+				existing.Generation == 0 || !validAgentWSConfigSnapshot(existing) {
 				return fmt.Errorf("Agent 失败配置事务尚未验证恢复 request_id=%q generation=%d rollback_state=%q runtime_mode=%q；拒绝新请求 %q", existing.ID, existing.Generation, existing.RollbackState, runtimeMode, requestID)
 			}
 			failedCopy := existing
@@ -355,7 +369,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		smartDNSHash = hex.EncodeToString(smartSum[:])
 	}
 	if failedTransaction != nil && !failedAgentWSConfigCanBeSuperseded(
-		*failedTransaction, requestID, clientGeneration, runtimeMode, hash, smartDNSHash, currentSmartDNSHealthy,
+		*failedTransaction, requestID, clientGeneration, runtimeMode, clientHash, clientSmartDNSHash, hash, smartDNSHash, currentSmartDNSHealthy,
 	) {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
@@ -442,7 +456,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("Agent 配置事务快照超过 2 MiB 限制")
 	}
 	pendingTransaction := map[string]any{
-		"id": requestID, "generation": configGeneration, "desired_sha256": hash,
+		"id": requestID, "generation": configGeneration, "base_generation": clientGeneration, "base_generation_known": true, "desired_sha256": hash,
 		"smartdns_sha256": smartDNSHash, "state": "pending", "issued_at": time.Now().Unix(),
 		"payload": json.RawMessage(payloadJSON),
 	}
