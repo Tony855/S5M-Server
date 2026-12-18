@@ -2857,13 +2857,13 @@ func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
 func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneration(t *testing.T) {
 	desired := strings.Repeat("a", 64)
 	payload, err := json.Marshal(map[string]any{
-		"id": "failed-request", "config_generation": uint64(6), "sha256": desired,
+		"id": "failed-request", "config_generation": uint64(6), "base_generation": uint64(5), "sha256": desired,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	base := agentWSConfigTransaction{
-		ID: "failed-request", Generation: 6, DesiredSHA256: desired,
+		ID: "failed-request", Generation: 6, BaseGeneration: 5, DesiredSHA256: desired,
 		State: "failed", RollbackState: "succeeded", Payload: payload,
 		SmartDNSHealthKnownAtFailure: true, SmartDNSHealthyAtFailure: false,
 	}
@@ -2879,6 +2879,9 @@ func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneratio
 		want bool
 	}{
 		{name: "verified rollback and recovered SmartDNS", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: true},
+		{name: "generation gap rolls back to recorded base", transaction: func() agentWSConfigTransaction { x := base; x.Generation = 8; x.BaseGeneration = 6; p, _ := json.Marshal(map[string]any{"id": x.ID, "config_generation": uint64(8), "base_generation": uint64(6), "sha256": desired}); x.Payload = p; return x }(), requestID: "next-request", activeGeneration: 6, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: true},
+		{name: "generation gap rejects a different active base", transaction: func() agentWSConfigTransaction { x := base; x.Generation = 8; x.BaseGeneration = 6; p, _ := json.Marshal(map[string]any{"id": x.ID, "config_generation": uint64(8), "base_generation": uint64(6), "sha256": desired}); x.Payload = p; return x }(), requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: false},
+		{name: "legacy transaction requires exact restored digest", transaction: func() agentWSConfigTransaction { x := base; x.BaseGeneration = 0; x.AppliedSHA256 = strings.Repeat("e", 64); p, _ := json.Marshal(map[string]any{"id": x.ID, "config_generation": uint64(6), "sha256": desired}); x.Payload = p; return x }(), requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: false},
 		{name: "legacy Agent with verified rollback remains compatible", transaction: base, requestID: "next-request", activeGeneration: 5, desiredSHA256: strings.Repeat("c", 64), want: true},
 		{name: "changed desired config may retry", transaction: base, requestID: "next-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: strings.Repeat("c", 64), want: true},
 		{name: "same request must replay original failure", transaction: base, requestID: "failed-request", activeGeneration: 5, runtimeMode: "managed", desiredSHA256: desired, currentSmartDNSHealthy: true, want: false},
@@ -2896,7 +2899,7 @@ func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneratio
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := failedAgentWSConfigCanBeSuperseded(tt.transaction, tt.requestID, tt.activeGeneration, tt.runtimeMode, tt.desiredSHA256, tt.smartDNSSHA256, tt.currentSmartDNSHealthy)
+			got := failedAgentWSConfigCanBeSuperseded(tt.transaction, tt.requestID, tt.activeGeneration, tt.runtimeMode, tt.transaction.AppliedSHA256, tt.transaction.SmartDNSAppliedSHA256, tt.desiredSHA256, tt.smartDNSSHA256, tt.currentSmartDNSHealthy)
 			if got != tt.want {
 				t.Fatalf("failed transaction supersession = %v, want %v", got, tt.want)
 			}
