@@ -2,6 +2,9 @@ name: Staging SSH Connectivity
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/staging-ssh-connectivity.yml
 
 permissions:
   contents: read
@@ -13,7 +16,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v4
+      - name: Validate YAML and embedded Bash scripts
+        run: |
+          set -euo pipefail
+          ruby - .github/workflows/staging-ssh-connectivity.yml <<'RUBY'
+          require 'yaml'
+          require 'tmpdir'
+          workflow_path = ARGV.fetch(0)
+          workflow = YAML.load_file(workflow_path)
+          steps = workflow.fetch('jobs').fetch('connect').fetch('steps')
+          Dir.mktmpdir('staging-ssh-validation-') do |dir|
+            steps.each_with_index do |step, index|
+              next unless step['run']
+              script_path = File.join(dir, "step-#{index}.sh")
+              File.write(script_path, step['run'])
+              abort "Bash syntax validation failed: #{step['name']}" unless system('bash', '-n', script_path)
+              if step['name'] == 'Bounded read-only SSH and DNS diagnostics'
+                match = step['run'].match(/<<'REMOTE'[^\\n]*\\n(.*?)\\nREMOTE(?:\\n|\\z)/m)
+                abort 'Remote heredoc was not found' unless match
+                remote_path = File.join(dir, 'remote-diagnostics.sh')
+                File.write(remote_path, match[1])
+                abort 'Remote Bash syntax validation failed' unless system('bash', '-n', remote_path)
+              end
+            end
+          end
+          puts 'Workflow YAML and all embedded Bash scripts are syntactically valid.'
+          RUBY
+
   connect:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
