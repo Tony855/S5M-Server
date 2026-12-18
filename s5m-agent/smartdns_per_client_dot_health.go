@@ -179,6 +179,16 @@ func smartDNSPerClientDoTHealthSnapshot(data []byte) []smartDNSPerClientDoTHealt
 	return results
 }
 
+func smartDNSPerClientDoTFamilyHealthy(health []smartDNSPerClientDoTHealth, group, family string) bool {
+	for _,item:=range health{if item.ClientGroup==group&&item.Family==family&&item.Healthy{return true}}
+	return false
+}
+
+func smartDNSPerClientDoTGroupHealthy(health []smartDNSPerClientDoTHealth, group string) bool {
+	for _,item:=range health{if item.ClientGroup==group&&item.Healthy{return true}}
+	return false
+}
+
 func smartDNSPerClientDoTHealthReady(data []byte, health []smartDNSPerClientDoTHealth) bool {
 	if _,err:=parseSmartDNSPerClientDoTUpstreams(data);err!=nil{return false}
 	// Do not convert a single client/family outage into a global SmartDNS
