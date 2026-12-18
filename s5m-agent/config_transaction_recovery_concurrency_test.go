@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"sync/atomic"
 	"path/filepath"
 	"testing"
 	"time"
@@ -48,10 +49,10 @@ func TestConcurrentInterruptedConfigRecoveryIsSerialized(t *testing.T) {
 
 	firstRestoreEntered := make(chan struct{})
 	releaseFirstRestore := make(chan struct{})
-	var restoreCalls int
+	var restoreCalls atomic.Int32
 	transactionRestoreFileSnapshot = func(path string, data []byte, existed bool) error {
-		restoreCalls++
-		if restoreCalls == 1 {
+		call := restoreCalls.Add(1)
+		if call == 1 {
 			close(firstRestoreEntered)
 			<-releaseFirstRestore
 		}
@@ -92,8 +93,8 @@ func TestConcurrentInterruptedConfigRecoveryIsSerialized(t *testing.T) {
 		t.Fatal("second recovery did not finish after the first released the lock")
 	}
 
-	if restoreCalls != 4 {
-		t.Fatalf("only the first recovery should restore the four snapshots; got %d restore calls", restoreCalls)
+	if got := restoreCalls.Load(); got != 4 {
+		t.Fatalf("only the first recovery should restore the four snapshots; got %d restore calls", got)
 	}
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
 		t.Fatalf("recovery journal should be removed only after serialized restoration: %v", err)
