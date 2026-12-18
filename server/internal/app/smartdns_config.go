@@ -118,8 +118,6 @@ func buildSmartDNSPerClientConfigInternal(mappings []SmartDNSClientRuntimeMappin
 			return "", fmt.Errorf("SmartDNS 客户端 CIDR %q 必须使用规范网段表示", m.ClientCIDR)
 		}
 		if m.Family != "ipv4" && m.Family != "ipv6" { return "", fmt.Errorf("客户端 %s 的 Listener 地址族无效", m.ClientCIDR) }
-		if m.Family == "ipv4" && !prefix.Addr().Is4() { return "", fmt.Errorf("客户端 %s 的 IPv4 Listener family 不匹配", m.ClientCIDR) }
-		if m.Family == "ipv6" && !prefix.Addr().Is6() { return "", fmt.Errorf("客户端 %s 的 IPv6 Listener family 不匹配", m.ClientCIDR) }
 		if m.ListenerAddress != "127.0.0.1" || m.ListenerPort < 1024 || m.ListenerPort > 65535 || m.ListenerPort == 6053 || m.ListenerPort == 6054 {
 			return "", fmt.Errorf("客户端 %s 的 SOCKS 映射必须绑定 127.0.0.1 且使用安全端口", m.ClientCIDR)
 		}
