@@ -2047,7 +2047,7 @@ func TestHandleSetMachineSmartDNSRoutingRejectsPerClientUntilFieldAcceptance(t *
 	req.SetPathValue("code","node-a")
 	rec := httptest.NewRecorder()
 	(&App{store:store}).handleSetMachineSmartDNSRouting(rec,req)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "现场验收") { t.Fatalf("per-client policy must remain disabled until field acceptance, status=%d body=%s",rec.Code,rec.Body.String()) }
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "隔离 DNS 运行时") { t.Fatalf("per-client policy draft must remain fail-closed until isolated DNS runtime readiness, status=%d body=%s",rec.Code,rec.Body.String()) }
 	if _, err := store.GetSetting("smartdns_routing_config_node-a"); err == nil { t.Fatal("rejected per-client policy was persisted") }
 }
 
