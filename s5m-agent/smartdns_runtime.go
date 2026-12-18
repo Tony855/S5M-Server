@@ -817,6 +817,7 @@ type smartDNSStatusDependencies struct {
 	ingressObservation func() (smartDNSIngressObservation, error)
 	ingressSocketBound func(string) (bool, error)
 	perClientProbe func([]byte, smartDNSHostIngressAttestation) bool
+	perClientDoTHealthSnapshot func([]byte) []smartDNSPerClientDoTHealth
 	waitPerClientHealthy func([]byte, smartDNSHostIngressAttestation, time.Duration) bool
 }
 
@@ -838,6 +839,7 @@ func defaultSmartDNSStatusDependencies() smartDNSStatusDependencies {
 		ingressObservation: func() (smartDNSIngressObservation, error) { return collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies()) },
 		ingressSocketBound: smartDNSIngressAddressSocketsBound,
 		perClientProbe: nil,
+		perClientDoTHealthSnapshot: smartDNSPerClientDoTHealthSnapshot,
 		waitPerClientHealthy: waitForSmartDNSPerClientHealthy,
 	}
 }
@@ -1031,7 +1033,9 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	dnsHealthy := false
 	if processHealthy {
 		if perClientConfig {
-			dotHealth := smartDNSPerClientDoTHealthSnapshot(smartDNSConfigData)
+			snapshot := deps.perClientDoTHealthSnapshot
+			if snapshot == nil { snapshot = smartDNSPerClientDoTHealthSnapshot }
+			dotHealth := snapshot(smartDNSConfigData)
 			status["smartdns_per_client_dot_health"] = dotHealth
 			perClientProbe := deps.perClientProbe
 			if perClientProbe != nil {
