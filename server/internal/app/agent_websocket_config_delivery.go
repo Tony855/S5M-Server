@@ -25,12 +25,11 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 		return false
 	}
 	snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
-	baseGeneration, hasBaseGeneration := snapshot["base_generation"]
 	if existing.BaseGenerationKnown {
-		if !hasBaseGeneration || baseGeneration != float64(existing.BaseGeneration) {
+		if existing.BaseGeneration >= existing.Generation {
 			return false
 		}
-	} else if hasBaseGeneration {
+	} else if existing.BaseGeneration != 0 {
 		return false
 	}
 	return snapshot["id"] == existing.ID &&
@@ -438,7 +437,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		ingressContract.MappingSHA256, err = smartDNSIngressMappingDigest(ingressContract.Mappings)
 		if err != nil { return fmt.Errorf("计算 per-client 稳定映射摘要失败: %w", err) }
 	}
-	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml, "config_generation": configGeneration, "base_generation": clientGeneration}
+	payload := map[string]any{"type": "config.sync", "id": requestID, "sha256": hash, "yaml": yml, "config_generation": configGeneration}
 	if smartDNSHash != "" {
 		payload["smartdns_sha256"] = smartDNSHash
 		payload["smartdns_yaml"] = smartDNSYAML
