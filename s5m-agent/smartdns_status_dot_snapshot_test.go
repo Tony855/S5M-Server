@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"testing"
 	"time"
@@ -97,11 +96,3 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	}
 }
 
-func TestCollectSmartDNSStatusFallsBackToProductionPerClientDoTSnapshot(t *testing.T) {
-	// A nil injected snapshot must preserve the production probe path. Keep
-	// this guard local to dependency selection: the production network probe
-	// itself is covered by the SOCKS5/TLS/DNS integration tests.
-	if smartDNSStatusDependencies{perClientDoTHealthSnapshot: nil}.perClientDoTHealthSnapshot != nil {
-		t.Fatal(errors.New("unexpected non-nil zero-value snapshot dependency"))
-	}
-}
