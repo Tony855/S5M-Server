@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -97,6 +98,10 @@ func parseSmartDNSPerClientDoTUpstreams(data []byte) ([]smartDNSPerClientDoTUpst
 }
 
 func probeSmartDNSPerClientDoTUpstream(ctx context.Context, listenerAddress string, upstream smartDNSPerClientDoTUpstream) error {
+	return probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx, listenerAddress, upstream, nil)
+}
+
+func probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx context.Context, listenerAddress string, upstream smartDNSPerClientDoTUpstream, roots *x509.CertPool) error {
 	dialer := &net.Dialer{Timeout: smartDNSPerClientDoTProbeTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", listenerAddress)
 	if err != nil { return fmt.Errorf("connect SOCKS listener: %w", err) }
@@ -132,7 +137,7 @@ func probeSmartDNSPerClientDoTUpstream(ctx context.Context, listenerAddress stri
 	}
 	var bindPort [2]byte
 	if reply[3] != 3 { if _,err=io.ReadFull(conn,bindPort[:]);err!=nil{return err} }
-	tlsConn := tls.Client(conn, &tls.Config{MinVersion:tls.VersionTLS12, ServerName:upstream.ServerName})
+	tlsConn := tls.Client(conn, &tls.Config{MinVersion:tls.VersionTLS12, ServerName:upstream.ServerName, RootCAs: roots})
 	if err := tlsConn.HandshakeContext(ctx); err != nil { return fmt.Errorf("DoT TLS verification: %w", err) }
 	defer tlsConn.Close()
 	query := make([]byte, 12)
