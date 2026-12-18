@@ -38,10 +38,12 @@ jobs:
               File.write(script_path, step['run'])
               abort "Bash syntax validation failed: #{step['name']}" unless system('bash', '-n', script_path)
               if step['name'] == 'Bounded read-only SSH and DNS diagnostics'
-                match = step['run'].match(/<<'REMOTE'[^\\n]*\\n(.*?)\\nREMOTE(?:\\n|\\z)/m)
-                abort 'Remote heredoc was not found' unless match
+                lines = step['run'].lines
+                start_index = lines.index { |line| line.include?("<<'REMOTE'") }
+                end_index = lines.index { |line| line.strip == 'REMOTE' }
+                abort 'Remote heredoc was not found' unless start_index && end_index && end_index > start_index
                 remote_path = File.join(dir, 'remote-diagnostics.sh')
-                File.write(remote_path, match[1])
+                File.write(remote_path, lines[(start_index + 1)...end_index].join)
                 abort 'Remote Bash syntax validation failed' unless system('bash', '-n', remote_path)
               end
             end
