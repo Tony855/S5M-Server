@@ -429,11 +429,15 @@ func applySmartDNSPerClientListeners(document string, plan SmartDNSRoutingPlan) 
 			return "", fmt.Errorf("客户端网段 %q 重复，拒绝生成重复出口 Listener", canonicalCIDR)
 		}
 		seenClientCIDRs[canonicalCIDR] = true
-		if !allowed[client.IPv4ProxyName] || !existingProxies[client.IPv4ProxyName] {
-			return "", fmt.Errorf("客户端 %s IPv4 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, client.IPv4ProxyName)
+		v4Proxy := strings.TrimSpace(client.IPv4ProxyName)
+		if v4Proxy == "" { v4Proxy = strings.TrimSpace(client.ProxyName) }
+		v6Proxy := strings.TrimSpace(client.IPv6ProxyName)
+		if v6Proxy == "" { v6Proxy = strings.TrimSpace(client.ProxyName) }
+		if !allowed[v4Proxy] || !existingProxies[v4Proxy] {
+			return "", fmt.Errorf("客户端 %s IPv4 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v4Proxy)
 		}
-		if !allowed[client.IPv6ProxyName] || !existingProxies[client.IPv6ProxyName] {
-			return "", fmt.Errorf("客户端 %s IPv6 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, client.IPv6ProxyName)
+		if !allowed[v6Proxy] || !existingProxies[v6Proxy] {
+			return "", fmt.Errorf("客户端 %s IPv6 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v6Proxy)
 		}
 	}
 	mappings, err := buildSmartDNSClientRuntimeMappings(plan, usedPorts, usedNames)
