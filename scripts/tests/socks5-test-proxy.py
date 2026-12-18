@@ -17,6 +17,33 @@ async def reply(writer, code):
     await writer.drain()
 
 
+def decode_destination(address_type, raw):
+    if address_type == 1:
+        return str(ipaddress.IPv4Address(raw))
+    if address_type == 4:
+        return str(ipaddress.IPv6Address(raw))
+    if address_type == 3:
+        if not raw:
+            raise ValueError("empty SOCKS5 domain name")
+        return raw.decode("idna")
+    raise ValueError(f"unsupported SOCKS5 address type: {address_type}")
+
+
+async def read_destination(reader, address_type):
+    if address_type == 1:
+        raw = await reader.readexactly(4)
+    elif address_type == 4:
+        raw = await reader.readexactly(16)
+    elif address_type == 3:
+        length = (await reader.readexactly(1))[0]
+        if length == 0:
+            raise ValueError("empty SOCKS5 domain name")
+        raw = await reader.readexactly(length)
+    else:
+        raise ValueError(f"unsupported SOCKS5 address type: {address_type}")
+    return decode_destination(address_type, raw)
+
+
 async def handle(reader, writer):
     upstream_writer = None
     try:
@@ -34,11 +61,9 @@ async def handle(reader, writer):
         if version != 5 or command != 1:
             await reply(writer, 7)
             return
-        if address_type == 1:
-            host = str(ipaddress.IPv4Address(await reader.readexactly(4)))
-        elif address_type == 4:
-            host = str(ipaddress.IPv6Address(await reader.readexactly(16)))
-        else:
+        try:
+            host = await read_destination(reader, address_type)
+        except (ValueError, UnicodeError):
             await reply(writer, 8)
             return
         port = struct.unpack("!H", await reader.readexactly(2))[0]
