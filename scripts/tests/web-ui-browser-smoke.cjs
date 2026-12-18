@@ -3,10 +3,22 @@
 
 const assert = require('node:assert/strict');
 const net = require('node:net');
+const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
+
+async function getLocalHTTPStatus(url) {
+  return await new Promise((resolve, reject) => {
+    const request = http.get(url, response => {
+      response.resume();
+      response.once('end', () => resolve(response.statusCode));
+    });
+    request.setTimeout(2000, () => request.destroy(new Error('Local HTTP probe timed out')));
+    request.once('error', reject);
+  });
+}
 
 async function freePort() {
   return await new Promise((resolve, reject) => {
@@ -90,8 +102,8 @@ async function freePort() {
     for (let i = 0; i < 50; i++) {
       if (server.exitCode !== null) throw new Error(`Static web server exited: ${serverError}`);
       try {
-        const response = await fetch(baseURL);
-        if (response.ok) { listening = true; break; }
+        const statusCode = await getLocalHTTPStatus(baseURL);
+        if (statusCode === 200) { listening = true; break; }
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));
     }
