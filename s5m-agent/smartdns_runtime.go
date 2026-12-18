@@ -273,6 +273,7 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
   hasSmartDNSProcessRule := false
   firstMatchIndex := -1
   smartDNSProcessIndex := -1
+  smartDNSProcessCount := 0
   familyRouteIndexes := make(map[string]int, 2)
   for index, raw := range values {
    rule, ok := raw.(string)
@@ -291,11 +292,15 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
     firstMatchIndex = index
    }
    if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
-    strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") && smartDNSProcessIndex < 0 {
-    smartDNSProcessIndex = index
+    strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
+    smartDNSProcessCount++
+    if smartDNSProcessIndex < 0 { smartDNSProcessIndex = index }
    }
   }
   if len(familyRouteIndexes) > 0 {
+   if smartDNSProcessCount != 1 {
+    return fmt.Errorf("%w: SmartDNS family routes require exactly one process-level fail-closed fallback", errSmartDNSUpstreamRouteNotReady)
+   }
    if _, ok := familyRouteIndexes["ipv4"]; !ok {
     return fmt.Errorf("%w: missing SmartDNS IPv4 DoT family route", errSmartDNSUpstreamRouteNotReady)
    }
