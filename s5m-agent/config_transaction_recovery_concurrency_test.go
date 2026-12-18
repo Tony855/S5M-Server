@@ -93,8 +93,8 @@ func TestConcurrentInterruptedConfigRecoveryIsSerialized(t *testing.T) {
 		t.Fatal("second recovery did not finish after the first released the lock")
 	}
 
-	if got := restoreCalls.Load(); got != 4 {
-		t.Fatalf("only the first recovery should restore the four snapshots; got %d restore calls", got)
+	if got := restoreCalls.Load(); got != 3 {
+		t.Fatalf("only the first recovery should restore the three generic snapshots; SmartDNS uses its verified restore path; got %d restore calls", got)
 	}
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
 		t.Fatalf("recovery journal should be removed only after serialized restoration: %v", err)
