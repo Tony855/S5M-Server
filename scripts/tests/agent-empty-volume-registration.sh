@@ -84,6 +84,14 @@ docker exec "$container" sh -exc '
     exit 1
   fi
 '
+# Missing agent.json is an expected registration-pending state. The s6 guard
+# must wait for the atomic binding commit instead of logging a misleading
+# file-read failure on every fresh installation.
+if docker logs "$container" 2>&1 | grep -Fq "read Agent binding before SmartDNS service start: open"; then
+  docker logs "$container" >&2 || true
+  echo "SmartDNS startup must not treat an absent initial binding as a failed read" >&2
+  exit 1
+fi
 
 host_port="$(docker port "$container" 80/tcp | sed 's/.*://')"
 # Read the complete response before matching. With pipefail, grep -q can close
