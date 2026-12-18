@@ -6,14 +6,19 @@ on:
 permissions:
   contents: read
 
+# Keep an active diagnostic run alive. GitHub allows one running and one
+# pending run in this concurrency group; a newer run must not cancel the active one.
 concurrency:
   group: staging-ssh-connectivity
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   connect:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Validate connection configuration
         env:
@@ -32,6 +37,19 @@ jobs:
           done
           [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 ))
 
+      - name: Verify Windows runner SSH tooling
+        run: |
+          set -euo pipefail
+          echo "runner_os=$RUNNER_OS"
+          for tool in bash ssh ssh-keygen timeout sed tee; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "::error::Required Windows Git Bash tool is missing: $tool"
+              exit 1
+            fi
+            printf '%s=' "$tool"
+            command -v "$tool"
+          done
+          ssh -V 2>&1
 
       - name: Configure and validate pinned SSH identity
         env:
@@ -49,133 +67,135 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Read-only SSH connectivity and host preflight
+      - name: Bounded read-only SSH and DNS diagnostics
         env:
           HOST: ${{ vars.S5M_STAGING_HOST }}
           PORT: ${{ vars.S5M_STAGING_PORT }}
           USER: ${{ vars.S5M_STAGING_USER }}
         run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/staging_key -p "$PORT" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ConnectionAttempts=2 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes "$USER@$HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-          echo "=== staging SSH preflight ==="
+          set -uo pipefail
+          echo "Starting bounded staging diagnostics at $(date -u +%FT%TZ)"
+          set +e
+          timeout --foreground --signal=TERM --kill-after=10s 10m \
+            ssh -i ~/.ssh/staging_key -p "$PORT" \
+              -o BatchMode=yes \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=10 \
+              -o ConnectionAttempts=2 \
+              -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=3 \
+              -o TCPKeepAlive=yes \
+              "$USER@$HOST" 'bash -s' <<'REMOTE' 2>&1 | tee staging-diagnostics.txt
+          set -uo pipefail
+
+          run_probe() {
+            local label="$1"
+            shift
+            local output rc
+            echo "=== probe: $label ==="
+            output="$(timeout --signal=TERM --kill-after=3s 20s "$@" 2>&1)"
+            rc=$?
+            printf '%s\n' "$output" | sed -E \\
+                -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\1[REDACTED]/Ig' \\
+                -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \\
+                -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\\/-]+=*/\1[REDACTED]/Ig' |
+              cut -c1-1000 | head -n 80
+            printf 'probe_exit=%s\n' "$rc"
+            return 0
+          }
+
+          echo "=== staging host snapshot ==="
           date -u +%FT%TZ
           printf 'hostname='; hostname
           printf 'os='; . /etc/os-release; echo "${PRETTY_NAME:-unknown}"
           printf 'kernel='; uname -r
           printf 'arch='; uname -m
           printf 'uid='; id -u
-          printf 'docker='; if command -v docker >/dev/null 2>&1; then docker version --format '{{.Server.Version}}' 2>/dev/null || echo unavailable; else echo missing; fi
-          printf 'docker_access='; if docker info >/dev/null 2>&1; then echo yes; else echo no; fi
-          printf 'nft='; command -v nft || true
-          printf 'tcpdump='; command -v tcpdump || true
-          printf 'tshark='; command -v tshark || true
-          printf 'ip='; command -v ip || true
-          printf 'nsenter='; command -v nsenter || true
-          printf 'python3='; python3 --version 2>&1 || true
-          echo "=== interfaces ==="
+          printf 'docker='; if command -v docker >/dev/null 2>&1; then timeout 10s docker version --format '{{.Server.Version}}' 2>/dev/null || echo unavailable; else echo missing; fi
+          printf 'docker_access='; if timeout 10s docker info >/dev/null 2>&1; then echo yes; else echo no; fi
+          for tool in nft ip nsenter python3; do printf '%s=' "$tool"; command -v "$tool" || true; done
+
+          echo "=== interfaces and containers ==="
           ip -brief address 2>/dev/null || true
-          echo "=== docker containers (read-only) ==="
-          docker ps --all --no-trunc --format 'table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
-          echo "=== docker networks (read-only) ==="
-          docker network ls || true
-          echo "=== docker daemon summary ==="
-          docker info --format 'server={{.ServerVersion}} cgroup={{.CgroupDriver}} storage={{.Driver}} logging={{.LoggingDriver}} root={{.DockerRootDir}}' 2>/dev/null || true
-          echo "=== s5m-agent health metadata (read-only; no env/log payloads) ==="
-          if docker inspect s5m-agent >/dev/null 2>&1; then
-            echo "=== live s5m-agent container log stream (last 5 minutes, then follow; secrets redacted) ==="
-            timeout 58m docker logs --follow --since 5m --tail 120 --timestamps s5m-agent 2>&1 |
-              sed -u -E \
+          timeout 10s docker ps --all --no-trunc --format 'table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
+          timeout 10s docker network ls || true
+          timeout 10s docker info --format 'server={{.ServerVersion}} cgroup={{.CgroupDriver}} storage={{.Driver}} logging={{.LoggingDriver}}' 2>/dev/null || true
+
+          if timeout 5s docker inspect s5m-agent >/dev/null 2>&1; then
+            echo "=== Agent container metadata ==="
+            timeout 10s docker inspect s5m-agent | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; s=c.get("State",{}); h=s.get("Health") or {}; cfg=c.get("Config",{}); host=c.get("HostConfig",{}); print("name="+c.get("Name","").lstrip("/")); print("image="+cfg.get("Image","")); print("state="+s.get("Status","unknown")); print("health="+h.get("Status","not_configured")); print("health_failing_streak="+str(h.get("FailingStreak","n/a"))); print("healthcheck="+json.dumps(cfg.get("Healthcheck",{}).get("Test",[]))); print("restart_policy="+json.dumps(host.get("RestartPolicy",{}))); print("network_mode="+str(host.get("NetworkMode",""))); print("privileged="+str(host.get("Privileged",False))); print("cap_add="+json.dumps(host.get("CapAdd") or [])); [print("mount="+m.get("Source","")+" -> "+m.get("Destination","")+" rw="+str(m.get("RW",False))) for m in c.get("Mounts",[])]' || true
+
+            echo "=== recent Agent logs (snapshot only; no follow stream) ==="
+            timeout 10s docker logs --since 10m --tail 80 --timestamps s5m-agent 2>&1 |
+              sed -E \
                 -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\1[REDACTED]/Ig' \
                 -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
-                -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig' &
-            AGENT_LOG_STREAM_PID=$!
-            docker inspect s5m-agent | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; s=c.get("State",{}); h=s.get("Health") or {}; cfg=c.get("Config",{}); host=c.get("HostConfig",{}); nets=c.get("NetworkSettings",{}).get("Networks",{}); print("name="+c.get("Name","").lstrip("/")); print("image="+c.get("Config",{}).get("Image","")); print("state="+s.get("Status","unknown")); print("health="+h.get("Status","not_configured")); print("health_failing_streak="+str(h.get("FailingStreak","n/a"))); print("healthcheck="+json.dumps(cfg.get("Healthcheck",{}).get("Test",[]))); print("restart_policy="+json.dumps(host.get("RestartPolicy",{}))); print("network_mode="+str(host.get("NetworkMode",""))); print("privileged="+str(host.get("Privileged",False))); print("readonly_rootfs="+str(host.get("ReadonlyRootfs",False))); print("cap_add="+json.dumps(host.get("CapAdd") or [])); print("cap_drop="+json.dumps(host.get("CapDrop") or [])); [print("mount="+m.get("Source","")+" -> "+m.get("Destination","")+" rw="+str(m.get("RW",False))) for m in c.get("Mounts",[])]; [print("network="+n+" ipv4="+str(v.get("IPAddress",""))+" ipv6="+str(v.get("GlobalIPv6Address",""))) for n,v in nets.items()]; [print("healthcheck_result exit="+str(x.get("ExitCode"))+" end="+str(x.get("End",""))) for x in h.get("Log",[])]'
-            image_id="$(docker inspect --format '{{.Image}}' s5m-agent)"
-            printf 'image_id=%s\n' "$image_id"
-            docker image inspect "$image_id" | python3 -c 'import json,sys; i=json.load(sys.stdin)[0]; c=i.get("Config",{}); labels=c.get("Labels") or {}; print("image_created="+str(i.get("Created",""))); print("image_os_arch="+str(i.get("Os",""))+"/"+str(i.get("Architecture",""))); print("image_repo_digests="+json.dumps(i.get("RepoDigests") or [])); print("oci_source="+str(labels.get("org.opencontainers.image.source",""))); print("oci_revision="+str(labels.get("org.opencontainers.image.revision",""))); print("oci_version="+str(labels.get("org.opencontainers.image.version",""))); print("oci_created="+str(labels.get("org.opencontainers.image.created",""))); print("oci_title="+str(labels.get("org.opencontainers.image.title","")))'
+                -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig' |
+              cut -c1-1000 || true
 
-            echo "=== s5m-agent process summary (read-only) ==="
-            docker top s5m-agent -eo pid,ppid,comm 2>/dev/null || true
-            docker stats --no-stream --format 'name={{.Name}} cpu={{.CPUPerc}} memory={{.MemUsage}} pids={{.PIDs}}' s5m-agent 2>/dev/null || true
-            echo "=== s5m-agent healthcheck diagnosis (read-only probes) ==="
-            docker exec s5m-agent sh -c '
+            echo "=== Agent process and health probes ==="
+            run_probe "processes and required files" docker exec s5m-agent sh -c '
               printf "mihomo_process="; pidof mihomo >/dev/null 2>&1 && echo running || echo missing
               printf "smartdns_process="; pidof smartdns >/dev/null 2>&1 && echo running || echo missing
               for path in /data/Country.mmdb /data/GeoSite.dat /data/mmdb-bootstrap.status /data/geosite-bootstrap.status /data/config.yaml /data/smartdns.conf /data/smartdns.disabled; do
                 if [ -e "$path" ]; then printf "%s=present\n" "$path"; else printf "%s=missing\n" "$path"; fi
               done
               printf "healthcheck_sha256="; sha256sum /healthcheck.sh 2>/dev/null | cut -c1-64 || echo unavailable
-            ' 2>/dev/null || echo "healthcheck_probe=unavailable"
-            set +e
-            route_output="$(docker exec s5m-agent /app/s5m-agent --validate-smartdns-upstream-before-service 2>&1)"
-            route_status=$?
-            set -e
-            printf 'smartdns_route_guard_exit=%s\n' "$route_status"
-            printf '%s\n' "$route_output" | grep -E '^(SmartDNS upstream route guard rejected startup:)' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-600 || true
-            set +e
-            health_output="$(docker exec s5m-agent /healthcheck.sh 2>&1)"
-            health_status=$?
-            set -e
-            printf 'manual_healthcheck_exit=%s\n' "$health_status"
-            printf '%s\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | sed -E 's/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' || true
-            set +e
-            bootstrap_output="$(docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc 2>&1)"
-            bootstrap_status=$?
-            set -e
-            printf 'bootstrap_dns_exit=%s\n' "$bootstrap_status"
-            printf '%s\n' "$bootstrap_output" | grep -E '^(Agent 控制面 DNS|[0-9a-fA-F:.]+$)' | cut -c1-256 || true
-            set +e
-            dot_output="$(docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose 2>&1)"
-            dot_status=$?
-            set -e
-            printf 'dot_diagnostic_exit=%s\n' "$dot_status"
-            printf '%s\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT detail |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-512 || true
+            '
+            run_probe "SmartDNS upstream route guard" docker exec s5m-agent /app/s5m-agent --validate-smartdns-upstream-before-service
+            run_probe "manual Agent healthcheck" docker exec s5m-agent /healthcheck.sh
+            run_probe "Bootstrap controller DNS" docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc
+            run_probe "IPv4/IPv6 DoT diagnosis" docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose
           else
             echo "s5m-agent=not_found"
           fi
+
           echo "=== nftables structure summary (no rule contents) ==="
           if command -v nft >/dev/null 2>&1; then
-            nft -j list ruleset 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); ts=d.get("nftables", []); tables=[x["table"] for x in ts if "table" in x]; chains=[x["chain"] for x in ts if "chain" in x]; rules=[x["rule"] for x in ts if "rule" in x]; print("tables="+str(len(tables))); [print("table="+t["family"]+"/"+t["name"]) for t in tables]; print("chains="+str(len(chains))); [print("chain="+c["family"]+"/"+c["table"]+"/"+c["name"]+" hook="+str(c.get("hook","-"))+" policy="+str(c.get("policy","-"))) for c in chains]; print("rules="+str(len(rules)))' || echo "nftables_summary=unavailable"
+            timeout 10s nft -j list ruleset 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); ts=d.get("nftables", []); tables=[x["table"] for x in ts if "table" in x]; chains=[x["chain"] for x in ts if "chain" in x]; rules=[x["rule"] for x in ts if "rule" in x]; print("tables="+str(len(tables))); [print("table="+t["family"]+"/"+t["name"]) for t in tables]; print("chains="+str(len(chains))); [print("chain="+c["family"]+"/"+c["table"]+"/"+c["name"]+" hook="+str(c.get("hook","-"))+" policy="+str(c.get("policy","-"))) for c in chains]; print("rules="+str(len(rules)))' || echo "nftables_summary=unavailable"
           else
             echo "nftables_summary=tool_missing"
           fi
-          echo "=== routing and forwarding (read-only) ==="
+
+          echo "=== routes, forwarding and listeners ==="
           ip -4 route show || true
           ip -6 route show || true
           ip rule show || true
           ip -6 rule show || true
           sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding 2>/dev/null || true
-          echo "=== listening sockets (read-only) ==="
           ss -lntup 2>/dev/null || true
-          echo "=== extended read-only DNS observation: 11 x 5-minute intervals ==="
-          for cycle in $(seq 1 11); do
-            echo "=== DNS observation cycle ${cycle}/11 ==="
+
+          echo "=== short DNS observation: 3 cycles, 60 seconds apart ==="
+          for cycle in 1 2 3; do
+            echo "=== DNS observation cycle ${cycle}/3 ==="
             date -u +%FT%TZ
-            if ! docker inspect s5m-agent >/dev/null 2>&1; then
-              echo "agent_container=missing"
+            if timeout 5s docker inspect s5m-agent >/dev/null 2>&1; then
+              timeout 5s docker inspect --format 'container_state={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not_configured{{end}}' s5m-agent || true
+              run_probe "cycle ${cycle}: Bootstrap DNS" docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc
+              run_probe "cycle ${cycle}: DoT family diagnosis" docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose
+              run_probe "cycle ${cycle}: healthcheck" docker exec s5m-agent /healthcheck.sh
             else
-              docker inspect --format 'container_state={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not_configured{{end}}' s5m-agent || true
-              set +e
-              bootstrap_output="$(docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc 2>&1)"
-              bootstrap_status=$?
-              dot_output="$(docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose 2>&1)"
-              dot_status=$?
-              health_output="$(docker exec s5m-agent /healthcheck.sh 2>&1)"
-              health_status=$?
-              set -e
-              printf 'bootstrap_exit=%s dot_exit=%s health_exit=%s\n' "$bootstrap_status" "$dot_status" "$health_status"
-              printf '%s\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-512 || true
-              printf '%s\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | cut -c1-512 || true
+              echo "agent_container=missing"
             fi
-            if [[ "$cycle" -lt 11 ]]; then sleep 300; fi
+            if [[ "$cycle" -lt 3 ]]; then sleep 60; fi
           done
-          echo "=== final SSH keepalive interval (4 minutes) ==="
-          sleep 240
-          if [[ -n "${AGENT_LOG_STREAM_PID:-}" ]]; then
-            echo "=== stopping live Agent log stream after observation window ==="
-            wait "$AGENT_LOG_STREAM_PID" || true
-          fi
-          echo "=== 60-minute staging SSH observation complete ==="
-          echo "=== staging preflight complete (read-only) ==="
+
+          echo "=== staging read-only diagnostics complete ==="
           REMOTE
+          ssh_rc=$?
+          set -e
+          printf 'ssh_diagnostics_exit=%s\n' "$ssh_rc" | tee -a staging-diagnostics.txt
+          if [[ "$ssh_rc" -ne 0 ]]; then
+            echo "::error::SSH diagnostics failed or exceeded the 10-minute limit (exit $ssh_rc)"
+            exit "$ssh_rc"
+          fi
+
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-ssh-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: staging-diagnostics.txt
+          if-no-files-found: warn
+          retention-days: 7
