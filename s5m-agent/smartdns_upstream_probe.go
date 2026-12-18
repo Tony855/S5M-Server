@@ -52,8 +52,8 @@ func probeSmartDNSUpstreamRouteBeforeServiceStart() error {
 // probeSmartDNSUpstreamRoute verifies the currently selected SmartDNS proxy
 // through Mihomo's loopback controller API. A syntactically valid proxy group
 // is not enough: the selected node must pass an egress probe before SmartDNS
-// starts. The default probe uses a literal IP so it cannot depend on Mihomo DNS
-// forwarding to the not-yet-started SmartDNS; groups may override URL/status.
+// starts. The default probe uses a minimal HTTP 204 endpoint; Mihomo's bootstrap
+// resolvers remain independent of SmartDNS so this check cannot create a DNS loop.
 func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 	var config smartDNSMihomoProxyConfig
 	if err := yaml.Unmarshal(data, &config); err != nil {
