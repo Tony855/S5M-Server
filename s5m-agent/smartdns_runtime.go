@@ -1514,7 +1514,10 @@ func smartDNSPerClientRuntimeHealthy(data []byte, attestation smartDNSHostIngres
 			if err != nil || !bound { return false }
 		}
 	}
-	return true
+	// Per-client readiness requires a real DNS-over-TLS transaction through
+	// each configured client/family SOCKS listener. Mihomo node delay alone
+	// cannot prove that SmartDNS can complete TLS verification and DNS queries.
+	return smartDNSPerClientDoTHealthy(data)
 }
 
 func waitForSmartDNSPerClientHealthy(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) bool {
