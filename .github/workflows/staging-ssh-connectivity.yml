@@ -2,6 +2,9 @@ name: Staging SSH Connectivity
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/staging-ssh-connectivity.yml
 
 permissions:
   contents: read
@@ -13,7 +16,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v4
+      - name: Validate YAML and embedded Bash scripts
+        run: |
+          set -euo pipefail
+          ruby - .github/workflows/staging-ssh-connectivity.yml <<'RUBY'
+          require 'yaml'
+          require 'tmpdir'
+          workflow_path = ARGV.fetch(0)
+          workflow = YAML.load_file(workflow_path)
+          steps = workflow.fetch('jobs').fetch('connect').fetch('steps')
+          Dir.mktmpdir('staging-ssh-validation-') do |dir|
+            steps.each_with_index do |step, index|
+              next unless step['run']
+              script_path = File.join(dir, "step-#{index}.sh")
+              File.write(script_path, step['run'])
+              abort "Bash syntax validation failed: #{step['name']}" unless system('bash', '-n', script_path)
+              if step['name'] == 'Bounded read-only SSH and DNS diagnostics'
+                lines = step['run'].lines
+                start_index = lines.index { |line| line.include?("<<'REMOTE'") }
+                end_index = lines.index { |line| line.strip == 'REMOTE' }
+                abort 'Remote heredoc was not found' unless start_index && end_index && end_index > start_index
+                remote_path = File.join(dir, 'remote-diagnostics.sh')
+                File.write(remote_path, lines[(start_index + 1)...end_index].join)
+                abort 'Remote Bash syntax validation failed' unless system('bash', '-n', remote_path)
+              end
+            end
+          end
+          puts 'Workflow YAML and all embedded Bash scripts are syntactically valid.'
+          RUBY
+
   connect:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
@@ -78,6 +117,7 @@ jobs:
         run: |
           set -uo pipefail
           echo "Starting bounded staging diagnostics at $(date -u +%FT%TZ)"
+          echo "Live output mode: probe stdout/stderr streamed line-by-line; Agent logs followed for 30 seconds."
           set +e
           timeout --foreground --signal=TERM --kill-after=10s 10m \
             ssh -i "$RUNNER_TEMP/s5m-staging-ssh/staging_key" -p "$PORT" \
@@ -97,25 +137,34 @@ jobs:
           PROBE_TOTAL=0
           PROBE_FAILURES=0
 
+          redact_stream() {
+            sed -u -E \
+              -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\1[REDACTED]/Ig' \
+              -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig' |
+              cut -c1-1000
+          }
+
+          log_event() {
+            printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"
+          }
+
           run_probe() {
             local label="$1"
             shift
-            local output rc
+            local rc
+            local -a pipeline_status
             PROBE_TOTAL=$((PROBE_TOTAL + 1))
-            echo "=== probe: $label ==="
-            output="$(timeout --signal=TERM --kill-after=3s 20s "$@" 2>&1)"
-            rc=$?
-            printf '%s\n' "$output" | sed -E \\
-                -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\1[REDACTED]/Ig' \\
-                -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \\
-                -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\\/-]+=*/\1[REDACTED]/Ig' |
-              cut -c1-1000 | head -n 80
-            printf 'probe_exit=%s\n' "$rc"
+            log_event "PROBE_START label=$label timeout=20s"
+            timeout --signal=TERM --kill-after=3s 20s "$@" 2>&1 | redact_stream
+            pipeline_status=("${PIPESTATUS[@]}")
+            rc="${pipeline_status[0]:-1}"
+            log_event "PROBE_END label=$label exit=$rc"
             if [[ "$rc" -ne 0 ]]; then
               PROBE_FAILURES=$((PROBE_FAILURES + 1))
-              printf 'probe_status=FAIL label=%s exit=%s\n' "$label" "$rc"
+              log_event "PROBE_STATUS=FAIL label=$label exit=$rc"
             else
-              printf 'probe_status=PASS label=%s\n' "$label"
+              log_event "PROBE_STATUS=PASS label=$label"
             fi
             return 0
           }
@@ -141,13 +190,10 @@ jobs:
             echo "=== Agent container metadata ==="
             timeout 10s docker inspect s5m-agent | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; s=c.get("State",{}); h=s.get("Health") or {}; cfg=c.get("Config",{}); host=c.get("HostConfig",{}); print("name="+c.get("Name","").lstrip("/")); print("image="+cfg.get("Image","")); print("state="+s.get("Status","unknown")); print("health="+h.get("Status","not_configured")); print("health_failing_streak="+str(h.get("FailingStreak","n/a"))); print("healthcheck="+json.dumps(cfg.get("Healthcheck",{}).get("Test",[]))); print("restart_policy="+json.dumps(host.get("RestartPolicy",{}))); print("network_mode="+str(host.get("NetworkMode",""))); print("privileged="+str(host.get("Privileged",False))); print("cap_add="+json.dumps(host.get("CapAdd") or [])); [print("mount="+m.get("Source","")+" -> "+m.get("Destination","")+" rw="+str(m.get("RW",False))) for m in c.get("Mounts",[])]' || true
 
-            echo "=== recent Agent logs (snapshot only; no follow stream) ==="
-            timeout 10s docker logs --since 10m --tail 80 --timestamps s5m-agent 2>&1 |
-              sed -E \
-                -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\1[REDACTED]/Ig' \
-                -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
-                -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig' |
-              cut -c1-1000 || true
+            log_event "AGENT_LOG_STREAM_START duration=30s history=10m"
+            timeout --signal=TERM --kill-after=3s 30s docker logs --since 10m --follow --timestamps s5m-agent 2>&1 |
+              redact_stream || true
+            log_event "AGENT_LOG_STREAM_END duration=30s"
 
             echo "=== Agent process and health probes ==="
             run_probe "processes and required files" docker exec s5m-agent sh -c '
