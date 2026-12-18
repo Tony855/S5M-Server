@@ -138,7 +138,7 @@ sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns 
 ```bash
 sudo systemctl is-active s5m-server postgresql
 sudo systemctl is-enabled s5m-server
-sudo ss -ltnp | grep -E '127\\.0\\.0\\.1:18086|:5432'
+sudo ss -ltnp | grep -E '127\.0\.0\.1:18086|:5432'
 curl -fsS http://127.0.0.1:18086/api/v1/health
 sudo journalctl -u s5m-server -n 100 --no-pager
 ```
