@@ -117,7 +117,7 @@ fi
 
 grep -Fq '2) do_recreate false false' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'do_recreate false true' "$ROOT/scripts/deploy-s5m-agent.sh"
-grep -Fq '10) s5m_export_agent_image' "$ROOT/scripts/deploy-s5m-agent.sh"
+grep -Fq '5) s5m_export_agent_image "${CONTAINER_NAME}"' "$ROOT/scripts/deploy-s5m-agent.sh"
 ! grep -Fq 'docker image prune' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'do_recreate false "${wipe}"' "$ROOT/scripts/deploy-s5m-agent.sh"
 
