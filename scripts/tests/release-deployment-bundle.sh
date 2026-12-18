@@ -5,10 +5,12 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKFLOW="$ROOT/.github/workflows/release.yml"
 SCRIPT="$ROOT/scripts/deploy-s5m-agent.sh"
 HELPER="$ROOT/scripts/lib/agent-image-export.sh"
+IDENTITY_HELPER="$ROOT/scripts/lib/image-identity.sh"
 DOC="$ROOT/docs/deployment/AGENT-DEPLOYMENT.md"
 
-[[ -s "$SCRIPT" && -s "$HELPER" && -s "$DOC" ]]
+[[ -s "$SCRIPT" && -s "$HELPER" && -s "$IDENTITY_HELPER" && -s "$DOC" ]]
 grep -Fq 'install -m 0644 scripts/lib/agent-image-export.sh "dist/${package}/scripts/lib/agent-image-export.sh"' "$WORKFLOW"
+grep -Fq 'install -m 0644 scripts/lib/image-identity.sh "dist/${package}/scripts/lib/image-identity.sh"' "$WORKFLOW"
 grep -Fq 'install -D -m 0644 docs/deployment/AGENT-DEPLOYMENT.md "dist/${package}/docs/deployment/AGENT-DEPLOYMENT.md"' "$WORKFLOW"
 grep -Fq '"dist/${package}/scripts/lib/agent-image-export.sh"' "$WORKFLOW"
 grep -Fq 'tar -C dist -czf "dist/${package}.tar.gz" "${package}"' "$WORKFLOW"
@@ -21,6 +23,7 @@ stage="$tmp/dist/$package"
 mkdir -p "$stage/scripts/lib"
 install -m 0755 "$SCRIPT" "$stage/scripts/deploy-s5m-agent.sh"
 install -m 0644 "$HELPER" "$stage/scripts/lib/agent-image-export.sh"
+install -m 0644 "$IDENTITY_HELPER" "$stage/scripts/lib/image-identity.sh"
 # Exercise the exact parent-directory behavior used by the Release workflow.
 install -D -m 0644 "$DOC" "$stage/docs/deployment/AGENT-DEPLOYMENT.md"
 
@@ -52,6 +55,7 @@ package = sys.argv[2]
 required = {
     f"{package}/scripts/deploy-s5m-agent.sh",
     f"{package}/scripts/lib/agent-image-export.sh",
+    f"{package}/scripts/lib/image-identity.sh",
     f"{package}/docs/deployment/AGENT-DEPLOYMENT.md",
 }
 tar_path = dist / f"{package}.tar.gz"
@@ -66,7 +70,7 @@ with zipfile.ZipFile(zip_path) as archive:
     assert required <= names, f"zip is missing: {sorted(required - names)}"
     info = archive.getinfo(f"{package}/scripts/deploy-s5m-agent.sh")
     assert (info.external_attr >> 16) & 0o111, "deployment script lost executable mode in zip"
-print("Both release archives contain the deployment helper and executable entry point.")
+print("Both release archives contain both deployment helpers and the executable entry point.")
 PY
 
 # Extract each real archive and prove the entry point loads its colocated helper.
@@ -86,3 +90,7 @@ for root in "$tmp/from-tar" "$tmp/from-zip"; do
 done
 
 echo "Release tar.gz and zip contain the exact-source deployment helper and deployment documentation."
+
+# Exercise the extracted release package through the real standalone entry point.
+CONFIG_FILE="$tmp/nonexistent-config" S5M_DEPLOY_LIB_ONLY=1 bash "$stage/scripts/deploy-s5m-agent.sh"
+echo "Release deployment bundle initialization passed."
