@@ -37,6 +37,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 [ -n "$port" ]
+if [ -n "${FAKE_DIG_ERROR:-}" ]; then printf '%s\\n' "$FAKE_DIG_ERROR" >&2; fi
 if [ "${FAKE_DOT_FAIL_ALL:-0}" = 1 ]; then exit 1; fi
 case "$port" in
   30001) printf '203.0.113.53\n' ;;
@@ -78,6 +79,31 @@ failure_output="$(
   sh "$DIAGNOSTIC" "$TMP/smartdns.conf" 2>&1 || true
 )"
 printf '%s\n' "$failure_output" | grep -Fq 'reason=TLS_CERTIFICATE'
+
+# A refused connection from dig is the temporary local probe listener, not
+# proof that the remote DoT endpoint refused TCP/853.
+listener_failure_output="$(
+  CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" \
+  FAKE_DOT_FAIL_ALL=1 FAKE_DIG_ERROR='communications error to 127.0.0.1#30001: connection refused' \
+  sh "$DIAGNOSTIC" "$TMP/smartdns.conf" 2>&1 || true
+)"
+printf '%s\\n' "$listener_failure_output" | grep -Fq 'reason=LOCAL_PROBE_LISTENER_FAILED'
+
+# Unknown SmartDNS diagnostics remain visible, but proxy credentials and
+# token-like values must never be echoed into CI logs.
+detail_output="$(
+  CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" \
+  FAKE_DOT_FAIL_ALL=1 FAKE_SMARTDNS_LOG='upstream connect error socks5://alice:secret@example.invalid:1080 token=abc123' \
+  FAKE_DIG_ERROR='no servers could be reached' \
+  sh "$DIAGNOSTIC" "$TMP/smartdns.conf" 2>&1 || true
+)"
+printf '%s\\n' "$detail_output" | grep -Fq 'DoT detail 1.1.1.1:853:'
+printf '%s\\n' "$detail_output" | grep -Fq 'socks5://[REDACTED]@'
+printf '%s\\n' "$detail_output" | grep -Fq 'token=[REDACTED]'
+if printf '%s\\n' "$detail_output" | grep -Eq 'secret|abc123|alice:'; then
+  echo "diagnostic leaked proxy credentials or token material" >&2
+  exit 1
+fi
 
 if CAPTURE_DIR="$TMP/captured" \
    SMARTDNS_BIN="$TMP/bin/smartdns" \
