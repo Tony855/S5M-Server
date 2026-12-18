@@ -157,9 +157,9 @@ jobs:
               health_output="$(docker exec s5m-agent /healthcheck.sh 2>&1)"
               health_status=$?
               set -e
-              printf 'bootstrap_exit=%s dot_exit=%s health_exit=%s\\n' "$bootstrap_status" "$dot_status" "$health_status"
-              printf '%s\\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\\1[REDACTED]/Ig' | cut -c1-512 || true
-              printf '%s\\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | cut -c1-512 || true
+              printf 'bootstrap_exit=%s dot_exit=%s health_exit=%s\n' "$bootstrap_status" "$dot_status" "$health_status"
+              printf '%s\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\\1[REDACTED]/Ig' | cut -c1-512 || true
+              printf '%s\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | cut -c1-512 || true
             fi
             if [[ "$cycle" -lt 11 ]]; then sleep 300; fi
           done
