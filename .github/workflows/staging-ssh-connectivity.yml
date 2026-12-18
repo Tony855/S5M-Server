@@ -79,7 +79,10 @@ jobs:
             echo "=== probe: $label ==="
             output="$(timeout --signal=TERM --kill-after=3s 20s "$@" 2>&1)"
             rc=$?
-            printf '%s\n' "$output"
+            printf '%s\n' "$output" | sed -E \\
+              -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\\1[REDACTED]/Ig' \\
+              -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\\1[REDACTED]@#g' \\
+              -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\\/-]+=*/\\1[REDACTED]/Ig' | cut -c1-1200
             printf 'probe_exit=%s\n' "$rc"
             return 0
           }
