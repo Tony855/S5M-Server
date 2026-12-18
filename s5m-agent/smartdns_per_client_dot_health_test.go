@@ -157,14 +157,18 @@ func TestProbeSmartDNSPerClientDoTUpstreamThroughSOCKS5TLSAndDNS(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := probeSmartDNSPerClientDoTUpstream(ctx, socksListener.Addr().String(), upstream); err != nil {
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil { t.Fatal(err) }
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	if err := probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx, socksListener.Addr().String(), upstream, roots); err != nil {
 		t.Fatalf("expected SOCKS5 + verified TLS + DNS A response to pass: %v", err)
 	}
 	if err := <-serverErr; err != nil { t.Fatalf("fake DoT server: %v", err) }
 	if err := <-socksErr; err != nil { t.Fatalf("fake SOCKS5 server: %v", err) }
 }
 
-func TestProbeSmartDNSPerClientDoTUpstreamRejectsInvalidTLSCertificate(t *testing.T) {
+func TestProbeSmartDNSPerClientDoTUpstreamRejectsUnavailableSOCKSListener(t *testing.T) {
 	cert := makeSmartDNSProbeCertificate(t)
 	cert.Leaf = nil
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
