@@ -15,6 +15,7 @@ type agentWSConfigTransaction struct {
 	IssuedAt int64 `json:"issued_at,omitempty"`
 	ID             string `json:"id"`
 	Generation     uint64 `json:"generation"`
+	BaseGeneration uint64 `json:"base_generation,omitempty"`
 	DesiredSHA256  string `json:"desired_sha256"`
 	SmartDNSSHA256 string `json:"smartdns_sha256"`
 	State          string `json:"state"`
