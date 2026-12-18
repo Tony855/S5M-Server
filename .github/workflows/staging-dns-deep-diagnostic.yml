@@ -114,23 +114,51 @@ jobs:
           if docker exec s5m-agent sh -c 'command -v python3 >/dev/null 2>&1'; then
             docker exec -i s5m-agent python3 - <<'PY'
           import random, socket, struct, time
+          def skip_name(msg, pos):
+              while True:
+                  if pos >= len(msg): raise ValueError("truncated_name")
+                  n = msg[pos]
+                  if n == 0: return pos + 1
+                  if n & 0xC0 == 0xC0:
+                      if pos + 1 >= len(msg): raise ValueError("truncated_pointer")
+                      return pos + 2
+                  if n & 0xC0 or pos + 1 + n > len(msg): raise ValueError("invalid_label")
+                  pos += 1 + n
+          def inspect_dns_answer(msg, ident, qtype):
+              if len(msg) < 12: return ("MALFORMED", 0, 0)
+              rid, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", msg[:12])
+              if rid != ident or not (flags & 0x8000) or qd != 1: return ("INVALID_RESPONSE", 0, an)
+              rcode = flags & 15
+              if rcode != 0: return ("DNS_FAILURE", rcode, an)
+              pos = skip_name(msg, 12)
+              if pos + 4 > len(msg): return ("MALFORMED", rcode, an)
+              echoed_type, echoed_class = struct.unpack("!HH", msg[pos:pos+4])
+              if echoed_type != qtype or echoed_class != 1: return ("INVALID_QUESTION", rcode, an)
+              pos += 4
+              valid = 0
+              for _ in range(an):
+                  pos = skip_name(msg, pos)
+                  if pos + 10 > len(msg): return ("MALFORMED", rcode, an)
+                  rrtype, rrclass, ttl, rdlen = struct.unpack("!HHIH", msg[pos:pos+10])
+                  pos += 10
+                  if pos + rdlen > len(msg): return ("MALFORMED", rcode, an)
+                  if rrclass == 1 and rrtype == qtype and rdlen == (4 if qtype == 1 else 16):
+                      socket.inet_ntop(socket.AF_INET if qtype == 1 else socket.AF_INET6, msg[pos:pos+rdlen])
+                      valid += 1
+                  pos += rdlen
+              return ("DNS_SUCCESS" if valid else "DNS_NODATA", rcode, valid)
           def query(port, qtype):
               name = "example.com"
               ident = random.randrange(65536)
-              qname = b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + b"\\0"
+              qname = b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + b"\x00"
               packet = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", qtype, 1)
               s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
               start = time.monotonic()
               try:
                   s.sendto(packet, ("127.0.0.1", port)); data, _ = s.recvfrom(4096)
                   ms = int((time.monotonic()-start)*1000)
-                  if len(data) < 12: return "MALFORMED"
-                  rid, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", data[:12])
-                  if rid != ident or not (flags & 0x8000): return "INVALID_RESPONSE"
-                  rcode = flags & 15
-                  if rcode != 0: return "DNS_FAILURE rcode=%d answers=%d latency_ms=%d" % (rcode, an, ms)
-                  if an < 1: return "DNS_NO_ANSWER rcode=0 answers=0 latency_ms=%d" % ms
-                  return "DNS_SUCCESS rcode=0 answers=%d latency_ms=%d" % (an, ms)
+                  status, rcode, count = inspect_dns_answer(data, ident, qtype)
+                  return "%s rcode=%d address_answers=%d latency_ms=%d" % (status, rcode, count, ms)
               except Exception as e: return type(e).__name__ + ": " + str(e)[:100]
               finally: s.close()
           for port in (5353, 6053, 6054):
@@ -155,6 +183,39 @@ jobs:
             ("DNSPod-1", "1.12.12.12", "dot.pub", 4),
             ("DNSPod-2", "120.53.53.53", "dot.pub", 4),
           ]
+          def skip_name(msg, pos):
+              while True:
+                  if pos >= len(msg): raise ValueError("truncated_name")
+                  n = msg[pos]
+                  if n == 0: return pos + 1
+                  if n & 0xC0 == 0xC0:
+                      if pos + 1 >= len(msg): raise ValueError("truncated_pointer")
+                      return pos + 2
+                  if n & 0xC0 or pos + 1 + n > len(msg): raise ValueError("invalid_label")
+                  pos += 1 + n
+          def inspect_dns_answer(msg, ident, qtype):
+              if len(msg) < 12: return ("MALFORMED", 0, 0)
+              rid, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", msg[:12])
+              if rid != ident or not (flags & 0x8000) or qd != 1: return ("INVALID_RESPONSE", 0, an)
+              rcode = flags & 15
+              if rcode != 0: return ("DNS_FAILURE", rcode, an)
+              pos = skip_name(msg, 12)
+              if pos + 4 > len(msg): return ("MALFORMED", rcode, an)
+              echoed_type, echoed_class = struct.unpack("!HH", msg[pos:pos+4])
+              if echoed_type != qtype or echoed_class != 1: return ("INVALID_QUESTION", rcode, an)
+              pos += 4
+              valid = 0
+              for _ in range(an):
+                  pos = skip_name(msg, pos)
+                  if pos + 10 > len(msg): return ("MALFORMED", rcode, an)
+                  rrtype, rrclass, ttl, rdlen = struct.unpack("!HHIH", msg[pos:pos+10])
+                  pos += 10
+                  if pos + rdlen > len(msg): return ("MALFORMED", rcode, an)
+                  if rrclass == 1 and rrtype == qtype and rdlen == (4 if qtype == 1 else 16):
+                      socket.inet_ntop(socket.AF_INET if qtype == 1 else socket.AF_INET6, msg[pos:pos+rdlen])
+                      valid += 1
+                  pos += rdlen
+              return ("DNS_SUCCESS" if valid else "DNS_NODATA", rcode, valid)
           def recv_exact(s,n):
               b=b""
               while len(b)<n:
@@ -186,18 +247,16 @@ jobs:
                   t=ctx.wrap_socket(p,server_hostname=sni); p=t
                   stage="DOT_QUERY"
                   ident=random.randrange(65536)
-                  qname=b"\x07example\x03com\0"
-                  msg=struct.pack("!HHHHHH",ident,0x0100,1,0,0,0)+qname+struct.pack("!HH",1,1)
+                  qname=b"\x07example\x03com\x00"
+                  qtype=1
+                  msg=struct.pack("!HHHHHH",ident,0x0100,1,0,0,0)+qname+struct.pack("!HH",qtype,1)
                   t.sendall(struct.pack("!H",len(msg))+msg)
                   ln=struct.unpack("!H",recv_exact(t,2))[0]
                   ans=recv_exact(t,ln)
-                  if len(ans)<12: return label+" stage=DOT_QUERY result=short_dns_message"
-                  rid,flags,qd,an,ns,ar=struct.unpack("!HHHHHH",ans[:12])
-                  if rid!=ident or not (flags&0x8000): return label+" stage=DNS_RESPONSE result=invalid_dns_response"
-                  rcode=flags&15
-                  if rcode!=0: return label+" stage=DNS_RESPONSE result=rcode_%d answers=%d" % (rcode,an)
-                  if an<1: return label+" stage=DNS_RESPONSE result=no_answer rcode=0"
-                  return label+" stage=DNS_SUCCESS tls=verified dns_rcode=0 answers=%d" % an
+                  status,rcode,count=inspect_dns_answer(ans,ident,qtype)
+                  if status != "DNS_SUCCESS":
+                      return label+" stage="+status+" dns_rcode="+str(rcode)+" address_answers="+str(count)
+                  return label+" stage=DNS_SUCCESS tls=verified dns_rcode=0 address_answers="+str(count)
               except ssl.SSLCertVerificationError as e: return label+" stage=TLS_CERT result="+str(e)[:140]
               except ssl.SSLError as e: return label+" stage="+stage+" tls_error="+str(e)[:140]
               except Exception as e: return label+" stage="+stage+" error="+type(e).__name__+":"+str(e)[:120]
