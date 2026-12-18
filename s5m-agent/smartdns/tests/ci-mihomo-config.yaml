@@ -1,5 +1,5 @@
 # CI-only fixture. SmartDNS DoT uses an explicit SOCKS5 proxy route.
-# The test proxy runs on the Docker host and permits TCP/853 tunnels only.
+# The test proxy runs on the Docker host and permits TCP/443 startup probes plus TCP/853 DoT tunnels.
 allow-lan: true
 mode: rule
 log-level: debug
@@ -19,7 +19,7 @@ dns:
   nameserver-policy:
     "geosite:cn": 127.0.0.1:6054
 # Synthetic proxy endpoints exercise route-exclusion behavior; only the
-# ci-smartdns-egress proxy is used for the real TCP/853 DNS smoke path.
+# ci-smartdns-egress proxy is used for the HTTPS startup probe and TCP/853 DNS smoke path.
 proxies:
   - name: ci-smartdns-egress
     type: socks5

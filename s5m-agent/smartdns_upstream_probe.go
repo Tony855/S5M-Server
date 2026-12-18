@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	smartDNSUpstreamProbeURL       = "http://1.1.1.1/cdn-cgi/trace"
-	smartDNSIPv6UpstreamProbeURL   = "http://[2606:4700:4700::1111]/cdn-cgi/trace"
+	smartDNSUpstreamProbeURL       = "https://www.gstatic.com/generate_204"
+	smartDNSIPv6UpstreamProbeURL   = "https://ipv6.google.com/generate_204"
 	smartDNSUpstreamProbeTimeout = 5 * time.Second
 )
 
@@ -52,8 +52,8 @@ func probeSmartDNSUpstreamRouteBeforeServiceStart() error {
 // probeSmartDNSUpstreamRoute verifies the currently selected SmartDNS proxy
 // through Mihomo's loopback controller API. A syntactically valid proxy group
 // is not enough: the selected node must pass an egress probe before SmartDNS
-// starts. The default probe uses a literal IP so it cannot depend on Mihomo DNS
-// forwarding to the not-yet-started SmartDNS; groups may override URL/status.
+// starts. The default probe uses a minimal HTTP 204 endpoint; Mihomo's bootstrap
+// resolvers remain independent of SmartDNS so this check cannot create a DNS loop.
 func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 	var config smartDNSMihomoProxyConfig
 	if err := yaml.Unmarshal(data, &config); err != nil {
@@ -160,7 +160,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			query := url.Values{}
 			query.Set("url", route.probeURL)
 			query.Set("timeout", strconv.Itoa(int(smartDNSUpstreamProbeTimeout/time.Millisecond)))
-			query.Set("expected", "301")
+			query.Set("expected", "204")
 			delayURL := strings.TrimRight(controllerURL.String(), "/") +
 				"/proxies/" + url.PathEscape(route.target) + "/delay?" + query.Encode()
 			request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, delayURL, nil)
@@ -192,9 +192,9 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 
 	probeURL := smartDNSUpstreamProbeURL
 	probeTimeout := smartDNSUpstreamProbeTimeout
-	// Use a literal-IP HTTP endpoint so the startup gate never depends on
-	// Mihomo DNS -> SmartDNS, which is intentionally still stopped here.
-	expectedStatus := "301"
+	// Use the standard connectivity-check endpoint and the Mihomo resolver chain;
+	// keep bootstrap resolvers independent from the SmartDNS listener.
+	expectedStatus := "204"
 	selectedProxy := target
 	isGroup := false
 	for _, group := range config.ProxyGroups {

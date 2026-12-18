@@ -116,7 +116,7 @@ rules:
 }
 
 
-func TestProbeSmartDNSUpstreamRouteDefaultProbeIsDNSIndependent(t *testing.T) {
+func TestProbeSmartDNSUpstreamRouteDefaultProbeUsesConnectivity204Endpoint(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -124,10 +124,10 @@ func TestProbeSmartDNSUpstreamRouteDefaultProbeIsDNSIndependent(t *testing.T) {
 			fmt.Fprint(w, `{"name":"dns-egress","type":"Selector","now":"node-a","all":["node-a"]}`)
 		case "/proxies/node-a/delay":
 			requests++
-			if got, want := r.URL.Query().Get("url"), "http://1.1.1.1/cdn-cgi/trace"; got != want {
+			if got, want := r.URL.Query().Get("url"), smartDNSUpstreamProbeURL; got != want {
 				t.Errorf("DNS-independent probe URL = %q, want %q", got, want)
 			}
-			if got, want := r.URL.Query().Get("expected"), "301"; got != want {
+			if got, want := r.URL.Query().Get("expected"), "204"; got != want {
 				t.Errorf("default expected status = %q, want %q", got, want)
 			}
 			fmt.Fprint(w, `{"delay":25}`)
@@ -157,6 +157,46 @@ rules:
 	}
 }
 
+
+func TestProbeSmartDNSUpstreamRouteUsesConfiguredSmartDNSProcessNode(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/proxies/node-1/delay" {
+			t.Errorf("unexpected API path %q; SmartDNS must use its configured node directly", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		requests++
+		if got, want := r.URL.Query().Get("url"), smartDNSUpstreamProbeURL; got != want {
+			t.Errorf("probe URL = %q, want %q", got, want)
+		}
+		if got, want := r.URL.Query().Get("expected"), "204"; got != want {
+			t.Errorf("expected status = %q, want %q", got, want)
+		}
+		fmt.Fprint(w, `{"delay":245}`)
+	}))
+	defer server.Close()
+
+	config := fmt.Sprintf(`external-controller: %s
+proxies:
+  - {name: node-1, type: socks5, server: 192.0.2.10, port: 1080}
+  - {name: node-2, type: socks5, server: 192.0.2.11, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [node-1, node-2]
+rules:
+  - PROCESS-NAME,smartdns,node-1
+  - MATCH,PROXY
+`, server.URL)
+
+	if err := probeSmartDNSUpstreamRoute([]byte(config), server.Client()); err != nil {
+		t.Fatalf("probeSmartDNSUpstreamRoute() error = %v", err)
+	}
+	if requests != 1 {
+		t.Fatalf("node-1 probe requests = %d, want exactly one", requests)
+	}
+}
 
 func TestProbeSmartDNSUpstreamRouteAllowsEitherHealthyAddressFamily(t *testing.T) {
 	for _, tc := range []struct {
