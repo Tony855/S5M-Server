@@ -1,0 +1,188 @@
+name: Staging DNS Deep Read-only Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-dns-deep-readonly
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Validate SSH configuration
+        env:
+          HOST: ${{ vars.S5M_STAGING_HOST }}
+          PORT: ${{ vars.S5M_STAGING_PORT }}
+          USER: ${{ vars.S5M_STAGING_USER }}
+          KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for name in HOST PORT USER KNOWN_HOSTS SSH_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing Actions variable/secret required for $name"
+              exit 1
+            fi
+          done
+          [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 ))
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/staging_key
+          chmod 600 ~/.ssh/staging_key
+          ssh-keygen -y -f ~/.ssh/staging_key >/dev/null
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Run bounded read-only DNS diagnostics
+        env:
+          HOST: ${{ vars.S5M_STAGING_HOST }}
+          PORT: ${{ vars.S5M_STAGING_PORT }}
+          USER: ${{ vars.S5M_STAGING_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/staging_key -p "$PORT" \
+            -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$USER@$HOST" 'bash -s' <<'REMOTE'
+          set -uo pipefail
+          echo "=== DNS deep diagnostic: read-only ==="
+          date -u +%FT%TZ
+          printf 'host='; hostname
+          printf 'kernel='; uname -r
+          printf 'docker='; docker version --format '{{.Server.Version}}' 2>/dev/null || true
+
+          if ! docker inspect s5m-agent >/dev/null 2>&1; then
+            echo "RESULT agent_container=not_found"
+            exit 0
+          fi
+
+          echo "=== runtime identity ==="
+          docker inspect s5m-agent | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; s=c.get("State",{}); h=s.get("Health") or {}; print("container_state="+str(s.get("Status","unknown"))); print("container_health="+str(h.get("Status","not_configured"))); print("image="+str(c.get("Config",{}).get("Image",""))); print("started_at="+str(s.get("StartedAt",""))); print("container_pid="+str(s.get("Pid",0)))'
+          echo "=== process and local listener inventory ==="
+          docker exec s5m-agent sh -c 'for p in mihomo smartdns; do printf "%s=" "$p"; pidof "$p" 2>/dev/null || echo missing; done; (command -v ss >/dev/null 2>&1 && ss -lntup) 2>/dev/null || true' | head -n 100
+
+          echo "=== relevant SmartDNS configuration directives (redacted, bounded) ==="
+          for f in /data/smartdns.conf /etc/smartdns/smartdns.conf /etc/smartdns.conf; do
+            if docker exec s5m-agent test -r "$f" 2>/dev/null; then
+              echo "config_file=$f"
+              docker exec s5m-agent sh -c "grep -nEi '^[[:space:]]*(server-tls|server|proxy-server|bind|bind-tcp|port|group|domain-rules|nameserver|server-name)' '$f' 2>/dev/null | head -n 80" |
+                sed -E 's#(://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|private[-_]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig' |
+                cut -c1-300
+            fi
+          done
+          echo "=== recent container logs: last 30 minutes, at most 120 lines, redacted ==="
+          docker logs --since 30m --tail 120 s5m-agent 2>&1 |
+            python3 -c 'import re,sys; lines=sys.stdin.read().splitlines(); pats=[(re.compile(r"(?i)(password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)([\\s\"\x27:=]+)[^\\s,\"\x27;]+"),r"\1\2[REDACTED]"),(re.compile(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\\s:]+:[^/@\\s]+@"),r"\1[REDACTED]@"),(re.compile(r"(?i)(bearer\\s+)[a-z0-9._~+/-]+=*"),r"\1[REDACTED]")]; [print(__import__("functools").reduce(lambda s,p:p[0].sub(p[1],s),pats,line)[:700]) for line in lines[-120:]]' || true
+
+          echo "=== local DNS listeners: A and AAAA queries ==="
+          if docker exec s5m-agent sh -c 'command -v python3 >/dev/null 2>&1'; then
+            docker exec -i s5m-agent python3 - <<'PY'
+          import os, random, socket, struct, time
+          def query(port, qtype):
+              name = "s5m-diag-%x.example.com" % random.getrandbits(48)
+              ident = random.randrange(65536)
+              qname = b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + b"\0"
+              packet = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", qtype, 1)
+              s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
+              start = time.monotonic()
+              try:
+                  s.sendto(packet, ("127.0.0.1", port)); data, _ = s.recvfrom(4096)
+                  ms = int((time.monotonic()-start)*1000)
+                  if len(data) < 12: return "MALFORMED"
+                  rid, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", data[:12])
+                  if rid != ident or not (flags & 0x8000): return "INVALID_RESPONSE"
+                  return "response rcode=%d answers=%d latency_ms=%d" % (flags & 15, an, ms)
+              except Exception as e: return type(e).__name__ + ": " + str(e)[:100]
+              finally: s.close()
+          for port in (5353, 6053, 6054):
+              for qtype, label in ((1,"A"),(28,"AAAA")):
+                  print("listener=%d type=%s result=%s" % (port,label,query(port,qtype)))
+          PY
+          else
+            echo "local_dns_probe=python3_missing_in_container"
+          fi
+
+          echo "=== DoT stage probes through local Mihomo SOCKS5 only (no direct egress) ==="
+          if docker exec s5m-agent sh -c 'command -v python3 >/dev/null 2>&1'; then
+            docker exec -i s5m-agent python3 - <<'PY'
+          import socket, ssl, struct, random, time
+          upstreams = [
+            ("Cloudflare-1", "1.1.1.1", "cloudflare-dns.com", 4),
+            ("Google-1", "8.8.8.8", "dns.google", 4),
+            ("AliDNS-1", "223.5.5.5", "dns.alidns.com", 4),
+            ("AliDNS-2", "223.6.6.6", "dns.alidns.com", 4),
+            ("AliDNS-v6-1", "2400:3200::1", "dns.alidns.com", 6),
+            ("AliDNS-v6-2", "2400:3200:baba::1", "dns.alidns.com", 6),
+            ("DNSPod-1", "1.12.12.12", "dot.pub", 4),
+            ("DNSPod-2", "120.53.53.53", "dot.pub", 4),
+          ]
+          def recv_exact(s,n):
+              b=b""
+              while len(b)<n:
+                  x=s.recv(n-len(b))
+                  if not x: raise RuntimeError("peer_closed")
+                  b+=x
+              return b
+          def probe(label, ip, sni, family):
+              stage="SOCKS_CONNECT"
+              p=None
+              try:
+                  p=socket.create_connection(("127.0.0.1",7890),timeout=4)
+                  p.settimeout(5)
+                  p.sendall(b"\x05\x01\x00")
+                  rep=recv_exact(p,2)
+                  if rep != b"\x05\x00": return label+" stage=SOCKS_AUTH result="+repr(rep)
+                  stage="SOCKS_TUNNEL"
+                  raw=socket.inet_pton(socket.AF_INET6 if family==6 else socket.AF_INET,ip)
+                  atyp=4 if family==6 else 1
+                  p.sendall(b"\x05\x01\x00"+bytes([atyp])+raw+struct.pack("!H",853))
+                  h=recv_exact(p,4)
+                  if h[1] != 0: return label+" stage=SOCKS_TUNNEL reply="+str(h[1])
+                  if h[3]==1: recv_exact(p,4)
+                  elif h[3]==4: recv_exact(p,16)
+                  elif h[3]==3: recv_exact(p,ord(recv_exact(p,1)))
+                  recv_exact(p,2)
+                  stage="TLS_HANDSHAKE"
+                  ctx=ssl.create_default_context()
+                  t=ctx.wrap_socket(p,server_hostname=sni); p=t
+                  stage="DOT_QUERY"
+                  ident=random.randrange(65536)
+                  qname=b"\x07example\x03com\0"
+                  msg=struct.pack("!HHHHHH",ident,0x0100,1,0,0,0)+qname+struct.pack("!HH",1,1)
+                  t.sendall(struct.pack("!H",len(msg))+msg)
+                  ln=struct.unpack("!H",recv_exact(t,2))[0]
+                  ans=recv_exact(t,ln)
+                  if len(ans)<12: return label+" stage=DOT_QUERY result=short_dns_message"
+                  rid,flags,qd,an,ns,ar=struct.unpack("!HHHHHH",ans[:12])
+                  if rid!=ident or not (flags&0x8000): return label+" stage=DOT_QUERY result=invalid_dns_response"
+                  return label+" stage=COMPLETE tls=verified dns_rcode=%d answers=%d" % (flags&15,an)
+              except ssl.SSLCertVerificationError as e: return label+" stage=TLS_CERT result="+str(e)[:140]
+              except ssl.SSLError as e: return label+" stage="+stage+" tls_error="+str(e)[:140]
+              except Exception as e: return label+" stage="+stage+" error="+type(e).__name__+":"+str(e)[:120]
+              finally:
+                  try:
+                      if p: p.close()
+                  except: pass
+          for item in upstreams:
+              print(probe(*item), flush=True)
+          PY
+          else
+            echo "dot_stage_probe=python3_missing_in_container"
+          fi
+
+          echo "=== relevant host firewall counters and routes (read-only) ==="
+          ip -4 route show || true
+          ip -6 route show || true
+          ip -brief address 2>/dev/null || true
+          if command -v nft >/dev/null 2>&1; then
+            nft -a list ruleset 2>/dev/null | grep -Ei -C 2 'dport (53|853)|sport (53|853)|:53|:853|policy drop' | head -n 160 || true
+          else
+            echo "nft=missing"
+          fi
+          echo "=== diagnostic complete: no configuration, service, firewall, or image changes ==="
+          REMOTE
