@@ -30,7 +30,7 @@ jobs:
           python3 - "$RUNNER_TEMP/staging-dns-diagnostic.sh" <<'PY'
           import pathlib, re, sys
           script = pathlib.Path(sys.argv[1]).read_text()
-          blocks = re.findall(r"docker exec -i s5m-agent python3 - <<'PY'\\n(.*?)\\nPY(?:\\n|$)", script, re.S)
+          blocks = re.findall(r"docker exec -i s5m-agent python3 - <<'PY'\n(.*?)\nPY(?:\n|$)", script, re.S)
           if len(blocks) != 2:
               raise SystemExit(f"expected 2 embedded Python probes, found {len(blocks)}")
           for index, block in enumerate(blocks, 1):
