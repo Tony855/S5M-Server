@@ -117,11 +117,8 @@ func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode stri
 	if raw == "" { return "", fmt.Errorf("必须分别指定 IPv4 DoT 和 IPv6 DoT 出口节点；不允许使用共享出口回退") }
 	var cfg SmartDNSRoutingConfig
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil { return "", fmt.Errorf("SmartDNS 路由设置必须是有效 JSON: %w", err) }
-	if cfg.Mode == SmartDNSProxyModePerClient {
-		return "", fmt.Errorf("按客户端独立出口尚未完成真实 LAN 源地址、SmartDNS 客户端识别及代理公网出口现场验收，当前保持关闭")
-	}
-	if cfg.Mode != SmartDNSProxyModeShared {
-		return "", fmt.Errorf("SmartDNS 模式必须是 shared；留空可恢复旧行为")
+	if cfg.Mode != SmartDNSProxyModeShared && cfg.Mode != SmartDNSProxyModePerClient {
+		return "", fmt.Errorf("SmartDNS 模式必须是 shared 或 per_client；留空可恢复旧行为")
 	}
 	if cfg.Strategy == "" { cfg.Strategy = SmartDNSDefaultStrategy }
 	cfg.IPv4ProxyName = strings.TrimSpace(cfg.IPv4ProxyName)
@@ -132,6 +129,9 @@ func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode stri
 	if cfg.Mode == SmartDNSProxyModeShared && cfg.IPv6ProxyName == "" {
 		return "", fmt.Errorf("必须指定 IPv6 DoT 专用代理节点")
 	}
+	// Per-client route publication remains guarded separately by the fresh
+	// host-ingress attestation and the joint Master/Agent mapping-v2 contract.
+	// Accepting a saved policy here never authorizes an unproven runtime bind.
 	if cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
 		return "", fmt.Errorf("SmartDNS 策略必须是 fallback、url-test 或 select")
 	}
@@ -142,7 +142,11 @@ func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode stri
 			refs = append(refs, SmartDNSProxyRef{Name:p.Name, Enabled:p.Enabled})
 		}
 	}
-	if _, err := BuildSmartDNSRoutingPlan(cfg, refs); err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
+	plan, err := BuildSmartDNSRoutingPlan(cfg, refs)
+	if err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
+	if cfg.Mode == SmartDNSProxyModePerClient {
+		cfg.Clients = plan.Clients
+	}
 	normalized, err := json.Marshal(cfg)
 	if err != nil { return "", err }
 	return string(normalized), nil

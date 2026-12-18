@@ -22,8 +22,15 @@ const (
 // instance for it; generating PROCESS-NAME rules for one shared process is invalid.
 type SmartDNSClientRoute struct {
 	ClientCIDR string `json:"client_cidr"`
-	ProxyName  string `json:"proxy_name"`
-	ListenPort int    `json:"listen_port,omitempty"`
+	ProxyName  string `json:"proxy_name,omitempty"`
+	IPv4ProxyName string `json:"ipv4_proxy_name"`
+	IPv6ProxyName string `json:"ipv6_proxy_name"`
+	// ListenPort is the legacy single-listener hint. When family-specific
+	// ports are absent it remains the preferred IPv4 listener port; IPv6 is
+	// allocated independently by the runtime.
+	ListenPort     int `json:"listen_port,omitempty"`
+	IPv4ListenPort int `json:"ipv4_listen_port,omitempty"`
+	IPv6ListenPort int `json:"ipv6_listen_port,omitempty"`
 }
 
 type SmartDNSRoutingConfig struct {
@@ -101,6 +108,9 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 		Mode: mode, Strategy: strategy, ProxyNames: names,
 		IPv4ProxyName: ipv4ProxyName, IPv6ProxyName: ipv6ProxyName,
 	}
+	if mode == SmartDNSProxyModePerClient && (ipv4ProxyName != "" || ipv6ProxyName != "") {
+		return SmartDNSRoutingPlan{}, fmt.Errorf("per-client 模式不能同时配置 shared 模式的全局 IPv4/IPv6 出口")
+	}
 	if mode == SmartDNSProxyModeShared {
 		plan.GroupName = SmartDNSGroupName
 		if strategy == SmartDNSStrategySelect { plan.GroupName = "PROXY" }
@@ -116,7 +126,15 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 	for i, route := range cfg.Clients {
 		route.ClientCIDR = strings.TrimSpace(route.ClientCIDR)
 		route.ProxyName = strings.TrimSpace(route.ProxyName)
-		if route.ClientCIDR == "" || route.ProxyName == "" {
+		route.IPv4ProxyName = strings.TrimSpace(route.IPv4ProxyName)
+		route.IPv6ProxyName = strings.TrimSpace(route.IPv6ProxyName)
+		// proxy_name remains a legacy shorthand for both address families.
+		if route.IPv4ProxyName == "" { route.IPv4ProxyName = route.ProxyName }
+		if route.IPv6ProxyName == "" { route.IPv6ProxyName = route.ProxyName }
+		if route.IPv4ProxyName == "" || route.IPv6ProxyName == "" {
+			return SmartDNSRoutingPlan{}, fmt.Errorf("第 %d 条客户端 DNS 映射必须分别指定 IPv4 和 IPv6 DoT 代理节点", i+1)
+		}
+		if route.ClientCIDR == "" || route.IPv4ProxyName == "" || route.IPv6ProxyName == "" {
 			return SmartDNSRoutingPlan{}, fmt.Errorf("第 %d 条客户端 DNS 映射缺少 CIDR 或代理节点", i+1)
 		}
 		prefix, err := netip.ParsePrefix(route.ClientCIDR)
@@ -136,18 +154,30 @@ func BuildSmartDNSRoutingPlan(cfg SmartDNSRoutingConfig, proxies []SmartDNSProxy
 		}
 		networks = append(networks, prefix)
 		seen[route.ClientCIDR] = true
-		if !available[route.ProxyName] { return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 引用了不存在或已禁用的代理 %q", route.ClientCIDR, route.ProxyName) }
-		// Zero requests deterministic auto-allocation. Explicit ports must be
-		// unprivileged because the generated Mihomo SOCKS listener is managed
-		// by the Agent and must obey the same range as the YAML synthesizer.
-		if route.ListenPort < 0 || route.ListenPort > 65535 ||
-			(route.ListenPort > 0 && route.ListenPort < 1024) ||
-			route.ListenPort == 6053 || route.ListenPort == 6054 {
-			return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 Mihomo SOCKS 监听端口必须为 0（自动分配）或 1024-65535，且不能占用 SmartDNS 的 6053/6054 服务端口", route.ClientCIDR)
+		if !available[route.IPv4ProxyName] { return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 IPv4 DoT 引用了不存在或已禁用的代理 %q", route.ClientCIDR, route.IPv4ProxyName) }
+		if !available[route.IPv6ProxyName] { return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 IPv6 DoT 引用了不存在或已禁用的代理 %q", route.ClientCIDR, route.IPv6ProxyName) }
+		// Keep the legacy field populated only when both families share one node.
+		if route.IPv4ProxyName == route.IPv6ProxyName { route.ProxyName = route.IPv4ProxyName } else { route.ProxyName = "" }
+		// Family listener ports are independent. The legacy listen_port is
+		// accepted only as an IPv4 preference when ipv4_listen_port is absent;
+		// IPv6 receives its own independently allocated port.
+		if route.IPv4ListenPort == 0 {
+			route.IPv4ListenPort = route.ListenPort
 		}
-		if route.ListenPort != 0 {
-			if ports[route.ListenPort] { return SmartDNSRoutingPlan{}, fmt.Errorf("SmartDNS 监听端口重复: %d", route.ListenPort) }
-			ports[route.ListenPort] = true
+		if route.ListenPort == 0 {
+			route.ListenPort = route.IPv4ListenPort
+		}
+		for _, assignment := range []struct { family string; port int }{
+			{"IPv4", route.IPv4ListenPort}, {"IPv6", route.IPv6ListenPort},
+		} {
+			port := assignment.port
+			if port < 0 || port > 65535 || (port > 0 && port < 1024) || port == 6053 || port == 6054 {
+				return SmartDNSRoutingPlan{}, fmt.Errorf("客户端网段 %s 的 %s Mihomo SOCKS 监听端口必须为 0（自动分配）或 1024-65535，且不能占用 SmartDNS 的 6053/6054 服务端口", route.ClientCIDR, assignment.family)
+			}
+			if port != 0 {
+				if ports[port] { return SmartDNSRoutingPlan{}, fmt.Errorf("SmartDNS 地址族监听端口重复: %d", port) }
+				ports[port] = true
+			}
 		}
 		plan.Clients = append(plan.Clients, route)
 	}

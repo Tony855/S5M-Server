@@ -3122,15 +3122,17 @@ func TestDecodeAgentWSJSONStrictAcceptsContractBoundConfigResponse(t *testing.T)
 		ID              string                           `json:"id"`
 		IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
 	}
-	data := []byte(`{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a","listener_name":"s5m-smartdns-16001","listener_address":"127.0.0.1","listener_port":16001}]}}`)
+	data := []byte(`{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"mapping_version":2,"ready":true,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[{"client_cidr":"192.168.50.0/24","family":"ipv4","group_name":"s5m-smartdns-group-16001-26001","proxy_name":"proxy-v4","listener_name":"s5m-smartdns-ipv4-16001","listener_address":"127.0.0.1","listener_port":16001},{"client_cidr":"192.168.50.0/24","family":"ipv6","group_name":"s5m-smartdns-group-16001-26001","proxy_name":"proxy-v6","listener_name":"s5m-smartdns-ipv6-26001","listener_address":"127.0.0.1","listener_port":26001}]}}`)
 	var response configResponse
 	if err := decodeAgentWSJSONStrict(data, &response); err != nil {
 		t.Fatalf("valid contract-bound config response rejected: %v", err)
 	}
 	if response.Type != "config.sync" || response.ID != "cfg-1" || response.IngressContract == nil ||
 		response.IngressContract.Version != smartDNSPerClientIngressContractVersion ||
-		len(response.IngressContract.Mappings) != 1 ||
-		response.IngressContract.Mappings[0].ListenerPort != 16001 {
+		response.IngressContract.MappingVersion != smartDNSPerClientMappingContractVersion ||
+		len(response.IngressContract.Mappings) != 2 ||
+		response.IngressContract.Mappings[0].ListenerPort != 16001 ||
+		response.IngressContract.Mappings[1].ListenerPort != 26001 {
 		t.Fatalf("strict decoder did not preserve the contract: %+v", response)
 	}
 }

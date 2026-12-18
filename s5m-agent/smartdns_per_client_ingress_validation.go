@@ -17,6 +17,7 @@ import (
 )
 
 const smartDNSPerClientIngressContractVersion = 1
+const smartDNSPerClientMappingContractVersion = 2
 
 // smartDNSPerClientIngressContract is supplied only after the host-side
 // ingress controller has provisioned and attested the routed dataplane.
@@ -24,6 +25,8 @@ const smartDNSPerClientIngressContractVersion = 1
 // shared-mode policy remains unchanged and never accepts non-loopback binds.
 type smartDNSPerClientIngressMapping struct {
 	ClientCIDR      string `json:"client_cidr"`
+	Family          string `json:"family"`
+	GroupName       string `json:"group_name"`
 	ProxyName       string `json:"proxy_name"`
 	ListenerName    string `json:"listener_name"`
 	ListenerAddress string `json:"listener_address"`
@@ -32,6 +35,7 @@ type smartDNSPerClientIngressMapping struct {
 
 type smartDNSPerClientIngressContract struct {
 	Version      int      `json:"version"`
+	MappingVersion int `json:"mapping_version,omitempty"`
 	Ready        bool     `json:"ready"`
 	IPv4Address  string   `json:"ipv4_address"`
 	IPv6Address  string   `json:"ipv6_address"`
@@ -44,7 +48,7 @@ type smartDNSPerClientIngressContract struct {
 }
 
 type smartDNSPerClientGroup struct {
-	cidr       string
+	cidr string
 }
 
 func validateSmartDNSConfigWithIngress(data []byte, contract smartDNSPerClientIngressContract) error {
@@ -109,13 +113,16 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 		return fmt.Errorf("per-client ingress contract has no client CIDRs")
 	}
 	mappingRequired := requireMappings || len(contract.Mappings) > 0
-	if requireMappings && len(contract.Mappings) != len(cidrs) {
-		return fmt.Errorf("per-client ingress contract must bind exactly one proxy listener to every client CIDR")
+	if mappingRequired && contract.MappingVersion != smartDNSPerClientMappingContractVersion {
+		return fmt.Errorf("per-client mapping contract version is missing or unsupported")
 	}
-	if len(contract.Mappings) > 0 && len(contract.Mappings) != len(cidrs) {
-		return fmt.Errorf("per-client ingress contract contains an incomplete proxy listener mapping set")
+	if requireMappings && len(contract.Mappings) != len(cidrs)*2 {
+		return fmt.Errorf("per-client ingress contract must bind exactly one IPv4 and one IPv6 listener to every client CIDR")
 	}
-	mappingsByCIDR := make(map[string]smartDNSPerClientIngressMapping, len(contract.Mappings))
+	if len(contract.Mappings) > 0 && len(contract.Mappings) != len(cidrs)*2 {
+		return fmt.Errorf("per-client ingress contract contains an incomplete family listener mapping set")
+	}
+	mappingsByCIDR := make(map[string]map[string]smartDNSPerClientIngressMapping, len(cidrs))
 	mappingsByListener := make(map[string]smartDNSPerClientIngressMapping, len(contract.Mappings))
 	usedListenerPorts := make(map[int]bool, len(contract.Mappings))
 	for _, mapping := range contract.Mappings {
@@ -123,17 +130,32 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 		if err != nil || prefix.String() != mapping.ClientCIDR || prefix != prefix.Masked() || !cidrs[mapping.ClientCIDR] {
 			return fmt.Errorf("per-client ingress mapping contains an invalid or unattested CIDR")
 		}
-		if mapping.ProxyName == "" || mapping.ProxyName != strings.TrimSpace(mapping.ProxyName) ||
+		if mapping.Family != "ipv4" && mapping.Family != "ipv6" {
+			return fmt.Errorf("per-client ingress mapping has an invalid address family")
+		}
+		// DNS egress family is independent of the client's ingress CIDR family:
+		// every client receives both IPv4 and IPv6 DoT routes.
+		expectedPrefix := "s5m-smartdns-" + mapping.Family + "-"
+		if mapping.ProxyName == "" || mapping.ProxyName != strings.TrimSpace(mapping.ProxyName) || mapping.GroupName == "" ||
 			mapping.ListenerAddress != "127.0.0.1" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||
-			mapping.ListenerName != fmt.Sprintf("s5m-smartdns-%d", mapping.ListenerPort) {
-			return fmt.Errorf("per-client ingress mapping contains an invalid proxy or loopback listener assignment")
+			mapping.ListenerName != fmt.Sprintf("%s%d", expectedPrefix, mapping.ListenerPort) {
+			return fmt.Errorf("per-client ingress mapping contains an invalid proxy or family listener assignment")
 		}
-		if mappingsByCIDR[mapping.ClientCIDR].ClientCIDR != "" || mappingsByListener[mapping.ListenerName].ListenerName != "" || usedListenerPorts[mapping.ListenerPort] {
-			return fmt.Errorf("per-client ingress contract contains duplicate CIDR, listener name, or listener port")
+		if mappingsByCIDR[mapping.ClientCIDR] == nil { mappingsByCIDR[mapping.ClientCIDR] = make(map[string]smartDNSPerClientIngressMapping, 2) }
+		if _, duplicate := mappingsByCIDR[mapping.ClientCIDR][mapping.Family]; duplicate || mappingsByListener[mapping.ListenerName].ListenerName != "" || usedListenerPorts[mapping.ListenerPort] {
+			return fmt.Errorf("per-client ingress contract contains duplicate CIDR/family, listener name, or listener port")
 		}
-		mappingsByCIDR[mapping.ClientCIDR] = mapping
+		mappingsByCIDR[mapping.ClientCIDR][mapping.Family] = mapping
 		mappingsByListener[mapping.ListenerName] = mapping
 		usedListenerPorts[mapping.ListenerPort] = true
+	}
+	for cidr := range cidrs {
+		pair := mappingsByCIDR[cidr]
+		if mappingRequired && (pair["ipv4"].ListenerName == "" || pair["ipv6"].ListenerName == "" ||
+			pair["ipv4"].GroupName != pair["ipv6"].GroupName ||
+			pair["ipv4"].ListenerPort == pair["ipv6"].ListenerPort) {
+			return fmt.Errorf("client %s does not have one complete, uniquely pinned IPv4/IPv6 listener pair", cidr)
+		}
 	}
 
 	ingressAddresses := make(map[string]bool, 2)
@@ -168,8 +190,9 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 	groups := make(map[string]*smartDNSPerClientGroup)
 	var activeGroup string
 	serverGroups := make(map[string]bool)
-	serverProxyByGroup := make(map[string]string)
+	serverProxyByGroupFamily := make(map[string]map[string]string)
 	upstreamCounts := make(map[string]int)
+	upstreamCountsByGroupFamily := make(map[string]int)
 
 	for lineNo, raw := range lines {
 		line := strings.TrimSpace(raw)
@@ -217,16 +240,17 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				return fmt.Errorf("line %d: invalid per-client SOCKS port", lineNo+1)
 			}
 			name := fields[3]
-			expectedName := fmt.Sprintf("s5m-smartdns-%d", port)
-			if name != expectedName || proxies[name] != 0 {
-				return fmt.Errorf("line %d: proxy name/port mismatch or duplicate", lineNo+1)
+			mapping, mapped := mappingsByListener[name]
+			if mappingRequired && (!mapped || mapping.ListenerPort != port) {
+				return fmt.Errorf("line %d: SOCKS endpoint is not bound to the contract-assigned family listener", lineNo+1)
 			}
-			if mappingRequired {
-				mapping, ok := mappingsByListener[name]
-				if !ok || mapping.ListenerPort != port {
-					return fmt.Errorf("line %d: SOCKS endpoint is not bound to the contract-assigned listener", lineNo+1)
-				}
+			if mappingRequired && name != fmt.Sprintf("s5m-smartdns-%s-%d", mapping.Family, port) {
+				return fmt.Errorf("line %d: proxy name does not encode its assigned address family", lineNo+1)
 			}
+			if !mappingRequired && !strings.HasPrefix(name, "s5m-smartdns-") {
+				return fmt.Errorf("line %d: unmanaged per-client SOCKS proxy name", lineNo+1)
+			}
+			if proxies[name] != 0 { return fmt.Errorf("line %d: duplicate SOCKS proxy declaration", lineNo+1) }
 			proxies[name] = port
 		case "group-begin":
 			if len(fields) != 2 || activeGroup != "" {
@@ -308,22 +332,38 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded {
 				return fmt.Errorf("line %d: every per-client DoT upstream must be pinned to one group/proxy and exclude the default group", lineNo+1)
 			}
-			expectedProxy := strings.Replace(group, "s5m-smartdns-group-", "s5m-smartdns-", 1)
-			if expectedProxy == group || proxy != expectedProxy {
-				return fmt.Errorf("line %d: upstream group/proxy mapping mismatch", lineNo+1)
+			host, _, splitErr := net.SplitHostPort(fields[1])
+			endpointIP, ipErr := netip.ParseAddr(strings.Trim(host, "[]"))
+			if splitErr != nil || ipErr != nil {
+				return fmt.Errorf("line %d: per-client DoT endpoint must use a literal IP address", lineNo+1)
 			}
+			family := "ipv6"
+			if endpointIP.Is4() { family = "ipv4" }
 			if _, ok := proxies[proxy]; !ok {
 				return fmt.Errorf("line %d: upstream references an undeclared proxy", lineNo+1)
 			}
 			if endpointErr := validateSmartDNSUpstreamEndpoint("server-tls", fields[1], fields[2:]); endpointErr != nil {
 				return fmt.Errorf("line %d: invalid encrypted upstream: %w", lineNo+1, endpointErr)
 			}
-			serverGroups[group] = true
-			if existingProxy, ok := serverProxyByGroup[group]; ok && existingProxy != proxy {
-				return fmt.Errorf("line %d: one client group references multiple proxy listeners", lineNo+1)
+			if mappingRequired {
+				var expected *smartDNSPerClientIngressMapping
+				for _, pair := range mappingsByCIDR {
+					for _, candidate := range pair {
+						if candidate.GroupName == group && candidate.Family == family { copy := candidate; expected = &copy; break }
+					}
+				}
+				if expected == nil || expected.ListenerName != proxy {
+					return fmt.Errorf("line %d: DoT endpoint family is not pinned to its contract-assigned listener", lineNo+1)
+				}
 			}
-			serverProxyByGroup[group] = proxy
+			serverGroups[group] = true
+			if serverProxyByGroupFamily[group] == nil { serverProxyByGroupFamily[group] = make(map[string]string) }
+			if existingProxy, ok := serverProxyByGroupFamily[group][family]; ok && existingProxy != proxy {
+				return fmt.Errorf("line %d: one client group family references multiple proxy listeners", lineNo+1)
+			}
+			serverProxyByGroupFamily[group][family] = proxy
 			upstreamCounts[group]++
+			upstreamCountsByGroupFamily[group+"|"+family]++
 			sharedConfig.WriteString(line + "\n")
 		default:
 			sharedConfig.WriteString(line + "\n")
@@ -340,26 +380,28 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 	if len(ingressUDP) != len(ingressAddresses) || len(ingressTCP) != len(ingressAddresses) {
 		return fmt.Errorf("unexpected or duplicate ingress listener address")
 	}
-	if len(groups) != len(cidrs) || len(proxies) != len(cidrs) {
-		return fmt.Errorf("per-client group/proxy count does not match the attested CIDR set")
+	if len(groups) != len(cidrs) || len(proxies) != len(cidrs)*2 {
+		return fmt.Errorf("per-client group/proxy count does not match the attested CIDR and address-family set")
 	}
 	seenCIDRs := make(map[string]bool, len(groups))
 	for group, entry := range groups {
 		if entry.cidr == "" || upstreamCounts[group] == 0 || !serverGroups[group] {
 			return fmt.Errorf("group %s has no matching CIDR or encrypted upstream", group)
 		}
-		if seenCIDRs[entry.cidr] {
-			return fmt.Errorf("multiple groups map to the same client CIDR")
-		}
+		if seenCIDRs[entry.cidr] { return fmt.Errorf("multiple groups map to the same client CIDR") }
 		seenCIDRs[entry.cidr] = true
 		if mappingRequired {
-			mapping, ok := mappingsByCIDR[entry.cidr]
-			if !ok || group != fmt.Sprintf("s5m-smartdns-group-%d", mapping.ListenerPort) || serverProxyByGroup[group] != mapping.ListenerName {
-				return fmt.Errorf("group %s does not match its contract-bound client/proxy listener mapping", group)
+			pair := mappingsByCIDR[entry.cidr]
+			v4, v4ok := pair["ipv4"]; v6, v6ok := pair["ipv6"]
+			if !v4ok || !v6ok || group != v4.GroupName || group != v6.GroupName {
+				return fmt.Errorf("group %s does not match its contract-bound client family pair", group)
 			}
-			if _, ok := proxies[mapping.ListenerName]; !ok {
-				return fmt.Errorf("group %s has no contract-assigned SOCKS listener", group)
+			if serverProxyByGroupFamily[group]["ipv4"] != v4.ListenerName || serverProxyByGroupFamily[group]["ipv6"] != v6.ListenerName ||
+				upstreamCountsByGroupFamily[group+"|ipv4"] == 0 || upstreamCountsByGroupFamily[group+"|ipv6"] == 0 {
+				return fmt.Errorf("group %s does not contain both contract-bound family upstream routes", group)
 			}
+			if _, ok := proxies[v4.ListenerName]; !ok { return fmt.Errorf("group %s has no contract-assigned IPv4 SOCKS listener", group) }
+			if _, ok := proxies[v6.ListenerName]; !ok { return fmt.Errorf("group %s has no contract-assigned IPv6 SOCKS listener", group) }
 		}
 	}
 	for cidr := range cidrs {
@@ -369,15 +411,11 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 	}
 	for proxy := range proxies {
 		used := false
-		for group := range serverGroups {
-			if strings.Replace(group, "s5m-smartdns-group-", "s5m-smartdns-", 1) == proxy {
-				used = true
-				break
-			}
+		for _, familyProxies := range serverProxyByGroupFamily {
+			for _, upstreamProxy := range familyProxies { if upstreamProxy == proxy { used = true; break } }
+			if used { break }
 		}
-		if !used {
-			return fmt.Errorf("declared per-client proxy is not used by an upstream")
-		}
+		if !used { return fmt.Errorf("declared per-client proxy is not used by a family-specific upstream") }
 	}
 	if err := validateSmartDNSConfig([]byte(sharedConfig.String())); err != nil {
 		return fmt.Errorf("shared resolver policy validation failed: %w", err)
@@ -518,6 +556,9 @@ func validateSmartDNSIngressBeforeServiceStart() error {
 // to the exact loopback-only Mihomo listener and outbound named by the ingress
 // contract. Both documents are applied in one durable transaction.
 func validateSmartDNSPerClientMihomoBindings(mihomoYAML []byte, contract smartDNSPerClientIngressContract) error {
+	if contract.MappingVersion != smartDNSPerClientMappingContractVersion || len(contract.Mappings) == 0 {
+		return fmt.Errorf("per-client Mihomo validation requires mapping contract v2")
+	}
 	if len(mihomoYAML) == 0 || len(mihomoYAML) > 2<<20 {
 		return fmt.Errorf("per-client Mihomo YAML is empty or exceeds 2 MiB")
 	}
@@ -547,9 +588,10 @@ func validateSmartDNSPerClientMihomoBindings(mihomoYAML []byte, contract smartDN
 	expected := make(map[string]smartDNSPerClientIngressMapping, len(contract.Mappings))
 	expectedPorts := make(map[int]string, len(contract.Mappings))
 	for _, mapping := range contract.Mappings {
-		if mapping.ListenerName == "" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||
-			mapping.ListenerName != fmt.Sprintf("s5m-smartdns-%d", mapping.ListenerPort) ||
-			mapping.ListenerAddress != "127.0.0.1" || mapping.ProxyName == "" || !proxyNames[mapping.ProxyName] {
+		if (mapping.Family != "ipv4" && mapping.Family != "ipv6") ||
+			mapping.ListenerName != fmt.Sprintf("s5m-smartdns-%s-%d", mapping.Family, mapping.ListenerPort) ||
+			mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||
+			mapping.ListenerAddress != "127.0.0.1" || mapping.ProxyName == "" || mapping.GroupName == "" || !proxyNames[mapping.ProxyName] {
 			return fmt.Errorf("ingress contract contains an invalid Mihomo outbound/listener mapping")
 		}
 		if _, duplicate := expected[mapping.ListenerName]; duplicate || expectedPorts[mapping.ListenerPort] != "" {

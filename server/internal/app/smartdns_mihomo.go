@@ -224,42 +224,59 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 // rather than independently allocating ports or deriving listener names.
 type SmartDNSClientRuntimeMapping struct {
 	ClientCIDR      string
+	Family          string
+	GroupName       string
 	ProxyName       string
 	ListenerName    string
 	ListenerAddress string
 	ListenerPort    int
 }
 
+func allocateSmartDNSFamilyListenerPort(preferred, start int, used map[int]bool) (int, error) {
+	port := preferred
+	if port == 0 {
+		port = start
+		for port <= 65535 && (used[port] || port == 6053 || port == 6054) { port++ }
+	}
+	if port < 1024 || port > 65535 || port == 6053 || port == 6054 || used[port] {
+		return 0, fmt.Errorf("Mihomo SOCKS family listener port %d is invalid, reserved, or already in use", port)
+	}
+	used[port] = true
+	return port, nil
+}
+
 func buildSmartDNSClientRuntimeMappings(plan SmartDNSRoutingPlan, usedPorts map[int]bool, usedNames map[string]bool) ([]SmartDNSClientRuntimeMapping, error) {
 	if plan.Mode != SmartDNSProxyModePerClient || len(plan.Clients) == 0 {
 		return nil, fmt.Errorf("SmartDNS per-client 映射计划为空或模式无效")
 	}
-	mappings := make([]SmartDNSClientRuntimeMapping, 0, len(plan.Clients))
+	mappings := make([]SmartDNSClientRuntimeMapping, 0, len(plan.Clients)*2)
 	for _, client := range plan.Clients {
-		port := client.ListenPort
-		if port == 0 {
-			port = 16000
-			for port <= 65535 && usedPorts[port] {
-				port++
-			}
+		v4Proxy, v6Proxy := strings.TrimSpace(client.IPv4ProxyName), strings.TrimSpace(client.IPv6ProxyName)
+		if v4Proxy == "" { v4Proxy = strings.TrimSpace(client.ProxyName) }
+		if v6Proxy == "" { v6Proxy = strings.TrimSpace(client.ProxyName) }
+		if v4Proxy == "" || v6Proxy == "" { return nil, fmt.Errorf("客户端 %s 缺少 IPv4/IPv6 代理节点", client.ClientCIDR) }
+		v4Preferred := client.IPv4ListenPort
+		if v4Preferred == 0 { v4Preferred = client.ListenPort }
+		v4Port, err := allocateSmartDNSFamilyListenerPort(v4Preferred, 16000, usedPorts)
+		if err != nil { return nil, fmt.Errorf("客户端 %s IPv4 Listener: %w", client.ClientCIDR, err) }
+		v6Port, err := allocateSmartDNSFamilyListenerPort(client.IPv6ListenPort, 26000, usedPorts)
+		if err != nil { return nil, fmt.Errorf("客户端 %s IPv6 Listener: %w", client.ClientCIDR, err) }
+		groupName := fmt.Sprintf("s5m-smartdns-group-%d-%d", v4Port, v6Port)
+		for _, item := range []struct{ family, proxy string; port int }{
+			{"ipv4", v4Proxy, v4Port},
+			{"ipv6", v6Proxy, v6Port},
+		} {
+			name := fmt.Sprintf("s5m-smartdns-%s-%d", item.family, item.port)
+			if usedNames[name] { return nil, fmt.Errorf("Mihomo Listener 名称 %q 已被占用", name) }
+			usedNames[name] = true
+			mappings = append(mappings, SmartDNSClientRuntimeMapping{
+				ClientCIDR: client.ClientCIDR, Family: item.family, GroupName: groupName,
+				ProxyName: item.proxy, ListenerName: name, ListenerAddress: "127.0.0.1", ListenerPort: item.port,
+			})
 		}
-		if port < 1024 || port > 65535 || port == 6053 || port == 6054 || usedPorts[port] {
-			return nil, fmt.Errorf("客户端 %s 的 Mihomo SOCKS 监听端口 %d 无效、已占用或与 SmartDNS 服务端口冲突", client.ClientCIDR, port)
-		}
-		name := fmt.Sprintf("s5m-smartdns-%d", port)
-		if usedNames[name] {
-			return nil, fmt.Errorf("Mihomo Listener 名称 %q 已被占用", name)
-		}
-		usedPorts[port] = true
-		usedNames[name] = true
-		mappings = append(mappings, SmartDNSClientRuntimeMapping{
-			ClientCIDR: client.ClientCIDR, ProxyName: client.ProxyName,
-			ListenerName: name, ListenerAddress: "127.0.0.1", ListenerPort: port,
-		})
 	}
 	return mappings, nil
 }
-
 
  
 // applySmartDNSPerClientListenersWithMappings returns the exact assignments
@@ -278,10 +295,10 @@ func applySmartDNSPerClientListenersWithMappings(document string, plan SmartDNSR
 		return "", nil, fmt.Errorf("解析已生成的 Mihomo Listener 配置失败: %w", err)
 	}
 	listeners, ok := root["listeners"].([]any)
-	if !ok || len(listeners) < len(plan.Clients) {
+	if !ok || len(listeners) < len(plan.Clients)*2 {
 		return "", nil, fmt.Errorf("生成后的 Mihomo Listener 数量不足")
 	}
-	managed := listeners[len(listeners)-len(plan.Clients):]
+	managed := listeners[len(listeners)-len(plan.Clients)*2:]
 	mappings := make([]SmartDNSClientRuntimeMapping, 0, len(plan.Clients))
 	for i, raw := range managed {
 		item, ok := raw.(map[string]any)
@@ -295,8 +312,21 @@ func applySmartDNSPerClientListenersWithMappings(document string, plan SmartDNSR
 		if !nameOK || !addressOK || !proxyOK || !portOK {
 			return "", nil, fmt.Errorf("生成的 Mihomo Listener %d 缺少有效映射字段", i)
 		}
+		clientIndex := i / 2
+		family := "ipv4"
+		if i%2 == 1 { family = "ipv6" }
+		// The pair identity is copied from the deterministic listener port pair.
+		// Re-read the matching generated listener pair to avoid deriving a proxy
+		// or listener assignment independently from SmartDNS output.
+		pairStart := clientIndex * 2
+		pairV4 := listeners[len(listeners)-len(plan.Clients)*2+pairStart].(map[string]any)
+		pairV6 := listeners[len(listeners)-len(plan.Clients)*2+pairStart+1].(map[string]any)
+		v4Port, v4PortOK := pairV4["port"].(int)
+		v6Port, v6PortOK := pairV6["port"].(int)
+		if !v4PortOK || !v6PortOK { return "", nil, fmt.Errorf("generated family listener pair has invalid ports") }
+		groupName := fmt.Sprintf("s5m-smartdns-group-%d-%d", v4Port, v6Port)
 		mappings = append(mappings, SmartDNSClientRuntimeMapping{
-			ClientCIDR: plan.Clients[i].ClientCIDR,
+			ClientCIDR: plan.Clients[clientIndex].ClientCIDR, Family: family, GroupName: groupName,
 			ProxyName: proxy, ListenerName: name,
 			ListenerAddress: address, ListenerPort: port,
 		})
@@ -399,8 +429,15 @@ func applySmartDNSPerClientListeners(document string, plan SmartDNSRoutingPlan) 
 			return "", fmt.Errorf("客户端网段 %q 重复，拒绝生成重复出口 Listener", canonicalCIDR)
 		}
 		seenClientCIDRs[canonicalCIDR] = true
-		if !allowed[client.ProxyName] || !existingProxies[client.ProxyName] {
-			return "", fmt.Errorf("客户端 %s 指向的代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, client.ProxyName)
+		v4Proxy := strings.TrimSpace(client.IPv4ProxyName)
+		if v4Proxy == "" { v4Proxy = strings.TrimSpace(client.ProxyName) }
+		v6Proxy := strings.TrimSpace(client.IPv6ProxyName)
+		if v6Proxy == "" { v6Proxy = strings.TrimSpace(client.ProxyName) }
+		if !allowed[v4Proxy] || !existingProxies[v4Proxy] {
+			return "", fmt.Errorf("客户端 %s IPv4 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v4Proxy)
+		}
+		if !allowed[v6Proxy] || !existingProxies[v6Proxy] {
+			return "", fmt.Errorf("客户端 %s IPv6 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v6Proxy)
 		}
 	}
 	mappings, err := buildSmartDNSClientRuntimeMappings(plan, usedPorts, usedNames)

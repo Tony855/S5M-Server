@@ -1820,11 +1820,17 @@ listeners:
 	var after map[string]any
 	if err := yaml.Unmarshal([]byte(final), &after); err != nil { t.Fatalf("decode final YAML: %v", err) }
 	listeners, ok := after["listeners"].([]any)
-	if !ok || len(listeners) != 1 { t.Fatalf("managed listener missing after normalization: %#v", after["listeners"]) }
-	listener, ok := listeners[0].(map[string]any)
-	if !ok { t.Fatalf("listener has unexpected type: %#v", listeners[0]) }
-	if listener["listen"] != "127.0.0.1" || listener["port"] != 19081 || listener["proxy"] != "node-a-egress" || listener["udp"] != true {
-		t.Fatalf("per-client listener is not isolated/pinned: %#v", listener)
+	if !ok || len(listeners) != 2 { t.Fatalf("managed IPv4/IPv6 listener pair missing after normalization: %#v", after["listeners"]) }
+	want := []struct{name string; port int}{
+		{name: "s5m-smartdns-ipv4-19081", port: 19081},
+		{name: "s5m-smartdns-ipv6-26000", port: 26000},
+	}
+	for i, raw := range listeners {
+		listener, ok := raw.(map[string]any)
+		if !ok { t.Fatalf("listener has unexpected type: %#v", raw) }
+		if listener["name"] != want[i].name || listener["listen"] != "127.0.0.1" || listener["port"] != want[i].port || listener["proxy"] != "node-a-egress" || listener["udp"] != true {
+			t.Fatalf("per-client family listener is not isolated/pinned: %#v", listener)
+		}
 	}
 }
 

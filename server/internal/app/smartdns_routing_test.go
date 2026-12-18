@@ -159,3 +159,50 @@ func TestBuildSmartDNSRoutingPlanValidatesAddressFamilyProxySelections(t *testin
 		}
 	}
 }
+
+func TestBuildSmartDNSRoutingPlanAcceptsIndependentFamilyListenerPorts(t *testing.T) {
+	cfg := SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{{
+		ClientCIDR: "192.168.80.10/32", IPv4ProxyName: "node-v4", IPv6ProxyName: "node-v6",
+		IPv4ListenPort: 16100, IPv6ListenPort: 17100,
+	}}}
+	plan, err := BuildSmartDNSRoutingPlan(cfg, []SmartDNSProxyRef{
+		{Name: "node-v4", Enabled: true}, {Name: "node-v6", Enabled: true},
+	})
+	if err != nil { t.Fatalf("independent family listener ports rejected: %v", err) }
+	got := plan.Clients[0]
+	if got.IPv4ListenPort != 16100 || got.IPv6ListenPort != 17100 || got.ListenPort != 16100 {
+		t.Fatalf("family listener ports were not normalized: %#v", got)
+	}
+}
+
+func TestBuildSmartDNSRoutingPlanLegacyListenPortOnlyPrefersIPv4(t *testing.T) {
+	cfg := SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{{
+		ClientCIDR: "192.168.80.11/32", ProxyName: "node-a", ListenPort: 16101,
+	}}}
+	plan, err := BuildSmartDNSRoutingPlan(cfg, []SmartDNSProxyRef{{Name: "node-a", Enabled: true}})
+	if err != nil { t.Fatal(err) }
+	got := plan.Clients[0]
+	if got.IPv4ListenPort != 16101 || got.IPv6ListenPort != 0 {
+		t.Fatalf("legacy listen_port must remain an IPv4 preference with IPv6 auto-allocation: %#v", got)
+	}
+}
+
+func TestBuildSmartDNSRoutingPlanRejectsDuplicateFamilyListenerPorts(t *testing.T) {
+	cfg := SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{{
+		ClientCIDR: "192.168.80.12/32", IPv4ProxyName: "node-a", IPv6ProxyName: "node-b",
+		IPv4ListenPort: 16102, IPv6ListenPort: 16102,
+	}}}
+	_, err := BuildSmartDNSRoutingPlan(cfg, []SmartDNSProxyRef{
+		{Name: "node-a", Enabled: true}, {Name: "node-b", Enabled: true},
+	})
+	if err == nil { t.Fatal("same listener port cannot be assigned to both address families") }
+}
+
+func TestBuildSmartDNSRoutingPlanRejectsMixedSharedAndPerClientSettings(t *testing.T) {
+	cfg := SmartDNSRoutingConfig{
+		Mode: SmartDNSProxyModePerClient, IPv4ProxyName: "node-a",
+		Clients: []SmartDNSClientRoute{{ClientCIDR: "192.168.1.10/32", IPv4ProxyName: "node-a", IPv6ProxyName: "node-b"}},
+	}
+	_, err := BuildSmartDNSRoutingPlan(cfg, []SmartDNSProxyRef{{Name: "node-a", Enabled: true}, {Name: "node-b", Enabled: true}})
+	if err == nil { t.Fatal("per-client mode must not carry shared-mode global proxy selections") }
+}

@@ -161,9 +161,11 @@ createApp({
       if (!node.smartdnsDNSHealthy) return { ...base, label:'DNS 健康检查失败', type:'danger', detail:'SmartDNS 进程运行中，但 DNS 健康检查未通过。' };
       return { ...base, label:'运行正常', type:'success', detail:'SmartDNS 已启用，进程运行中，DNS 健康检查通过。' };
     });
+    const smartdnsRoutingMode = ref('shared');
     const smartdnsRoutingStrategy = ref('fallback');
     const smartdnsIPv4ProxyName = ref('');
     const smartdnsIPv6ProxyName = ref('');
+    const smartdnsPerClientRoutesInput = ref('[]');
     const smartdnsProxyOptions = computed(() => {
       const code = String(selectedConfigNode.value || '').trim();
       return proxies.value
@@ -181,6 +183,8 @@ createApp({
       smartdnsRoutingLoadGeneration++;
       smartdnsApplyGeneration++;
       smartdnsPerClientLocked.value = true;
+      smartdnsRoutingMode.value = 'shared';
+      smartdnsPerClientRoutesInput.value = '[]';
       smartdnsRoutingStrategy.value = 'fallback';
       smartdnsIPv4ProxyName.value = '';
       smartdnsIPv6ProxyName.value = '';
@@ -2071,6 +2075,8 @@ createApp({
       const generation = ++smartdnsRoutingLoadGeneration;
       if (!code) {
         smartdnsPerClientLocked.value = true;
+        smartdnsRoutingMode.value = 'shared';
+        smartdnsPerClientRoutesInput.value = '[]';
         smartdnsRoutingStrategy.value = 'fallback';
         smartdnsIPv4ProxyName.value = '';
         smartdnsIPv6ProxyName.value = '';
@@ -2083,12 +2089,16 @@ createApp({
         if (generation !== smartdnsRoutingLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
         if (!String(data.config || '').trim()) {
           smartdnsPerClientLocked.value = false;
+          smartdnsRoutingMode.value = 'shared';
+          smartdnsPerClientRoutesInput.value = '[]';
           smartdnsRoutingStrategy.value = 'fallback';
           smartdnsIPv4ProxyName.value = '';
           smartdnsIPv6ProxyName.value = '';
         } else {
           const routing = JSON.parse(data.config);
+          smartdnsRoutingMode.value = routing.mode === 'per_client' ? 'per_client' : 'shared';
           smartdnsPerClientLocked.value = routing.mode === 'per_client';
+          smartdnsPerClientRoutesInput.value = JSON.stringify(Array.isArray(routing.clients) ? routing.clients : [], null, 2);
           smartdnsRoutingStrategy.value = ['url-test', 'select', 'fallback'].includes(routing.strategy) ? routing.strategy : 'fallback';
           smartdnsIPv4ProxyName.value = String(routing.ipv4_proxy_name || '');
           smartdnsIPv6ProxyName.value = String(routing.ipv6_proxy_name || '');
@@ -2097,6 +2107,8 @@ createApp({
         if (generation === smartdnsRoutingLoadGeneration) {
           // Unknown stored policy state must not permit an overwrite.
           smartdnsPerClientLocked.value = true;
+          smartdnsRoutingMode.value = 'shared';
+          smartdnsPerClientRoutesInput.value = '[]';
           smartdnsRoutingStrategy.value = 'fallback';
           smartdnsIPv4ProxyName.value = '';
           smartdnsIPv6ProxyName.value = '';
@@ -2109,24 +2121,26 @@ createApp({
       const code = String(selectedConfigNode.value || '').trim();
       if (!code) return showMsg('请先选择节点', 'warning');
       if (savingSmartDNSRouting.value) return;
-      if (smartdnsPerClientLocked.value) {
-        showMsg('该节点已有未通过现场验收的按客户端策略，当前已锁定；请先完成现场验收或联系管理员清理旧策略', 'warning');
-        return;
-      }
+      const mode = smartdnsRoutingMode.value === 'per_client' ? 'per_client' : 'shared';
       const strategy = String(smartdnsRoutingStrategy.value || 'fallback');
       if (!['url-test', 'select', 'fallback'].includes(strategy)) {
         showMsg('SmartDNS 出口策略无效', 'error');
         return;
       }
-      const ipv4ProxyName = String(smartdnsIPv4ProxyName.value || '').trim();
-      const ipv6ProxyName = String(smartdnsIPv6ProxyName.value || '').trim();
-      if (!ipv4ProxyName) return showMsg('必须指定 IPv4 DoT 专用代理节点', 'warning');
-      if (!ipv6ProxyName) return showMsg('必须指定 IPv6 DoT 专用代理节点', 'warning');
-      const routing = JSON.stringify({
-        mode: 'shared', strategy,
-        ipv4_proxy_name: ipv4ProxyName,
-        ipv6_proxy_name: ipv6ProxyName
-      });
+      let routing;
+      if (mode === 'per_client') {
+        let clients;
+        try { clients = JSON.parse(String(smartdnsPerClientRoutesInput.value || '[]')); }
+        catch (_) { return showMsg('客户端映射必须是有效 JSON 数组', 'warning'); }
+        if (!Array.isArray(clients) || clients.length === 0) return showMsg('按客户端模式至少需要一条客户端映射', 'warning');
+        routing = JSON.stringify({ mode, strategy, clients });
+      } else {
+        const ipv4ProxyName = String(smartdnsIPv4ProxyName.value || '').trim();
+        const ipv6ProxyName = String(smartdnsIPv6ProxyName.value || '').trim();
+        if (!ipv4ProxyName) return showMsg('必须指定 IPv4 DoT 专用代理节点', 'warning');
+        if (!ipv6ProxyName) return showMsg('必须指定 IPv6 DoT 专用代理节点', 'warning');
+        routing = JSON.stringify({ mode, strategy, ipv4_proxy_name: ipv4ProxyName, ipv6_proxy_name: ipv6ProxyName });
+      }
       savingSmartDNSRouting.value = true;
       try {
         const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/smartdns-routing', {
@@ -2209,7 +2223,7 @@ createApp({
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
-      smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
+      smartdnsRoutingMode, smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsPerClientRoutesInput, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
       systemLogs, loadingSystemLogs, restoringBackup, loadSystemLogs, downloadBackup, restoreBackup,

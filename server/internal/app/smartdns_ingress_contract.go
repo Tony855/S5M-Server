@@ -11,6 +11,8 @@ import (
 
 type SmartDNSAgentIngressMapping struct {
 	ClientCIDR string `json:"client_cidr"`
+	Family string `json:"family"`
+	GroupName string `json:"group_name"`
 	ProxyName string `json:"proxy_name"`
 	ListenerName string `json:"listener_name"`
 	ListenerAddress string `json:"listener_address"`
@@ -19,6 +21,7 @@ type SmartDNSAgentIngressMapping struct {
 
 type SmartDNSAgentIngressContract struct {
 	Version int `json:"version"`
+	MappingVersion int `json:"mapping_version,omitempty"`
 	Ready bool `json:"ready"`
 	IPv4Address string `json:"ipv4_address,omitempty"`
 	IPv6Address string `json:"ipv6_address,omitempty"`
@@ -34,8 +37,8 @@ func smartDNSAgentIngressMappingsFromRuntime(mappings []SmartDNSClientRuntimeMap
 	result := make([]SmartDNSAgentIngressMapping, 0, len(mappings))
 	for _, mapping := range mappings {
 		result = append(result, SmartDNSAgentIngressMapping{
-			ClientCIDR: mapping.ClientCIDR, ProxyName: mapping.ProxyName,
-			ListenerName: mapping.ListenerName, ListenerAddress: mapping.ListenerAddress,
+			ClientCIDR: mapping.ClientCIDR, Family: mapping.Family, GroupName: mapping.GroupName,
+			ProxyName: mapping.ProxyName, ListenerName: mapping.ListenerName, ListenerAddress: mapping.ListenerAddress,
 			ListenerPort: mapping.ListenerPort,
 		})
 	}
@@ -60,6 +63,9 @@ func buildSmartDNSAgentIngressContractWithReadiness(settings map[string]string, 
 		return contract, fmt.Errorf("解析 Agent DNS ingress 状态失败: %w", err)
 	}
 	contract.Version = smartDNSIngressReadinessContractVersion
+	if strings.EqualFold(strings.TrimSpace(routing.Mode), SmartDNSProxyModePerClient) {
+		contract.MappingVersion = 2
+	}
 	contract.Ready = true
 	hasIPv4, hasIPv6 := false, false
 	for _, route := range routing.Clients {

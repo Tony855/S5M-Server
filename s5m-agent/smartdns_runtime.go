@@ -837,7 +837,7 @@ func defaultSmartDNSStatusDependencies() smartDNSStatusDependencies {
 		ingressAttestation: readSmartDNSHostIngressAttestation,
 		ingressObservation: func() (smartDNSIngressObservation, error) { return collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies()) },
 		ingressSocketBound: smartDNSIngressAddressSocketsBound,
-		perClientProbe: smartDNSPerClientRuntimeHealthy,
+		perClientProbe: nil,
 		waitPerClientHealthy: waitForSmartDNSPerClientHealthy,
 	}
 }
@@ -1031,9 +1031,14 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	dnsHealthy := false
 	if processHealthy {
 		if perClientConfig {
+			dotHealth := smartDNSPerClientDoTHealthSnapshot(smartDNSConfigData)
+			status["smartdns_per_client_dot_health"] = dotHealth
 			perClientProbe := deps.perClientProbe
-			if perClientProbe == nil { perClientProbe = smartDNSPerClientRuntimeHealthy }
-			dnsHealthy = perClientProbe(smartDNSConfigData, hostIngressAttestation)
+			if perClientProbe != nil {
+				dnsHealthy = perClientProbe(smartDNSConfigData, hostIngressAttestation)
+			} else {
+				dnsHealthy = smartDNSPerClientRuntimeHealthyWithDoTHealth(smartDNSConfigData, hostIngressAttestation, dotHealth)
+			}
 		} else if deps.probe != nil {
 			dnsHealthy = deps.probe()
 		}
@@ -1496,6 +1501,10 @@ func smartDNSLocalListenerSocketsBound(address string, port int) bool {
 // localhost DNS query there is expected to fail closed. Health instead checks
 // the dedicated domestic 6054 resolver plus every exact 6055 ingress socket.
 func smartDNSPerClientRuntimeHealthy(data []byte, attestation smartDNSHostIngressAttestation) bool {
+	return smartDNSPerClientRuntimeHealthyWithDoTHealth(data, attestation, smartDNSPerClientDoTHealthSnapshot(data))
+}
+
+func smartDNSPerClientRuntimeHealthyWithDoTHealth(data []byte, attestation smartDNSHostIngressAttestation, dotHealth []smartDNSPerClientDoTHealth) bool {
 	observation, err := collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies())
 	if err != nil || validateSmartDNSPerClientRuntimeConfig(data, attestation, observation) != nil ||
 		!smartDNSConfigHasDomesticListener(data) {
@@ -1514,7 +1523,10 @@ func smartDNSPerClientRuntimeHealthy(data []byte, attestation smartDNSHostIngres
 			if err != nil || !bound { return false }
 		}
 	}
-	return true
+	// Per-client readiness requires a real DNS-over-TLS transaction through
+	// each configured client/family SOCKS listener. Mihomo node delay alone
+	// cannot prove that SmartDNS can complete TLS verification and DNS queries.
+	return smartDNSPerClientDoTHealthReady(data, dotHealth)
 }
 
 func waitForSmartDNSPerClientHealthy(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) bool {
