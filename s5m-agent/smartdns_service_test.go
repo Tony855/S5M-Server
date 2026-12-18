@@ -19,6 +19,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	}
 
 	dir := t.TempDir()
+	binding := filepath.Join(dir, "agent.json")
 	ready := filepath.Join(dir, "ingress.ready")
 	started := filepath.Join(dir, "smartdns.started")
 	stopped := filepath.Join(dir, "smartdns.stopped")
@@ -37,7 +38,7 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.05")
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
+	cmd.Env = append(os.Environ(), "MIHOMO_HOME="+dir, "READY_FILE="+ready, "STARTED_FILE="+started, "STOPPED_FILE="+stopped, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start service run script: %v", err)
 	}
@@ -51,6 +52,13 @@ func TestSmartDNSServiceRunWaitsForIngressProofAndStopsWhenProofIsLost(t *testin
 	time.Sleep(100 * time.Millisecond)
 	if _, err := os.Stat(started); !os.IsNotExist(err) {
 		t.Fatalf("SmartDNS started without ingress proof, stat err=%v", err)
+	}
+	if err := os.WriteFile(binding, []byte("{\"central_url\":\"https://master.invalid\",\"token\":\"test-token\"}"), 0600); err != nil {
+		t.Fatalf("publish delayed Agent binding: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("SmartDNS started before ingress proof was ready, stat err=%v", err)
 	}
 	if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
 		t.Fatalf("publish mock ingress proof: %v", err)
@@ -84,6 +92,9 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte("{\"central_url\":\"https://master.invalid\",\"token\":\"test-token\"}"), 0600); err != nil {
+		t.Fatalf("write Agent binding fixture: %v", err)
+	}
 	marker := filepath.Join(dir, "smartdns.disabled")
 	started := filepath.Join(dir, "smartdns.started")
 	mockSmartDNS := filepath.Join(dir, "smartdns")
@@ -141,6 +152,9 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 	}
 
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte("{\"central_url\":\"https://master.invalid\",\"token\":\"test-token\"}"), 0600); err != nil {
+		t.Fatalf("write Agent binding fixture: %v", err)
+	}
 	ready := filepath.Join(dir, "ingress.ready")
 	started := filepath.Join(dir, "smartdns.started")
 	mockAgent := filepath.Join(dir, "agent")
@@ -170,7 +184,7 @@ func TestSmartDNSServiceRunDoesNotRepeatGuardDiagnosticsWhileWaiting(t *testing.
 		t.Fatalf("create guard log: %v", err)
 	}
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
+	cmd.Env = append(os.Environ(), "MIHOMO_HOME="+dir, "READY_FILE="+ready, "STARTED_FILE="+started, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -214,6 +228,9 @@ func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte("{\"central_url\":\"https://master.invalid\",\"token\":\"test-token\"}"), 0600); err != nil {
+		t.Fatalf("write Agent binding fixture: %v", err)
+	}
 	ready := filepath.Join(dir, "proxy.ready")
 	started := filepath.Join(dir, "smartdns.started")
 	mockAgent := filepath.Join(dir, "agent")
@@ -244,7 +261,7 @@ func TestSmartDNSServiceRunWaitsForLiveProxyEgress(t *testing.T) {
 		t.Fatalf("create guard log: %v", err)
 	}
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "READY_FILE="+ready, "STARTED_FILE="+started, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
+	cmd.Env = append(os.Environ(), "MIHOMO_HOME="+dir, "READY_FILE="+ready, "STARTED_FILE="+started, "SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"))
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -292,6 +309,9 @@ func TestSmartDNSServiceRunKeepsResolverRunningDuringPersistentUpstreamOutage(t 
 	}
 
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte("{\"central_url\":\"https://master.invalid\",\"token\":\"test-token\"}"), 0600); err != nil {
+		t.Fatalf("write Agent binding fixture: %v", err)
+	}
 	probeCount := filepath.Join(dir, "probe.count")
 	failProbes := filepath.Join(dir, "fail-probes")
 	started := filepath.Join(dir, "smartdns.started")
@@ -322,6 +342,7 @@ func TestSmartDNSServiceRunKeepsResolverRunningDuringPersistentUpstreamOutage(t 
 	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
 	cmd := exec.Command("sh", "-c", runScript)
 	cmd.Env = append(os.Environ(),
+		"MIHOMO_HOME="+dir,
 		"PROBE_COUNT_FILE="+probeCount,
 		"FAIL_PROBES_FILE="+failProbes,
 		"STARTED_FILE="+started,
