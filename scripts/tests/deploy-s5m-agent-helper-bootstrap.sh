@@ -56,7 +56,7 @@ assert_helpers "$TMP/curl-single"
 # wget-only standalone download: both pinned helpers are fetched and sourced.
 WGET_BIN="$TMP/wget-bin"; make_mock "$WGET_BIN" wget
 # Hide any system curl so this path genuinely exercises the wget fallback.
-for tool in bash dirname install mktemp python3 grep chmod mv rm cp stat; do
+for tool in bash dirname install mktemp python3 grep chmod mv rm cp stat hostname; do
   command -v "$tool" >/dev/null 2>&1 && ln -sf "$(command -v "$tool")" "$WGET_BIN/$tool"
 done
 mkdir -p "$TMP/wget-single"; cp "$ROOT/scripts/deploy-s5m-agent.sh" "$TMP/wget-single/"
