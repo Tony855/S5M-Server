@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	smartDNSUpstreamProbeURL       = "http://1.1.1.1/cdn-cgi/trace"
-	smartDNSIPv6UpstreamProbeURL   = "http://[2606:4700:4700::1111]/cdn-cgi/trace"
+	smartDNSUpstreamProbeURL       = "https://www.gstatic.com/generate_204"
+	smartDNSIPv6UpstreamProbeURL   = "https://ipv6.google.com/generate_204"
 	smartDNSUpstreamProbeTimeout = 5 * time.Second
 )
 
@@ -160,7 +160,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			query := url.Values{}
 			query.Set("url", route.probeURL)
 			query.Set("timeout", strconv.Itoa(int(smartDNSUpstreamProbeTimeout/time.Millisecond)))
-			query.Set("expected", "301")
+			query.Set("expected", "204")
 			delayURL := strings.TrimRight(controllerURL.String(), "/") +
 				"/proxies/" + url.PathEscape(route.target) + "/delay?" + query.Encode()
 			request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, delayURL, nil)
@@ -192,9 +192,9 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 
 	probeURL := smartDNSUpstreamProbeURL
 	probeTimeout := smartDNSUpstreamProbeTimeout
-	// Use a literal-IP HTTP endpoint so the startup gate never depends on
-	// Mihomo DNS -> SmartDNS, which is intentionally still stopped here.
-	expectedStatus := "301"
+	// Use the standard connectivity-check endpoint and the Mihomo resolver chain;
+	// keep bootstrap resolvers independent from the SmartDNS listener.
+	expectedStatus := "204"
 	selectedProxy := target
 	isGroup := false
 	for _, group := range config.ProxyGroups {
