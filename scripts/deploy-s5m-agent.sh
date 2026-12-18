@@ -1407,12 +1407,12 @@ display_image_reference() {
       version="$(s5m_image_version "${image_ref}" 2>/dev/null)" || version=""
     fi
     if [[ -n "${version}" ]]; then
-      printf '%s:%s\\n' "${repository}" "${version}"
+      printf '%s:%s\n' "\${repository}" "\${version}"
     else
-      printf '%s:版本未知\\n' "${repository}"
+      printf '%s:版本未知\n' "\${repository}"
     fi
   else
-    printf '%s\\n' "${image_ref}"
+    printf '%s\n' "\${image_ref}"
   fi
 }
 
@@ -1492,7 +1492,7 @@ show_menu() {
   echo "                S5M Agent 管理中心"
   echo "================================================"
   printf "  容器名称：%s\n" "${CONTAINER_NAME}"
-  printf "  配置镜像：%s\n" "${IMAGE}"
+  printf "  配置镜像：%s\n" "$(display_image_reference)"
   printf "  运行状态：%s\n" "$(container_status)"
   echo "------------------------------------------------"
   echo "  1. 部署与镜像管理"
@@ -1510,7 +1510,7 @@ deployment_menu() {
   while true; do
     echo
     echo "---------------- 部署与镜像管理 ----------------"
-    printf "  当前镜像：%s\n" "${IMAGE}"
+    printf "  当前镜像：%s\n" "$(display_image_reference)"
     echo "  1. 选择镜像类型/版本并拉取校验"
     echo "  2. 安装 / 更新（保留现有数据）"
     echo "  3. 完整重装（清空 Agent 数据）"
