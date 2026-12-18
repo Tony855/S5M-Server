@@ -71,13 +71,13 @@ jobs:
             if docker exec s5m-agent test -r "$f" 2>/dev/null; then
               echo "config_file=$f"
               docker exec s5m-agent sh -c "grep -nEi '^[[:space:]]*(server-tls|server|proxy-server|bind|bind-tcp|port|group|domain-rules|nameserver|server-name)' '$f' 2>/dev/null | head -n 80" |
-                sed -E 's#(://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|private[-_]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig' |
+                sed -E 's#(://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|private[-_]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig; s/(-p|--password|--token)[[:space:]]+[^[:space:]]+/\1 [REDACTED]/Ig' |
                 cut -c1-300
             fi
           done
           echo "=== recent container logs: last 30 minutes, at most 120 lines, redacted ==="
           docker logs --since 30m --tail 120 s5m-agent 2>&1 |
-            python3 -c 'import re,sys; lines=sys.stdin.read().splitlines(); pats=[(re.compile(r"(?i)(password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)([\\s\"\x27:=]+)[^\\s,\"\x27;]+"),r"\1\2[REDACTED]"),(re.compile(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\\s:]+:[^/@\\s]+@"),r"\1[REDACTED]@"),(re.compile(r"(?i)(bearer\\s+)[a-z0-9._~+/-]+=*"),r"\1[REDACTED]")]; [print(__import__("functools").reduce(lambda s,p:p[0].sub(p[1],s),pats,line)[:700]) for line in lines[-120:]]' || true
+            python3 -c 'import re,sys; lines=sys.stdin.read().splitlines(); pats=[(re.compile(r"(?i)(password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)([ \t\"\x27:=]+)[^ \t,\"\x27;]+"),r"\1\2[REDACTED]"),(re.compile(r"(?i)([a-z][a-z0-9+.-]*://)[^/@ \t:]+:[^/@ \t]+@"),r"\1[REDACTED]@"),(re.compile(r"(?i)(bearer[ \t]+)[a-z0-9._~+/-]+=*"),r"\1[REDACTED]")]; [print(__import__("functools").reduce(lambda s,p:p[0].sub(p[1],s),pats,line)[:700]) for line in lines[-120:]]' || true
 
           echo "=== local DNS listeners: A and AAAA queries ==="
           if docker exec s5m-agent sh -c 'command -v python3 >/dev/null 2>&1'; then
