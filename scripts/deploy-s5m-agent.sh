@@ -1485,7 +1485,7 @@ change_image() {
   fi
   save_config || { IMAGE="$previous_image"; ENABLE_PER_CLIENT_INGRESS="$previous_ingress"; ENABLE_PER_CLIENT_INGRESS_IPV6="$previous_ingress_ipv6"; err "配置保存失败；已恢复原镜像和 ingress 配置"; return 1; }
   log "镜像选择已保存：${IMAGE}"
-  warn "当前运行中的容器不会被更改；选择 1) 重新部署后生效，数据目录将保留"
+  warn "当前运行中的容器不会自动更新；请在拉取并校验镜像后，选择「安装 / 更新」应用新镜像，Agent 数据目录将保留"
 }
 
 
