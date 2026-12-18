@@ -26,11 +26,11 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	}
 	snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
 	baseGeneration, hasBaseGeneration := snapshot["base_generation"]
-	if existing.BaseGeneration > 0 {
+	if existing.BaseGenerationKnown {
 		if !hasBaseGeneration || baseGeneration != float64(existing.BaseGeneration) {
 			return false
 		}
-	} else if hasBaseGeneration && baseGeneration != float64(0) {
+	} else if hasBaseGeneration {
 		return false
 	}
 	return snapshot["id"] == existing.ID &&
@@ -74,11 +74,11 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
 		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
 	runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
-	generationMatches := existing.BaseGeneration > 0 && activeGeneration == existing.BaseGeneration
+	generationMatches := existing.BaseGenerationKnown && activeGeneration == existing.BaseGeneration
 	// Legacy transactions did not persist their base generation. They may only
 	// be superseded after a successful rollback when both restored file digests
 	// exactly match the digests reported in the durable failure receipt.
-	legacyRollbackMatches := existing.BaseGeneration == 0 && rollbackVerified &&
+	legacyRollbackMatches := !existing.BaseGenerationKnown && rollbackVerified &&
 		activeGeneration > 0 && activeGeneration < existing.Generation &&
 		existing.AppliedSHA256 != "" && clientHash == existing.AppliedSHA256 &&
 		clientSmartDNSHash == existing.SmartDNSAppliedSHA256
@@ -457,7 +457,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("Agent 配置事务快照超过 2 MiB 限制")
 	}
 	pendingTransaction := map[string]any{
-		"id": requestID, "generation": configGeneration, "base_generation": clientGeneration, "desired_sha256": hash,
+		"id": requestID, "generation": configGeneration, "base_generation": clientGeneration, "base_generation_known": true, "desired_sha256": hash,
 		"smartdns_sha256": smartDNSHash, "state": "pending", "issued_at": time.Now().Unix(),
 		"payload": json.RawMessage(payloadJSON),
 	}
