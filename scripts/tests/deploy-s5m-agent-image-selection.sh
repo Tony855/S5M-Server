@@ -132,7 +132,7 @@ if ! printf '1\n2\n1.4.7\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
   cat "$TMP/docker.log" >&2
   exit 1
 fi
-grep -Fq '选择 Agent 镜像（SmartDNS / No-SmartDNS）' "$TMP/menu-selection.log"
+grep -Fq '部署与镜像管理' "$TMP/menu-selection.log"
 grep -Fq '请选择官方 Agent 镜像类型：' "$TMP/menu-selection.log"
 grep -Fq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/menu-selection.conf"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
