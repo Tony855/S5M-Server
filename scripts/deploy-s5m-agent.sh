@@ -828,29 +828,6 @@ pull_latest_release_image_pair() {
   log "GHCR 两个镜像均已验证为稳定正式版 v$LATEST_RELEASE_VERSION"
 }
 
-do_pull() {
-  local version variant previous_image="$IMAGE"
-  pull_latest_release_image_pair || {
-    err "GHCR 最新稳定正式版双镜像拉取/验证失败；当前配置保持不变"
-    return 1
-  }
-  version="$LATEST_RELEASE_VERSION"
-  case "$IMAGE" in
-    ghcr.io/tony855/s5m-agent-smartdns:*) variant="smartdns" ;;
-    ghcr.io/tony855/s5m-agent-no-smartdns:*) variant="no-smartdns" ;;
-    *) err "当前镜像不是受支持的官方 Agent 类型：$IMAGE"; return 1 ;;
-  esac
-  if [[ "$variant" == "smartdns" ]]; then
-    IMAGE="ghcr.io/tony855/s5m-agent-smartdns:$version"
-  else
-    IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
-  fi
-  save_config || { IMAGE="$previous_image"; err "配置保存失败；已恢复原镜像配置"; return 1; }
-  log "两个 GHCR 官方镜像均已更新到 v${version}；当前选择保持为 ${variant}：${IMAGE}"
-  warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
-}
-
-
 # A failed docker stop must never be treated as success. Verify the
 # daemon's observed state before renaming a container or deleting its data.
 stop_container_checked() {
@@ -1454,12 +1431,22 @@ change_image() {
   fi
   candidate="${repository}:${tag_input}"
 
-  log "拉取官方 ${variant} 镜像：${candidate}"
-  if ! docker pull "${candidate}"; then
-    err "镜像标签不存在或拉取失败：${candidate}"
-    err "请先在 GitHub Actions 的 S5M Agent SmartDNS Release 工作流中发布该正式版本"
-    err "当前运行容器、镜像选择和持久化数据均保持不变"
-    return 1
+  if [[ "${tag_input}" == "latest" ]]; then
+    # latest is a paired release channel: validate both variants together,
+    # then select the requested variant at the same immutable version.
+    if ! pull_latest_release_image_pair; then
+      err "GHCR 最新稳定正式版双镜像拉取/验证失败；当前配置保持不变"
+      return 1
+    fi
+    candidate="${repository}:${LATEST_RELEASE_VERSION}"
+  else
+    log "拉取官方 ${variant} 镜像：${candidate}"
+    if ! docker pull "${candidate}"; then
+      err "镜像标签不存在或拉取失败：${candidate}"
+      err "请先确认 GHCR 中存在该版本标签"
+      err "当前运行容器、镜像选择和持久化数据均保持不变"
+      return 1
+    fi
   fi
   if ! s5m_validate_image_identity "${candidate}" "${variant}"; then
     err "镜像身份校验失败，当前配置保持不变"
@@ -1477,50 +1464,106 @@ change_image() {
 }
 
 
-# ---------- 菜单 ----------
+# ---------- 分组交互菜单 ----------
 show_menu() {
   echo
-  echo "=============================================="
-  echo "             S5M Agent 管理工具"
-  echo "=============================================="
-  printf "  容器：%s\n" "${CONTAINER_NAME}"
-  printf "  镜像：%s\n" "${IMAGE}"
-  printf "  状态：%s\n" "$(container_status)"
-  echo "----------------------------------------------"
-  echo "  1. 选择 Agent 镜像（SmartDNS / No-SmartDNS）"
-  echo "  2. 安装 / 更新（保留现有数据）"
-  echo "  3. 完整重装（清空 Agent 数据）"
-  echo "  4. 启动 Agent"
-  echo "  5. 停止 Agent"
-  echo "  6. 重启 Agent"
-  echo "  7. 查看运行状态"
-  echo "  8. 查看运行日志（最近 200 行）"
-  echo "  9. 卸载 Agent（保留数据和镜像）"
-  echo "  10. 导出当前 Agent 镜像"
-  echo "  11. 拉取最新正式版双镜像并更新当前镜像配置（不重启）"
+  echo "================================================"
+  echo "                S5M Agent 管理中心"
+  echo "================================================"
+  printf "  容器名称：%s\n" "${CONTAINER_NAME}"
+  printf "  配置镜像：%s\n" "${IMAGE}"
+  printf "  运行状态：%s\n" "$(container_status)"
+  echo "------------------------------------------------"
+  echo "  1. 部署与镜像管理"
+  echo "  2. 运行控制"
+  echo "  3. 状态与诊断"
+  echo "  4. 卸载管理（保留数据）"
+  echo "  5. 导出当前 Agent 镜像"
   echo
   echo "  0. 退出"
-  echo "=============================================="
+  echo "================================================"
+}
+
+deployment_menu() {
+  local choice
+  while true; do
+    echo
+    echo "---------------- 部署与镜像管理 ----------------"
+    printf "  当前镜像：%s\n" "${IMAGE}"
+    echo "  1. 选择镜像类型/版本并拉取校验"
+    echo "  2. 安装 / 更新（保留现有数据）"
+    echo "  3. 完整重装（清空 Agent 数据）"
+    echo "  0. 返回主菜单"
+    read -r -p "请选择操作: " choice || return
+    case "${choice}" in
+      1) change_image || warn "镜像选择或拉取失败" ;;
+      2) do_recreate false false || warn "安装 / 更新失败" ;;
+      3) warn "完整重装将清空 Agent 数据，但保留 Docker 镜像"
+         do_recreate false true || warn "完整重装失败" ;;
+      0|q|Q) return ;;
+      *) warn "无效选项，请重新选择" ;;
+    esac
+  done
+}
+
+runtime_menu() {
+  local choice
+  while true; do
+    echo
+    echo "-------------------- 运行控制 --------------------"
+    echo "  1. 启动 Agent"
+    echo "  2. 停止 Agent"
+    echo "  3. 重启 Agent"
+    echo "  0. 返回主菜单"
+    read -r -p "请选择操作: " choice || return
+    case "${choice}" in
+      1) do_start || warn "启动失败" ;;
+      2) do_stop || warn "停止失败" ;;
+      3) do_restart || warn "重启失败" ;;
+      0|q|Q) return ;;
+      *) warn "无效选项，请重新选择" ;;
+    esac
+  done
+}
+
+diagnostics_menu() {
+  local choice
+  while true; do
+    echo
+    echo "------------------ 状态与诊断 --------------------"
+    echo "  1. 查看运行状态"
+    echo "  2. 查看最近 200 行日志"
+    echo "  3. 实时跟踪日志"
+    echo "  4. 查看容器详细信息"
+    echo "  5. 查看全部容器"
+    echo "  6. 查看本地镜像"
+    echo "  0. 返回主菜单"
+    read -r -p "请选择操作: " choice || return
+    case "${choice}" in
+      1) do_status || true ;;
+      2) do_logs_tail || warn "读取运行日志失败" ;;
+      3) do_logs_follow || warn "实时日志读取失败" ;;
+      4) do_inspect || warn "读取容器详情失败" ;;
+      5) do_list_containers || warn "读取容器列表失败" ;;
+      6) do_list_images || warn "读取镜像列表失败" ;;
+      0|q|Q) return ;;
+      *) warn "无效选项，请重新选择" ;;
+    esac
+  done
 }
 
 main_menu() {
   require_root
+  local choice
   while true; do
     show_menu
     read -r -p "请选择操作: " choice || break
     case "${choice}" in
-      1) change_image || warn "镜像选择失败" ;;
-      2) do_recreate false false || warn "安装 / 更新失败" ;;
-      3) warn "完整重装将清空 Agent 数据，但保留 Docker 镜像"
-         do_recreate false true || warn "完整重装失败" ;;
-      4) do_start || warn "启动失败" ;;
-      5) do_stop || warn "停止失败" ;;
-      6) do_restart || warn "重启失败" ;;
-      7) do_status || true ;;
-      8) do_logs_tail || warn "读取运行日志失败" ;;
-      9) do_remove || true ;;
-      10) s5m_export_agent_image "${CONTAINER_NAME}" || warn "镜像导出失败" ;;
-      11) do_pull || warn "最新正式版双镜像拉取/配置更新失败" ;;
+      1) deployment_menu ;;
+      2) runtime_menu ;;
+      3) diagnostics_menu ;;
+      4) do_remove || true ;;
+      5) s5m_export_agent_image "${CONTAINER_NAME}" || warn "镜像导出失败" ;;
       0|q|Q|exit) log "退出"; break ;;
       *) warn "无效选项，请重新选择" ;;
     esac
