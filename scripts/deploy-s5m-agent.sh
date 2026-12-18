@@ -1399,7 +1399,7 @@ do_list_containers() {
 # "latest" tag. If the image is not local or has no valid version label, make
 # that uncertainty explicit rather than displaying a misleading version.
 display_image_reference() {
-  local image_ref="${1:-${IMAGE}}" repository tag version
+  local image_ref="${1:-${IMAGE}}" repository tag version=""
   repository="${image_ref%:*}"
   tag="${image_ref##*:}"
   if [[ "${tag}" == "latest" ]]; then
