@@ -235,7 +235,7 @@ rules: [MATCH,DIRECT]
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	listeners := doc["listeners"].([]any)
-	if len(listeners) != 2 { t.Fatalf("got %d listeners, want 2", len(listeners)) }
+	if len(listeners) != 3 { t.Fatalf("got %d listeners, want existing + IPv4 + IPv6 listeners (3)", len(listeners)) }
 	managed := listeners[1].(map[string]any)
 	if managed["port"] != 16001 || managed["name"] != "s5m-smartdns-ipv4-16001" { t.Fatalf("auto IPv4 listener = %#v, want port 16001", managed) }
 	if managed["listen"] != "127.0.0.1" || managed["proxy"] != "node-a" || managed["udp"] != true { t.Fatalf("managed IPv4 listener is not loopback-only and pinned: %#v", managed) }
@@ -324,8 +324,8 @@ rules: [MATCH,DIRECT]
 	if err != nil { t.Fatal(err) }
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
-	if gotListeners := len(doc["listeners"].([]any)); gotListeners != 2 {
-		t.Fatalf("got %d listeners, want 2", gotListeners)
+	if gotListeners := len(doc["listeners"].([]any)); gotListeners != 4 {
+		t.Fatalf("got %d listeners, want two families for each of two clients (4)", gotListeners)
 	}
 }
 
