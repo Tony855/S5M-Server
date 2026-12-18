@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """CI-only SOCKS5 CONNECT relay for SmartDNS DoT tests.
 
-Only literal IPv4/IPv6 destinations on TCP/443 and TCP/853 are permitted. This lets the
-container exercise the HTTPS startup egress probe and real DoT tunnels through an explicit
-Mihomo proxy route, without real proxy credentials or a DIRECT exception.
+IPv4, IPv6, and IDNA domain destinations on TCP/443 and TCP/853 are permitted. Domain
+names are resolved by the CI host when opening the upstream connection. This lets the
+container exercise HTTPS startup probes and real DoT tunnels through an explicit Mihomo
+proxy route, without real proxy credentials or a DIRECT exception.
 """
 import argparse
 import asyncio
