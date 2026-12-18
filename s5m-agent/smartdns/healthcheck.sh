@@ -139,17 +139,24 @@ run_dns_response_probe "primary UDP AAAA" dig +time=2 +tries=1 +noall +comments 
 run_dns_probe "primary TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6053 example.com A
 run_dns_response_probe "primary TCP AAAA" dig +tcp +time=2 +tries=1 +noall +comments @127.0.0.1 -p 6053 cloudflare.com AAAA
 
-# The domestic listener must be tested with a domain covered by the china-dot policy.
-if grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH"; then
-  grep -Fqx 'bind-tcp 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic TCP listener is missing"
+# A configured domestic group or either 6054 listener enables this path.
+# Once enabled, require the complete UDP/TCP listener pair and at least one
+# china-dot upstream; never silently skip a partially missing domestic path.
+if grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH" ||
+   grep -Eq '^[[:space:]]*bind(-tcp)?[[:space:]]+127\.0\.0\.1:6054([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH"; then
+  grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic UDP listener is missing or misconfigured"
+  grep -Fqx 'bind-tcp 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic TCP listener is missing or misconfigured"
+  grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH" || fail "domestic china-dot upstream group is missing"
   run_dns_probe "domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
   run_dns_response_probe "domestic UDP AAAA" dig +time=2 +tries=1 +noall +comments @127.0.0.1 -p 6054 www.qq.com AAAA
   run_dns_probe "domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
   run_dns_response_probe "domestic TCP AAAA" dig +tcp +time=2 +tries=1 +noall +comments @127.0.0.1 -p 6054 www.qq.com AAAA
 fi
 
-# Verify the complete client DNS path through Mihomo. A healthy SmartDNS daemon
-# alone does not prove Mihomo's listener, nameserver-policy or DNS-hijack works.
+# This healthcheck validates local listeners and the client DNS path only.
+# It does not attest fresh external DoT reachability; the dedicated
+# diagnose-dot-upstreams.sh probe reports live upstream TLS/DNS health separately.
+# A healthy SmartDNS daemon alone does not prove Mihomo DNS policy or DNS-hijack works.
 dns_listener="$(awk '
   /^dns:[[:space:]]*$/ { in_dns=1; next }
   in_dns && /^[^[:space:]]/ { in_dns=0 }
