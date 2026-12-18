@@ -180,15 +180,13 @@ func smartDNSPerClientDoTHealthSnapshot(data []byte) []smartDNSPerClientDoTHealt
 }
 
 func smartDNSPerClientDoTHealthReady(data []byte, health []smartDNSPerClientDoTHealth) bool {
-	upstreams,err:=parseSmartDNSPerClientDoTUpstreams(data)
-	if err!=nil{return false}
-	type familyKey struct{group,family string}
-	required:=make(map[familyKey]bool)
-	healthy:=make(map[familyKey]bool)
-	for _,u:=range upstreams{key:=familyKey{u.Group,u.Family};required[key]=true}
-	for _,h:=range health{if h.Healthy{healthy[familyKey{h.ClientGroup,h.Family}]=true}}
-	for key:=range required{if !healthy[key]{return false}}
-	return len(required)>0
+	if _,err:=parseSmartDNSPerClientDoTUpstreams(data);err!=nil{return false}
+	// Do not convert a single client/family outage into a global SmartDNS
+	// restart. Keep the resolver service available while any pinned client
+	// upstream remains healthy; the tuple snapshot reports degraded paths
+	// individually so the controller can recover only the affected tuple.
+	for _,item:=range health{if item.Healthy{return true}}
+	return false
 }
 
 func smartDNSPerClientDoTHealthy(data []byte) bool {
