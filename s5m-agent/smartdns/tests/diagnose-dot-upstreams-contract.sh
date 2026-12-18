@@ -47,7 +47,7 @@ chmod 0755 "$TMP/bin/smartdns" "$TMP/bin/dig"
 
 cat > "$TMP/smartdns.conf" <<'CONFIG'
 proxy-server socks5://127.0.0.1:16000 -name test-proxy
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy -group default -exclude-default-group
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy -group default
 server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group default -exclude-default-group
 CONFIG
 
@@ -66,7 +66,7 @@ captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 [ -n "$captured" ]
 grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
 grep -Fq 'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
-! grep -q -- '-group' "$captured"
+grep -Fq -- '-group default' "$captured"
 ! grep -q -- '-exclude-default-group' "$captured"
 
 failure_output="$(
@@ -121,6 +121,11 @@ printf '%s\n' "$group_output" | grep -Fq 'IPv4 OK 223.5.5.5:853 (group=china-dot
 printf '%s\n' "$group_output" | grep -Fq 'IPv4 FAIL 1.1.1.1:853 (group=default'
 printf '%s\n' "$group_output" | grep -Fq 'DoT group summary: china-dot 1/1 healthy'
 printf '%s\n' "$group_output" | grep -Fq 'DoT group summary: default 0/1 healthy'
+china_probe="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
+[ -n "$china_probe" ]
+grep -Fq 'bind 127.0.0.1:30001 -group china-dot' "$china_probe"
+grep -Fq 'bind-tcp 127.0.0.1:30001 -group china-dot' "$china_probe"
+grep -Fq 'server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$china_probe"
 printf '%s\n' "$group_output" | grep -Fq 'one or more SmartDNS upstream groups have no verified DNS endpoint'
 if CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" sh "$DIAGNOSTIC" "$TMP/smartdns-groups.conf" >/dev/null 2>&1; then
   echo "diagnostic passed despite a fully unavailable default upstream group" >&2
