@@ -14,6 +14,19 @@ chmod 0755 /usr/local/sbin/s5m-agent-deploy
 
 首次运行会生成 `/etc/default/s5m-agent-smartdns`，随后按默认配置拉取并启动容器。修改配置后，再次运行脚本即可应用配置。
 
+## 交互式 Agent 管理菜单（SmartDNS / No-SmartDNS）
+
+如需使用带有镜像选择、安装更新、日志、导出镜像等选项的交互式管理菜单，请下载对应入口 `scripts/deploy-s5m-agent.sh`（不要与上面的 `scripts/deploy-agent.sh` 混用）：
+
+```bash
+wget -O /root/deploy-s5m-agent.sh https://raw.githubusercontent.com/Tony855/S5M-Server/main/scripts/deploy-s5m-agent.sh
+chmod 0755 /root/deploy-s5m-agent.sh
+bash -n /root/deploy-s5m-agent.sh
+bash /root/deploy-s5m-agent.sh
+```
+
+该单文件入口会从同一 Git 引用安全下载并校验两个必需辅助库：`agent-image-export.sh` 与 `image-identity.sh`。交互面板按“部署与镜像管理、运行控制、状态与诊断、卸载管理、镜像导出”分组，避免把同类操作平铺成难以区分的数字选项。在“部署与镜像管理”中统一选择镜像类型和版本：选择 `latest` 时同时拉取并校验 SmartDNS 与无 SmartDNS 两个镜像，要求 OCI 正式版本一致；选择固定版本时只拉取对应类型。镜像拉取和配置保存不会重启运行中的容器；需要应用更新时再执行“安装 / 更新（保留现有数据）”。完整重装会清空 Agent 数据，需谨慎选择。
+
 ## 可配置项
 
 | 变量 | 默认值 | 说明 |

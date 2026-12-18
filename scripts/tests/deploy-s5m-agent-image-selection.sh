@@ -58,7 +58,7 @@ run_menu() {
   shift
   run_as_root chown root:root "$config"
   run_as_root chmod 0600 "$config"
-  if ! printf '20\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
+  if ! printf '1\n1\n1\n\n0\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
     cat "$TMP/output.log" >&2
@@ -125,14 +125,14 @@ grep -Fq '127.0.0.1:7890:7890/udp' "$TMP/legacy-ports.conf"
 run_as_root chown root:root "$TMP/menu-selection.conf"
 run_as_root chmod 0600 "$TMP/menu-selection.conf"
 : > "$TMP/docker.log"
-if ! printf '1\n2\n1.4.7\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
+if ! printf '1\n1\n2\n1.4.7\n0\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
   CONFIG_FILE="$TMP/menu-selection.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
   bash "$SCRIPT" menu >"$TMP/menu-selection.log" 2>&1; then
   cat "$TMP/menu-selection.log" >&2
   cat "$TMP/docker.log" >&2
   exit 1
 fi
-grep -Fq '选择 Agent 镜像（SmartDNS / No-SmartDNS）' "$TMP/menu-selection.log"
+grep -Fq '部署与镜像管理' "$TMP/menu-selection.log"
 grep -Fq '请选择官方 Agent 镜像类型：' "$TMP/menu-selection.log"
 grep -Fq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/menu-selection.conf"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
@@ -160,7 +160,7 @@ CONF
 run_menu "$TMP/success.conf"
 echo '--- success output ---' >&2; cat "$TMP/output.log" >&2
 echo '--- docker calls ---' >&2; cat "$TMP/docker.log" >&2
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/success.conf"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/success.conf"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:latest' "$TMP/docker.log"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
 grep -Fq 'tag ghcr.io/tony855/s5m-agent-smartdns:latest ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
@@ -317,7 +317,7 @@ EXTRA_ENVS=("-e" "CUSTOM_VALUE=hello world")
 CONF
 run_as_root chown root:root "$TMP/roundtrip.conf"
 run_as_root chmod 0600 "$TMP/roundtrip.conf"
-printf '21\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
+printf '0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
   CONFIG_FILE="$TMP/roundtrip.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
   bash "$SCRIPT" menu >"$TMP/roundtrip.log" 2>&1
 run_as_root test "$(stat -c '%a' "$TMP/roundtrip.conf")" = "600"
