@@ -1407,12 +1407,12 @@ display_image_reference() {
       version="$(s5m_image_version "${image_ref}" 2>/dev/null)" || version=""
     fi
     if [[ -n "${version}" ]]; then
-      printf '%s:%s\n' "\${repository}" "\${version}"
+      printf '%s:%s\n' "${repository}" "${version}"
     else
-      printf '%s:版本未知\n' "\${repository}"
+      printf '%s:版本未知\n' "${repository}"
     fi
   else
-    printf '%s\n' "\${image_ref}"
+    printf '%s\n' "${image_ref}"
   fi
 }
 
