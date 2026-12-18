@@ -99,10 +99,6 @@ if [[ "$EUID" -eq 0 ]]; then s5m_require_trusted_path "$HELPER_DIR" dir && s5m_r
 # shellcheck source=scripts/lib/agent-image-export.sh
 source "${HELPER_FILE}"
 
-# Test-only exit used by the isolated helper-bootstrap regression test.
-if [[ "${S5M_DEPLOY_LIB_ONLY:-0}" == "1" ]]; then
-  exit 0
-fi
 
 # ================= 默认配置 =================
 CONTAINER_NAME="s5m-agent"
@@ -237,6 +233,11 @@ s5m_verify_git_blob_sha "${IDENTITY_HELPER_FILE}" "$IDENTITY_HELPER_BLOB_SHA" ||
 if [[ "$EUID" -eq 0 ]]; then s5m_require_trusted_path "$IDENTITY_HELPER_DIR" dir && s5m_require_trusted_path "$IDENTITY_HELPER_FILE" file || identity_die "镜像身份辅助库权限不安全。"; fi
 # shellcheck source=scripts/lib/image-identity.sh
 source "${IDENTITY_HELPER_FILE}"
+
+# Test-only exit after both pinned deployment helpers have been loaded.
+if [[ "${S5M_DEPLOY_LIB_ONLY:-0}" == "1" ]]; then
+  exit 0
+fi
 
 # 自动部署行为（仅 deploy 模式生效）
 FULL_RESET="${FULL_RESET:-false}"
@@ -849,21 +850,6 @@ do_pull() {
   warn "仅拉取镜像不会重启容器；如需应用更新，请执行“1) 重新部署”"
 }
 
-do_pull_no_smartdns() {
-  local version previous_image="$IMAGE" previous_ingress="$ENABLE_PER_CLIENT_INGRESS" previous_ingress_ipv6="$ENABLE_PER_CLIENT_INGRESS_IPV6"
-  pull_latest_release_image_pair || {
-    err "GHCR 最新稳定正式版双镜像拉取/验证失败，当前配置保持不变"
-    return 1
-  }
-  version="$LATEST_RELEASE_VERSION"
-  IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:$version"
-  ENABLE_PER_CLIENT_INGRESS="0"
-  ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-  save_config || { IMAGE="$previous_image"; ENABLE_PER_CLIENT_INGRESS="$previous_ingress"; ENABLE_PER_CLIENT_INGRESS_IPV6="$previous_ingress_ipv6"; err "配置保存失败；已恢复原镜像和 ingress 配置"; return 1; }
-  log "已切换当前部署镜像为 GHCR 最新无 SmartDNS 稳定正式版：${IMAGE}"
-  warn "当前运行中的容器不会被更改；如需生效，请执行“1) 重新部署”"
-  warn "重新部署会保留 $DATA_DIR 中的数据"
-}
 
 # A failed docker stop must never be treated as success. Verify the
 # daemon's observed state before renaming a container or deleting its data.
@@ -1511,7 +1497,7 @@ show_menu() {
   echo "  8. 查看运行日志（最近 200 行）"
   echo "  9. 卸载 Agent（保留数据和镜像）"
   echo "  10. 导出当前 Agent 镜像"
-  echo "  11. 拉取最新正式版并更新镜像配置（不重启）"
+  echo "  11. 拉取最新正式版双镜像并更新当前镜像配置（不重启）"
   echo
   echo "  0. 退出"
   echo "=============================================="
@@ -1534,9 +1520,7 @@ main_menu() {
       8) do_logs_tail || warn "读取运行日志失败" ;;
       9) do_remove || true ;;
       10) s5m_export_agent_image "${CONTAINER_NAME}" || warn "镜像导出失败" ;;
-      11) do_pull || warn "最新正式版镜像同步失败" ;;
-      # Backward compatibility for the pre-slim menu test/automation; intentionally not displayed.
-      20) do_pull_no_smartdns || warn "无 SmartDNS 镜像拉取/切换失败" ;;
+      11) do_pull || warn "最新正式版双镜像拉取/配置更新失败" ;;
       0|q|Q|exit) log "退出"; break ;;
       *) warn "无效选项，请重新选择" ;;
     esac
