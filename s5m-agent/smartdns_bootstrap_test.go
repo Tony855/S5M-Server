@@ -14,6 +14,10 @@ func TestValidateSmartDNSUpstreamRouteForDeployment(t *testing.T) {
   {name: "reject process route after terminal direct match", yaml: "proxies:\n  - name: node-a\nrules:\n  - MATCH,DIRECT\n  - PROCESS-NAME,smartdns,node-a\n", wantErr: true},
   {name: "reject process route after terminal proxy match", yaml: "proxies:\n  - name: node-a\nrules:\n  - MATCH,node-a\n  - PROCESS-NAME,smartdns,node-a\n", wantErr: true},
   {name: "process proxy shields terminal direct", yaml: "proxies:\n  - name: node-a\nrules:\n  - PROCESS-NAME,smartdns,node-a\n  - MATCH,DIRECT\n"},
+  {name: "family routes before process fallback", yaml: "proxies:\n  - name: node-v4\n  - name: node-v6\nrules:\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6\n  - PROCESS-NAME,smartdns,node-v4\n  - MATCH,REJECT\n"},
+  {name: "reject IPv4 family route after process fallback", yaml: "proxies:\n  - name: node-v4\n  - name: node-v6\nrules:\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6\n  - PROCESS-NAME,smartdns,node-v4\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4\n  - MATCH,REJECT\n", wantErr: true},
+  {name: "reject family route after terminal match", yaml: "proxies:\n  - name: node-v4\n  - name: node-v6\nrules:\n  - PROCESS-NAME,smartdns,node-v4\n  - MATCH,REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6\n", wantErr: true},
+  {name: "reject missing IPv6 family route", yaml: "proxies:\n  - name: node-v4\nrules:\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4\n  - PROCESS-NAME,smartdns,node-v4\n  - MATCH,REJECT\n", wantErr: true},
  }
  for _, tt := range tests {
   t.Run(tt.name, func(t *testing.T) {
