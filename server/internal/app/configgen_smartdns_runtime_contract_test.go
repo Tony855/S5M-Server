@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
 		if got := policy["geosite:cn"]; got != "127.0.0.1:6054" {
 			t.Fatalf("geosite:cn must use domestic listener 6054, got %#v", got)
 		}
-		if got := policy["+.internal"]; got != []any{"10.0.0.1"} {
+		if got := policy["+.internal"]; !reflect.DeepEqual(got, []any{"10.0.0.1"}) {
 			t.Fatalf("custom nameserver policy changed: %#v", got)
 		}
 		for _, key := range []string{"fallback", "fallback-filter"} {
