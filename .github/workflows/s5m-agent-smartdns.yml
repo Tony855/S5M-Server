@@ -507,7 +507,8 @@ jobs:
             test -x /etc/s6-overlay/s6-rc.d/smartdns/run
             test -s /etc/s6-overlay/s6-rc.d/smartdns/type
             test -e /etc/s6-overlay/s6-rc.d/user/contents.d/smartdns
-            test -e /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/smartdns
+            test -e /etc/s6-overlay/s6-rc.d/smartdns/dependencies.d/mihomo
+            ! test -e /etc/s6-overlay/s6-rc.d/mihomo/dependencies.d/smartdns
             test -s /usr/share/licenses/smartdns/LICENSE
             test -s /usr/share/licenses/smartdns/SOURCE_COMMIT
             grep -q "127.0.0.1:6053" /app/default-config.yaml
