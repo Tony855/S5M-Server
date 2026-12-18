@@ -183,12 +183,23 @@ while IFS= read -r line; do
       failure_reason=CONNECTION_REFUSED
     elif grep -Eiq 'connection reset|broken pipe' "$probe_log"; then
       failure_reason=CONNECTION_RESET
-    elif grep -Eiq 'timed out|i/o timeout|timeout' "$probe_log" "$dig_log"; then
+    elif grep -Eiq 'timed out|i/o timeout|timeout' "$probe_log"; then
       failure_reason=TIMEOUT
+    elif grep -Eiq 'connection refused|connection reset|connection timed out' "$dig_log"; then
+      failure_reason=LOCAL_PROBE_LISTENER_FAILED
+    elif grep -Eiq 'timed out|i/o timeout|timeout' "$dig_log"; then
+      failure_reason=DNS_QUERY_TIMEOUT
     elif grep -Eiq 'communications error|no servers could be reached' "$dig_log"; then
       failure_reason=DNS_QUERY_FAILED
     fi
     printf '%s FAIL %s (group=%s, SNI=%s, verify=%s, reason=%s)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name" "$failure_reason"
+    # Preserve a small, credential-redacted tail from both the temporary
+    # SmartDNS process and dig. Unknown failures must not collapse into an
+    # unhelpful NO_VALID_DNS_RESPONSE with their only evidence discarded.
+    failure_detail="$(cat "$probe_log" "$dig_log" 2>/dev/null | tail -n 3 | tr '\r\n' '  ' | sed -E 's#([[:alpha:]][[:alnum:]+.-]*://)[^/@[:space:]]+@#\\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|api[_-]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\\1[REDACTED]/Ig' | cut -c1-240)"
+    if [ -n "$failure_detail" ]; then
+      printf 'DoT detail %s: %s\n' "$endpoint" "$failure_detail"
+    fi
     record_group_result failed
   fi
 done < "$CONFIG_PATH"
