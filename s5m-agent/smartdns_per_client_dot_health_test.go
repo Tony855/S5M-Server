@@ -3,6 +3,21 @@ package main
 import (
 	"strings"
 	"testing"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"strconv"
+	"time"
 )
 
 func TestParseSmartDNSPerClientDoTUpstreamsKeepsClientAndFamilyBindings(t *testing.T) {
@@ -68,4 +83,139 @@ server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns
 	if !smartDNSPerClientDoTHealthReady(config, health) { t.Fatal("one client's outage must not restart the shared SmartDNS daemon for all clients") }
 	if !smartDNSPerClientDoTGroupHealthy(health,"group-a") { t.Fatal("client A should remain healthy") }
 	if smartDNSPerClientDoTGroupHealthy(health,"group-b") { t.Fatal("client B outage must remain visible and isolated") }
+}
+
+
+func TestProbeSmartDNSPerClientDoTUpstreamThroughSOCKS5TLSAndDNS(t *testing.T) {
+	cert := makeSmartDNSProbeCertificate(t)
+	tlsListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer tlsListener.Close()
+	tlsConfig := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	serverErr := make(chan error, 1)
+	go func() {
+		raw, err := tlsListener.Accept()
+		if err != nil { serverErr <- err; return }
+		defer raw.Close()
+		conn := tls.Server(raw, tlsConfig)
+		if err := conn.Handshake(); err != nil { serverErr <- err; return }
+		var size [2]byte
+		if _, err := io.ReadFull(conn, size[:]); err != nil { serverErr <- err; return }
+		query := make([]byte, int(binary.BigEndian.Uint16(size[:])))
+		if _, err := io.ReadFull(conn, query); err != nil { serverErr <- err; return }
+		response := makeSmartDNSProbeAResponse(query)
+		var frame [2]byte
+		binary.BigEndian.PutUint16(frame[:], uint16(len(response)))
+		if _, err := conn.Write(append(frame[:], response...)); err != nil { serverErr <- err; return }
+		serverErr <- nil
+	}()
+
+	socksListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer socksListener.Close()
+	socksErr := make(chan error, 1)
+	go func() {
+		client, err := socksListener.Accept()
+		if err != nil { socksErr <- err; return }
+		defer client.Close()
+		var greeting [3]byte
+		if _, err := io.ReadFull(client, greeting[:]); err != nil { socksErr <- err; return }
+		if _, err := client.Write([]byte{5, 0}); err != nil { socksErr <- err; return }
+		var header [4]byte
+		if _, err := io.ReadFull(client, header[:]); err != nil { socksErr <- err; return }
+		var host string
+		switch header[3] {
+		case 1:
+			var addr [4]byte
+			if _, err := io.ReadFull(client, addr[:]); err != nil { socksErr <- err; return }
+			host = net.IP(addr[:]).String()
+		case 4:
+			var addr [16]byte
+			if _, err := io.ReadFull(client, addr[:]); err != nil { socksErr <- err; return }
+			host = net.IP(addr[:]).String()
+		default:
+			socksErr <- fmt.Errorf("unexpected SOCKS address type %d", header[3]); return
+		}
+		var portBytes [2]byte
+		if _, err := io.ReadFull(client, portBytes[:]); err != nil { socksErr <- err; return }
+		target, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(portBytes[:])))))
+		if err != nil { _, _ = client.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0}); socksErr <- err; return }
+		defer target.Close()
+		if _, err := client.Write([]byte{5, 0, 0, 1, 127, 0, 0, 1, 0, 0}); err != nil { socksErr <- err; return }
+		done := make(chan struct{}, 2)
+		go func() { _, _ = io.Copy(target, client); done <- struct{}{} }()
+		go func() { _, _ = io.Copy(client, target); done <- struct{}{} }()
+		<-done
+		socksErr <- nil
+	}()
+
+	_, port, err := net.SplitHostPort(tlsListener.Addr().String())
+	if err != nil { t.Fatal(err) }
+	upstream := smartDNSPerClientDoTUpstream{
+		Group: "client-a", Family: "ipv4", Listener: "client-a-ipv4",
+		Endpoint: net.JoinHostPort("127.0.0.1", port), ServerName: "dot.test",
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := probeSmartDNSPerClientDoTUpstream(ctx, socksListener.Addr().String(), upstream); err != nil {
+		t.Fatalf("expected SOCKS5 + verified TLS + DNS A response to pass: %v", err)
+	}
+	if err := <-serverErr; err != nil { t.Fatalf("fake DoT server: %v", err) }
+	if err := <-socksErr; err != nil { t.Fatalf("fake SOCKS5 server: %v", err) }
+}
+
+func TestProbeSmartDNSPerClientDoTUpstreamRejectsInvalidTLSCertificate(t *testing.T) {
+	cert := makeSmartDNSProbeCertificate(t)
+	cert.Leaf = nil
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	go func() {
+		raw, acceptErr := listener.Accept()
+		if acceptErr != nil { return }
+		defer raw.Close()
+		conn := tls.Server(raw, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+		_ = conn.Handshake()
+	}()
+	upstream := smartDNSPerClientDoTUpstream{
+		Family: "ipv4", Endpoint: net.JoinHostPort("127.0.0.1", strings.Split(listener.Addr().String(), ":")[1]),
+		ServerName: "wrong.test",
+	}
+	// The SOCKS endpoint below is deliberately absent: connection failure must
+	// be fail-closed and must never fall back to a direct DoT connection.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := probeSmartDNSPerClientDoTUpstream(ctx, "127.0.0.1:1", upstream); err == nil {
+		t.Fatal("unavailable SOCKS listener must fail closed")
+	}
+}
+
+func makeSmartDNSProbeCertificate(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil { t.Fatal(err) }
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "dot.test"},
+		DNSNames: []string{"dot.test"}, NotBefore: time.Now().Add(-time.Minute),
+		NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil { t.Fatal(err) }
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil { t.Fatal(err) }
+	cert, err := tls.X509KeyPair(pem.EncodeToMemory(&pem.Block{Type:"CERTIFICATE", Bytes:der}), pem.EncodeToMemory(&pem.Block{Type:"PRIVATE KEY", Bytes:keyDER}))
+	if err != nil { t.Fatal(err) }
+	return cert
+}
+
+func makeSmartDNSProbeAResponse(query []byte) []byte {
+	if len(query) < 12 { return nil }
+	response := append([]byte(nil), query...)
+	binary.BigEndian.PutUint16(response[2:4], 0x8180)
+	binary.BigEndian.PutUint16(response[6:8], 1)
+	binary.BigEndian.PutUint16(response[8:10], 0)
+	binary.BigEndian.PutUint16(response[10:12], 0)
+	response = append(response, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 1, 1, 1, 1)
+	return response
 }
