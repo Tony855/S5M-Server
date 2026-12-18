@@ -47,7 +47,7 @@ chmod 0755 "$TMP/bin/smartdns" "$TMP/bin/dig"
 
 cat > "$TMP/smartdns.conf" <<'CONFIG'
 proxy-server socks5://127.0.0.1:16000 -name test-proxy
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy -group default
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy
 server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
 CONFIG
 
@@ -66,7 +66,7 @@ captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 [ -n "$captured" ]
 grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
 grep -Fq 'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
-grep -Fq -- '-group default' "$captured"
+! grep -q -- '-group' "$captured"
 ! grep -q -- '-exclude-default-group' "$captured"
 
 failure_output="$(
