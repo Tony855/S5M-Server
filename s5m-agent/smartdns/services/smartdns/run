@@ -20,6 +20,15 @@ wait_until_enabled() {
   while [ -f "$SMARTDNS_DISABLED" ]; do sleep 1; done
 }
 wait_for_ingress_proof() {
+  # Agent creates agent.json atomically after registration. Its absence on a
+  # fresh volume is an expected pending state, not a failed ingress proof.
+  # Wait without invoking the validator until the file is present and non-empty;
+  # the validator still performs the authoritative no-follow/content checks.
+  binding_path="$(dirname "$SMARTDNS_CONFIG_PATH")/agent.json"
+  while [ ! -s "$binding_path" ]; do
+    sleep 1
+    wait_until_enabled
+  done
   if output="$(/app/s5m-agent --validate-smartdns-ingress-before-service 2>&1)"; then return 0; fi
   [ -z "$output" ] || printf '%s\n' "$output" >&2
   echo "SmartDNS ingress proof is unavailable or stale; keeping the resolver stopped" >&2
