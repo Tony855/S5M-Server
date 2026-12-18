@@ -83,6 +83,13 @@ jobs:
           docker info --format 'server={{.ServerVersion}} cgroup={{.CgroupDriver}} storage={{.Driver}} logging={{.LoggingDriver}} root={{.DockerRootDir}}' 2>/dev/null || true
           echo "=== s5m-agent health metadata (read-only; no env/log payloads) ==="
           if docker inspect s5m-agent >/dev/null 2>&1; then
+            echo "=== live s5m-agent container log stream (last 5 minutes, then follow; secrets redacted) ==="
+            timeout 58m docker logs --follow --since 5m --tail 120 --timestamps s5m-agent 2>&1 |
+              sed -u -E \
+                -e 's/((password|passwd|token|secret|authorization|api[_-]?key|private[_-]?key)[[:space:]":=]+)[^[:space:],;"]+/\1[REDACTED]/Ig' \
+                -e 's#([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+                -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]+=*/\1[REDACTED]/Ig' &
+            AGENT_LOG_STREAM_PID=$!
             docker inspect s5m-agent | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; s=c.get("State",{}); h=s.get("Health") or {}; cfg=c.get("Config",{}); host=c.get("HostConfig",{}); nets=c.get("NetworkSettings",{}).get("Networks",{}); print("name="+c.get("Name","").lstrip("/")); print("image="+c.get("Config",{}).get("Image","")); print("state="+s.get("Status","unknown")); print("health="+h.get("Status","not_configured")); print("health_failing_streak="+str(h.get("FailingStreak","n/a"))); print("healthcheck="+json.dumps(cfg.get("Healthcheck",{}).get("Test",[]))); print("restart_policy="+json.dumps(host.get("RestartPolicy",{}))); print("network_mode="+str(host.get("NetworkMode",""))); print("privileged="+str(host.get("Privileged",False))); print("readonly_rootfs="+str(host.get("ReadonlyRootfs",False))); print("cap_add="+json.dumps(host.get("CapAdd") or [])); print("cap_drop="+json.dumps(host.get("CapDrop") or [])); [print("mount="+m.get("Source","")+" -> "+m.get("Destination","")+" rw="+str(m.get("RW",False))) for m in c.get("Mounts",[])]; [print("network="+n+" ipv4="+str(v.get("IPAddress",""))+" ipv6="+str(v.get("GlobalIPv6Address",""))) for n,v in nets.items()]; [print("healthcheck_result exit="+str(x.get("ExitCode"))+" end="+str(x.get("End",""))) for x in h.get("Log",[])]'
             image_id="$(docker inspect --format '{{.Image}}' s5m-agent)"
             printf 'image_id=%s\n' "$image_id"
@@ -165,6 +172,10 @@ jobs:
           done
           echo "=== final SSH keepalive interval (4 minutes) ==="
           sleep 240
+          if [[ -n "${AGENT_LOG_STREAM_PID:-}" ]]; then
+            echo "=== stopping live Agent log stream after observation window ==="
+            wait "$AGENT_LOG_STREAM_PID" || true
+          fi
           echo "=== 60-minute staging SSH observation complete ==="
           echo "=== staging preflight complete (read-only) ==="
           REMOTE
