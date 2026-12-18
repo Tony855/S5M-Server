@@ -368,7 +368,7 @@ func TestValidateSmartDNSPerClientMihomoBindings(t *testing.T) {
 		{name: "missing listener", yaml: "proxies:\n  - name: node-a-egress\n"},
 		{name: "wildcard listener", yaml: strings.ReplaceAll(string(valid), "listen: 127.0.0.1", "listen: 0.0.0.0")},
 		{name: "wrong port", yaml: strings.ReplaceAll(string(valid), "port: 16000", "port: 16001")},
-		{name: "wrong outbound", yaml: strings.ReplaceAll(string(valid), "proxy: node-a-egress", "proxy: other-egress")},
+		{name: "wrong outbound", yaml: strings.ReplaceAll(string(valid), "proxy: node-v4-egress", "proxy: other-egress")},
 		{name: "UDP disabled", yaml: strings.ReplaceAll(string(valid), "udp: true", "udp: false")},
 		{name: "unexpected reserved listener", yaml: string(valid) + "  - name: s5m-smartdns-16001\n    type: socks\n    listen: 127.0.0.1\n    port: 16001\n    udp: true\n    proxy: node-a-egress\n"},
 	}
