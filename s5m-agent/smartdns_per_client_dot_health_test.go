@@ -241,3 +241,72 @@ func makeSmartDNSProbeAResponse(query []byte) []byte {
 	response = append(response, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 1, 1, 1, 1)
 	return response
 }
+
+
+func TestPerClientDoTHealthSnapshotIsolatesClientAndFamilyFailures(t *testing.T) {
+	config := []byte(`proxy-server socks5://127.0.0.1:19081 -name s5m-smartdns-ipv4-19081
+proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000
+proxy-server socks5://127.0.0.1:19082 -name s5m-smartdns-ipv4-19082
+proxy-server socks5://127.0.0.1:26001 -name s5m-smartdns-ipv6-26001
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
+server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv4-19082 -exclude-default-group
+server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv6-26001 -exclude-default-group
+`)
+	probe := func(_ context.Context, _ string, upstream smartDNSPerClientDoTUpstream) error {
+		if upstream.Group == "group-a" && upstream.Family == "ipv6" {
+			return fmt.Errorf("simulated IPv6 tuple failure")
+		}
+		if upstream.Group == "group-b" && upstream.Family == "ipv4" {
+			return fmt.Errorf("simulated client B IPv4 failure")
+		}
+		return nil
+	}
+	health := smartDNSPerClientDoTHealthSnapshotWithProbe(config, probe)
+	if len(health) != 4 {
+		t.Fatalf("snapshot tuple count = %d, want 4", len(health))
+	}
+	if !smartDNSPerClientDoTFamilyHealthy(health, "group-a", "ipv4") {
+		t.Fatal("client A IPv4 should remain healthy")
+	}
+	if smartDNSPerClientDoTFamilyHealthy(health, "group-a", "ipv6") {
+		t.Fatal("client A IPv6 failure should remain isolated")
+	}
+	if smartDNSPerClientDoTFamilyHealthy(health, "group-b", "ipv4") {
+		t.Fatal("client B IPv4 failure should remain isolated")
+	}
+	if !smartDNSPerClientDoTFamilyHealthy(health, "group-b", "ipv6") {
+		t.Fatal("client B IPv6 should remain healthy")
+	}
+	if !smartDNSPerClientDoTHealthReady(config, health) {
+		t.Fatal("isolated tuple failures must not mark the whole resolver unavailable")
+	}
+}
+
+func TestPerClientDoTHealthSnapshotAutomaticallyRecoversOnNextProbe(t *testing.T) {
+	config := []byte(`proxy-server socks5://127.0.0.1:19081 -name s5m-smartdns-ipv4-19081
+server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+`)
+	probeCalls := 0
+	probe := func(_ context.Context, _ string, _ smartDNSPerClientDoTUpstream) error {
+		probeCalls++
+		if probeCalls == 1 {
+			return fmt.Errorf("simulated transient upstream outage")
+		}
+		return nil
+	}
+	first := smartDNSPerClientDoTHealthSnapshotWithProbe(config, probe)
+	if smartDNSPerClientDoTHealthReady(config, first) {
+		t.Fatal("first failed probe must report the tuple unhealthy")
+	}
+	second := smartDNSPerClientDoTHealthSnapshotWithProbe(config, probe)
+	if !smartDNSPerClientDoTHealthReady(config, second) {
+		t.Fatal("a successful subsequent probe must restore readiness")
+	}
+	if probeCalls != 2 {
+		t.Fatalf("probe calls = %d, want 2 fresh probes", probeCalls)
+	}
+	if !second[0].Healthy || second[0].Error != "" {
+		t.Fatalf("recovered tuple retained stale failure: %#v", second[0])
+	}
+}

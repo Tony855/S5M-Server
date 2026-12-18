@@ -158,27 +158,55 @@ func probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx context.Context, listenerA
 }
 
 func smartDNSPerClientDoTHealthSnapshot(data []byte) []smartDNSPerClientDoTHealth {
+	return smartDNSPerClientDoTHealthSnapshotWithProbe(data, probeSmartDNSPerClientDoTUpstream)
+}
+
+// smartDNSPerClientDoTHealthSnapshotWithProbe refreshes every configured
+// client/family tuple on each collection. Keeping the probe injectable makes
+// tuple isolation and recovery observable in deterministic tests without
+// replacing the production SOCKS5/TLS/DNS probe.
+func smartDNSPerClientDoTHealthSnapshotWithProbe(
+	data []byte,
+	probe func(context.Context, string, smartDNSPerClientDoTUpstream) error,
+) []smartDNSPerClientDoTHealth {
 	upstreams, err := parseSmartDNSPerClientDoTUpstreams(data)
-	if err != nil { return []smartDNSPerClientDoTHealth{{Error:err.Error()}} }
-	listeners:=make(map[string]string)
-	for _,line:=range strings.Split(strings.ReplaceAll(string(data),"\r\n","\n"),"\n"){
-		fields:=strings.Fields(strings.TrimSpace(line))
-		if len(fields)==4&&fields[0]=="proxy-server"&&fields[2]=="-name"{
-			u:=strings.TrimPrefix(fields[1],"socks5://")
-			if host,port,err:=net.SplitHostPort(u);err==nil{listeners[fields[3]]=net.JoinHostPort(host,port)}
+	if err != nil {
+		return []smartDNSPerClientDoTHealth{{Error: err.Error()}}
+	}
+	listeners := make(map[string]string)
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) == 4 && fields[0] == "proxy-server" && fields[2] == "-name" {
+			u := strings.TrimPrefix(fields[1], "socks5://")
+			if host, port, err := net.SplitHostPort(u); err == nil {
+				listeners[fields[3]] = net.JoinHostPort(host, port)
+			}
 		}
 	}
-	results:=make([]smartDNSPerClientDoTHealth,len(upstreams))
+	results := make([]smartDNSPerClientDoTHealth, len(upstreams))
 	var wg sync.WaitGroup
-	for i,upstream:=range upstreams{
+	for i, upstream := range upstreams {
 		wg.Add(1)
-		go func(i int,u smartDNSPerClientDoTUpstream){
+		go func(i int, u smartDNSPerClientDoTUpstream) {
 			defer wg.Done()
-			ctx,cancel:=context.WithTimeout(context.Background(),smartDNSPerClientDoTProbeTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), smartDNSPerClientDoTProbeTimeout)
 			defer cancel()
-			results[i]=smartDNSPerClientDoTHealth{ClientGroup:u.Group,Family:u.Family,Listener:u.Listener,Endpoint:u.Endpoint}
-			if err:=probeSmartDNSPerClientDoTUpstream(ctx,listeners[u.Listener],u);err!=nil{results[i].Error=err.Error()}else{results[i].Healthy=true}
-		}(i,upstream)
+			results[i] = smartDNSPerClientDoTHealth{
+				ClientGroup: u.Group,
+				Family:      u.Family,
+				Listener:    u.Listener,
+				Endpoint:    u.Endpoint,
+			}
+			if probe == nil {
+				results[i].Error = "DoT probe is unavailable"
+				return
+			}
+			if err := probe(ctx, listeners[u.Listener], u); err != nil {
+				results[i].Error = err.Error()
+			} else {
+				results[i].Healthy = true
+			}
+		}(i, upstream)
 	}
 	wg.Wait()
 	return results
