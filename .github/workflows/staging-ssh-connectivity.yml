@@ -57,15 +57,18 @@ jobs:
           KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/staging_key
-          chmod 600 ~/.ssh/staging_key
-          if ! ssh-keygen -y -f ~/.ssh/staging_key >/dev/null 2>&1; then
+          umask 077
+          SSH_DIR="$RUNNER_TEMP/s5m-staging-ssh"
+          mkdir -p "$SSH_DIR"
+          SSH_KEY="$SSH_DIR/staging_key"
+          SSH_KNOWN_HOSTS="$SSH_DIR/known_hosts"
+          printf '%s\\n' "$SSH_PRIVATE_KEY" > "$SSH_KEY"
+          if ! ssh-keygen -y -f "$SSH_KEY" >/dev/null 2>&1; then
             echo "::error::SSH private key is invalid or encrypted; verify S5M_STAGING_SSH_PRIVATE_KEY"
             exit 1
           fi
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          printf '%s\\n' "$KNOWN_HOSTS" > "$SSH_KNOWN_HOSTS"
+          echo "SSH identity files prepared in runner-scoped temporary directory."
 
       - name: Bounded read-only SSH and DNS diagnostics
         env:
@@ -77,7 +80,7 @@ jobs:
           echo "Starting bounded staging diagnostics at $(date -u +%FT%TZ)"
           set +e
           timeout --foreground --signal=TERM --kill-after=10s 10m \
-            ssh -i ~/.ssh/staging_key -p "$PORT" \
+            ssh -i "$RUNNER_TEMP/s5m-staging-ssh/staging_key" -p "$PORT" \
               -o BatchMode=yes \
               -o IdentitiesOnly=yes \
               -o StrictHostKeyChecking=yes \
