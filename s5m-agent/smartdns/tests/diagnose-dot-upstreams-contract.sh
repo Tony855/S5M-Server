@@ -67,6 +67,7 @@ captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 [ -n "$captured" ]
 grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
 grep -Fq 'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
+grep -Fq 'log-level debug' "$captured"
 ! grep -q -- '-group' "$captured"
 ! grep -q -- '-exclude-default-group' "$captured"
 
