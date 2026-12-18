@@ -130,7 +130,7 @@ jobs:
             dot_status=$?
             set -e
             printf 'dot_diagnostic_exit=%s\n' "$dot_status"
-            printf '%s\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-512 || true
+            printf '%s\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT detail |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-512 || true
           else
             echo "s5m-agent=not_found"
           fi
