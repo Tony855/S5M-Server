@@ -288,6 +288,9 @@ jobs:
 
       - name: Validate test SOCKS5 proxy helper syntax
         run: python3 -m py_compile scripts/tests/socks5-test-proxy.py
+        
+      - name: Test SOCKS5 proxy destination decoding
+        run: python3 scripts/tests/socks5-test-proxy-test.py
 
       - name: Validate routing mode selector defaults and availability
         run: |
