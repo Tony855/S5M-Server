@@ -25,7 +25,7 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
 	input := `dns:
   enable: true
   nameserver:
-    - https://dns.cloudflare.com/dns-query
+    - 127.0.0.1:6053
   nameserver-policy:
     geosite:cn: 127.0.0.1:6054
     +.internal:
