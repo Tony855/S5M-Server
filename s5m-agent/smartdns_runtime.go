@@ -273,9 +273,19 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
   hasSmartDNSProcessRule := false
   firstMatchIndex := -1
   smartDNSProcessIndex := -1
+  familyRouteIndexes := make(map[string]int, 2)
   for index, raw := range values {
    rule, ok := raw.(string)
    if !ok { continue }
+   family, _, familyOK := parseSmartDNSFamilyDoTRoute(rule)
+   if familyOK {
+    if _, exists := familyRouteIndexes[family]; exists {
+     return fmt.Errorf("%w: duplicate SmartDNS %s DoT family route", errSmartDNSUpstreamRouteNotReady, family)
+    }
+    familyRouteIndexes[family] = index
+   } else if isSmartDNSFamilyDoTRouteCandidate(rule) {
+    return fmt.Errorf("%w: malformed SmartDNS DoT family route", errSmartDNSUpstreamRouteNotReady)
+   }
    parts := strings.Split(rule, ",")
    if len(parts) >= 2 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") && firstMatchIndex < 0 {
     firstMatchIndex = index
@@ -283,6 +293,22 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
    if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
     strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") && smartDNSProcessIndex < 0 {
     smartDNSProcessIndex = index
+   }
+  }
+  if len(familyRouteIndexes) > 0 {
+   if _, ok := familyRouteIndexes["ipv4"]; !ok {
+    return fmt.Errorf("%w: missing SmartDNS IPv4 DoT family route", errSmartDNSUpstreamRouteNotReady)
+   }
+   if _, ok := familyRouteIndexes["ipv6"]; !ok {
+    return fmt.Errorf("%w: missing SmartDNS IPv6 DoT family route", errSmartDNSUpstreamRouteNotReady)
+   }
+   for family, index := range familyRouteIndexes {
+    if smartDNSProcessIndex >= 0 && index >= smartDNSProcessIndex {
+     return fmt.Errorf("%w: SmartDNS %s DoT family route must precede process fallback", errSmartDNSUpstreamRouteNotReady, family)
+    }
+    if firstMatchIndex >= 0 && index >= firstMatchIndex {
+     return fmt.Errorf("%w: SmartDNS %s DoT family route must precede terminal MATCH", errSmartDNSUpstreamRouteNotReady, family)
+    }
    }
   }
   if smartDNSProcessIndex >= 0 && firstMatchIndex >= 0 && smartDNSProcessIndex > firstMatchIndex {
