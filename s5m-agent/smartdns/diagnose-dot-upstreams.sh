@@ -153,7 +153,7 @@ while IFS= read -r line; do
     fi
     cat "$TMP_DIR/proxies.conf"
     printf '%s\n' "$server_line"
-    printf 'log-level error\nlog-console yes\n'
+    printf 'log-level debug\nlog-console yes\n'
   } > "$probe_config"
 
   result=failed
@@ -205,7 +205,7 @@ while IFS= read -r line; do
     # Preserve a small, credential-redacted tail from both the temporary
     # SmartDNS process and dig. Unknown failures must not collapse into an
     # unhelpful NO_VALID_DNS_RESPONSE with their only evidence discarded.
-    failure_detail="$(cat "$probe_log" "$dig_log" 2>/dev/null | tail -n 3 | tr '\r\n' '  ' | sed -E 's#([[:alpha:]][[:alnum:]+.-]*://)[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|api[_-]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig' | cut -c1-240)"
+    failure_detail="$(cat "$probe_log" "$dig_log" 2>/dev/null | tail -n 3 | tr '\r\n' '  ' | sed -E 's#([[:alpha:]][[:alnum:]+.-]*://)[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|api[_-]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig' | cut -c1-480)"
     if [ -n "$failure_detail" ]; then
       printf 'DoT detail %s: %s\n' "$endpoint" "$failure_detail"
     fi
