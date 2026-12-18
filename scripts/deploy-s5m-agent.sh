@@ -1518,6 +1518,8 @@ deployment_menu() {
     echo "  1. 选择镜像类型/版本并拉取校验"
     echo "  2. 安装 / 更新（保留现有数据）"
     echo "  3. 完整重装（清空 Agent 数据）"
+    echo "  4. 查看最近 200 行日志"
+    echo "  5. 实时跟踪日志"
     echo "  0. 返回主菜单"
     read -r -p "请选择操作: " choice || return
     case "${choice}" in
@@ -1525,6 +1527,8 @@ deployment_menu() {
       2) do_recreate false false || warn "安装 / 更新失败" ;;
       3) warn "完整重装将清空 Agent 数据，但保留 Docker 镜像"
          do_recreate false true || warn "完整重装失败" ;;
+      4) do_logs_tail || warn "读取运行日志失败" ;;
+      5) do_logs_follow || warn "实时日志读取失败" ;;
       0|q|Q) return ;;
       *) warn "无效选项，请重新选择" ;;
     esac
