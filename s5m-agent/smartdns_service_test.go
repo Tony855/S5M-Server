@@ -114,7 +114,7 @@ func TestSmartDNSServiceRunWakesAfterDisabledMarkerRemoved(t *testing.T) {
 	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
 	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
 	cmd := exec.Command("sh", "-c", runScript)
-	cmd.Env = append(os.Environ(), "SMARTDNS_DISABLED_PATH="+marker)
+	cmd.Env = append(os.Environ(), "MIHOMO_HOME="+dir, "SMARTDNS_DISABLED_PATH="+marker)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start service run script: %v", err)
 	}
