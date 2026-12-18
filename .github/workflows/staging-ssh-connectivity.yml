@@ -14,8 +14,11 @@ concurrency:
 
 jobs:
   connect:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Validate connection configuration
         env:
@@ -69,7 +72,7 @@ jobs:
               -o ServerAliveInterval=15 \
               -o ServerAliveCountMax=3 \
               -o TCPKeepAlive=yes \
-              "$USER@$HOST" 'bash -s' <<'REMOTE' 2>&1 | tee "$GITHUB_WORKSPACE/staging-diagnostics.txt"
+              "$USER@$HOST" 'bash -s' <<'REMOTE' 2>&1 | tee staging-diagnostics.txt
           set -uo pipefail
 
           run_probe() {
@@ -168,7 +171,7 @@ jobs:
           REMOTE
           ssh_rc=$?
           set -e
-          printf 'ssh_diagnostics_exit=%s\n' "$ssh_rc" | tee -a "$GITHUB_WORKSPACE/staging-diagnostics.txt"
+          printf 'ssh_diagnostics_exit=%s\n' "$ssh_rc" | tee -a staging-diagnostics.txt
           if [[ "$ssh_rc" -ne 0 ]]; then
             echo "::error::SSH diagnostics failed or exceeded the 10-minute limit (exit $ssh_rc)"
             exit "$ssh_rc"
