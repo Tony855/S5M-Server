@@ -87,6 +87,15 @@ server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns
 
 
 func TestProbeSmartDNSPerClientDoTUpstreamThroughSOCKS5TLSAndDNS(t *testing.T) {
+	runSmartDNSPerClientDoTProbeFixture(t, true)
+}
+
+func TestProbeSmartDNSPerClientDoTUpstreamRejectsUntrustedTLSCertificate(t *testing.T) {
+	runSmartDNSPerClientDoTProbeFixture(t, false)
+}
+
+func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
+	t.Helper()
 	cert := makeSmartDNSProbeCertificate(t)
 	tlsListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { t.Fatal(err) }
@@ -160,9 +169,18 @@ func TestProbeSmartDNSPerClientDoTUpstreamThroughSOCKS5TLSAndDNS(t *testing.T) {
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil { t.Fatal(err) }
 	roots := x509.NewCertPool()
-	roots.AddCert(leaf)
-	if err := probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx, socksListener.Addr().String(), upstream, roots); err != nil {
-		t.Fatalf("expected SOCKS5 + verified TLS + DNS A response to pass: %v", err)
+	if trustCertificate {
+		roots.AddCert(leaf)
+	}
+	probeErr := probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx, socksListener.Addr().String(), upstream, roots)
+	if trustCertificate && probeErr != nil {
+		t.Fatalf("expected SOCKS5 + verified TLS + DNS A response to pass: %v", probeErr)
+	}
+	if !trustCertificate {
+		if probeErr == nil {
+			t.Fatal("untrusted DoT certificate must be rejected")
+		}
+		return
 	}
 	if err := <-serverErr; err != nil { t.Fatalf("fake DoT server: %v", err) }
 	if err := <-socksErr; err != nil { t.Fatalf("fake SOCKS5 server: %v", err) }
