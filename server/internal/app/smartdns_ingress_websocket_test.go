@@ -139,8 +139,21 @@ func TestAgentWebSocketRecoversPerClientConfigWhenSmartDNSRuntimeIsUnhealthy(t *
 		t.Fatalf("recovery sync is missing the host-provisioned ingress contract: %#v", response["ingress_contract"])
 	}
 	mappings, ok := contract["mappings"].([]any)
-	if !ok || len(mappings) != 1 {
-		t.Fatalf("recovery contract must preserve the exact client-to-listener mapping: %#v", contract["mappings"])
+	if !ok || len(mappings) != 2 {
+		t.Fatalf("recovery contract must preserve both IPv4 and IPv6 client-to-listener mappings: %#v", contract["mappings"])
+	}
+	families := map[string]bool{}
+	for _, raw := range mappings {
+		mapping, ok := raw.(map[string]any)
+		if !ok { t.Fatalf("invalid ingress mapping: %#v", raw) }
+		family, _ := mapping["family"].(string)
+		families[family] = true
+		if mapping["client_cidr"] != "192.168.50.0/24" || mapping["proxy_name"] != "proxy-a" {
+			t.Fatalf("recovery mapping changed client/proxy identity: %#v", mapping)
+		}
+	}
+	if !families["ipv4"] || !families["ipv6"] {
+		t.Fatalf("recovery contract must contain both address families: %#v", families)
 	}
 	smartDNSYAML, _ := response["smartdns_yaml"].(string)
 	if !strings.Contains(smartDNSYAML, "bind 172.31.0.10:6055") ||
