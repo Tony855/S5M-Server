@@ -85,12 +85,10 @@ PY
 for root in "$tmp/from-tar" "$tmp/from-zip"; do
   cmp -s "$SCRIPT" "$root/$package/scripts/deploy-s5m-agent.sh"
   cmp -s "$HELPER" "$root/$package/scripts/lib/agent-image-export.sh"
+  cmp -s "$IDENTITY_HELPER" "$root/$package/scripts/lib/image-identity.sh"
   cmp -s "$DOC" "$root/$package/docs/deployment/AGENT-DEPLOYMENT.md"
-  (cd "$root/$package" && S5M_DEPLOY_LIB_ONLY=1 bash scripts/deploy-s5m-agent.sh)
+  (cd "$root/$package" && CONFIG_FILE="$tmp/no-config-extracted" S5M_DEPLOY_LIB_ONLY=1 bash scripts/deploy-s5m-agent.sh)
 done
 
 echo "Release tar.gz and zip contain the exact-source deployment helper and deployment documentation."
 
-# Exercise the extracted release package through the real standalone entry point.
-CONFIG_FILE="$tmp/nonexistent-config" S5M_DEPLOY_LIB_ONLY=1 bash "$stage/scripts/deploy-s5m-agent.sh"
-echo "Release deployment bundle initialization passed."
