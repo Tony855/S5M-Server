@@ -27,8 +27,7 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
   nameserver:
     - https://dns.cloudflare.com/dns-query
   nameserver-policy:
-    geosite:cn:
-      - https://dns.alidns.com/dns-query
+    geosite:cn: 127.0.0.1:6054
     +.internal:
       - 10.0.0.1
   default-nameserver:
