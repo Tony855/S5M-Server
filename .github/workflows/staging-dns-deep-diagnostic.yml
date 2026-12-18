@@ -2,6 +2,8 @@ name: Staging DNS Deep Read-only Diagnostics
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -11,7 +13,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate workflow YAML, shell, and embedded Python probes
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e '
+            workflow = YAML.load_file(".github/workflows/staging-dns-deep-diagnostic.yml")
+            steps = workflow.fetch("jobs").fetch("diagnose").fetch("steps")
+            script = steps.find { |step| step["name"] == "Run bounded read-only DNS diagnostics" }.fetch("run")
+            File.write(ENV.fetch("RUNNER_TEMP") + "/staging-dns-diagnostic.sh", script)
+          '
+          bash -n "$RUNNER_TEMP/staging-dns-diagnostic.sh"
+          python3 - "$RUNNER_TEMP/staging-dns-diagnostic.sh" <<'PY'
+          import pathlib, re, sys
+          script = pathlib.Path(sys.argv[1]).read_text()
+          blocks = re.findall(r"docker exec -i s5m-agent python3 - <<'PY'\\n(.*?)\\nPY(?:\\n|$)", script, re.S)
+          if len(blocks) != 2:
+              raise SystemExit(f"expected 2 embedded Python probes, found {len(blocks)}")
+          for index, block in enumerate(blocks, 1):
+              compile(block, f"embedded-probe-{index}", "exec")
+          print("workflow YAML, bash syntax, and both Python probes: OK")
+          PY
+
   diagnose:
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
