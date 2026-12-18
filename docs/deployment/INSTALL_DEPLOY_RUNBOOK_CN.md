@@ -77,7 +77,7 @@ sudo bash scripts/install-server.sh
 
 首次安装流程会收集主控域名和 TLS 方式，可选择 Let’s Encrypt、已有证书或暂不配置 TLS。Let’s Encrypt 需要公网 DNS 与 TCP 80 验证条件；已有证书模式需要提供正确的证书和私钥路径。域名/TLS 配置保存在 `/etc/s5m-server/config.env`，升级时沿用。
 
-安装器先启动并验证 Server 与 PostgreSQL；只有后端和数据库健康检查通过后，才配置 Nginx、申请证书并切换反向代理。TLS 配置失败不会回滚已经健康运行的 Server 和数据库，可在修复域名、端口或证书问题后单独重试 TLS 配置。
+安装器先启动并验证 Server 与 PostgreSQL；只有后端和数据库健康检查通过后，才配置 Nginx、申请证书并切换反向代理。TLS 配置失败不会回滚已健康的 Server/数据库部署；可在修复域名、端口或证书问题后单独重试 TLS 配置。
 
 ### 3.3 初次登录
 
