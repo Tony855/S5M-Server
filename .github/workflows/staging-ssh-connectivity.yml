@@ -62,12 +62,12 @@ jobs:
           mkdir -p "$SSH_DIR"
           SSH_KEY="$SSH_DIR/staging_key"
           SSH_KNOWN_HOSTS="$SSH_DIR/known_hosts"
-          printf '%s\\n' "$SSH_PRIVATE_KEY" > "$SSH_KEY"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$SSH_KEY"
           if ! ssh-keygen -y -f "$SSH_KEY" >/dev/null 2>&1; then
             echo "::error::SSH private key is invalid or encrypted; verify S5M_STAGING_SSH_PRIVATE_KEY"
             exit 1
           fi
-          printf '%s\\n' "$KNOWN_HOSTS" > "$SSH_KNOWN_HOSTS"
+          printf '%s\n' "$KNOWN_HOSTS" > "$SSH_KNOWN_HOSTS"
           echo "SSH identity files prepared in runner-scoped temporary directory."
 
       - name: Bounded read-only SSH and DNS diagnostics
@@ -84,6 +84,8 @@ jobs:
               -o BatchMode=yes \
               -o IdentitiesOnly=yes \
               -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/s5m-staging-ssh/known_hosts" \
+              -o GlobalKnownHostsFile=/dev/null \
               -o ConnectTimeout=10 \
               -o ConnectionAttempts=2 \
               -o ServerAliveInterval=15 \
