@@ -1395,6 +1395,27 @@ do_list_containers() {
   fi
 }
 
+# Present the OCI release version in interactive menus instead of the mutable
+# "latest" tag. If the image is not local or has no valid version label, make
+# that uncertainty explicit rather than displaying a misleading version.
+display_image_reference() {
+  local image_ref="${1:-${IMAGE}}" repository tag version
+  repository="${image_ref%:*}"
+  tag="${image_ref##*:}"
+  if [[ "${tag}" == "latest" ]]; then
+    if docker image inspect "${image_ref}" >/dev/null 2>&1; then
+      version="$(s5m_image_version "${image_ref}" 2>/dev/null)" || version=""
+    fi
+    if [[ -n "${version}" ]]; then
+      printf '%s:%s\\n' "${repository}" "${version}"
+    else
+      printf '%s:版本未知\\n' "${repository}"
+    fi
+  else
+    printf '%s\\n' "${image_ref}"
+  fi
+}
+
 # ---------- 交互式镜像选择 ----------
 change_image() {
   echo "请选择官方 Agent 镜像类型："
