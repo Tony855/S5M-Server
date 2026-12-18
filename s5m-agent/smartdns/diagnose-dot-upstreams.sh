@@ -43,9 +43,9 @@ GROUP_RESULTS="$TMP_DIR/group-results.tsv"
 record_group_result() {
   result_status="$1"
   printf '%s\t%s\t%s\n' "$group_label" "$family" "$result_status" >> "$GROUP_RESULTS"
-  # SmartDNS adds named-group servers to default unless explicitly excluded.
+  # Named-group servers also belong to default unless explicitly excluded.
   if [ "$exclude_default_group" -eq 0 ] && [ "$upstream_group" != "default" ]; then
-    printf '%s\t%s\t%s\n' "$upstream_group" "$family" "$result_status" >> "$GROUP_RESULTS"
+    printf '%s\t%s\t%s\n' "default" "$family" "$result_status" >> "$GROUP_RESULTS"
   fi
 }
 
@@ -89,10 +89,12 @@ while IFS= read -r line; do
       -group)
         [ "$#" -ge 2 ] || break
         upstream_group="$2"
+        server_line="$server_line -group $2"
         shift 2
         ;;
       -exclude-default-group)
         exclude_default_group=1
+        server_line="$server_line -exclude-default-group"
         shift
         ;;
       -host-name)
@@ -128,8 +130,10 @@ while IFS= read -r line; do
 
   index=$((index + 1))
   total=$((total + 1))
-  group_label=default
-  if [ "$exclude_default_group" -eq 1 ]; then group_label="$upstream_group"; fi
+  # Test the upstream in the group it actually belongs to. A named group
+  # without -exclude-default-group also contributes to the default group;
+  # record_group_result accounts for that additional membership separately.
+  group_label="$upstream_group"
   if [ "$verification_disabled" -eq 1 ] || [ -z "$host_name" ] || [ -z "$verify_name" ] || [ "$host_name" != "$verify_name" ]; then
     printf '%s FAIL %s (group=%s, SNI=%s, verify=%s, reason=TLS_CERTIFICATE)\n' "$family" "$endpoint" "$group_label" "$host_name" "$verify_name"
     record_group_result failed
@@ -140,8 +144,13 @@ while IFS= read -r line; do
   probe_log="$TMP_DIR/probe-$index.log"
   dig_log="$TMP_DIR/dig-$index.log"
   {
-    printf 'bind 127.0.0.1:%s\n' "$port"
-    printf 'bind-tcp 127.0.0.1:%s\n' "$port"
+    if [ "$upstream_group" = "default" ]; then
+      printf 'bind 127.0.0.1:%s\n' "$port"
+      printf 'bind-tcp 127.0.0.1:%s\n' "$port"
+    else
+      printf 'bind 127.0.0.1:%s -group %s\n' "$port" "$upstream_group"
+      printf 'bind-tcp 127.0.0.1:%s -group %s\n' "$port" "$upstream_group"
+    fi
     cat "$TMP_DIR/proxies.conf"
     printf '%s\n' "$server_line"
     printf 'log-level error\nlog-console yes\n'
