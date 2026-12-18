@@ -43,9 +43,9 @@ GROUP_RESULTS="$TMP_DIR/group-results.tsv"
 record_group_result() {
   result_status="$1"
   printf '%s\t%s\t%s\n' "$group_label" "$family" "$result_status" >> "$GROUP_RESULTS"
-  # SmartDNS adds named-group servers to default unless explicitly excluded.
+  # Named-group servers also belong to default unless explicitly excluded.
   if [ "$exclude_default_group" -eq 0 ] && [ "$upstream_group" != "default" ]; then
-    printf '%s\t%s\t%s\n' "$upstream_group" "$family" "$result_status" >> "$GROUP_RESULTS"
+    printf '%s\t%s\t%s\n' "default" "$family" "$result_status" >> "$GROUP_RESULTS"
   fi
 }
 
