@@ -48,7 +48,7 @@ chmod 0755 "$TMP/bin/smartdns" "$TMP/bin/dig"
 cat > "$TMP/smartdns.conf" <<'CONFIG'
 proxy-server socks5://127.0.0.1:16000 -name test-proxy
 server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy -group default
-server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group default -exclude-default-group
+server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
 CONFIG
 
 output="$(
