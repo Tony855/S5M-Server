@@ -1088,7 +1088,8 @@ createApp({
       const next = new Set(selectedProxyIds.value);
       if (checked) next.add(Number(id)); else next.delete(Number(id));
       selectedProxyIds.value = Array.from(next);
-      syncDesktopProxySelection();
+      // Mobile cards own their checkbox state; syncing the hidden desktop table
+      // fires selection-change and clears the shared IDs on narrow viewports.
     };
     const bulkDeleteProxies = async () => {
       const ids = selectedProxyIds.value.slice();
