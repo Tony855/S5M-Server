@@ -1317,7 +1317,11 @@ do_status() {
     warn "Agent 容器不存在"
     return 1
   fi
-  docker inspect "${CONTAINER_NAME}" --format '容器：{{.Name}}\n状态：{{.State.Status}}\n健康：{{if .State.Health}}{{.State.Health.Status}}{{else}}未配置 HEALTHCHECK{{end}}\n镜像：{{.Config.Image}}\n镜像 ID：{{.Image}}'
+  local image_id image_version
+  image_id="$(docker inspect "${CONTAINER_NAME}" --format '{{.Image}}')" || return 1
+  image_version="$(s5m_image_version "${image_id}" 2>/dev/null)" || image_version="未知"
+  docker inspect "${CONTAINER_NAME}" --format '容器：{{.Name}}\n状态：{{.State.Status}}\n健康：{{if .State.Health}}{{.State.Health.Status}}{{else}}未配置 HEALTHCHECK{{end}}'
+  printf '镜像版本：%s\n镜像 ID：%s\n' "${image_version}" "${image_id}"
 }
 
 do_remove() {
@@ -1370,14 +1374,14 @@ do_list_images() {
     || { warn "获取镜像列表失败"; return 1; }
   echo
   if docker image inspect "${IMAGE}" >/dev/null 2>&1; then
-    log "当前配置镜像：${IMAGE}（本地已存在）"
+    log "当前配置镜像：$(display_image_reference)（本地已存在）"
     docker image inspect "${IMAGE}" --format \
 '  ID     : {{.Id}}
   Digest : {{index .RepoDigests 0}}
   Size   : {{.Size}}
   Created: {{.Created}}'
   else
-    warn "当前配置镜像：${IMAGE}（本地不存在，需先拉取）"
+    warn "当前配置镜像：$(display_image_reference)（本地不存在，需先拉取）"
   fi
 }
 
@@ -1419,8 +1423,8 @@ display_image_reference() {
 # ---------- 交互式镜像选择 ----------
 change_image() {
   echo "请选择官方 Agent 镜像类型："
-  echo "  1) 带 SmartDNS     ${SMARTDNS_IMAGE}"
-  echo "  2) 不带 SmartDNS   ${NO_SMARTDNS_IMAGE}"
+  echo "  1) 带 SmartDNS"
+  echo "  2) 不带 SmartDNS"
   read -rp "选择 [1/2，默认保持当前配置]: " input
   [[ -z "${input}" ]] && { warn "保持当前镜像不变"; return; }
 
