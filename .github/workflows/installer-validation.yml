@@ -63,6 +63,7 @@ on:
       - "scripts/tests/deploy-agent-dns-ingress-guard.sh"
       - "scripts/deploy-s5m-agent.sh"
       - "scripts/lib/agent-image-export.sh"
+      - "scripts/lib/image-identity.sh"
       - "scripts/tests/agent-image-export.sh"
       - "scripts/tests/deploy-agent-data-policy.sh"
       - "scripts/tests/deploy-s5m-agent-data-policy.sh"
@@ -191,6 +192,7 @@ jobs:
           bash -n scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/tests/compose-image-overrides.sh
           bash -n scripts/tests/deploy-agent-rollback.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh scripts/tests/geosite-bootstrap.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/deploy-s5m-agent-helper-bootstrap.sh scripts/tests/deploy-s5m-agent-latest-menu.sh scripts/tests/verify-workflow-action-pins.sh scripts/tests/agent-upgrade-doc-safety.sh
           bash scripts/tests/deploy-s5m-agent-helper-bootstrap.sh
+          bash scripts/tests/release-deployment-bundle.sh
           bash scripts/tests/deploy-s5m-agent-latest-menu.sh
           bash scripts/tests/deploy-s5m-agent-hardening.sh
           bash -n scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh
