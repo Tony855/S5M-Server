@@ -13,7 +13,7 @@ concurrency:
 jobs:
   connect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 60
     steps:
       - name: Validate connection configuration
         env:
@@ -141,5 +141,30 @@ jobs:
           sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding 2>/dev/null || true
           echo "=== listening sockets (read-only) ==="
           ss -lntup 2>/dev/null || true
+          echo "=== extended read-only DNS observation: 11 x 5-minute intervals ==="
+          for cycle in $(seq 1 11); do
+            echo "=== DNS observation cycle ${cycle}/11 ==="
+            date -u +%FT%TZ
+            if ! docker inspect s5m-agent >/dev/null 2>&1; then
+              echo "agent_container=missing"
+            else
+              docker inspect --format 'container_state={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not_configured{{end}}' s5m-agent || true
+              set +e
+              bootstrap_output="$(docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc 2>&1)"
+              bootstrap_status=$?
+              dot_output="$(docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose 2>&1)"
+              dot_status=$?
+              health_output="$(docker exec s5m-agent /healthcheck.sh 2>&1)"
+              health_status=$?
+              set -e
+              printf 'bootstrap_exit=%s dot_exit=%s health_exit=%s\n' "$bootstrap_status" "$dot_status" "$health_status"
+              printf '%s\n' "$dot_output" | grep -E '^(IPv4|IPv6) (OK|FAIL) |^DoT summary:|^DoT group summary:|^WARNING:|^DoT diagnostic:' | sed -E 's#(https?://)[^/@ ]+:[^/@ ]+@#\1[REDACTED]@#g; s/((token|password|secret|authorization)[=: ]+)[^ ]+/\1[REDACTED]/Ig' | cut -c1-512 || true
+              printf '%s\n' "$health_output" | grep -E '^(SmartDNS healthcheck failed:|Registration pending:)' | cut -c1-512 || true
+            fi
+            if [[ "$cycle" -lt 11 ]]; then sleep 300; fi
+          done
+          echo "=== final SSH keepalive interval (4 minutes) ==="
+          sleep 240
+          echo "=== 60-minute staging SSH observation complete ==="
           echo "=== staging preflight complete (read-only) ==="
           REMOTE
