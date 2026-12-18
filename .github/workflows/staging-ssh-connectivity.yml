@@ -94,10 +94,14 @@ jobs:
               "$USER@$HOST" 'bash -s' <<'REMOTE' 2>&1 | tee staging-diagnostics.txt
           set -uo pipefail
 
+          PROBE_TOTAL=0
+          PROBE_FAILURES=0
+
           run_probe() {
             local label="$1"
             shift
             local output rc
+            PROBE_TOTAL=$((PROBE_TOTAL + 1))
             echo "=== probe: $label ==="
             output="$(timeout --signal=TERM --kill-after=3s 20s "$@" 2>&1)"
             rc=$?
@@ -107,6 +111,12 @@ jobs:
                 -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\\/-]+=*/\1[REDACTED]/Ig' |
               cut -c1-1000 | head -n 80
             printf 'probe_exit=%s\n' "$rc"
+            if [[ "$rc" -ne 0 ]]; then
+              PROBE_FAILURES=$((PROBE_FAILURES + 1))
+              printf 'probe_status=FAIL label=%s exit=%s\n' "$label" "$rc"
+            else
+              printf 'probe_status=PASS label=%s\n' "$label"
+            fi
             return 0
           }
 
@@ -186,7 +196,10 @@ jobs:
             if [[ "$cycle" -lt 3 ]]; then sleep 60; fi
           done
 
+          echo "=== DNS/Agent probe summary ==="
+          printf 'probe_total=%s\nprobe_failures=%s\n' "$PROBE_TOTAL" "$PROBE_FAILURES"
           echo "=== staging read-only diagnostics complete ==="
+          if [[ "$PROBE_FAILURES" -gt 0 ]]; then exit 2; fi
           REMOTE
           ssh_rc=$?
           set -e
