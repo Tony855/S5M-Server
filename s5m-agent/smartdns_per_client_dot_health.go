@@ -179,10 +179,9 @@ func smartDNSPerClientDoTHealthSnapshot(data []byte) []smartDNSPerClientDoTHealt
 	return results
 }
 
-func smartDNSPerClientDoTHealthy(data []byte) bool {
+func smartDNSPerClientDoTHealthReady(data []byte, health []smartDNSPerClientDoTHealth) bool {
 	upstreams,err:=parseSmartDNSPerClientDoTUpstreams(data)
 	if err!=nil{return false}
-	health:=smartDNSPerClientDoTHealthSnapshot(data)
 	type familyKey struct{group,family string}
 	required:=make(map[familyKey]bool)
 	healthy:=make(map[familyKey]bool)
@@ -190,4 +189,8 @@ func smartDNSPerClientDoTHealthy(data []byte) bool {
 	for _,h:=range health{if h.Healthy{healthy[familyKey{h.ClientGroup,h.Family}]=true}}
 	for key:=range required{if !healthy[key]{return false}}
 	return len(required)>0
+}
+
+func smartDNSPerClientDoTHealthy(data []byte) bool {
+	return smartDNSPerClientDoTHealthReady(data, smartDNSPerClientDoTHealthSnapshot(data))
 }
