@@ -35,18 +35,15 @@ jobs:
 
       - name: Configure and validate pinned SSH identity
         env:
-          SSH_SSH_PRIVATE_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
+          SSH_PRIVATE_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ vars.S5M_STAGING_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
-          if ! printf '%s' "$SSH_SSH_PRIVATE_KEY" | base64 --decode > ~/.ssh/staging_key; then
-            echo "::error::Unable to decode SSH private-key secret"
-            exit 1
-          fi
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/staging_key
           chmod 600 ~/.ssh/staging_key
           if ! ssh-keygen -y -f ~/.ssh/staging_key >/dev/null 2>&1; then
-            echo "::error::Decoded SSH private key is invalid or encrypted; verify S5M_STAGING_SSH_PRIVATE_SSH_PRIVATE_KEY"
+            echo "::error::SSH private key is invalid or encrypted; verify S5M_STAGING_SSH_PRIVATE_KEY"
             exit 1
           fi
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
