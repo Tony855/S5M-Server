@@ -25,7 +25,7 @@ def decode_destination(address_type, raw):
     if address_type == 3:
         if not raw:
             raise ValueError("empty SOCKS5 domain name")
-        return raw.decode("idna")
+        return raw.decode("ascii")
     raise ValueError(f"unsupported SOCKS5 address type: {address_type}")
 
 
