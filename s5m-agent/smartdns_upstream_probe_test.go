@@ -458,3 +458,66 @@ rules:
 		t.Fatalf("error = %v, want missing IPv6 family to fail closed", err)
 	}
 }
+
+func TestProbeSmartDNSUpstreamRouteDiscardsResultWhenConfigChangesDuringProbe(t *testing.T) {
+	first := []byte("mihomo-generation-one")
+	second := []byte("mihomo-generation-two")
+	reads := [][]byte{first, second, second, second}
+	readIndex := 0
+	var probed [][]byte
+
+	err := probeSmartDNSUpstreamRouteWithStableConfig(
+		func() ([]byte, error) {
+			if readIndex >= len(reads) {
+				t.Fatalf("unexpected config read %d", readIndex+1)
+			}
+			value := append([]byte(nil), reads[readIndex]...)
+			readIndex++
+			return value, nil
+		},
+		func(data []byte) error {
+			probed = append(probed, append([]byte(nil), data...))
+			if string(data) == string(first) {
+				return errors.New("stale generation probe failed")
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("probe should retry against the newly committed config generation: %v", err)
+	}
+	if len(probed) != 2 || string(probed[0]) != string(first) || string(probed[1]) != string(second) {
+		t.Fatalf("probed config snapshots = %q, want old snapshot discarded and new snapshot probed", probed)
+	}
+}
+
+func TestProbeSmartDNSUpstreamRouteReturnsStableGenerationFailure(t *testing.T) {
+	config := []byte("stable-mihomo-generation")
+	probeFailure := errors.New("proxy route unavailable")
+	probeCalls := 0
+	err := probeSmartDNSUpstreamRouteWithStableConfig(
+		func() ([]byte, error) { return append([]byte(nil), config...), nil },
+		func([]byte) error { probeCalls++; return probeFailure },
+	)
+	if !errors.Is(err, probeFailure) {
+		t.Fatalf("error = %v, want stable probe failure", err)
+	}
+	if probeCalls != 1 {
+		t.Fatalf("probe calls = %d, want one for a stable config generation", probeCalls)
+	}
+}
+
+func TestProbeSmartDNSUpstreamRouteFailsClosedWhenConfigKeepsChanging(t *testing.T) {
+	generation := 0
+	err := probeSmartDNSUpstreamRouteWithStableConfig(
+		func() ([]byte, error) {
+			generation++
+			return []byte(fmt.Sprintf("generation-%d", generation)), nil
+		},
+		func([]byte) error { return nil },
+	)
+	if !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
+		t.Fatalf("error = %v, want fail-closed route-not-ready", err)
+	}
+}
+
