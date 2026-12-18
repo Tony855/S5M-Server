@@ -28,7 +28,7 @@ jobs:
 
             ssh_workflow = YAML.load_file(".github/workflows/staging-ssh-connectivity.yml")
             ssh_steps = ssh_workflow.fetch("jobs").fetch("connect").fetch("steps")
-            ssh_script = ssh_steps.find { |step| step["name"] == "Read-only SSH connectivity and host preflight" }.fetch("run")
+            ssh_script = ssh_steps.find { |step| step["name"] == "Bounded read-only SSH and DNS diagnostics" }.fetch("run")
             File.write(ENV.fetch("RUNNER_TEMP") + "/staging-ssh-connectivity.sh", ssh_script)
           '
           bash -n "$RUNNER_TEMP/staging-dns-diagnostic.sh"
