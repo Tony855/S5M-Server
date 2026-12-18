@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,14 +40,47 @@ type smartDNSMihomoProxyConfig struct {
 }
 
 func probeSmartDNSUpstreamRouteBeforeServiceStart() error {
-	data, err := os.ReadFile(mihomoConfigPath())
-	if err != nil {
-		return fmt.Errorf("读取 Mihomo 配置失败: %w", err)
+	return probeSmartDNSUpstreamRouteWithStableConfig(
+		func() ([]byte, error) { return os.ReadFile(mihomoConfigPath()) },
+		func(data []byte) error {
+			if err := validateSmartDNSUpstreamRouteForServiceStart(data); err != nil {
+				return err
+			}
+			return probeSmartDNSUpstreamRoute(data, nil)
+		},
+	)
+}
+
+// probeSmartDNSUpstreamRouteWithStableConfig prevents a route result obtained
+// against one config generation from authorizing startup after a concurrent
+// Mihomo config transaction has replaced that generation. If the file changes
+// while the controller probe is in flight, discard that result and probe the
+// newly committed snapshot. Repeated changes remain fail-closed and are
+// retried by the supervised service loop.
+func probeSmartDNSUpstreamRouteWithStableConfig(
+	readConfig func() ([]byte, error),
+	probe func([]byte) error,
+) error {
+	if readConfig == nil || probe == nil {
+		return fmt.Errorf("%w: SmartDNS 出口探测缺少配置读取或探测操作", errSmartDNSUpstreamRouteNotReady)
 	}
-	if err := validateSmartDNSUpstreamRouteForServiceStart(data); err != nil {
-		return err
+	const maxSnapshotAttempts = 3
+	for attempt := 0; attempt < maxSnapshotAttempts; attempt++ {
+		before, err := readConfig()
+		if err != nil {
+			return fmt.Errorf("读取 Mihomo 配置失败: %w", err)
+		}
+		probeErr := probe(before)
+		after, err := readConfig()
+		if err != nil {
+			return fmt.Errorf("探测后重新读取 Mihomo 配置失败: %w", err)
+		}
+		if !bytes.Equal(before, after) {
+			continue
+		}
+		return probeErr
 	}
-	return probeSmartDNSUpstreamRoute(data, nil)
+	return fmt.Errorf("%w: Mihomo 配置在出口探测期间持续变化，等待配置提交后重试", errSmartDNSUpstreamRouteNotReady)
 }
 
 // probeSmartDNSUpstreamRoute verifies the currently selected SmartDNS proxy
