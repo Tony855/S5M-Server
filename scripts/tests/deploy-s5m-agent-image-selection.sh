@@ -58,7 +58,7 @@ run_menu() {
   shift
   run_as_root chown root:root "$config"
   run_as_root chmod 0600 "$config"
-  if ! printf '20\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
+  if ! printf '11\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
     CONFIG_FILE="$config" DOCKER_CALL_LOG="$TMP/docker.log" "$@" \
     bash "$SCRIPT" menu >"$TMP/output.log" 2>&1; then
     cat "$TMP/output.log" >&2
@@ -160,7 +160,7 @@ CONF
 run_menu "$TMP/success.conf"
 echo '--- success output ---' >&2; cat "$TMP/output.log" >&2
 echo '--- docker calls ---' >&2; cat "$TMP/docker.log" >&2
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/success.conf"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/success.conf"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:latest' "$TMP/docker.log"
 grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
 grep -Fq 'tag ghcr.io/tony855/s5m-agent-smartdns:latest ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
