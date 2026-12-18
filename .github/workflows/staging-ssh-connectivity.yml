@@ -37,6 +37,20 @@ jobs:
           done
           [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 ))
 
+      - name: Verify Windows runner SSH tooling
+        run: |
+          set -euo pipefail
+          echo "runner_os=$RUNNER_OS"
+          for tool in bash ssh ssh-keygen timeout sed tee; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "::error::Required Windows Git Bash tool is missing: $tool"
+              exit 1
+            fi
+            printf '%s=' "$tool"
+            command -v "$tool"
+          done
+          ssh -V 2>&1
+
       - name: Configure and validate pinned SSH identity
         env:
           SSH_PRIVATE_KEY: ${{ secrets.S5M_STAGING_SSH_PRIVATE_KEY }}
