@@ -30,6 +30,22 @@ func TestValidateAgentSmartDNSConfigSnapshotAcceptsManagedConfig(t *testing.T) {
 	}
 }
 
+func TestValidateAgentSmartDNSConfigSnapshotAcceptsHostnameDoHWithPinnedBootstrap(t *testing.T) {
+	base := validAgentSmartDNSConfigSnapshotForTest()
+	bootstrap := "server 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
+	doh := "server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	if err := validateAgentSmartDNSConfigSnapshot(base + bootstrap + doh); err != nil {
+		t.Fatalf("hostname DoH with pinned bootstrap was rejected: %v", err)
+	}
+	if err := validateAgentSmartDNSConfigSnapshot(base + doh); err == nil {
+		t.Fatal("hostname DoH without bootstrap resolver must be rejected")
+	}
+	mismatch := strings.Replace(doh, "-host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com", "-host-name dns.google -tls-host-verify dns.google", 1)
+	if err := validateAgentSmartDNSConfigSnapshot(base + bootstrap + mismatch); err == nil {
+		t.Fatal("hostname DoH with a TLS identity different from its URL host must be rejected")
+	}
+}
+
 func TestValidateAgentSmartDNSConfigSnapshotNormalizesCRLFButRejectsBareCR(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
 	if err := validateAgentSmartDNSConfigSnapshot(strings.ReplaceAll(valid, "\n", "\r\n")); err != nil {
@@ -142,6 +158,11 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsUnsafeListenersPlaintextAndIn
 		"bind 172.31.10.2:6055\n",
 		"bind [2001:db8::2]:6055\n",
 		"server 8.8.8.8\n",
+		"server 223.5.5.5\n",
+		"server 223.6.6.6 -group bootstrap-dns -exclude-default-group\n",
+		"server 223.5.5.5 -group bootstrap-dns\n",
+		"nameserver /example.com/bootstrap-dns\n",
+		
 		"include /tmp/untrusted.conf\n",
 	} {
 		t.Run(strings.TrimSpace(suffix), func(t *testing.T) {
