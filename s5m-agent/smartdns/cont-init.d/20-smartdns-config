@@ -91,10 +91,10 @@ if [ -s "$CONFIG_PATH" ]; then
     grep -Fqx "$NEW_GOOGLE" "$CONFIG_PATH" && ADD_GOOGLE=0 || true
     umask 077
     TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
-    if ! awk \\
-      -v old_cf_v4="$OLD_CF_V4" -v old_cf_v6="$OLD_CF_V6" \\
-      -v old_google_v4="$OLD_GOOGLE_V4" -v old_google_v6="$OLD_GOOGLE_V6" \\
-      -v new_cf="$NEW_CF" -v new_google="$NEW_GOOGLE" \\
+    if ! awk \
+      -v old_cf_v4="$OLD_CF_V4" -v old_cf_v6="$OLD_CF_V6" \
+      -v old_google_v4="$OLD_GOOGLE_V4" -v old_google_v6="$OLD_GOOGLE_V6" \
+      -v new_cf="$NEW_CF" -v new_google="$NEW_GOOGLE" \
       -v add_cf="$ADD_CF" -v add_google="$ADD_GOOGLE" '
       BEGIN { inserted=0; seen_cf=0; seen_google=0 }
       $0 == old_cf_v4 || $0 == old_cf_v6 || $0 == old_google_v4 || $0 == old_google_v6 {
