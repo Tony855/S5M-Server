@@ -40,12 +40,38 @@ wait_for_ingress_proof() {
   done
 }
 wait_for_upstream_route() {
-  if output="$(/app/s5m-agent --probe-smartdns-upstream-before-service 2>&1)"; then return 0; fi
-  [ -z "$output" ] || printf '%s\n' "$output" >&2
-  echo "SmartDNS has no usable proxy egress route; keeping the resolver stopped (bootstrap remains available)" >&2
-  while ! /app/s5m-agent --probe-smartdns-upstream-before-service >/dev/null 2>&1; do
-    sleep 5
+  route_diagnostic=0
+  while :; do
     wait_until_enabled
+
+    # Ingress authorization may expire while the proxy route is unavailable.
+    # Revalidate it on every route poll, not only before entering this wait.
+    if ! /app/s5m-agent --validate-smartdns-ingress-before-service >/dev/null 2>&1; then
+      echo "SmartDNS ingress proof expired while waiting for proxy egress; revalidating before start" >&2
+      wait_for_ingress_proof
+      continue
+    fi
+
+    if /app/s5m-agent --probe-smartdns-upstream-before-service >/dev/null 2>&1; then
+      # Close the wait-to-start gap: authorization must still be valid at the
+      # point where the resolver is about to bind its listeners.
+      if /app/s5m-agent --validate-smartdns-ingress-before-service >/dev/null 2>&1; then
+        return 0
+      fi
+      echo "SmartDNS ingress proof expired as proxy egress became ready; revalidating before start" >&2
+      wait_for_ingress_proof
+      continue
+    fi
+
+    if [ "$route_diagnostic" -eq 0 ]; then
+      if output="$(/app/s5m-agent --probe-smartdns-upstream-before-service 2>&1)"; then
+        continue
+      fi
+      [ -z "$output" ] || printf '%s\n' "$output" >&2
+      echo "SmartDNS has no usable proxy egress route; keeping the resolver stopped (bootstrap remains available)" >&2
+      route_diagnostic=1
+    fi
+    sleep 5
   done
 }
 start_smartdns() {
