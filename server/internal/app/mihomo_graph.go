@@ -344,7 +344,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		}
 		for family, familyIndex := range familyRouteIndexes {
 			for required, directIndex := range bootstrapDirectIndexes {
-				if directIndex <= familyIndex { return fmt.Errorf("SmartDNS %s DoT 专用路由必须位于全局 DNS 直连例外之前: %q", family, required) }
+				if directIndex >= familyIndex { return fmt.Errorf("SmartDNS 全局 DNS 直连例外必须位于 %s DoT 专用路由之前: %q", family, required) }
 			}
 		}
 		for _, required := range smartDNSBootstrapDirectRules() {
