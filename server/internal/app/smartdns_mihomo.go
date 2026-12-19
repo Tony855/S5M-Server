@@ -36,6 +36,23 @@ func isSmartDNSFamilyRouteRule(rule string) bool {
 		strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),")
 }
 
+func smartDNSBootstrapDirectRules() []string {
+	return []string{
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+	}
+}
+
+func isSmartDNSBootstrapDirectRule(rule string) bool {
+	rule = strings.TrimSpace(rule)
+	for _, required := range smartDNSBootstrapDirectRules() {
+		if strings.EqualFold(rule, required) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseSmartDNSFamilyRouteRule(rule string) (family, target string, ok bool) {
 	rule = strings.TrimSpace(rule)
 	for _, item := range []struct{ family, prefix string }{
@@ -141,9 +158,9 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 		if !ok {
 			return "", fmt.Errorf("Mihomo rules 第 %d 项不是字符串", i)
 		}
-		if isSmartDNSFamilyRouteRule(rule) {
-			// These rules are regenerated from the validated per-node routing
-			// plan below; never accumulate stale family mappings.
+		if isSmartDNSFamilyRouteRule(rule) || isSmartDNSBootstrapDirectRule(rule) {
+			// Regenerate the managed DNS bootstrap and family routes below so
+			// stale or duplicate copies cannot change first-match priority.
 			continue
 		}
 		parts := strings.Split(rule, ",")
@@ -158,6 +175,9 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 			if target == "" { target = SmartDNSGroupName }
 			if len(plan.ProxyNames) == 0 {
 				target = "REJECT"
+			}
+			for _, bootstrapRule := range smartDNSBootstrapDirectRules() {
+				normalizedRules = append(normalizedRules, bootstrapRule)
 			}
 			for _, familyRule := range smartDNSFamilyRouteRules(plan) {
 				normalizedRules = append(normalizedRules, familyRule)
@@ -201,8 +221,12 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 		if target == "" { target = SmartDNSGroupName }
 		if len(plan.ProxyNames) == 0 { target = "REJECT" }
 		familyRules := smartDNSFamilyRouteRules(plan)
-		updatedRules := make([]any, 0, len(rules)+len(familyRules)+1)
+		bootstrapRules := smartDNSBootstrapDirectRules()
+		updatedRules := make([]any, 0, len(rules)+len(bootstrapRules)+len(familyRules)+1)
 		updatedRules = append(updatedRules, rules[:insertAt]...)
+		for _, bootstrapRule := range bootstrapRules {
+			updatedRules = append(updatedRules, bootstrapRule)
+		}
 		for _, familyRule := range familyRules {
 			updatedRules = append(updatedRules, familyRule)
 		}
