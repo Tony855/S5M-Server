@@ -195,12 +195,22 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	smartDNSCount := 0
 	smartDNSIndex := -1
 	familyRouteIndexes := make(map[string]int, 2)
+	bootstrapDirectIndexes := make(map[string]int, 2)
 	for i, raw := range rules {
 		rule, ok := raw.(string)
 		if !ok || strings.TrimSpace(rule) == "" {
 			return fmt.Errorf("rules[%d] 必须是非空字符串", i)
 		}
-		parts := strings.Split(strings.TrimSpace(rule), ",")
+		trimmedRule := strings.TrimSpace(rule)
+		for _, required := range smartDNSBootstrapDirectRules() {
+			if strings.EqualFold(trimmedRule, required) {
+				if _, exists := bootstrapDirectIndexes[required]; exists {
+					return fmt.Errorf("SmartDNS DNS bootstrap 直连规则重复: %q", required)
+				}
+				bootstrapDirectIndexes[required] = i
+			}
+		}
+		parts := strings.Split(trimmedRule, ",")
 		if family, target, ok := parseSmartDNSFamilyRouteRule(rule); ok {
 			if _, exists := familyRouteIndexes[family]; exists {
 				return fmt.Errorf("SmartDNS %s DoT 出口规则重复", family)
@@ -288,6 +298,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			if _, _, ok := parseSmartDNSFamilyRouteRule(rules[i].(string)); ok {
 				continue
 			}
+			if isSmartDNSBootstrapDirectRule(rules[i].(string)) {
+				continue
+			}
 			if kind == "DOMAIN" && len(preRule) == 3 &&
 				strings.TrimSpace(preRule[1]) != "" &&
 				!strings.ContainsAny(strings.TrimSpace(preRule[1]), "*+/ ") &&
@@ -304,6 +317,13 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 				}
 			}
 			return fmt.Errorf("SmartDNS 进程路由之前存在非控制端例外规则 %q，可能覆盖 DNS 出口策略", strings.TrimSpace(rules[i].(string)))
+		}
+	}
+	if smartDNSCount > 0 {
+		for _, required := range smartDNSBootstrapDirectRules() {
+			if index, exists := bootstrapDirectIndexes[required]; exists && index >= smartDNSIndex {
+				return fmt.Errorf("SmartDNS DNS bootstrap 直连规则必须位于进程路由之前: %q", required)
+			}
 		}
 	}
 	if requireSmartDNS {
