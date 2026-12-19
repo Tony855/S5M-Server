@@ -909,6 +909,9 @@ func TestApplySmartDNSSharedFallbackAddsFamilySpecificDoTRoutesBeforeDefault(t *
   - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
 rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - MATCH,REJECT
 `
 	got, err := applySmartDNSSharedFallback(input, SmartDNSRoutingPlan{
