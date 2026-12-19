@@ -107,7 +107,8 @@ grep -Fqx 'server-https https://cloudflare-dns.com/dns-query -group default -hos
 grep -Fqx 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf" || fail "Google DoH upstream was not installed"
 if grep -Eq '^server-tls (1\.1\.1\.1|8\.8\.8\.8|\[2606:4700:4700::1111\]|\[2001:4860:4860::8888\]):853' "$ROOT/data/smartdns.conf"; then fail "overseas DoT upstream survived DoH migration"; fi
 grep -Fqx 'server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv4 DoT was removed"
-grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "bootstrap DNS resolver was not installed"
+grep -Fqx 'proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap' "$ROOT/data/smartdns.conf" || fail "Mihomo SOCKS bootstrap proxy was not installed"
+grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap' "$ROOT/data/smartdns.conf" || fail "bootstrap DNS resolver was not installed"
 grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Cloudflare bootstrap mapping was not installed"
 grep -Fqx 'nameserver /dns.google/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Google bootstrap mapping was not installed"
 grep -Fqx 'server-tls 1.12.12.12:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "DNSPod IPv4 DoT was removed"
