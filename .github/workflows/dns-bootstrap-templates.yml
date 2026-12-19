@@ -96,8 +96,8 @@ jobs:
           config=s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'bind 127.0.0.1:6053' "$config"
           grep -Fqx 'bind-tcp 127.0.0.1:6053' "$config"
-          grep -Fqx 'server-https https://cloudflare-dns.com/dns-query -group default' "$config"
-          grep -Fqx 'server-https https://dns.google/dns-query -group default' "$config"
+          grep -Fqx 'server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$config"
+          grep -Fqx 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' "$config"
           ! grep -Eq '^[[:space:]]*server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' "$config"
           grep -Fqx 'server 223.5.5.5 -bootstrap-dns' "$config"
           awk '$1 == "server" { if ($0 != "server 223.5.5.5 -bootstrap-dns") exit 1 } $1 == "server-tcp" { exit 1 }' "$config"
