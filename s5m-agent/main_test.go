@@ -3571,7 +3571,7 @@ func TestAgentControlPlaneResolverLookupUsesConfiguredIndependentDNS(t *testing.
 	defer cancel()
 	_, lookupErr := agentControlPlaneResolver().LookupIP(ctx, "ip", "bind.v2net.cc")
 	if lookupErr == nil {
-		t.Fatal("expected fake Mihomo DNS listener to return NXDOMAIN")
+		t.Fatal("expected independent test DNS listener to return NXDOMAIN")
 	}
 	select {
 	case <-queries:
