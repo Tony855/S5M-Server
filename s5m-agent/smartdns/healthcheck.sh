@@ -154,9 +154,9 @@ if grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:
 fi
 
 # This healthcheck validates local listeners and the client DNS path only.
-# diagnose-dot-upstreams.sh is DoT-only (the domestic china-dot pool); it does
-# not validate the default group's DoH/443 upstreams. A healthy daemon alone
-# does not prove either upstream reachability or Mihomo DNS-hijack behavior.
+# It does not attest fresh external DoT reachability. diagnose-dot-upstreams.sh
+# is DoT-only (the domestic china-dot pool) and does not validate default DoH/443.
+# A healthy daemon alone does not prove upstream reachability or DNS-hijack behavior.
 dns_listener="$(awk '
   /^dns:[[:space:]]*$/ { in_dns=1; next }
   in_dns && /^[^[:space:]]/ { in_dns=0 }
