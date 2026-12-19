@@ -222,6 +222,15 @@ func smartDNSPerClientDoTGroupHealthy(health []smartDNSPerClientDoTHealth, group
 	return false
 }
 
+func smartDNSPerClientDoTHealthDegraded(health []smartDNSPerClientDoTHealth) bool {
+	for _, item := range health {
+		if !item.Healthy {
+			return true
+		}
+	}
+	return false
+}
+
 func smartDNSPerClientDoTHealthReady(data []byte, health []smartDNSPerClientDoTHealth) bool {
 	if _,err:=parseSmartDNSPerClientDoTUpstreams(data);err!=nil{return false}
 	// Do not convert a single client/family outage into a global SmartDNS
