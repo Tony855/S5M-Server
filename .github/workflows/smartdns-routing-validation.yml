@@ -13,13 +13,7 @@ on:
       - "server/**"
       - "!server/.env.example"
       - "!server/DOCKER_DEPLOY.md"
-      - "s5m-agent/**"
-      - "scripts/deploy-s5m-agent.sh"
-      - "scripts/tests/deploy-s5m-agent-rollback.sh"
-      - ".github/workflows/smartdns-dns-ingress-lab.yml"
-      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/smartdns-routing-validation.yml"
-      - ".github/workflows/reusable-agent-go-validation.yml"
   pull_request:
     branches: [main]
     paths:
@@ -86,6 +80,3 @@ jobs:
       - name: Build ARM64
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./...
 
-  agent:
-    name: Agent Go validation
-    uses: ./.github/workflows/reusable-agent-go-validation.yml
