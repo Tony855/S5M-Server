@@ -600,8 +600,7 @@ func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 		"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google",
 		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
-		"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
-		"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google",
+
 		"server-quic [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
@@ -611,7 +610,7 @@ func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 		t.Run(upstream, func(t *testing.T) {
 			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\nserver 223.5.5.5 -bootstrap-dns\n")
 			if err := validateSmartDNSConfig(config); err != nil {
-				t.Fatalf("literal-IP encrypted upstream rejected: %v", err)
+				t.Fatalf("verified encrypted upstream rejected: %v", err)
 			}
 		})
 	}
