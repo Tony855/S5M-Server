@@ -24,7 +24,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestAgentControlPlaneResolverUsesMihomoDNSOnAllPlatforms(t *testing.T) {
+func TestAgentControlPlaneResolverUsesConfiguredIndependentDNS(t *testing.T) {
 	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -32,21 +32,23 @@ func TestAgentControlPlaneResolverUsesMihomoDNSOnAllPlatforms(t *testing.T) {
 	defer listener.Close()
 
 	t.Setenv("S5M_ROUTEROS", "0")
+	t.Setenv("S5M_CONTROL_DNS", "")
 	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
 	resolver := agentControlPlaneResolver()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	conn, err := resolver.Dial(ctx, "udp", "192.0.2.53:53")
 	if err != nil {
-		t.Fatalf("Agent resolver did not dial local Mihomo DNS: %v", err)
+		t.Fatalf("Agent resolver did not dial the configured independent DNS server: %v", err)
 	}
 	defer conn.Close()
 	if got, want := conn.RemoteAddr().String(), listener.LocalAddr().String(); got != want {
-		t.Fatalf("DNS destination = %q, want local Mihomo listener %q", got, want)
+		t.Fatalf("DNS destination = %q, want configured independent DNS server %q", got, want)
 	}
 }
 
 func TestAgentControlPlaneDNSAddressPreservesExistingOverride(t *testing.T) {
+	t.Setenv("S5M_CONTROL_DNS", "")
 	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "127.0.0.1:15353")
 	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:15353"; got != want {
 		t.Fatalf("control-plane DNS address = %q, want legacy override %q", got, want)
@@ -3524,7 +3526,7 @@ func TestClearRevokedAgentBindingPreservesNewerBinding(t *testing.T) {
 }
 
 
-func TestAgentControlPlaneResolverLookupUsesMihomoDNSOnLinux(t *testing.T) {
+func TestAgentControlPlaneResolverLookupUsesConfiguredIndependentDNS(t *testing.T) {
 	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -3563,6 +3565,7 @@ func TestAgentControlPlaneResolverLookupUsesMihomoDNSOnLinux(t *testing.T) {
 	})
 
 	t.Setenv("S5M_ROUTEROS", "0")
+	t.Setenv("S5M_CONTROL_DNS", "")
 	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", listener.LocalAddr().String())
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -3573,14 +3576,26 @@ func TestAgentControlPlaneResolverLookupUsesMihomoDNSOnLinux(t *testing.T) {
 	select {
 	case <-queries:
 	case <-ctx.Done():
-		t.Fatal("Agent resolver did not send a DNS query to Mihomo's local listener")
+		t.Fatal("Agent resolver did not send a DNS query to the configured independent resolver")
 	}
 }
 
 
-func TestAgentControlPlaneDNSAddressDefaultsToMihomoLoopback(t *testing.T) {
+func TestAgentControlPlaneDNSAddressDefaultsToPlatformResolver(t *testing.T) {
+	t.Setenv("S5M_CONTROL_DNS", "")
 	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "")
-	if got, want := agentControlPlaneDNSAddress(), "127.0.0.1:5353"; got != want {
-		t.Fatalf("control-plane DNS address = %q, want Mihomo loopback listener %q", got, want)
+	if got := agentControlPlaneDNSAddress(); got != "" {
+		t.Fatalf("control-plane DNS address = %q, want empty platform-resolver default", got)
+	}
+	if got := agentControlPlaneResolver(); got != net.DefaultResolver {
+		t.Fatal("Agent control-plane resolver must use Go's platform resolver by default")
+	}
+}
+
+func TestAgentControlPlaneDNSAddressPrefersGenericOverride(t *testing.T) {
+	t.Setenv("S5M_CONTROL_DNS", "192.0.2.53:53")
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "192.0.2.54:53")
+	if got, want := agentControlPlaneDNSAddress(), "192.0.2.53:53"; got != want {
+		t.Fatalf("control-plane DNS address = %q, want generic override %q", got, want)
 	}
 }
