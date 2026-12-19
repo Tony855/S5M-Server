@@ -755,7 +755,15 @@ func validateSmartDNSConfig(data []byte) error {
 				if validPrimary { bindTCP = true } else if validIPv6Loopback { ipv6BindTCP = true } else { domesticBindTCP = true }
 			}
 		}
-		if directive == "server" || directive == "server-tcp" {
+		if directive == "server" {
+			// Permit exactly one explicitly marked bootstrap resolver. It is used
+			// only to resolve hostname-based encrypted upstreams, never as a
+			// normal plaintext DNS upstream.
+			if len(fields) != 3 || fields[1] != "223.5.5.5" || fields[2] != "-bootstrap-dns" {
+				return fmt.Errorf("第 %d 行仅允许 223.5.5.5 -bootstrap-dns 作为 DoH 引导解析器，禁止普通明文 DNS", lineNo+1)
+			}
+		}
+		if directive == "server-tcp" {
 			return fmt.Errorf("第 %d 行必须使用加密 DNS 上游（server-tls/server-https/server-quic），禁止明文 DNS", lineNo+1)
 		}
 		if directive == "server-tls" || directive == "server-https" || directive == "server-quic" {
