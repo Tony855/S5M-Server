@@ -710,6 +710,8 @@ func validateSmartDNSConfig(data []byte) error {
 	ipv6BindUDP, ipv6BindTCP := false, false
 	domesticBindUDP, domesticBindTCP := false, false
 	encryptedUpstream := false
+	hostnameDoH := false
+	bootstrapResolver := false
 	domesticDoTUpstreams := 0
 	for lineNo, line := range lines {
 		line = strings.TrimSpace(line)
@@ -762,9 +764,10 @@ func validateSmartDNSConfig(data []byte) error {
 			// Permit exactly one explicitly marked bootstrap resolver. It is used
 			// only to resolve hostname-based encrypted upstreams, never as a
 			// normal plaintext DNS upstream.
-			if len(fields) != 3 || fields[1] != "223.5.5.5" || fields[2] != "-bootstrap-dns" {
-				return fmt.Errorf("第 %d 行仅允许 223.5.5.5 -bootstrap-dns 作为 DoH 引导解析器，禁止普通明文 DNS", lineNo+1)
+			if len(fields) != 3 || fields[1] != "223.5.5.5" || fields[2] != "-bootstrap-dns" || bootstrapResolver {
+				return fmt.Errorf("第 %d 行仅允许配置一次 223.5.5.5 -bootstrap-dns 作为 DoH 引导解析器，禁止普通明文 DNS", lineNo+1)
 			}
+			bootstrapResolver = true
 		}
 		if directive == "server-tcp" {
 			return fmt.Errorf("第 %d 行必须使用加密 DNS 上游（server-tls/server-https/server-quic），禁止明文 DNS", lineNo+1)
@@ -775,6 +778,11 @@ func validateSmartDNSConfig(data []byte) error {
 			}
 			if endpointErr := validateSmartDNSUpstreamEndpoint(directive, fields[1], fields[2:]); endpointErr != nil {
 				return fmt.Errorf("第 %d 行加密上游无效: %w", lineNo+1, endpointErr)
+			}
+			if directive == "server-https" {
+				if u, err := url.Parse(fields[1]); err == nil && net.ParseIP(u.Hostname()) == nil {
+					hostnameDoH = true
+				}
 			}
 			encryptedUpstream = true
 			if directive == "server-tls" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
@@ -814,6 +822,9 @@ func validateSmartDNSConfig(data []byte) error {
 	}
 	if !encryptedUpstream {
 		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
+	}
+	if hostnameDoH && !bootstrapResolver {
+		return fmt.Errorf("域名形式的 DoH 上游必须配置固定的 223.5.5.5 -bootstrap-dns")
 	}
 	if domesticBindUDP != domesticBindTCP {
 		return fmt.Errorf("国内 DoT 监听必须同时配置 UDP/TCP 127.0.0.1:6054")
