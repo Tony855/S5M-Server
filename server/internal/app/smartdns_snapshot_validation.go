@@ -11,7 +11,7 @@ import (
 
 var agentSmartDNSAllowedDirectives = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server": true, "nameserver": true, "server-tls": true, "server-https": true, "server-quic": true,
+	"server": true, "proxy-server": true, "nameserver": true, "server-tls": true, "server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true,
 	"cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -135,6 +135,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	domesticDoTUpstreams := 0
 	hostnameDoH := false
 	bootstrapResolver := false
+	bootstrapProxy := false
 	bootstrapCloudflareMapping := false
 	bootstrapGoogleMapping := false
 	for lineNo, line := range strings.Split(normalized, "\n") {
@@ -191,9 +192,14 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				hasIPv6TCP = hasIPv6TCP || primary6
 				hasDomesticTCP = hasDomesticTCP || domestic
 			}
+		case "proxy-server":
+			if len(fields) != 4 || fields[1] != "socks5://127.0.0.1:7890" || fields[2] != "-name" || fields[3] != "mihomo-bootstrap" || bootstrapProxy {
+				return fmt.Errorf("only the local Mihomo SOCKS bootstrap proxy is permitted at line %d", lineNo+1)
+			}
+			bootstrapProxy = true
 		case "server":
-			if len(fields) != 5 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || bootstrapResolver {
-				return fmt.Errorf("only one isolated 223.5.5.5 bootstrap-dns resolver is permitted at line %d", lineNo+1)
+			if len(fields) != 7 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || fields[5] != "-proxy" || fields[6] != "mihomo-bootstrap" || bootstrapResolver {
+				return fmt.Errorf("only one isolated 223.5.5.5 bootstrap-dns resolver via Mihomo SOCKS is permitted at line %d", lineNo+1)
 			}
 			bootstrapResolver = true
 		case "nameserver":
@@ -266,10 +272,10 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	if !hasPrimaryUDP || !hasPrimaryTCP || !hasEncryptedUpstream {
 		return fmt.Errorf("SmartDNS snapshot must contain loopback UDP/TCP listeners and an encrypted upstream")
 	}
-	if hostnameDoH && (!bootstrapResolver || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+	if hostnameDoH && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
 		return fmt.Errorf("hostname DoH upstream requires isolated 223.5.5.5 bootstrap DNS and both scoped nameserver mappings")
 	}
-	if (bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
+	if (bootstrapResolver || bootstrapProxy || bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
 		return fmt.Errorf("bootstrap nameserver mappings require hostname DoH upstreams")
 	}
 	if hasIPv6UDP != hasIPv6TCP {
