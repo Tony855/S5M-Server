@@ -598,8 +598,8 @@ func TestValidateSmartDNSConfigRejectsBootstrapDependentEncryptedUpstreams(t *te
 
 func TestValidateSmartDNSConfigAcceptsLiteralIPEncryptedUpstreams(t *testing.T) {
 	cases := []string{
-		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
-		"server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google",
+		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
+		"server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google",
 		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-quic [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
@@ -642,11 +642,14 @@ func TestBundledSmartDNSConfigUsesEncryptedUpstreams(t *testing.T) {
 			t.Errorf("bundled SmartDNS config missing %q", want)
 		}
 	}
-	for _, required := range []string{"server-tls 1.1.1.1:853", "server-tls 8.8.8.8:853", "server-tls 223.5.5.5:853", "server-tls 223.6.6.6:853", "server-tls 1.12.12.12:853", "server-tls 120.53.53.53:853"} {
-		if !strings.Contains(text, required) { t.Fatalf("dual-stack profile missing IPv4 DoT endpoint: %s", required) }
+	for _, required := range []string{"server-https https://1.1.1.1/dns-query", "server-https https://8.8.8.8/dns-query", "server-tls 223.5.5.5:853", "server-tls 223.6.6.6:853", "server-tls 1.12.12.12:853", "server-tls 120.53.53.53:853"} {
+		if !strings.Contains(text, required) { t.Fatalf("bundled SmartDNS config missing required encrypted upstream: %s", required) }
 	}
 	if strings.Contains(text, "server 223.5.5.5") || strings.Contains(text, "server 119.29.29.29") {
 		t.Fatal("bundled SmartDNS config must not contain plaintext DNS upstreams")
+	}
+	for _, blocked := range []string{"server-tls 1.1.1.1:853", "server-tls 8.8.8.8:853", "server-tls [2606:4700:4700::1111]:853", "server-tls [2001:4860:4860::8888]:853"} {
+		if strings.Contains(text, blocked) { t.Fatalf("overseas DoT must be replaced by DoH/443: %s", blocked) }
 	}
 }
 
