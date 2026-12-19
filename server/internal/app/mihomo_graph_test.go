@@ -3,7 +3,11 @@ package app
 import ("testing"; "strings")
 
 func withSmartDNSBootstrapRules(input string) string {
-	return strings.Replace(input, "rules:\n", "rules:\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n", 1)
+	bootstrap := "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n"
+	if strings.Contains(input, "  - PROCESS-NAME,smartdns,") {
+		return strings.Replace(input, "  - PROCESS-NAME,smartdns,", bootstrap+"  - PROCESS-NAME,smartdns,", 1)
+	}
+	return strings.Replace(input, "  - MATCH,", bootstrap+"  - MATCH,", 1)
 }
 
 func TestValidateMihomoProxyGraphAcceptsValidFailClosedSmartDNS(t *testing.T) {
@@ -132,7 +136,7 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("expected indirect DIRECT path in SmartDNS group to be rejected")
 	}
 }
