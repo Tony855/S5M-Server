@@ -1085,12 +1085,14 @@ func TestApplySmartDNSSharedFallbackRejectsUnassignedDoTFamilies(t *testing.T) {
 	}
 	rules := doc["rules"].([]any)
 	want := []string{
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
 	}
 	if len(rules) < len(want) {
-		t.Fatalf("family-specific fail-closed rules missing: %#v", rules)
+		t.Fatalf("DNS bootstrap and family-specific fail-closed rules missing: %#v", rules)
 	}
 	for i := range want {
 		if rules[i] != want[i] {
