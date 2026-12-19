@@ -769,12 +769,6 @@ func validateSmartDNSConfig(data []byte) error {
 			}
 			bootstrapProxy = true
 		}
-		if directive == "proxy-server" {
-			if len(fields) != 4 || fields[1] != "socks5://127.0.0.1:7890" || fields[2] != "-name" || fields[3] != "mihomo-bootstrap" || bootstrapProxy {
-				return fmt.Errorf("第 %d 行仅允许配置本地 Mihomo SOCKS bootstrap 代理", lineNo+1)
-			}
-			bootstrapProxy = true
-		}
 		if directive == "server" {
 			// The bootstrap resolver must use the local Mihomo SOCKS listener.
 			// Raw port-53 packets would be captured by TUN dns-hijack and recurse.
