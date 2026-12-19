@@ -598,7 +598,7 @@ var smartDNSDirectorySync = syncSmartDNSDirectory
 
 var smartDNSDirectiveAllowlist = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server": true, "server-tcp": true, "server-tls": true,
+	"server": true, "nameserver": true, "server-tcp": true, "server-tls": true,
 	"server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true, "cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -712,6 +712,8 @@ func validateSmartDNSConfig(data []byte) error {
 	encryptedUpstream := false
 	hostnameDoH := false
 	bootstrapResolver := false
+	bootstrapCloudflareMapping := false
+	bootstrapGoogleMapping := false
 	domesticDoTUpstreams := 0
 	for lineNo, line := range lines {
 		line = strings.TrimSpace(line)
@@ -764,10 +766,25 @@ func validateSmartDNSConfig(data []byte) error {
 			// Permit exactly one explicitly marked bootstrap resolver. It is used
 			// only to resolve hostname-based encrypted upstreams, never as a
 			// normal plaintext DNS upstream.
-			if len(fields) != 3 || fields[1] != "223.5.5.5" || fields[2] != "-bootstrap-dns" || bootstrapResolver {
-				return fmt.Errorf("第 %d 行仅允许配置一次 223.5.5.5 -bootstrap-dns 作为 DoH 引导解析器，禁止普通明文 DNS", lineNo+1)
+			if len(fields) != 5 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || bootstrapResolver {
+				return fmt.Errorf("第 %d 行仅允许配置一次隔离于默认组的 223.5.5.5 bootstrap-dns 上游", lineNo+1)
 			}
 			bootstrapResolver = true
+		}
+		if directive == "nameserver" {
+			if len(fields) != 2 {
+				return fmt.Errorf("第 %d 行 nameserver 仅允许精确的 DoH bootstrap 域名映射", lineNo+1)
+			}
+			switch fields[1] {
+			case "/cloudflare-dns.com/bootstrap-dns":
+				if bootstrapCloudflareMapping { return fmt.Errorf("第 %d 行 Cloudflare bootstrap 映射重复", lineNo+1) }
+				bootstrapCloudflareMapping = true
+			case "/dns.google/bootstrap-dns":
+				if bootstrapGoogleMapping { return fmt.Errorf("第 %d 行 Google bootstrap 映射重复", lineNo+1) }
+				bootstrapGoogleMapping = true
+			default:
+				return fmt.Errorf("第 %d 行不允许额外的 SmartDNS nameserver 映射", lineNo+1)
+			}
 		}
 		if directive == "server-tcp" {
 			return fmt.Errorf("第 %d 行必须使用加密 DNS 上游（server-tls/server-https/server-quic），禁止明文 DNS", lineNo+1)
@@ -823,8 +840,11 @@ func validateSmartDNSConfig(data []byte) error {
 	if !encryptedUpstream {
 		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
 	}
-	if hostnameDoH && !bootstrapResolver {
-		return fmt.Errorf("域名形式的 DoH 上游必须配置固定的 223.5.5.5 -bootstrap-dns")
+	if hostnameDoH && (!bootstrapResolver || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+		return fmt.Errorf("域名形式的 DoH 上游必须配置隔离的 223.5.5.5 bootstrap-dns 及 Cloudflare/Google nameserver 映射")
+	}
+	if (bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
+		return fmt.Errorf("DoH bootstrap nameserver 映射不能脱离域名形式的 DoH 上游")
 	}
 	if domesticBindUDP != domesticBindTCP {
 		return fmt.Errorf("国内 DoT 监听必须同时配置 UDP/TCP 127.0.0.1:6054")
