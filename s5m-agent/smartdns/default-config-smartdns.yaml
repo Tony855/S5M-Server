@@ -64,7 +64,10 @@ rules:
   # creates a resolver self-dependency (Mihomo DNS queries fail with SERVFAIL).
   - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR6,::1/128,DIRECT,no-resolve
-  # Exact DIRECT exceptions for controller bootstrap and domestic china-dot DoT upstreams.
+  # SmartDNS Bootstrap must fail closed until the Master supplies a proxy route.
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT
+  # Exact DIRECT exceptions are for Mihomo's own bootstrap and domestic DoT only.
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve

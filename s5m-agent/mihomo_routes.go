@@ -223,6 +223,12 @@ func mihomoUsesLocalSmartDNS(dns map[string]interface{}) bool {
 		mihomoValueHasLocalSmartDNSListener(dns["nameserver-policy"])
 }
 
+func isMihomoSmartDNSBootstrapRoute(rule string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(rule))
+	return strings.HasPrefix(upper, "AND,((PROCESS-NAME,SMARTDNS),(NETWORK,UDP),(DST-PORT,53)),") ||
+		strings.HasPrefix(upper, "AND,((PROCESS-NAME,SMARTDNS),(NETWORK,TCP),(DST-PORT,53)),")
+}
+
 func isMihomoSmartDNSFamilyDoTRoute(rule string) bool {
 	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rule)),
 		"AND,((PROCESS-NAME,SMARTDNS),(NETWORK,TCP),(DST-PORT,853),")
@@ -312,7 +318,8 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		requiredCIDRs[strings.ToUpper(strings.TrimSpace(parts[0]))+","+strings.TrimSpace(parts[1])] = true
 	}
 	next := make([]interface{}, 0, len(rawRules)+len(requiredRules))
-	smartDNSRouteStart := -1
+	smartDNSProcessRouteIndex := -1
+	smartDNSFamilyRouteIndex := -1
 	for _, raw := range rawRules {
 		value, isString := raw.(string)
 		if isString {
@@ -323,15 +330,22 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 			}
 		}
 		next = append(next, raw)
-		if isString && smartDNSRouteStart < 0 {
-			parts := strings.Split(strings.TrimSpace(value), ",")
-			isProcessRoute := len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns")
-			if isProcessRoute || isMihomoSmartDNSFamilyDoTRoute(value) { smartDNSRouteStart = len(next)-1 }
+		if isString {
+			if smartDNSFamilyRouteIndex < 0 && isMihomoSmartDNSFamilyDoTRoute(value) {
+				smartDNSFamilyRouteIndex = len(next)-1
+			}
+			if smartDNSProcessRouteIndex < 0 {
+				parts := strings.Split(strings.TrimSpace(value), ",")
+				isProcessRoute := len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns")
+				if isProcessRoute { smartDNSProcessRouteIndex = len(next)-1 }
+			}
 		}
 	}
-	// Exact DNS bootstrap exceptions must be evaluated before the broad
-	// SmartDNS process route; otherwise Mihomo never reaches these DIRECT rules.
-	insertAt := smartDNSRouteStart
+	// Global literal-IP DIRECT exceptions are for Mihomo's own resolver and
+	// domestic DoT. Keep them after SmartDNS's explicit 53/853 bootstrap route
+	// but before the family-specific DoT rules so domestic DoT stays DIRECT.
+	insertAt := smartDNSFamilyRouteIndex
+	if insertAt < 0 { insertAt = smartDNSProcessRouteIndex }
 	if insertAt < 0 {
 		insertAt = len(next)
 		for i, raw := range next { if value, ok := raw.(string); ok { parts := strings.Split(strings.TrimSpace(value), ","); if len(parts)>0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { insertAt=i; break } } }

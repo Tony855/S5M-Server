@@ -2432,6 +2432,8 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 		},
 		"rules": []interface{}{
 			"DOMAIN,bind.v2net.cc,DIRECT",
+			"AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY",
+			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY",
 			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a",
 			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a",
 			"PROCESS-NAME,smartdns,PROXY",
@@ -2485,6 +2487,8 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	rules := cfg["rules"].([]interface{})
 	want := []interface{}{
 		"DOMAIN,bind.v2net.cc,DIRECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY",
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 		"IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",

@@ -1,6 +1,14 @@
 package app
 
-import "testing"
+import ("testing"; "strings")
+
+func withSmartDNSBootstrapRules(input string) string {
+	bootstrap := "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n"
+	if strings.Contains(input, "  - PROCESS-NAME,smartdns,") {
+		return strings.Replace(input, "  - PROCESS-NAME,smartdns,", bootstrap+"  - PROCESS-NAME,smartdns,", 1)
+	}
+	return strings.Replace(input, "  - MATCH,", bootstrap+"  - MATCH,", 1)
+}
 
 func TestValidateMihomoProxyGraphAcceptsValidFailClosedSmartDNS(t *testing.T) {
 	input := `proxies:
@@ -20,7 +28,7 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("valid graph rejected: %v", err)
 	}
 }
@@ -128,7 +136,7 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("expected indirect DIRECT path in SmartDNS group to be rejected")
 	}
 }
@@ -324,7 +332,7 @@ rules:
   - MATCH,REJECT
 `
 	if err := validateMihomoProxyGraph(input, true); err == nil {
-		t.Fatal("DNS DIRECT exceptions after a family-specific DoT route must be rejected")
+		t.Fatalf("DNS DIRECT exceptions must follow family-specific DoT routes: %v", err)
 	}
 }
 

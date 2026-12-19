@@ -21,7 +21,11 @@ func TestValidateSmartDNSConfigRejectsUnimplementedPerClientDirectives(t *testin
 			if err == nil {
 				t.Fatalf("validator accepted unsupported per-client directive %q", tt.line)
 			}
-			if !strings.Contains(err.Error(), "不允许配置指令") {
+			if tt.name == "proxy-server" {
+				if !strings.Contains(err.Error(), "仅允许配置本地 Mihomo SOCKS bootstrap 代理") {
+					t.Fatalf("unexpected proxy-server validation error: %v", err)
+				}
+			} else if !strings.Contains(err.Error(), "不允许配置指令") {
 				t.Fatalf("unexpected validation error: %v", err)
 			}
 		})
