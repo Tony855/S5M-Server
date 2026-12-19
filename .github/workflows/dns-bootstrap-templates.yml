@@ -100,5 +100,5 @@ jobs:
           grep -Fqx 'server-https https://dns.google/dns-query -group default' "$config"
           ! grep -Eq '^[[:space:]]*server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' "$config"
           grep -Fqx 'server 223.5.5.5 -bootstrap-dns' "$config"
-          ! grep -Eq '^[[:space:]]*server(-tcp)?[[:space:]]' "$config" | grep -vF 'server 223.5.5.5 -bootstrap-dns'
+          awk '$1 == "server" { if ($0 != "server 223.5.5.5 -bootstrap-dns") exit 1 } $1 == "server-tcp" { exit 1 }' "$config"
           ! grep -E '^[[:space:]]*server-tls[[:space:]]' "$config" | grep -Ev -- '-host-name [^[:space:]]+.*-tls-host-verify [^[:space:]]+'
