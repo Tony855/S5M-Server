@@ -40,7 +40,7 @@ type smartDNSSharedDoTSnapshot struct {
 }
 
 var (
-	smartDNSSharedDoTEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+).*(?:reason=([^,)]+))?.*\)$`)
+	smartDNSSharedDoTEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
 	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoT group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
 )
 
