@@ -1684,20 +1684,24 @@ rules:
 
 	rules := doc["rules"].([]any)
 	smartIndex, sourceIndex, customIndex, terminalIndex := -1, -1, -1, -1
-	bootstrapV4Index, bootstrapV6Index := -1, -1
+	bootstrapV4Index, bootstrapV6Index, dnsPodV4AIndex, dnsPodV4BIndex, aliV6AIndex, aliV6BIndex := -1, -1, -1, -1, -1, -1
 	for i, raw := range rules {
 		rule := raw.(string)
 		if rule == "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" { bootstrapV4Index = i }
 		if rule == "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" { bootstrapV6Index = i }
+		if rule == "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve" { dnsPodV4AIndex = i }
+		if rule == "IP-CIDR,120.53.53.53/32,DIRECT,no-resolve" { dnsPodV4BIndex = i }
+		if rule == "IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve" { aliV6AIndex = i }
+		if rule == "IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve" { aliV6BIndex = i }
 		if rule == "PROCESS-NAME,smartdns,"+SmartDNSGroupName { smartIndex = i }
 		if rule == "SRC-IP-CIDR,192.168.18.23/32,node-a-egress" { sourceIndex = i }
 		if rule == "DOMAIN,custom.example.com,DIRECT" { customIndex = i }
 		if strings.HasPrefix(rule, "MATCH,") { terminalIndex = i }
 	}
-	if smartIndex < 0 || sourceIndex < 0 || customIndex < 0 || terminalIndex < 0 || bootstrapV4Index < 0 || bootstrapV6Index < 0 {
+	if smartIndex < 0 || sourceIndex < 0 || customIndex < 0 || terminalIndex < 0 || bootstrapV4Index < 0 || bootstrapV6Index < 0 || dnsPodV4AIndex < 0 || dnsPodV4BIndex < 0 || aliV6AIndex < 0 || aliV6BIndex < 0 {
 		t.Fatalf("expected DNS bootstrap, SmartDNS, client, custom and terminal rules: %#v", rules)
 	}
-	if bootstrapV4Index >= smartIndex || bootstrapV6Index >= smartIndex || smartIndex >= sourceIndex || sourceIndex >= customIndex || customIndex >= terminalIndex {
+	if bootstrapV4Index >= smartIndex || bootstrapV6Index >= smartIndex || dnsPodV4AIndex >= smartIndex || dnsPodV4BIndex >= smartIndex || aliV6AIndex >= smartIndex || aliV6BIndex >= smartIndex || smartIndex >= sourceIndex || sourceIndex >= customIndex || customIndex >= terminalIndex {
 		t.Fatalf("rule priority/order changed: smart=%d source=%d custom=%d terminal=%d rules=%#v", smartIndex, sourceIndex, customIndex, terminalIndex, rules)
 	}
 }
