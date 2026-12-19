@@ -1433,7 +1433,7 @@ func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateSmartDNSConfig([]byte(valid + tc.line + "\n")); err == nil {
+			if err := validateSmartDNSConfig([]byte(base + tc.line + "\n")); err == nil {
 				t.Fatalf("unsafe plaintext DNS directive accepted: %s", tc.line)
 			}
 		})
