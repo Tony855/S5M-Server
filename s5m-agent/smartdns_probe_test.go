@@ -1409,6 +1409,31 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 	}
 }
 
+func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
+	base := "bind 127.0.0.1:6053\\nbind-tcp 127.0.0.1:6053\\nserver-https https://cloudflare-dns.com/dns-query -group default\\n"
+	valid := base + "server 223.5.5.5 -bootstrap-dns\\n"
+	if err := validateSmartDNSConfig([]byte(valid)); err != nil {
+		t.Fatalf("pinned bootstrap resolver rejected: %v", err)
+	}
+	cases := []struct {
+		name string
+		line string
+	}{
+		{name: "ordinary plaintext DNS", line: "server 8.8.8.8"},
+		{name: "bootstrap marker missing", line: "server 223.5.5.5"},
+		{name: "unapproved bootstrap IP", line: "server 223.6.6.6 -bootstrap-dns"},
+		{name: "extra plaintext DNS option", line: "server 223.5.5.5 -bootstrap-dns -group default"},
+		{name: "plaintext TCP DNS", line: "server-tcp 223.5.5.5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateSmartDNSConfig([]byte(base + tc.line + "\\n")); err == nil {
+				t.Fatalf("unsafe plaintext DNS directive accepted: %s", tc.line)
+			}
+		})
+	}
+}
+
 func TestValidateSmartDNSUpstreamAcceptsValidTLSNamesAndPorts(t *testing.T) {
 	cases := []string{
 		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
