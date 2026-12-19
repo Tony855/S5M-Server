@@ -134,7 +134,8 @@ CONFIG
 run_init || fail "existing duplicate overseas DoT profile should migrate"
 [ "$(grep -Fc 'server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$ROOT/data/smartdns.conf")" = 1 ] || fail "Cloudflare DoH migration was not deduplicated"
 [ "$(grep -Fc 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf")" = 1 ] || fail "Google DoH migration was not deduplicated"
-grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "bootstrap DNS resolver was not installed"
+grep -Fqx 'proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap' "$ROOT/data/smartdns.conf" || fail "Mihomo SOCKS bootstrap proxy was not installed"
+grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap' "$ROOT/data/smartdns.conf" || fail "bootstrap DNS resolver was not installed"
 grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Cloudflare bootstrap mapping was not installed"
 grep -Fqx 'nameserver /dns.google/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Google bootstrap mapping was not installed"
 if grep -Eq '^server-https https://(1[.]1[.]1[.]1|8[.]8[.]8[.]8)/dns-query' "$ROOT/data/smartdns.conf"; then fail "literal-IP overseas DoH endpoints survived migration"; fi
