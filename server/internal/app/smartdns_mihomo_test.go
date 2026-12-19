@@ -541,7 +541,7 @@ rules:
 		t.Fatalf("fallback members = %#v", group["proxies"])
 	}
 	rules := doc["rules"].([]any)
-	if rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
+	if rules[8] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
 		t.Fatalf("SmartDNS process rule was not forced through fallback: %#v", rules)
 	}
 	for _, raw := range rules {
