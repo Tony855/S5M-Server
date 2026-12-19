@@ -407,3 +407,111 @@ func TestSmartDNSServiceRunKeepsResolverRunningDuringPersistentUpstreamOutage(t 
 		t.Fatalf("upstream probes did not continue during outage: count=%q err=%v", strings.TrimSpace(string(data)), parseErr)
 	}
 }
+
+
+func TestSmartDNSServiceRunRevalidatesIngressWhileWaitingForProxyRoute(t *testing.T) {
+	scriptPath := filepath.Join("smartdns", "services", "smartdns", "run")
+	script, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read SmartDNS service run script: %v", err)
+	}
+
+	dir := t.TempDir()
+	binding := filepath.Join(dir, "agent.json")
+	ingressReady := filepath.Join(dir, "ingress.ready")
+	proxyReady := filepath.Join(dir, "proxy.ready")
+	started := filepath.Join(dir, "smartdns.started")
+	mockAgent := filepath.Join(dir, "agent")
+	mockSmartDNS := filepath.Join(dir, "smartdns")
+	logPath := filepath.Join(dir, "guard.log")
+
+	if err := os.WriteFile(binding, []byte("{\"central_url\":\"https://master.invalid\",\"token\":\"test-token\"}"), 0600); err != nil {
+		t.Fatalf("write Agent binding fixture: %v", err)
+	}
+	if err := os.WriteFile(ingressReady, []byte("ready"), 0600); err != nil {
+		t.Fatalf("write initial ingress proof: %v", err)
+	}
+	agentScript := "#!/bin/sh\ncase \"$1\" in\n" +
+		"  --validate-smartdns-ingress-before-service) [ -f \"$INGRESS_READY_FILE\" ];;\n" +
+		"  --probe-smartdns-upstream-before-service)\n" +
+		"    if [ -f \"$PROXY_READY_FILE\" ]; then exit 0; fi\n" +
+		"    echo 'simulated proxy egress unavailable' >&2; exit 2;;\n" +
+		"  *) exit 1;;\n" +
+		"esac\n"
+	if err := os.WriteFile(mockAgent, []byte(agentScript), 0700); err != nil {
+		t.Fatalf("write mock Agent guard: %v", err)
+	}
+	smartDNSScript := "#!/bin/sh\nprintf started > \"$STARTED_FILE\"\nexec sleep 30\n"
+	if err := os.WriteFile(mockSmartDNS, []byte(smartDNSScript), 0700); err != nil {
+		t.Fatalf("write mock SmartDNS: %v", err)
+	}
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatalf("create guard log: %v", err)
+	}
+
+	runScript := string(script)
+	runScript = strings.ReplaceAll(runScript, "/usr/sbin/smartdns", mockSmartDNS)
+	runScript = strings.ReplaceAll(runScript, "/app/s5m-agent", mockAgent)
+	runScript = strings.ReplaceAll(runScript, "sleep 5", "sleep 0.02")
+	cmd := exec.Command("sh", "-c", runScript)
+	cmd.Env = append(os.Environ(),
+		"MIHOMO_HOME="+dir,
+		"INGRESS_READY_FILE="+ingressReady,
+		"PROXY_READY_FILE="+proxyReady,
+		"STARTED_FILE="+started,
+		"SMARTDNS_DISABLED_PATH="+filepath.Join(dir, "smartdns.disabled"),
+	)
+	cmd.Stderr = logFile
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		t.Fatalf("start service run script: %v", err)
+	}
+	_ = logFile.Close()
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			_, _ = cmd.Process.Wait()
+		}
+	})
+
+	waitForLog := func(needle string) bool {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			data, readErr := os.ReadFile(logPath)
+			if readErr == nil && strings.Contains(string(data), needle) {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	if !waitForLog("SmartDNS has no usable proxy egress route") {
+		t.Fatal("service did not enter the expected proxy-route wait state")
+	}
+
+	// Authorization expires after the initial ingress check but before the
+	// proxy route recovers. The resolver must remain stopped until proof returns.
+	if err := os.Remove(ingressReady); err != nil {
+		t.Fatalf("revoke ingress proof while waiting for route: %v", err)
+	}
+	if err := os.WriteFile(proxyReady, []byte("ready"), 0600); err != nil {
+		t.Fatalf("publish recovered proxy route: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if _, err := os.Stat(started); !os.IsNotExist(err) {
+		t.Fatalf("SmartDNS started after ingress proof expired, stat err=%v", err)
+	}
+
+	if err := os.WriteFile(ingressReady, []byte("ready"), 0600); err != nil {
+		t.Fatalf("restore ingress proof: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(started); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("SmartDNS did not start after both ingress proof and proxy route became ready")
+}
