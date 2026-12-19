@@ -273,15 +273,17 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		if _, exists := cfg["rules"]; exists { return false, fmt.Errorf("Mihomo rules 必须是数组") }
 		rawRules = []interface{}{}
 	}
-	requiredRules := []string{"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve","IP-CIDR,223.6.6.6/32,DIRECT,no-resolve"}
+	requiredRules := []string{"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve","IP-CIDR,223.6.6.6/32,DIRECT,no-resolve","IP-CIDR,1.12.12.12/32,DIRECT,no-resolve","IP-CIDR,120.53.53.53/32,DIRECT,no-resolve","IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve","IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve"}
 	next := make([]interface{}, 0, len(rawRules)+len(requiredRules))
 	smartDNSRouteStart := -1
 	for _, raw := range rawRules {
 		value, isString := raw.(string)
 		if isString {
 			parts := strings.Split(strings.TrimSpace(value), ",")
-			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "IP-CIDR") {
-				cidr := strings.TrimSpace(parts[1]); if cidr == "223.5.5.5/32" || cidr == "223.6.6.6/32" { continue }
+			if len(parts) >= 3 {
+				kind, cidr := strings.ToUpper(strings.TrimSpace(parts[0])), strings.TrimSpace(parts[1])
+				if (kind == "IP-CIDR" && (cidr == "223.5.5.5/32" || cidr == "223.6.6.6/32" || cidr == "1.12.12.12/32" || cidr == "120.53.53.53/32")) ||
+					(kind == "IP-CIDR6" && (cidr == "2400:3200::1/128" || cidr == "2400:3200:baba::1/128")) { continue }
 			}
 		}
 		next = append(next, raw)
