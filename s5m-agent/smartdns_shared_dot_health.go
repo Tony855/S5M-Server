@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,6 +41,7 @@ type smartDNSSharedDoTSnapshot struct {
 	Families  []smartDNSSharedDoTFamilyHealth   `json:"families,omitempty"`
 	Error     string                            `json:"error,omitempty"`
 	Available bool                              `json:"available"`
+	Pending   bool                              `json:"pending"`
 }
 
 var (
@@ -44,10 +49,60 @@ var (
 	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoT group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
 )
 
+var smartDNSSharedDoTCache = struct {
+	sync.Mutex
+	key       string
+	snapshot  smartDNSSharedDoTSnapshot
+	updatedAt time.Time
+	running   bool
+}{}
+
+// Status collection must not block a Master heartbeat for the duration of
+// several sequential TLS probes. Refresh in the background and reuse a
+// config-hash-scoped snapshot for at most 30 seconds.
 func smartDNSSharedDoTHealthSnapshot(configPath string) smartDNSSharedDoTSnapshot {
-	return smartDNSSharedDoTHealthSnapshotWithRunner(configPath, func(ctx context.Context, path string) ([]byte, error) {
-		return exec.CommandContext(ctx, smartDNSSharedDoTDiagnosticPath, path).CombinedOutput()
-	})
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return smartDNSSharedDoTSnapshot{Error: safeSmartDNSDiagnostic(err.Error())}
+	}
+	sum := sha256.Sum256(data)
+	key := configPath + ":" + hex.EncodeToString(sum[:])
+	smartDNSSharedDoTCache.Lock()
+	if smartDNSSharedDoTCache.key != key {
+		smartDNSSharedDoTCache.key = key
+		smartDNSSharedDoTCache.snapshot = smartDNSSharedDoTSnapshot{Pending: true}
+		smartDNSSharedDoTCache.updatedAt = time.Time{}
+	}
+	if smartDNSSharedDoTCache.running {
+		snapshot := smartDNSSharedDoTCache.snapshot
+		snapshot.Pending = true
+		smartDNSSharedDoTCache.Unlock()
+		return snapshot
+	}
+	if !smartDNSSharedDoTCache.updatedAt.IsZero() && time.Since(smartDNSSharedDoTCache.updatedAt) < 30*time.Second {
+		snapshot := smartDNSSharedDoTCache.snapshot
+		smartDNSSharedDoTCache.Unlock()
+		return snapshot
+	}
+	smartDNSSharedDoTCache.running = true
+	smartDNSSharedDoTCache.snapshot.Pending = true
+	snapshot := smartDNSSharedDoTCache.snapshot
+	smartDNSSharedDoTCache.Unlock()
+
+	go func() {
+		result := smartDNSSharedDoTHealthSnapshotWithRunner(configPath, func(ctx context.Context, path string) ([]byte, error) {
+			return exec.CommandContext(ctx, smartDNSSharedDoTDiagnosticPath, path).CombinedOutput()
+		})
+		smartDNSSharedDoTCache.Lock()
+		if smartDNSSharedDoTCache.key == key {
+			result.Pending = false
+			smartDNSSharedDoTCache.snapshot = result
+			smartDNSSharedDoTCache.updatedAt = time.Now()
+		}
+		smartDNSSharedDoTCache.running = false
+		smartDNSSharedDoTCache.Unlock()
+	}()
+	return snapshot
 }
 
 // The diagnostic runs a temporary SmartDNS process so Mihomo's existing
