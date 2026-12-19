@@ -645,8 +645,8 @@ func TestBundledSmartDNSConfigUsesEncryptedUpstreams(t *testing.T) {
 	for _, required := range []string{"server-https https://cloudflare-dns.com/dns-query", "server-https https://dns.google/dns-query", "server-tls 223.5.5.5:853", "server-tls 223.6.6.6:853", "server-tls 1.12.12.12:853", "server-tls 120.53.53.53:853"} {
 		if !strings.Contains(text, required) { t.Fatalf("bundled SmartDNS config missing required encrypted upstream: %s", required) }
 	}
-	if !strings.Contains(text, "server 223.5.5.5 -bootstrap-dns") || strings.Contains(text, "server 119.29.29.29") {
-		t.Fatal("bundled SmartDNS config must contain only the pinned bootstrap resolver as plaintext DNS")
+	if !strings.Contains(text, "server 223.5.5.5 -group bootstrap-dns -exclude-default-group") || !strings.Contains(text, "nameserver /cloudflare-dns.com/bootstrap-dns") || !strings.Contains(text, "nameserver /dns.google/bootstrap-dns") || strings.Contains(text, "server 119.29.29.29") {
+		t.Fatal("bundled SmartDNS config must contain only the isolated bootstrap-group resolver as plaintext DNS")
 	}
 	for _, blocked := range []string{"server-tls 1.1.1.1:853", "server-tls 8.8.8.8:853", "server-tls [2606:4700:4700::1111]:853", "server-tls [2001:4860:4860::8888]:853"} {
 		if strings.Contains(text, blocked) { t.Fatalf("overseas DoT must be replaced by DoH/443: %s", blocked) }
@@ -1424,9 +1424,10 @@ func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 		line string
 	}{
 		{name: "ordinary plaintext DNS", line: "server 8.8.8.8"},
-		{name: "bootstrap marker missing", line: "server 223.5.5.5"},
-		{name: "unapproved bootstrap IP", line: "server 223.6.6.6 -bootstrap-dns"},
-		{name: "extra plaintext DNS option", line: "server 223.5.5.5 -bootstrap-dns -group default"},
+		{name: "bootstrap marker missing", line: "server 223.5.5.5 -bootstrap-dns"},
+		{name: "unapproved bootstrap IP", line: "server 223.6.6.6 -group bootstrap-dns -exclude-default-group"},
+		{name: "bootstrap not excluded from default", line: "server 223.5.5.5 -group bootstrap-dns"},
+		{name: "unapproved nameserver mapping", line: "nameserver /example.com/bootstrap-dns"},
 		{name: "plaintext TCP DNS", line: "server-tcp 223.5.5.5"},
 	}
 	for _, tc := range cases {
