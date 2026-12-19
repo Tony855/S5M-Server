@@ -11,7 +11,7 @@ import (
 
 var agentSmartDNSAllowedDirectives = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server-tls": true, "server-https": true, "server-quic": true,
+	"server": true, "server-tls": true, "server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true,
 	"cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -133,6 +133,8 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	hasIPv6UDP, hasIPv6TCP := false, false
 	hasDomesticUDP, hasDomesticTCP := false, false
 	domesticDoTUpstreams := 0
+	hostnameDoH := false
+	bootstrapResolver := false
 	for lineNo, line := range strings.Split(normalized, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
@@ -188,7 +190,10 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				hasDomesticTCP = hasDomesticTCP || domestic
 			}
 		case "server":
-			return fmt.Errorf("plaintext DNS upstream is forbidden at line %d", lineNo+1)
+			if len(fields) != 3 || fields[1] != "223.5.5.5" || fields[2] != "-bootstrap-dns" || bootstrapResolver {
+				return fmt.Errorf("only one pinned 223.5.5.5 -bootstrap-dns resolver is permitted at line %d", lineNo+1)
+			}
+			bootstrapResolver = true
 		case "server-tls", "server-quic":
 			if len(fields) < 3 {
 				return fmt.Errorf("encrypted upstream missing TLS host options at line %d", lineNo+1)
@@ -217,22 +222,36 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				return fmt.Errorf("DoH upstream missing TLS host options at line %d", lineNo+1)
 			}
 			u, err := url.Parse(fields[1])
-			if err != nil || u.Scheme != "https" || u.Opaque != "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || net.ParseIP(u.Hostname()) == nil {
-				return fmt.Errorf("DoH upstream must use an HTTPS IP URL at line %d", lineNo+1)
+			if err != nil || u.Scheme != "https" || u.Opaque != "" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+				return fmt.Errorf("DoH upstream must use a credential-free HTTPS URL without query or fragment at line %d", lineNo+1)
+			}
+			urlHost := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+			if net.ParseIP(urlHost) == nil && !validAgentSmartDNSTLSName(urlHost) {
+				return fmt.Errorf("DoH upstream hostname is invalid at line %d", lineNo+1)
 			}
 			if port := u.Port(); port != "" {
 				if err := validateAgentSmartDNSPort(port, lineNo+1); err != nil {
 					return err
 				}
 			}
-			if _, err := validateAgentSmartDNSTLSOptions(fields[2:], lineNo+1); err != nil {
+			hostName, err := validateAgentSmartDNSTLSOptions(fields[2:], lineNo+1)
+			if err != nil {
 				return err
+			}
+			if net.ParseIP(urlHost) == nil {
+				if hostName != urlHost {
+					return fmt.Errorf("hostname DoH TLS identity must match URL host at line %d", lineNo+1)
+				}
+				hostnameDoH = true
 			}
 			hasEncryptedUpstream = true
 		}
 	}
 	if !hasPrimaryUDP || !hasPrimaryTCP || !hasEncryptedUpstream {
 		return fmt.Errorf("SmartDNS snapshot must contain loopback UDP/TCP listeners and an encrypted upstream")
+	}
+	if hostnameDoH && !bootstrapResolver {
+		return fmt.Errorf("hostname DoH upstream requires the pinned 223.5.5.5 -bootstrap-dns resolver")
 	}
 	if hasIPv6UDP != hasIPv6TCP {
 		return fmt.Errorf("IPv6 loopback listener must contain both UDP and TCP binds")
