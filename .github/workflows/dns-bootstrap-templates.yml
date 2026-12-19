@@ -58,6 +58,14 @@ jobs:
           grep -Fqx '  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve' "$config"
           grep -Fqx '  - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve' "$config"
           grep -Fqx '  - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve' "$config"
+          grep -Fqx '  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT' "$config"
+          grep -Fqx '  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT' "$config"
+          awk '
+            $0 == "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT" { udp=NR }
+            $0 == "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT" { tcp=NR }
+            $0 == "  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" { direct=NR }
+            END { if (!udp || !tcp || !direct || udp >= direct || tcp >= direct) exit 1 }
+          ' "$config"
           grep -Fqx '    - "any:53"' "$config"
           grep -Fqx '    - "tcp://any:53"' "$config"
 
