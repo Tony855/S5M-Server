@@ -639,7 +639,7 @@ rules:
 		if group[key] != want { t.Errorf("url-test %s = %#v, want %#v", key, group[key], want) }
 	}
 	rules := doc["rules"].([]any)
-	if rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS process bypassed auto-select group: %#v", rules) }
+	if rules[8] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS process bypassed auto-select group: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedSelectUsesExistingManualProxyGroup(t *testing.T) {
@@ -659,7 +659,7 @@ rules:
 	groups := doc["proxy-groups"].([]any)
 	if len(groups) != 1 || groups[0].(map[string]any)["name"] != "PROXY" { t.Fatalf("manual selection must reuse PROXY without creating a second group: %#v", groups) }
 	rules := doc["rules"].([]any)
-	if rules[4] != "PROCESS-NAME,smartdns,PROXY" { t.Fatalf("SmartDNS must follow the selected PROXY egress: %#v", rules) }
+	if rules[8] != "PROCESS-NAME,smartdns,PROXY" { t.Fatalf("SmartDNS must follow the selected PROXY egress: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedSelectRejectsMissingManualProxyGroup(t *testing.T) {
