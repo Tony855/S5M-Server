@@ -17,6 +17,14 @@ func TestSmartDNSImageDefaultConfigFailsClosed(t *testing.T) {
 		t.Fatal("controller domain direct rule is missing")
 	}
 	for _, required := range []string{
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT",
+	} {
+		if !strings.Contains(config, required) {
+			t.Errorf("SmartDNS bootstrap must fail closed before proxy binding: missing %q", required)
+		}
+	}
+	for _, required := range []string{
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 		"IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
