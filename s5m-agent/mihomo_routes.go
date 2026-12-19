@@ -319,6 +319,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 	}
 	next := make([]interface{}, 0, len(rawRules)+len(requiredRules))
 	smartDNSProcessRouteIndex := -1
+	smartDNSFamilyRouteIndex := -1
 	for _, raw := range rawRules {
 		value, isString := raw.(string)
 		if isString {
@@ -329,16 +330,22 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 			}
 		}
 		next = append(next, raw)
-		if isString && smartDNSProcessRouteIndex < 0 {
-			parts := strings.Split(strings.TrimSpace(value), ",")
-			isProcessRoute := len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns")
-			if isProcessRoute { smartDNSProcessRouteIndex = len(next)-1 }
+		if isString {
+			if smartDNSFamilyRouteIndex < 0 && isMihomoSmartDNSFamilyDoTRoute(value) {
+				smartDNSFamilyRouteIndex = len(next)-1
+			}
+			if smartDNSProcessRouteIndex < 0 {
+				parts := strings.Split(strings.TrimSpace(value), ",")
+				isProcessRoute := len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns")
+				if isProcessRoute { smartDNSProcessRouteIndex = len(next)-1 }
+			}
 		}
 	}
 	// Global literal-IP DIRECT exceptions are for Mihomo's own resolver and
-	// domestic DoT. They must follow SmartDNS's explicit 53/853 proxy routes,
-	// but remain before its generic process fallback.
-	insertAt := smartDNSProcessRouteIndex
+	// domestic DoT. Keep them after SmartDNS's explicit 53/853 bootstrap route
+	// but before the family-specific DoT rules so domestic DoT stays DIRECT.
+	insertAt := smartDNSFamilyRouteIndex
+	if insertAt < 0 { insertAt = smartDNSProcessRouteIndex }
 	if insertAt < 0 {
 		insertAt = len(next)
 		for i, raw := range next { if value, ok := raw.(string); ok { parts := strings.Split(strings.TrimSpace(value), ","); if len(parts)>0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { insertAt=i; break } } }
