@@ -1105,7 +1105,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		status["smartdns_dns_healthy"] = true
 		if sharedDoTSnapshot.degraded() {
 			status["smartdns_dns_degraded"] = true
-			appendSmartDNSStatusError(status, "SmartDNS 本地 DNS 可用，但至少一个 DoT 上游组没有健康端点；保留服务并等待上游恢复")
+			appendSmartDNSStatusError(status, "SmartDNS 本地 DNS 可用，但存在 DoT 上游端点故障；保留健康地址族并等待故障路径恢复")
 		}
 		return
 	}
