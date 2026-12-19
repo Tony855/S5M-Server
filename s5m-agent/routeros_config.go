@@ -114,8 +114,8 @@ func normalizeRouterOSRuntimeYAML(data []byte) ([]byte, error) {
 		}
 		dns = map[string]interface{}{}
 	}
-	// The Agent's Go resolver is pinned to this loopback listener. Keep it
-	// enabled and stable even when the controller sends a different DNS bind.
+	// Keep Mihomo's dataplane DNS listener enabled and stable for node DNS
+	// traffic. The Agent control plane uses the independent platform resolver.
 	dns["enable"] = true
 	dns["listen"] = "127.0.0.1:5353"
 	// RouterOS has no TUN route to consume synthetic Fake-IP answers. Use

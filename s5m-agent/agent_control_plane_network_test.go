@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// startBootstrapTestDNS emulates Mihomo's local bootstrap listener. It returns
-// 127.0.0.1 for A queries and a valid NODATA response for AAAA queries.
+// startBootstrapTestDNS emulates an independent platform bootstrap resolver.
+// It returns 127.0.0.1 for A queries and valid NODATA for AAAA queries.
 func startBootstrapTestDNS(t *testing.T) (string, <-chan string) {
 	t.Helper()
 	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -90,7 +90,8 @@ func parseBootstrapTestDNSQuestion(message []byte) (string, int, uint16, bool) {
 
 func TestAgentHTTPControlPlaneUsesIndependentBootstrapDNSWhenSmartDNSIsUnavailable(t *testing.T) {
 	dnsAddress, queries := startBootstrapTestDNS(t)
-	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", dnsAddress)
+	t.Setenv("S5M_CONTROL_DNS", dnsAddress)
+	t.Setenv("S5M_ROUTEROS_CONTROL_DNS", "")
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("http_proxy", "")
 	t.Setenv("HTTPS_PROXY", "")
@@ -116,8 +117,8 @@ func TestAgentHTTPControlPlaneUsesIndependentBootstrapDNSWhenSmartDNSIsUnavailab
 	if !ok {
 		t.Fatalf("HTTP transport type = %T", client.Transport)
 	}
-	// Keep the test local and deterministic; the production DialContext remains
-	// the Agent's Mihomo-bootstrap resolver path.
+	// Keep the test local and deterministic; production uses the platform
+	// resolver by default or the explicitly configured independent DNS server.
 	transport.Proxy = nil
 
 	response, err := client.Get(target)
