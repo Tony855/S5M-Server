@@ -296,14 +296,14 @@ func TestValidateMihomoProxyGraphAllowsExactSmartDNSBootstrapDirectRulesBeforePr
 proxy-groups: []
 rules:
   - DOMAIN,bind.v2net.cc,DIRECT
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve
   - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
   - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve
   - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
@@ -312,7 +312,7 @@ rules:
 	}
 }
 
-func TestValidateMihomoProxyGraphAllowsSmartDNSBootstrapDirectRulesAfterFamilyRoute(t *testing.T) {
+func TestValidateMihomoProxyGraphRejectsSmartDNSBootstrapDirectRulesAfterFamilyRoute(t *testing.T) {
 	input := `proxies:
   - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
 proxy-groups: []
