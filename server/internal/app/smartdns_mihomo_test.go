@@ -89,6 +89,10 @@ proxies:
 		"DOMAIN,controller.example.com,DIRECT",
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+		"IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
+		"IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
+		"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
+		"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
@@ -118,9 +122,9 @@ proxies:
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
-	if rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
-		rules[3] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
-		rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[5] != "DOMAIN,custom.example.com,DIRECT" {
+	if rules[6] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
+		rules[7] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
+		rules[8] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[9] != "DOMAIN,custom.example.com,DIRECT" {
 		t.Fatalf("custom domain rule incorrectly precedes SmartDNS routing: %#v", rules)
 	}
 }
