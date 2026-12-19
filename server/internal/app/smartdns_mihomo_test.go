@@ -142,8 +142,8 @@ proxies:
 	rules := doc["rules"].([]any)
 	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY" ||
 		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY" ||
-		rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
-		rules[3] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
+		rules[8] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
+		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
 		rules[10] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[11] != "DOMAIN,custom.example.com,DIRECT" {
 		t.Fatalf("custom domain rule incorrectly precedes SmartDNS routing: %#v", rules)
 	}
