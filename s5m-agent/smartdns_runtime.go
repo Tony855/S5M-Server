@@ -626,11 +626,11 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 		u, err := url.Parse(endpoint)
 		if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil ||
 			u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
-			return fmt.Errorf("DoH 上游必须使用不含凭据、查询参数或片段的 https://IP/ 路径格式")
+			return fmt.Errorf("DoH 上游必须使用不含凭据、查询参数或片段的 https://host/path 格式")
 		}
-		host = u.Hostname()
-		if net.ParseIP(strings.Trim(host, "[]")) == nil {
-			return fmt.Errorf("DoH 上游地址必须是字面 IP，禁止依赖域名 Bootstrap 解析")
+		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+		if net.ParseIP(strings.Trim(host, "[]")) == nil && !validSmartDNSTLSName(host) {
+			return fmt.Errorf("DoH 上游主机名无效")
 		}
 		if port := u.Port(); port != "" {
 			if err := validateSmartDNSPort(port); err != nil {
@@ -640,8 +640,8 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 	default:
 		return fmt.Errorf("不支持的加密上游类型")
 	}
-	if net.ParseIP(strings.Trim(host, "[]")) == nil {
-		return fmt.Errorf("加密上游地址必须是字面 IP，禁止依赖域名 Bootstrap 解析")
+	if directive != "server-https" && net.ParseIP(strings.Trim(host, "[]")) == nil {
+		return fmt.Errorf("DoT/DoQ 上游地址必须使用字面 IP")
 	}
 	hostName, verifyName := "", ""
 	hostNameCount, verifyNameCount := 0, 0
@@ -671,6 +671,9 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 	}
 	if hostName != verifyName {
 		return fmt.Errorf("-host-name 与 -tls-host-verify 必须匹配，防止 TLS SNI 与证书校验名称不一致")
+	}
+	if directive == "server-https" && net.ParseIP(strings.Trim(host, "[]")) == nil && hostName != host {
+		return fmt.Errorf("域名 DoH 的 -host-name 与 -tls-host-verify 必须同时匹配 URL 主机名")
 	}
 	return nil
 }
