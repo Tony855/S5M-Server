@@ -609,7 +609,7 @@ func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 	}
 	for _, upstream := range cases {
 		t.Run(upstream, func(t *testing.T) {
-			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\n")
+			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\nserver 223.5.5.5 -bootstrap-dns\n")
 			if err := validateSmartDNSConfig(config); err != nil {
 				t.Fatalf("literal-IP encrypted upstream rejected: %v", err)
 			}
