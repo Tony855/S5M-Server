@@ -215,11 +215,11 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 			for _, bootstrapRule := range smartDNSBootstrapRouteRules(target) {
 				normalizedRules = append(normalizedRules, bootstrapRule)
 			}
-			for _, familyRule := range smartDNSFamilyRouteRules(plan) {
-				normalizedRules = append(normalizedRules, familyRule)
-			}
 			for _, directRule := range smartDNSBootstrapDirectRules() {
 				normalizedRules = append(normalizedRules, directRule)
+			}
+			for _, familyRule := range smartDNSFamilyRouteRules(plan) {
+				normalizedRules = append(normalizedRules, familyRule)
 			}
 			normalizedRules = append(normalizedRules, "PROCESS-NAME,smartdns,"+target)
 			replaced = true
@@ -265,8 +265,8 @@ func applySmartDNSSharedFallback(document string, plan SmartDNSRoutingPlan) (str
 		updatedRules := make([]any, 0, len(rules)+len(bootstrapRouteRules)+len(familyRules)+len(bootstrapDirectRules)+1)
 		updatedRules = append(updatedRules, rules[:insertAt]...)
 		for _, bootstrapRule := range bootstrapRouteRules { updatedRules = append(updatedRules, bootstrapRule) }
-		for _, familyRule := range familyRules { updatedRules = append(updatedRules, familyRule) }
 		for _, directRule := range bootstrapDirectRules { updatedRules = append(updatedRules, directRule) }
+		for _, familyRule := range familyRules { updatedRules = append(updatedRules, familyRule) }
 		updatedRules = append(updatedRules, "PROCESS-NAME,smartdns,"+target)
 		updatedRules = append(updatedRules, rules[insertAt:]...)
 		rules = updatedRules
