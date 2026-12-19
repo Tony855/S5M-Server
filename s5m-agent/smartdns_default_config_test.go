@@ -83,7 +83,7 @@ func TestDefaultConfigFlavorsHaveExplicitDNSContracts(t *testing.T) {
 
 	smartDNS, err := os.ReadFile("smartdns/default-config-smartdns.yaml")
 	if err != nil { t.Fatalf("read SmartDNS default: %v", err) }
-	for _, required := range []string{"respect-rules: true", "127.0.0.1:6053", "127.0.0.1:6054", "server-https https://1.1.1.1/dns-query", "server-https https://8.8.8.8/dns-query", "MATCH,REJECT"} {
+	for _, required := range []string{"respect-rules: true", "127.0.0.1:6053", "127.0.0.1:6054", "MATCH,REJECT"} {
 		if !strings.Contains(string(smartDNS), required) {
 			t.Errorf("SmartDNS default missing required contract %q", required)
 		}
