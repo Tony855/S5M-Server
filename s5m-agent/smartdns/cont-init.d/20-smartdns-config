@@ -81,8 +81,8 @@ if [ -s "$CONFIG_PATH" ]; then
   OLD_CF_V6='server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE_V4='server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google'
   OLD_GOOGLE_V6='server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google'
-  NEW_CF='server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
-  NEW_GOOGLE='server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google'
+  NEW_CF='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  NEW_GOOGLE='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
 
   if grep -Fqx "$OLD_CF_V4" "$CONFIG_PATH" && grep -Fqx "$OLD_GOOGLE_V4" "$CONFIG_PATH"; then
     ADD_CF=1
