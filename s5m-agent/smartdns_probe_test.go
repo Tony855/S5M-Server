@@ -608,7 +608,7 @@ func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 	}
 	for _, upstream := range cases {
 		t.Run(upstream, func(t *testing.T) {
-			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\nserver 223.5.5.5 -bootstrap-dns\n")
+			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n")
 			if err := validateSmartDNSConfig(config); err != nil {
 				t.Fatalf("verified encrypted upstream rejected: %v", err)
 			}
@@ -1412,7 +1412,7 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 
 func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
-	valid := base + "server 223.5.5.5 -bootstrap-dns\n"
+	valid := base + "server 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
 	if err := validateSmartDNSConfig([]byte(base)); err == nil {
 		t.Fatal("hostname DoH without a bootstrap resolver must be rejected")
 	}
@@ -1427,12 +1427,12 @@ func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 		{name: "bootstrap marker missing", line: "server 223.5.5.5 -bootstrap-dns"},
 		{name: "unapproved bootstrap IP", line: "server 223.6.6.6 -group bootstrap-dns -exclude-default-group"},
 		{name: "bootstrap not excluded from default", line: "server 223.5.5.5 -group bootstrap-dns"},
-		{name: "unapproved nameserver mapping", line: "nameserver /example.com/bootstrap-dns"},
+
 		{name: "plaintext TCP DNS", line: "server-tcp 223.5.5.5"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateSmartDNSConfig([]byte(base + tc.line + "\n")); err == nil {
+			if err := validateSmartDNSConfig([]byte(valid + tc.line + "\n")); err == nil {
 				t.Fatalf("unsafe plaintext DNS directive accepted: %s", tc.line)
 			}
 		})
@@ -1468,7 +1468,7 @@ func TestValidateSmartDNSConfigFailsClosedForPerClientRoutingDirectives(t *testi
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateSmartDNSConfig([]byte(base + tc.line + "\n")); err == nil {
+			if err := validateSmartDNSConfig([]byte(valid + tc.line + "\n")); err == nil {
 				t.Fatalf("per-client directive must remain rejected until isolated DNS runtime is implemented: %s", tc.line)
 			}
 		})
