@@ -2473,9 +2473,9 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	rules := cfg["rules"].([]interface{})
 	want := []interface{}{
 		"DOMAIN,bind.v2net.cc,DIRECT",
-		"PROCESS-NAME,smartdns,PROXY",
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+		"PROCESS-NAME,smartdns,PROXY",
 		"MATCH,REJECT",
 	}
 	if fmt.Sprint(rules) != fmt.Sprint(want) {
