@@ -48,6 +48,20 @@ func smartDNSBootstrapRouteRules(target string) []string {
 	}
 }
 
+func parseSmartDNSBootstrapRouteRule(rule string) (network, target string, ok bool) {
+	rule = strings.TrimSpace(rule)
+	for _, item := range []struct{ network, prefix string }{
+		{"udp", "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),"},
+		{"tcp", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),"},
+	} {
+		if strings.HasPrefix(rule, item.prefix) {
+			target = strings.TrimSpace(strings.TrimPrefix(rule, item.prefix))
+			return item.network, target, target != "" && !strings.Contains(target, ",")
+		}
+	}
+	return "", "", false
+}
+
 func isSmartDNSBootstrapRouteRule(rule string) bool {
 	rule = strings.TrimSpace(rule)
 	return strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),") ||
