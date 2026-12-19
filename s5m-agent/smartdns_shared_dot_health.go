@@ -92,8 +92,14 @@ func parseSmartDNSSharedDoTDiagnosticOutput(output []byte) smartDNSSharedDoTSnap
 			item := smartDNSSharedDoTUpstreamHealth{
 				Family: family, Group: match[4], Endpoint: match[3], Healthy: match[2] == "OK",
 			}
-			if !item.Healthy && match[5] != "" {
-				item.Error = match[5]
+			if !item.Healthy {
+				if reason := strings.Index(line, "reason="); reason >= 0 {
+					value := line[reason+len("reason="):]
+					if end := strings.IndexAny(value, ",)"); end >= 0 {
+						value = value[:end]
+					}
+					item.Error = strings.TrimSpace(value)
+				}
 			}
 			snapshot.Upstreams = append(snapshot.Upstreams, item)
 			stats := families[family]
