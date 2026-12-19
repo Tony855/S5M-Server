@@ -32,8 +32,8 @@ func TestValidateAgentSmartDNSConfigSnapshotAcceptsManagedConfig(t *testing.T) {
 
 func TestValidateAgentSmartDNSConfigSnapshotAcceptsHostnameDoHWithPinnedBootstrap(t *testing.T) {
 	base := validAgentSmartDNSConfigSnapshotForTest()
-	bootstrap := "server 223.5.5.5 -bootstrap-dns\\n"
-	doh := "server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\\n"
+	bootstrap := "server 223.5.5.5 -bootstrap-dns\n"
+	doh := "server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	if err := validateAgentSmartDNSConfigSnapshot(base + bootstrap + doh); err != nil {
 		t.Fatalf("hostname DoH with pinned bootstrap was rejected: %v", err)
 	}
