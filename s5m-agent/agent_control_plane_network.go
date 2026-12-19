@@ -13,24 +13,21 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const agentControlPlaneDNSDefault = "127.0.0.1:5353"
-
 func agentControlPlaneDNSAddress() string {
-	// Preserve the existing RouterOS override for deployed nodes; all platforms
-	// otherwise use the Mihomo loopback bootstrap listener by default.
-	if address := strings.TrimSpace(os.Getenv("S5M_ROUTEROS_CONTROL_DNS")); address != "" {
+	// The control plane must resolve independently of Mihomo and SmartDNS.
+	// Prefer the platform/container resolver by default; an operator may set
+	// S5M_CONTROL_DNS to a dedicated resolver when the platform requires it.
+	if address := strings.TrimSpace(os.Getenv("S5M_CONTROL_DNS")); address != "" {
 		return address
 	}
-	return agentControlPlaneDNSDefault
+	// Backward compatibility for existing RouterOS deployments.
+	return strings.TrimSpace(os.Getenv("S5M_ROUTEROS_CONTROL_DNS"))
 }
 
-// newMihomoControlPlaneResolver sends Go DNS queries to Mihomo's local
-// bootstrap listener on every Agent platform. Mihomo applies the explicit
-// v2net.cc DoT policy, so control-plane resolution never depends on SmartDNS
-// or on the container/host's inherited /etc/resolv.conf.
-func newMihomoControlPlaneResolver(dnsAddress string) *net.Resolver {
-	if strings.TrimSpace(dnsAddress) == "" {
-		dnsAddress = agentControlPlaneDNSDefault
+func newConfiguredControlPlaneResolver(dnsAddress string) *net.Resolver {
+	dnsAddress = strings.TrimSpace(dnsAddress)
+	if dnsAddress == "" {
+		return net.DefaultResolver
 	}
 	return &net.Resolver{
 		PreferGo:     true,
@@ -43,7 +40,7 @@ func newMihomoControlPlaneResolver(dnsAddress string) *net.Resolver {
 }
 
 func agentControlPlaneResolver() *net.Resolver {
-	return newMihomoControlPlaneResolver(agentControlPlaneDNSAddress())
+	return newConfiguredControlPlaneResolver(agentControlPlaneDNSAddress())
 }
 
 func newAgentControlPlaneDialer() *net.Dialer {
@@ -54,8 +51,8 @@ func newAgentControlPlaneDialer() *net.Dialer {
 	}
 }
 
-// newAgentHTTPClient applies Mihomo's independent bootstrap DNS path to HTTPS
-// control-plane and release downloads on every Agent platform.
+// newAgentHTTPClient uses the independent platform/bootstrap resolver for
+// HTTPS control-plane and release downloads. It never depends on Mihomo DNS.
 func newAgentHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
