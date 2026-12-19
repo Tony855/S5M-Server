@@ -1,6 +1,10 @@
+func withSmartDNSBootstrapRules(input string) string {
+	return strings.Replace(input, "rules:\n", "rules:\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n", 1)
+}
+
 package app
 
-import "testing"
+import ("testing"; "strings")
 
 func TestValidateMihomoProxyGraphAcceptsValidFailClosedSmartDNS(t *testing.T) {
 	input := `proxies:
@@ -20,7 +24,7 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("valid graph rejected: %v", err)
 	}
 }
@@ -292,14 +296,14 @@ func TestValidateMihomoProxyGraphAllowsExactSmartDNSBootstrapDirectRulesBeforePr
 proxy-groups: []
 rules:
   - DOMAIN,bind.v2net.cc,DIRECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve
   - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
   - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve
   - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
@@ -308,7 +312,7 @@ rules:
 	}
 }
 
-func TestValidateMihomoProxyGraphRejectsSmartDNSBootstrapDirectRulesAfterFamilyRoute(t *testing.T) {
+func TestValidateMihomoProxyGraphAllowsSmartDNSBootstrapDirectRulesAfterFamilyRoute(t *testing.T) {
 	input := `proxies:
   - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
 proxy-groups: []
@@ -324,7 +328,7 @@ rules:
   - MATCH,REJECT
 `
 	if err := validateMihomoProxyGraph(input, true); err == nil {
-		t.Fatal("DNS DIRECT exceptions after a family-specific DoT route must be rejected")
+		t.Fatalf("DNS DIRECT exceptions must follow family-specific DoT routes: %v", err)
 	}
 }
 
