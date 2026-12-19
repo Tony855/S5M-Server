@@ -105,8 +105,9 @@ grep -Fqx 'server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host
 grep -Fqx 'server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv6 primary peer was not added"
 grep -Fqx 'server-tls [2400:3200:baba::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv6 secondary peer was not added"
 grep -Fqx 'cache-size 1234' "$ROOT/data/smartdns.conf" || fail "custom cache setting was not preserved"
-grep -Fqx 'server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$ROOT/data/smartdns.conf" || fail "Cloudflare IPv4 DoT was removed"
-grep -Fqx 'server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf" || fail "Google IPv4 DoT was removed"
+grep -Fqx 'server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$ROOT/data/smartdns.conf" || fail "Cloudflare DoH upstream was not installed"
+grep -Fqx 'server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf" || fail "Google DoH upstream was not installed"
+if grep -Eq '^server-tls (1\.1\.1\.1|8\.8\.8\.8|\[2606:4700:4700::1111\]|\[2001:4860:4860::8888\]):853' "$ROOT/data/smartdns.conf"; then fail "overseas DoT upstream survived DoH migration"; fi
 grep -Fqx 'server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv4 DoT was removed"
 grep -Fqx 'server-tls 1.12.12.12:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "DNSPod IPv4 DoT was removed"
 [ "$(stat -c %a "$ROOT/data/smartdns.conf")" = 600 ] || fail "migrated config mode is not 0600"
