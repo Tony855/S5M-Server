@@ -204,7 +204,8 @@ func applyAgentRuntimeCapabilities(yml string, status map[string]any) (string, e
 	if dns.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("RouterOS DNS configuration must be a mapping")
 	}
-	// Keep the Agent control-plane resolver available on loopback and dual-stack.
+	// Keep Mihomo's dataplane DNS listener available on loopback and dual-stack;
+	// Agent control-plane lookups use the independent platform resolver.
 	setAgentRuntimeYAMLScalar(dns, "enable", "true", "!!bool")
 	setAgentRuntimeYAMLScalar(dns, "listen", "127.0.0.1:5353", "!!str")
 	setAgentRuntimeYAMLScalar(dns, "ipv6", "true", "!!bool")
