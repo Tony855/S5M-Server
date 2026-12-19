@@ -608,7 +608,13 @@ func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 	}
 	for _, upstream := range cases {
 		t.Run(upstream, func(t *testing.T) {
-			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n")
+			// Keep bootstrap mappings attached to actual hostname-based DoH upstreams.
+			// Literal-IP DoT/DoQ/DoH endpoints do not need bootstrap DNS.
+			config := []byte("bind 127.0.0.1:6053\\nbind-tcp 127.0.0.1:6053\\n" +
+				"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\\n" +
+				"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google\\n" +
+				"server 223.5.5.5 -group bootstrap-dns -exclude-default-group\\nnameserver /cloudflare-dns.com/bootstrap-dns\\nnameserver /dns.google/bootstrap-dns\\n" +
+				upstream + "\\n")
 			if err := validateSmartDNSConfig(config); err != nil {
 				t.Fatalf("verified encrypted upstream rejected: %v", err)
 			}
