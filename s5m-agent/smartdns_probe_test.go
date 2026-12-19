@@ -1427,6 +1427,7 @@ func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 		{name: "bootstrap marker missing", line: "server 223.5.5.5 -bootstrap-dns"},
 		{name: "unapproved bootstrap IP", line: "server 223.6.6.6 -group bootstrap-dns -exclude-default-group"},
 		{name: "bootstrap not excluded from default", line: "server 223.5.5.5 -group bootstrap-dns"},
+		{name: "unapproved bootstrap domain mapping", line: "nameserver /example.com/bootstrap-dns"},
 
 		{name: "plaintext TCP DNS", line: "server-tcp 223.5.5.5"},
 	}
