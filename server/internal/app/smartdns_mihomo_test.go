@@ -43,8 +43,8 @@ rules:
 	names := group["proxies"].([]any)
 	if len(names) != 2 || names[0] != "node-a" || names[1] != "node-b" { t.Fatalf("proxy order lost: %#v", names) }
 	rules := doc["rules"].([]any)
-	if rules[3] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS rule not redirected: %#v", rules) }
-	if rules[4] != "SRC-IP-CIDR,192.168.18.23/32,node-b" { t.Fatalf("ordinary client route changed: %#v", rules) }
+	if rules[5] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS rule not redirected: %#v", rules) }
+	if rules[6] != "SRC-IP-CIDR,192.168.18.23/32,node-b" { t.Fatalf("ordinary client route changed: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedFallbackRejectsReservedNameCollision(t *testing.T) {
@@ -87,6 +87,8 @@ proxies:
 	want := []string{
 		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
 		"DOMAIN,controller.example.com,DIRECT",
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
@@ -116,9 +118,9 @@ proxies:
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
-	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
-		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
-		rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[3] != "DOMAIN,custom.example.com,DIRECT" {
+	if rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
+		rules[3] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
+		rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[5] != "DOMAIN,custom.example.com,DIRECT" {
 		t.Fatalf("custom domain rule incorrectly precedes SmartDNS routing: %#v", rules)
 	}
 }
@@ -485,7 +487,7 @@ func TestApplySmartDNSSharedFallbackRejectsWhenNoProxyExists(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	if _, exists := doc["proxy-groups"]; exists { t.Fatalf("must not create an empty fallback group: %#v", doc["proxy-groups"]) }
 	rules := doc["rules"].([]any)
-	if rules[3] != "PROCESS-NAME,smartdns,REJECT" {
+	if rules[5] != "PROCESS-NAME,smartdns,REJECT" {
 		t.Fatalf("SmartDNS REJECT rule must precede geography and MATCH rules: %#v", rules)
 	}
 }
@@ -535,7 +537,7 @@ rules:
 		t.Fatalf("fallback members = %#v", group["proxies"])
 	}
 	rules := doc["rules"].([]any)
-	if rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
+	if rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
 		t.Fatalf("SmartDNS process rule was not forced through fallback: %#v", rules)
 	}
 	for _, raw := range rules {
@@ -633,7 +635,7 @@ rules:
 		if group[key] != want { t.Errorf("url-test %s = %#v, want %#v", key, group[key], want) }
 	}
 	rules := doc["rules"].([]any)
-	if rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS process bypassed auto-select group: %#v", rules) }
+	if rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS process bypassed auto-select group: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedSelectUsesExistingManualProxyGroup(t *testing.T) {
@@ -653,7 +655,7 @@ rules:
 	groups := doc["proxy-groups"].([]any)
 	if len(groups) != 1 || groups[0].(map[string]any)["name"] != "PROXY" { t.Fatalf("manual selection must reuse PROXY without creating a second group: %#v", groups) }
 	rules := doc["rules"].([]any)
-	if rules[2] != "PROCESS-NAME,smartdns,PROXY" { t.Fatalf("SmartDNS must follow the selected PROXY egress: %#v", rules) }
+	if rules[4] != "PROCESS-NAME,smartdns,PROXY" { t.Fatalf("SmartDNS must follow the selected PROXY egress: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedSelectRejectsMissingManualProxyGroup(t *testing.T) {
@@ -909,6 +911,9 @@ func TestApplySmartDNSSharedFallbackAddsFamilySpecificDoTRoutesBeforeDefault(t *
   - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
 rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - MATCH,REJECT
 `
 	got, err := applySmartDNSSharedFallback(input, SmartDNSRoutingPlan{
@@ -921,6 +926,8 @@ rules:
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
 	want := []string{
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
@@ -948,11 +955,13 @@ func TestApplySmartDNSSharedFallbackInsertsFamilyRoutesWhenDefaultRuleIsMissing(
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
-	if len(rules) < 4 { t.Fatalf("family-specific rules were not inserted: %#v", rules) }
-	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4" ||
-		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6" ||
-		rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" ||
-		rules[3] != "DOMAIN,bind.v2net.cc,DIRECT" {
+	if len(rules) < 6 { t.Fatalf("DNS bootstrap and family-specific rules were not inserted: %#v", rules) }
+	if rules[0] != "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" ||
+		rules[1] != "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" ||
+		rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4" ||
+		rules[3] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6" ||
+		rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" ||
+		rules[5] != "DOMAIN,bind.v2net.cc,DIRECT" {
 		t.Fatalf("unexpected inserted family route order: %#v", rules)
 	}
 }
@@ -1081,12 +1090,14 @@ func TestApplySmartDNSSharedFallbackRejectsUnassignedDoTFamilies(t *testing.T) {
 	}
 	rules := doc["rules"].([]any)
 	want := []string{
+		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
 	}
 	if len(rules) < len(want) {
-		t.Fatalf("family-specific fail-closed rules missing: %#v", rules)
+		t.Fatalf("DNS bootstrap and family-specific fail-closed rules missing: %#v", rules)
 	}
 	for i := range want {
 		if rules[i] != want[i] {

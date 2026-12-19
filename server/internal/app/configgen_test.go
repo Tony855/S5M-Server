@@ -1684,17 +1684,20 @@ rules:
 
 	rules := doc["rules"].([]any)
 	smartIndex, sourceIndex, customIndex, terminalIndex := -1, -1, -1, -1
+	bootstrapV4Index, bootstrapV6Index := -1, -1
 	for i, raw := range rules {
 		rule := raw.(string)
+		if rule == "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" { bootstrapV4Index = i }
+		if rule == "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" { bootstrapV6Index = i }
 		if rule == "PROCESS-NAME,smartdns,"+SmartDNSGroupName { smartIndex = i }
 		if rule == "SRC-IP-CIDR,192.168.18.23/32,node-a-egress" { sourceIndex = i }
 		if rule == "DOMAIN,custom.example.com,DIRECT" { customIndex = i }
 		if strings.HasPrefix(rule, "MATCH,") { terminalIndex = i }
 	}
-	if smartIndex < 0 || sourceIndex < 0 || customIndex < 0 || terminalIndex < 0 {
-		t.Fatalf("expected SmartDNS, client, custom and terminal rules: %#v", rules)
+	if smartIndex < 0 || sourceIndex < 0 || customIndex < 0 || terminalIndex < 0 || bootstrapV4Index < 0 || bootstrapV6Index < 0 {
+		t.Fatalf("expected DNS bootstrap, SmartDNS, client, custom and terminal rules: %#v", rules)
 	}
-	if smartIndex >= sourceIndex || sourceIndex >= customIndex || customIndex >= terminalIndex {
+	if bootstrapV4Index >= smartIndex || bootstrapV6Index >= smartIndex || smartIndex >= sourceIndex || sourceIndex >= customIndex || customIndex >= terminalIndex {
 		t.Fatalf("rule priority/order changed: smart=%d source=%d custom=%d terminal=%d rules=%#v", smartIndex, sourceIndex, customIndex, terminalIndex, rules)
 	}
 }

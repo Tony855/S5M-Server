@@ -275,7 +275,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 	}
 	requiredRules := []string{"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve","IP-CIDR,223.6.6.6/32,DIRECT,no-resolve"}
 	next := make([]interface{}, 0, len(rawRules)+len(requiredRules))
-	smartDNSRouteEnd := -1
+	smartDNSRouteStart := -1
 	for _, raw := range rawRules {
 		value, isString := raw.(string)
 		if isString {
@@ -287,10 +287,12 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		next = append(next, raw)
 		if isString {
 			parts := strings.Split(strings.TrimSpace(value), ",")
-			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") { smartDNSRouteEnd = len(next) }
+			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") && smartDNSRouteStart < 0 { smartDNSRouteStart = len(next)-1 }
 		}
 	}
-	insertAt := smartDNSRouteEnd
+	// Exact DNS bootstrap exceptions must be evaluated before the broad
+	// SmartDNS process route; otherwise Mihomo never reaches these DIRECT rules.
+	insertAt := smartDNSRouteStart
 	if insertAt < 0 {
 		insertAt = len(next)
 		for i, raw := range next { if value, ok := raw.(string); ok { parts := strings.Split(strings.TrimSpace(value), ","); if len(parts)>0 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") { insertAt=i; break } } }
