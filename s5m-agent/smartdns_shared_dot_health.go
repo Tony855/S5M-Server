@@ -40,8 +40,8 @@ type smartDNSSharedDoTSnapshot struct {
 }
 
 var (
-	smartDNSSharedDoTEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\\S+) \\(group=([^,]+).*(?:reason=([^,)]+))?.*\\)$`)
-	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoT group summary: (\\S+) ([0-9]+)/([0-9]+) healthy$`)
+	smartDNSSharedDoTEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+).*(?:reason=([^,)]+))?.*\)$`)
+	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoT group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
 )
 
 func smartDNSSharedDoTHealthSnapshot(configPath string) smartDNSSharedDoTSnapshot {
