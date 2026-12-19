@@ -298,11 +298,13 @@ rules:
   - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
   - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve
   - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
 	if err := validateMihomoProxyGraph(input, true); err != nil {
-		t.Fatalf("exact DNS bootstrap DIRECT rules should be accepted before SmartDNS: %v", err)
+		t.Fatalf("exact DNS DIRECT rules before family routes and SmartDNS should be accepted: %v", err)
 	}
 }
 
