@@ -633,7 +633,7 @@ rules:
 		if group[key] != want { t.Errorf("url-test %s = %#v, want %#v", key, group[key], want) }
 	}
 	rules := doc["rules"].([]any)
-	if rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS process bypassed auto-select group: %#v", rules) }
+	if rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS process bypassed auto-select group: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedSelectUsesExistingManualProxyGroup(t *testing.T) {
