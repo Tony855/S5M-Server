@@ -223,6 +223,11 @@ func mihomoUsesLocalSmartDNS(dns map[string]interface{}) bool {
 		mihomoValueHasLocalSmartDNSListener(dns["nameserver-policy"])
 }
 
+func isMihomoSmartDNSFamilyDoTRoute(rule string) bool {
+	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rule)),
+		"AND,((PROCESS-NAME,SMARTDNS),(NETWORK,TCP),(DST-PORT,853),")
+}
+
 func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...string) (bool, error) {
 	if cfg == nil { return false, fmt.Errorf("Mihomo 配置为空") }
 	changed := false
@@ -318,9 +323,10 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 			}
 		}
 		next = append(next, raw)
-		if isString {
+		if isString && smartDNSRouteStart < 0 {
 			parts := strings.Split(strings.TrimSpace(value), ",")
-			if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") && smartDNSRouteStart < 0 { smartDNSRouteStart = len(next)-1 }
+			isProcessRoute := len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns")
+			if isProcessRoute || isMihomoSmartDNSFamilyDoTRoute(value) { smartDNSRouteStart = len(next)-1 }
 		}
 	}
 	// Exact DNS bootstrap exceptions must be evaluated before the broad
