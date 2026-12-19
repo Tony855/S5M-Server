@@ -125,8 +125,8 @@ if [ -s "$CONFIG_PATH" ]; then
   # Keep all domestic china-dot DoT lines and unrelated operator settings intact.
   OLD_CF_DOH='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE_DOH='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
-  NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default'
-  NEW_GOOGLE_DOH='server-https https://dns.google/dns-query -group default'
+  NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  NEW_GOOGLE_DOH='server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google'
   BOOTSTRAP_DNS='server 223.5.5.5 -bootstrap-dns'
 
   if grep -Fqx "$OLD_CF_DOH" "$CONFIG_PATH" &&
