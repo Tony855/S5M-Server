@@ -598,7 +598,7 @@ var smartDNSDirectorySync = syncSmartDNSDirectory
 
 var smartDNSDirectiveAllowlist = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server": true, "nameserver": true, "server-tcp": true, "server-tls": true,
+	"server": true, "proxy-server": true, "nameserver": true, "server-tcp": true, "server-tls": true,
 	"server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true, "cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -712,6 +712,7 @@ func validateSmartDNSConfig(data []byte) error {
 	encryptedUpstream := false
 	hostnameDoH := false
 	bootstrapResolver := false
+	bootstrapProxy := false
 	bootstrapCloudflareMapping := false
 	bootstrapGoogleMapping := false
 	domesticDoTUpstreams := 0
@@ -762,12 +763,17 @@ func validateSmartDNSConfig(data []byte) error {
 				if validPrimary { bindTCP = true } else if validIPv6Loopback { ipv6BindTCP = true } else { domesticBindTCP = true }
 			}
 		}
+		if directive == "proxy-server" {
+			if len(fields) != 4 || fields[1] != "socks5://127.0.0.1:7890" || fields[2] != "-name" || fields[3] != "mihomo-bootstrap" || bootstrapProxy {
+				return fmt.Errorf("第 %d 行仅允许配置本地 Mihomo SOCKS bootstrap 代理", lineNo+1)
+			}
+			bootstrapProxy = true
+		}
 		if directive == "server" {
-			// Permit exactly one explicitly marked bootstrap resolver. It is used
-			// only to resolve hostname-based encrypted upstreams, never as a
-			// normal plaintext DNS upstream.
-			if len(fields) != 5 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || bootstrapResolver {
-				return fmt.Errorf("第 %d 行仅允许配置一次隔离于默认组的 223.5.5.5 bootstrap-dns 上游", lineNo+1)
+			// The bootstrap resolver must use the local Mihomo SOCKS listener.
+			// Raw port-53 packets would be captured by TUN dns-hijack and recurse.
+			if len(fields) != 7 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || fields[5] != "-proxy" || fields[6] != "mihomo-bootstrap" || bootstrapResolver {
+				return fmt.Errorf("第 %d 行仅允许配置经 Mihomo SOCKS 代理的 223.5.5.5 bootstrap-dns 上游", lineNo+1)
 			}
 			bootstrapResolver = true
 		}
@@ -840,10 +846,10 @@ func validateSmartDNSConfig(data []byte) error {
 	if !encryptedUpstream {
 		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
 	}
-	if hostnameDoH && (!bootstrapResolver || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+	if hostnameDoH && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
 		return fmt.Errorf("域名形式的 DoH 上游必须配置隔离的 223.5.5.5 bootstrap-dns 及 Cloudflare/Google nameserver 映射")
 	}
-	if (bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
+	if (bootstrapResolver || bootstrapProxy || bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
 		return fmt.Errorf("DoH bootstrap nameserver 映射不能脱离域名形式的 DoH 上游")
 	}
 	if domesticBindUDP != domesticBindTCP {
