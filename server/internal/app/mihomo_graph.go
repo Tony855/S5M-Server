@@ -195,13 +195,33 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	smartDNSCount := 0
 	smartDNSIndex := -1
 	familyRouteIndexes := make(map[string]int, 2)
-	bootstrapDirectIndexes := make(map[string]int, 2)
+	bootstrapRouteIndexes := make(map[string]int, 2)
+	bootstrapDirectIndexes := make(map[string]int, 6)
 	for i, raw := range rules {
 		rule, ok := raw.(string)
 		if !ok || strings.TrimSpace(rule) == "" {
 			return fmt.Errorf("rules[%d] 必须是非空字符串", i)
 		}
 		trimmedRule := strings.TrimSpace(rule)
+		if network, target, ok := parseSmartDNSBootstrapRouteRule(rule); ok {
+			if _, exists := bootstrapRouteIndexes[network]; exists {
+				return fmt.Errorf("SmartDNS Bootstrap %s/53 路由规则重复", network)
+			}
+			bootstrapRouteIndexes[network] = i
+			if strings.EqualFold(target, "DIRECT") {
+				return fmt.Errorf("SmartDNS Bootstrap %s/53 出口不能使用 DIRECT", network)
+			}
+			if mihomoBuiltinPolicies[strings.ToUpper(target)] &&
+				!strings.EqualFold(target, "REJECT") && !strings.EqualFold(target, "REJECT-DROP") {
+				return fmt.Errorf("SmartDNS Bootstrap %s/53 出口不能使用不安全的内置策略 %q", network, target)
+			}
+			if !validTarget(target) {
+				return fmt.Errorf("SmartDNS Bootstrap %s/53 出口引用了不存在的代理 %q", network, target)
+			}
+			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
+				return fmt.Errorf("SmartDNS Bootstrap %s/53 出口 %q 可直接或间接到达 DIRECT", network, target)
+			}
+		}
 		for _, required := range smartDNSBootstrapDirectRules() {
 			if strings.EqualFold(trimmedRule, required) {
 				if _, exists := bootstrapDirectIndexes[required]; exists {
@@ -298,7 +318,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			if _, _, ok := parseSmartDNSFamilyRouteRule(rules[i].(string)); ok {
 				continue
 			}
-			if isSmartDNSBootstrapDirectRule(rules[i].(string)) {
+			if isSmartDNSBootstrapRouteRule(rules[i].(string)) || isSmartDNSBootstrapDirectRule(rules[i].(string)) {
 				continue
 			}
 			if kind == "DOMAIN" && len(preRule) == 3 &&
@@ -320,16 +340,35 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		}
 	}
 	if smartDNSCount > 0 {
+		for _, network := range []string{"udp", "tcp"} {
+			index, exists := bootstrapRouteIndexes[network]
+			if !exists {
+				return fmt.Errorf("SmartDNS 启用时必须包含 %s/53 Bootstrap 强制出口规则", strings.ToUpper(network))
+			}
+			if index >= smartDNSIndex {
+				return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于进程兜底之前", strings.ToUpper(network))
+			}
+			for family, familyIndex := range familyRouteIndexes {
+				if index >= familyIndex {
+					return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于 %s DoT 专用路由之前", strings.ToUpper(network), family)
+				}
+			}
+			for required, directIndex := range bootstrapDirectIndexes {
+				if index >= directIndex {
+					return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于全局 DNS 直连例外之前: %q", strings.ToUpper(network), required)
+				}
+			}
+		}
+		for family, familyIndex := range familyRouteIndexes {
+			for required, directIndex := range bootstrapDirectIndexes {
+				if directIndex <= familyIndex {
+					return fmt.Errorf("SmartDNS %s DoT 专用路由必须位于全局 DNS 直连例外之前: %q", family, required)
+				}
+			}
+		}
 		for _, required := range smartDNSBootstrapDirectRules() {
-			if index, exists := bootstrapDirectIndexes[required]; exists {
-				if index >= smartDNSIndex {
-					return fmt.Errorf("SmartDNS DNS bootstrap 直连规则必须位于进程路由之前: %q", required)
-				}
-				for family, familyIndex := range familyRouteIndexes {
-					if index >= familyIndex {
-						return fmt.Errorf("SmartDNS DNS 直连例外必须位于 %s DoT 专用路由之前: %q", family, required)
-					}
-				}
+			if index, exists := bootstrapDirectIndexes[required]; exists && index >= smartDNSIndex {
+				return fmt.Errorf("SmartDNS DNS 直连例外必须位于进程兜底之前: %q", required)
 			}
 		}
 	}
