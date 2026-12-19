@@ -1,10 +1,11 @@
+package app
+
+import ("testing"; "strings")
+
 func withSmartDNSBootstrapRules(input string) string {
 	return strings.Replace(input, "rules:\n", "rules:\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n", 1)
 }
 
-package app
-
-import ("testing"; "strings")
 
 func TestValidateMihomoProxyGraphAcceptsValidFailClosedSmartDNS(t *testing.T) {
 	input := `proxies:
