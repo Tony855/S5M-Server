@@ -154,9 +154,9 @@ if grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:
 fi
 
 # This healthcheck validates local listeners and the client DNS path only.
-# It does not attest fresh external DoT reachability; the dedicated
-# diagnose-dot-upstreams.sh probe reports live upstream TLS/DNS health separately.
-# A healthy SmartDNS daemon alone does not prove Mihomo DNS policy or DNS-hijack works.
+# It does not attest fresh external DoT reachability. diagnose-dot-upstreams.sh
+# is DoT-only (the domestic china-dot pool) and does not validate default DoH/443.
+# A healthy daemon alone does not prove upstream reachability or DNS-hijack behavior.
 dns_listener="$(awk '
   /^dns:[[:space:]]*$/ { in_dns=1; next }
   in_dns && /^[^[:space:]]/ { in_dns=0 }

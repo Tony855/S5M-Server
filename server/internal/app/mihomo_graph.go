@@ -321,8 +321,15 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	}
 	if smartDNSCount > 0 {
 		for _, required := range smartDNSBootstrapDirectRules() {
-			if index, exists := bootstrapDirectIndexes[required]; exists && index >= smartDNSIndex {
-				return fmt.Errorf("SmartDNS DNS bootstrap 直连规则必须位于进程路由之前: %q", required)
+			if index, exists := bootstrapDirectIndexes[required]; exists {
+				if index >= smartDNSIndex {
+					return fmt.Errorf("SmartDNS DNS bootstrap 直连规则必须位于进程路由之前: %q", required)
+				}
+				for family, familyIndex := range familyRouteIndexes {
+					if index >= familyIndex {
+						return fmt.Errorf("SmartDNS DNS 直连例外必须位于 %s DoT 专用路由之前: %q", family, required)
+					}
+				}
 			}
 		}
 	}

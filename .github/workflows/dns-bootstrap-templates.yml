@@ -54,6 +54,10 @@ jobs:
           grep -Fqx '    "bind.v2net.cc":' "$config"
           grep -Fqx '  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve' "$config"
           grep -Fqx '  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve' "$config"
+          grep -Fqx '  - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve' "$config"
+          grep -Fqx '  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve' "$config"
+          grep -Fqx '  - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve' "$config"
+          grep -Fqx '  - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve' "$config"
           grep -Fqx '    - "any:53"' "$config"
           grep -Fqx '    - "tcp://any:53"' "$config"
 
@@ -92,7 +96,8 @@ jobs:
           config=s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'bind 127.0.0.1:6053' "$config"
           grep -Fqx 'bind-tcp 127.0.0.1:6053' "$config"
-          grep -Fqx 'server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$config"
-          grep -Fqx 'server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google' "$config"
+          grep -Fqx 'server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$config"
+          grep -Fqx 'server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google' "$config"
+          ! grep -Eq '^[[:space:]]*server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' "$config"
           ! grep -Eq '^[[:space:]]*server(-tcp)?[[:space:]]' "$config"
           ! grep -E '^[[:space:]]*server-tls[[:space:]]' "$config" | grep -Ev -- '-host-name [^[:space:]]+.*-tls-host-verify [^[:space:]]+'

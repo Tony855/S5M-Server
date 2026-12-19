@@ -21,10 +21,10 @@ if [ -L "$CONFIG_PATH" ] || { [ -e "$CONFIG_PATH" ] && [ ! -f "$CONFIG_PATH" ]; 
   exit 1
 fi
 
-# Existing non-empty configurations are preserved. The only automatic edit is a
-# signature-gated migration of the exact six-resolver stock profile shipped by
-# earlier S5M images. It adds IPv6 peers while retaining every original IPv4
-# resolver, preserving IPv4-only, IPv6-only and dual-stack compatibility.
+# Existing non-empty configurations are preserved. Automatic edits are limited
+# to signature-gated migrations of known stock upstream lines: the legacy IPv4
+# stock profile can gain domestic IPv6 peers, and known overseas DoT entries are
+# replaced by literal-IP DoH while operator settings and domestic DoT remain.
 if [ -s "$CONFIG_PATH" ]; then
   OLD_CF='server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE='server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google'
@@ -38,7 +38,11 @@ if [ -s "$CONFIG_PATH" ]; then
      grep -Fqx "$OLD_ALI_1" "$CONFIG_PATH" &&
      grep -Fqx "$OLD_ALI_2" "$CONFIG_PATH" &&
      grep -Fqx "$OLD_TENCENT_1" "$CONFIG_PATH" &&
-     grep -Fqx "$OLD_TENCENT_2" "$CONFIG_PATH"; then
+     grep -Fqx "$OLD_TENCENT_2" "$CONFIG_PATH" &&
+     ! grep -Fq 'server-tls [2606:4700:4700::1111]:853' "$CONFIG_PATH" &&
+     ! grep -Fq 'server-tls [2001:4860:4860::8888]:853' "$CONFIG_PATH" &&
+     ! grep -Fq 'server-tls [2400:3200::1]:853' "$CONFIG_PATH" &&
+     ! grep -Fq 'server-tls [2400:3200:baba::1]:853' "$CONFIG_PATH"; then
     umask 077
     TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
     if ! awk \
@@ -68,6 +72,53 @@ if [ -s "$CONFIG_PATH" ]; then
     fi
     TEMP_CONFIG=""
     echo "Migrated the stock SmartDNS DoT profile to dual-stack upstreams"
+  fi
+
+  # Migrate only the known stock overseas DoT endpoints to HTTPS/443. Existing
+  # operator settings and domestic china-dot upstreams remain untouched. This
+  # signature-gated migration also removes duplicate stock IPv6 DoT lines.
+  OLD_CF_V4='server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  OLD_CF_V6='server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  OLD_GOOGLE_V4='server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google'
+  OLD_GOOGLE_V6='server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google'
+  NEW_CF='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  NEW_GOOGLE='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
+
+  if grep -Fqx "$OLD_CF_V4" "$CONFIG_PATH" && grep -Fqx "$OLD_GOOGLE_V4" "$CONFIG_PATH"; then
+    ADD_CF=1
+    ADD_GOOGLE=1
+    grep -Fqx "$NEW_CF" "$CONFIG_PATH" && ADD_CF=0 || true
+    grep -Fqx "$NEW_GOOGLE" "$CONFIG_PATH" && ADD_GOOGLE=0 || true
+    umask 077
+    TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
+    if ! awk \
+      -v old_cf_v4="$OLD_CF_V4" -v old_cf_v6="$OLD_CF_V6" \
+      -v old_google_v4="$OLD_GOOGLE_V4" -v old_google_v6="$OLD_GOOGLE_V6" \
+      -v new_cf="$NEW_CF" -v new_google="$NEW_GOOGLE" \
+      -v add_cf="$ADD_CF" -v add_google="$ADD_GOOGLE" '
+      BEGIN { inserted=0; seen_cf=0; seen_google=0 }
+      $0 == old_cf_v4 || $0 == old_cf_v6 || $0 == old_google_v4 || $0 == old_google_v6 {
+        if (!inserted) {
+          if (add_cf && !seen_cf) { print new_cf; seen_cf=1 }
+          if (add_google && !seen_google) { print new_google; seen_google=1 }
+          inserted=1
+        }
+        next
+      }
+      $0 == new_cf { if (!seen_cf) print; seen_cf=1; next }
+      $0 == new_google { if (!seen_google) print; seen_google=1; next }
+      { print }
+    ' "$CONFIG_PATH" > "$TEMP_CONFIG"; then
+      echo "Failed to stage the SmartDNS DoT-to-DoH migration" >&2
+      exit 1
+    fi
+    chmod 0600 "$TEMP_CONFIG"
+    if ! mv -f "$TEMP_CONFIG" "$CONFIG_PATH"; then
+      echo "Failed to atomically install the SmartDNS DoH migration" >&2
+      exit 1
+    fi
+    TEMP_CONFIG=""
+    echo "Migrated stock overseas SmartDNS DoT upstreams to DoH/443"
   fi
   chmod 0600 "$CONFIG_PATH"
   exit 0

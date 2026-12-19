@@ -294,11 +294,37 @@ rules:
   - DOMAIN,bind.v2net.cc,DIRECT
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve
+  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
+  - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve
+  - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
 	if err := validateMihomoProxyGraph(input, true); err != nil {
-		t.Fatalf("exact DNS bootstrap DIRECT rules should be accepted before SmartDNS: %v", err)
+		t.Fatalf("exact DNS DIRECT rules before family routes and SmartDNS should be accepted: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsSmartDNSBootstrapDirectRulesAfterFamilyRoute(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve
+  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve
+  - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve
+  - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("DNS DIRECT exceptions after a family-specific DoT route must be rejected")
 	}
 }
 
