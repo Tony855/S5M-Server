@@ -43,8 +43,8 @@ rules:
 	names := group["proxies"].([]any)
 	if len(names) != 2 || names[0] != "node-a" || names[1] != "node-b" { t.Fatalf("proxy order lost: %#v", names) }
 	rules := doc["rules"].([]any)
-	if rules[12] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS rule not redirected: %#v", rules) }
-	if rules[10] != "SRC-IP-CIDR,192.168.18.23/32,node-b" { t.Fatalf("ordinary client route changed: %#v", rules) }
+	if rules[11] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS rule not redirected: %#v", rules) }
+	if rules[12] != "SRC-IP-CIDR,192.168.18.23/32,node-b" { t.Fatalf("ordinary client route changed: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedFallbackRejectsBootstrapWithoutProxy(t *testing.T) {
