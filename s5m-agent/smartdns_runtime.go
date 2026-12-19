@@ -598,7 +598,7 @@ var smartDNSDirectorySync = syncSmartDNSDirectory
 
 var smartDNSDirectiveAllowlist = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server": true, "server-tcp": true, "server-tls": true,
+	"server": true, "nameserver": true, "server-tcp": true, "server-tls": true,
 	"server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true, "cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -626,11 +626,11 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 		u, err := url.Parse(endpoint)
 		if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil ||
 			u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
-			return fmt.Errorf("DoH 上游必须使用不含凭据、查询参数或片段的 https://IP/ 路径格式")
+			return fmt.Errorf("DoH 上游必须使用不含凭据、查询参数或片段的 https://host/path 格式")
 		}
-		host = u.Hostname()
-		if net.ParseIP(strings.Trim(host, "[]")) == nil {
-			return fmt.Errorf("DoH 上游地址必须是字面 IP，禁止依赖域名 Bootstrap 解析")
+		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+		if net.ParseIP(strings.Trim(host, "[]")) == nil && !validSmartDNSTLSName(host) {
+			return fmt.Errorf("DoH 上游主机名无效")
 		}
 		if port := u.Port(); port != "" {
 			if err := validateSmartDNSPort(port); err != nil {
@@ -640,8 +640,8 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 	default:
 		return fmt.Errorf("不支持的加密上游类型")
 	}
-	if net.ParseIP(strings.Trim(host, "[]")) == nil {
-		return fmt.Errorf("加密上游地址必须是字面 IP，禁止依赖域名 Bootstrap 解析")
+	if directive != "server-https" && net.ParseIP(strings.Trim(host, "[]")) == nil {
+		return fmt.Errorf("DoT/DoQ 上游地址必须使用字面 IP")
 	}
 	hostName, verifyName := "", ""
 	hostNameCount, verifyNameCount := 0, 0
@@ -671,6 +671,9 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 	}
 	if hostName != verifyName {
 		return fmt.Errorf("-host-name 与 -tls-host-verify 必须匹配，防止 TLS SNI 与证书校验名称不一致")
+	}
+	if directive == "server-https" && net.ParseIP(strings.Trim(host, "[]")) == nil && hostName != host {
+		return fmt.Errorf("域名 DoH 的 -host-name 与 -tls-host-verify 必须同时匹配 URL 主机名")
 	}
 	return nil
 }
@@ -707,6 +710,10 @@ func validateSmartDNSConfig(data []byte) error {
 	ipv6BindUDP, ipv6BindTCP := false, false
 	domesticBindUDP, domesticBindTCP := false, false
 	encryptedUpstream := false
+	hostnameDoH := false
+	bootstrapResolver := false
+	bootstrapCloudflareMapping := false
+	bootstrapGoogleMapping := false
 	domesticDoTUpstreams := 0
 	for lineNo, line := range lines {
 		line = strings.TrimSpace(line)
@@ -755,7 +762,31 @@ func validateSmartDNSConfig(data []byte) error {
 				if validPrimary { bindTCP = true } else if validIPv6Loopback { ipv6BindTCP = true } else { domesticBindTCP = true }
 			}
 		}
-		if directive == "server" || directive == "server-tcp" {
+		if directive == "server" {
+			// Permit exactly one explicitly marked bootstrap resolver. It is used
+			// only to resolve hostname-based encrypted upstreams, never as a
+			// normal plaintext DNS upstream.
+			if len(fields) != 5 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || bootstrapResolver {
+				return fmt.Errorf("第 %d 行仅允许配置一次隔离于默认组的 223.5.5.5 bootstrap-dns 上游", lineNo+1)
+			}
+			bootstrapResolver = true
+		}
+		if directive == "nameserver" {
+			if len(fields) != 2 {
+				return fmt.Errorf("第 %d 行 nameserver 仅允许精确的 DoH bootstrap 域名映射", lineNo+1)
+			}
+			switch fields[1] {
+			case "/cloudflare-dns.com/bootstrap-dns":
+				if bootstrapCloudflareMapping { return fmt.Errorf("第 %d 行 Cloudflare bootstrap 映射重复", lineNo+1) }
+				bootstrapCloudflareMapping = true
+			case "/dns.google/bootstrap-dns":
+				if bootstrapGoogleMapping { return fmt.Errorf("第 %d 行 Google bootstrap 映射重复", lineNo+1) }
+				bootstrapGoogleMapping = true
+			default:
+				return fmt.Errorf("第 %d 行不允许额外的 SmartDNS nameserver 映射", lineNo+1)
+			}
+		}
+		if directive == "server-tcp" {
 			return fmt.Errorf("第 %d 行必须使用加密 DNS 上游（server-tls/server-https/server-quic），禁止明文 DNS", lineNo+1)
 		}
 		if directive == "server-tls" || directive == "server-https" || directive == "server-quic" {
@@ -764,6 +795,11 @@ func validateSmartDNSConfig(data []byte) error {
 			}
 			if endpointErr := validateSmartDNSUpstreamEndpoint(directive, fields[1], fields[2:]); endpointErr != nil {
 				return fmt.Errorf("第 %d 行加密上游无效: %w", lineNo+1, endpointErr)
+			}
+			if directive == "server-https" {
+				if u, err := url.Parse(fields[1]); err == nil && net.ParseIP(u.Hostname()) == nil {
+					hostnameDoH = true
+				}
 			}
 			encryptedUpstream = true
 			if directive == "server-tls" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
@@ -803,6 +839,12 @@ func validateSmartDNSConfig(data []byte) error {
 	}
 	if !encryptedUpstream {
 		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
+	}
+	if hostnameDoH && (!bootstrapResolver || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+		return fmt.Errorf("域名形式的 DoH 上游必须配置隔离的 223.5.5.5 bootstrap-dns 及 Cloudflare/Google nameserver 映射")
+	}
+	if (bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
+		return fmt.Errorf("DoH bootstrap nameserver 映射不能脱离域名形式的 DoH 上游")
 	}
 	if domesticBindUDP != domesticBindTCP {
 		return fmt.Errorf("国内 DoT 监听必须同时配置 UDP/TCP 127.0.0.1:6054")

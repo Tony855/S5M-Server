@@ -584,7 +584,6 @@ func TestValidateSmartDNSConfigRejectsBootstrapDependentEncryptedUpstreams(t *te
 		{"hostname endpoint", "server-tls dns.cloudflare.com:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"},
 		{"missing TLS name", "server-tls 1.1.1.1:853"},
 		{"invalid endpoint", "server-tls 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"},
-		{"hostname DoH URL", "server-https https://dns.google/dns-query -host-name dns.google -tls-host-verify dns.google"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -596,11 +595,12 @@ func TestValidateSmartDNSConfigRejectsBootstrapDependentEncryptedUpstreams(t *te
 	}
 }
 
-func TestValidateSmartDNSConfigAcceptsLiteralIPEncryptedUpstreams(t *testing.T) {
+func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 	cases := []string{
-		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
-		"server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google",
+		"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
+		"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google",
 		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
+
 		"server-quic [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
@@ -608,9 +608,15 @@ func TestValidateSmartDNSConfigAcceptsLiteralIPEncryptedUpstreams(t *testing.T) 
 	}
 	for _, upstream := range cases {
 		t.Run(upstream, func(t *testing.T) {
-			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + upstream + "\n")
+			// Keep bootstrap mappings attached to actual hostname-based DoH upstreams.
+			// Literal-IP DoT/DoQ/DoH endpoints do not need bootstrap DNS.
+			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" +
+				"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n" +
+				"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google\n" +
+				"server 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n" +
+				upstream + "\n")
 			if err := validateSmartDNSConfig(config); err != nil {
-				t.Fatalf("literal-IP encrypted upstream rejected: %v", err)
+				t.Fatalf("verified encrypted upstream rejected: %v", err)
 			}
 		})
 	}
@@ -628,8 +634,8 @@ func TestBundledSmartDNSConfigUsesEncryptedUpstreams(t *testing.T) {
 	for _, want := range []string{
 		"bind 127.0.0.1:6053",
 		"bind-tcp 127.0.0.1:6053",
-		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
-		"server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google",
+		"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
+		"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google",
 		"bind 127.0.0.1:6054 -group china-dot",
 		"bind-tcp 127.0.0.1:6054 -group china-dot",
 		"server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
@@ -642,11 +648,11 @@ func TestBundledSmartDNSConfigUsesEncryptedUpstreams(t *testing.T) {
 			t.Errorf("bundled SmartDNS config missing %q", want)
 		}
 	}
-	for _, required := range []string{"server-https https://1.1.1.1/dns-query", "server-https https://8.8.8.8/dns-query", "server-tls 223.5.5.5:853", "server-tls 223.6.6.6:853", "server-tls 1.12.12.12:853", "server-tls 120.53.53.53:853"} {
+	for _, required := range []string{"server-https https://cloudflare-dns.com/dns-query", "server-https https://dns.google/dns-query", "server-tls 223.5.5.5:853", "server-tls 223.6.6.6:853", "server-tls 1.12.12.12:853", "server-tls 120.53.53.53:853"} {
 		if !strings.Contains(text, required) { t.Fatalf("bundled SmartDNS config missing required encrypted upstream: %s", required) }
 	}
-	if strings.Contains(text, "server 223.5.5.5") || strings.Contains(text, "server 119.29.29.29") {
-		t.Fatal("bundled SmartDNS config must not contain plaintext DNS upstreams")
+	if !strings.Contains(text, "server 223.5.5.5 -group bootstrap-dns -exclude-default-group") || !strings.Contains(text, "nameserver /cloudflare-dns.com/bootstrap-dns") || !strings.Contains(text, "nameserver /dns.google/bootstrap-dns") || strings.Contains(text, "server 119.29.29.29") {
+		t.Fatal("bundled SmartDNS config must contain only the isolated bootstrap-group resolver as plaintext DNS")
 	}
 	for _, blocked := range []string{"server-tls 1.1.1.1:853", "server-tls 8.8.8.8:853", "server-tls [2606:4700:4700::1111]:853", "server-tls [2001:4860:4860::8888]:853"} {
 		if strings.Contains(text, blocked) { t.Fatalf("overseas DoT must be replaced by DoH/443: %s", blocked) }
@@ -1394,6 +1400,7 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 		{name: "certificate hostname mismatch", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify dns.google"},
 		{name: "duplicate certificate hostname verification", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -tls-host-verify dns.google"},
 		{name: "missing certificate hostname value", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify"},
+		{name: "DoH hostname mismatch", line: "server-https https://cloudflare-dns.com/dns-query -host-name dns.google -tls-host-verify dns.google"},
 		{name: "DoH userinfo", line: "server-https https://user:pass@1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"},
 		{name: "DoH query string", line: "server-https https://1.1.1.1/dns-query?token=secret -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"},
 		{name: "DoH fragment", line: "server-https https://1.1.1.1/dns-query#fragment -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"},
@@ -1404,6 +1411,36 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" + tc.line + "\n")
 			if err := validateSmartDNSConfig(config); err == nil {
 				t.Fatalf("unsafe encrypted upstream accepted: %s", tc.line)
+			}
+		})
+	}
+}
+
+func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	valid := base + "server 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
+	if err := validateSmartDNSConfig([]byte(base)); err == nil {
+		t.Fatal("hostname DoH without a bootstrap resolver must be rejected")
+	}
+	if err := validateSmartDNSConfig([]byte(valid)); err != nil {
+		t.Fatalf("pinned bootstrap resolver rejected: %v", err)
+	}
+	cases := []struct {
+		name string
+		line string
+	}{
+		{name: "ordinary plaintext DNS", line: "server 8.8.8.8"},
+		{name: "bootstrap marker missing", line: "server 223.5.5.5 -bootstrap-dns"},
+		{name: "unapproved bootstrap IP", line: "server 223.6.6.6 -group bootstrap-dns -exclude-default-group"},
+		{name: "bootstrap not excluded from default", line: "server 223.5.5.5 -group bootstrap-dns"},
+		{name: "unapproved bootstrap domain mapping", line: "nameserver /example.com/bootstrap-dns"},
+
+		{name: "plaintext TCP DNS", line: "server-tcp 223.5.5.5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateSmartDNSConfig([]byte(base + tc.line + "\n")); err == nil {
+				t.Fatalf("unsafe plaintext DNS directive accepted: %s", tc.line)
 			}
 		})
 	}

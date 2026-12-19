@@ -120,6 +120,72 @@ if [ -s "$CONFIG_PATH" ]; then
     TEMP_CONFIG=""
     echo "Migrated stock overseas SmartDNS DoT upstreams to DoH/443"
   fi
+
+  # Migrate the known stock literal-IP DoH profile to hostname-based DoH.
+  # Keep all domestic china-dot DoT lines and unrelated operator settings intact.
+  OLD_CF_DOH='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  OLD_GOOGLE_DOH='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
+  NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
+  NEW_GOOGLE_DOH='server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google'
+  BOOTSTRAP_DNS='server 223.5.5.5 -group bootstrap-dns -exclude-default-group'
+  OLD_BOOTSTRAP_DNS='server 223.5.5.5 -bootstrap-dns'
+  BOOTSTRAP_CF='nameserver /cloudflare-dns.com/bootstrap-dns'
+  BOOTSTRAP_GOOGLE='nameserver /dns.google/bootstrap-dns'
+
+  if grep -Fqx "$OLD_CF_DOH" "$CONFIG_PATH" &&
+     grep -Fqx "$OLD_GOOGLE_DOH" "$CONFIG_PATH"; then
+    umask 077
+    TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
+    if ! awk \
+      -v old_cf="$OLD_CF_DOH" -v old_google="$OLD_GOOGLE_DOH" \
+      -v new_cf="$NEW_CF_DOH" -v new_google="$NEW_GOOGLE_DOH" \
+      -v bootstrap="$BOOTSTRAP_DNS" -v old_bootstrap="$OLD_BOOTSTRAP_DNS" \
+      -v bootstrap_cf="$BOOTSTRAP_CF" -v bootstrap_google="$BOOTSTRAP_GOOGLE" '
+      BEGIN { seen_cf=0; seen_google=0; seen_bootstrap=0; seen_cf_ns=0; seen_google_ns=0 }
+      $0 == old_cf || $0 == old_google || $0 == old_bootstrap { next }
+      $0 == new_cf { if (!seen_cf) print; seen_cf=1; next }
+      $0 == new_google { if (!seen_google) print; seen_google=1; next }
+      $0 == bootstrap { if (!seen_bootstrap) print; seen_bootstrap=1; next }
+      $0 == bootstrap_cf { if (!seen_cf_ns) print; seen_cf_ns=1; next }
+      $0 == bootstrap_google { if (!seen_google_ns) print; seen_google_ns=1; next }
+      { print }
+      END {
+        if (!seen_bootstrap) print bootstrap
+        if (!seen_cf_ns) print bootstrap_cf
+        if (!seen_google_ns) print bootstrap_google
+        if (!seen_cf) print new_cf
+        if (!seen_google) print new_google
+      }
+    ' "$CONFIG_PATH" > "$TEMP_CONFIG"; then
+      echo "Failed to stage the hostname-based SmartDNS DoH migration" >&2
+      exit 1
+    fi
+    grep -Fqx "$BOOTSTRAP_DNS" "$TEMP_CONFIG" || {
+      echo "SmartDNS bootstrap resolver migration is incomplete" >&2
+      exit 1
+    }
+    grep -Fqx "$BOOTSTRAP_CF" "$TEMP_CONFIG" || { echo "Cloudflare bootstrap mapping is incomplete" >&2; exit 1; }
+    grep -Fqx "$BOOTSTRAP_GOOGLE" "$TEMP_CONFIG" || { echo "Google bootstrap mapping is incomplete" >&2; exit 1; }
+    grep -Fqx "$NEW_CF_DOH" "$TEMP_CONFIG" || {
+      echo "Cloudflare hostname DoH migration is incomplete" >&2
+      exit 1
+    }
+    grep -Fqx "$NEW_GOOGLE_DOH" "$TEMP_CONFIG" || {
+      echo "Google hostname DoH migration is incomplete" >&2
+      exit 1
+    }
+    ! grep -Eq '^server-https https://(1\.1\.1\.1|8\.8\.8\.8)/dns-query' "$TEMP_CONFIG" || {
+      echo "Literal-IP overseas DoH upstream survived migration" >&2
+      exit 1
+    }
+    chmod 0600 "$TEMP_CONFIG"
+    if ! mv -f "$TEMP_CONFIG" "$CONFIG_PATH"; then
+      echo "Failed to atomically install the hostname-based SmartDNS DoH migration" >&2
+      exit 1
+    fi
+    TEMP_CONFIG=""
+    echo "Migrated stock overseas SmartDNS DoH upstreams to hostname-based DoH"
+  fi
   chmod 0600 "$CONFIG_PATH"
   exit 0
 fi

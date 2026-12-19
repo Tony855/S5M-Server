@@ -103,10 +103,13 @@ run_init || fail "stock IPv4 SmartDNS profile should migrate to dual-stack"
 grep -Fqx 'server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv6 primary peer was not added"
 grep -Fqx 'server-tls [2400:3200:baba::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv6 secondary peer was not added"
 grep -Fqx 'cache-size 1234' "$ROOT/data/smartdns.conf" || fail "custom cache setting was not preserved"
-grep -Fqx 'server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$ROOT/data/smartdns.conf" || fail "Cloudflare DoH upstream was not installed"
-grep -Fqx 'server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf" || fail "Google DoH upstream was not installed"
+grep -Fqx 'server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$ROOT/data/smartdns.conf" || fail "Cloudflare DoH upstream was not installed"
+grep -Fqx 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf" || fail "Google DoH upstream was not installed"
 if grep -Eq '^server-tls (1\.1\.1\.1|8\.8\.8\.8|\[2606:4700:4700::1111\]|\[2001:4860:4860::8888\]):853' "$ROOT/data/smartdns.conf"; then fail "overseas DoT upstream survived DoH migration"; fi
 grep -Fqx 'server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "AliDNS IPv4 DoT was removed"
+grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "bootstrap DNS resolver was not installed"
+grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Cloudflare bootstrap mapping was not installed"
+grep -Fqx 'nameserver /dns.google/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Google bootstrap mapping was not installed"
 grep -Fqx 'server-tls 1.12.12.12:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "DNSPod IPv4 DoT was removed"
 [ "$(stat -c %a "$ROOT/data/smartdns.conf")" = 600 ] || fail "migrated config mode is not 0600"
 pass "stock IPv4 SmartDNS profile migrates atomically to domestic dual-stack DoT plus overseas DoH and preserves custom settings"
@@ -128,8 +131,12 @@ server-tls 120.53.53.53:853 -host-name dot.pub -tls-host-verify dot.pub -group c
 cache-size 2345
 CONFIG
 run_init || fail "existing duplicate overseas DoT profile should migrate"
-[ "$(grep -Fc 'server-https https://1.1.1.1/dns-query' "$ROOT/data/smartdns.conf")" = 1 ] || fail "Cloudflare DoH migration was not deduplicated"
-[ "$(grep -Fc 'server-https https://8.8.8.8/dns-query' "$ROOT/data/smartdns.conf")" = 1 ] || fail "Google DoH migration was not deduplicated"
+[ "$(grep -Fc 'server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$ROOT/data/smartdns.conf")" = 1 ] || fail "Cloudflare DoH migration was not deduplicated"
+[ "$(grep -Fc 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' "$ROOT/data/smartdns.conf")" = 1 ] || fail "Google DoH migration was not deduplicated"
+grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "bootstrap DNS resolver was not installed"
+grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Cloudflare bootstrap mapping was not installed"
+grep -Fqx 'nameserver /dns.google/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Google bootstrap mapping was not installed"
+if grep -Eq '^server-https https://(1[.]1[.]1[.]1|8[.]8[.]8[.]8)/dns-query' "$ROOT/data/smartdns.conf"; then fail "literal-IP overseas DoH endpoints survived migration"; fi
 if grep -Eq '^server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' "$ROOT/data/smartdns.conf"; then fail "duplicate overseas DoT entries survived migration"; fi
 grep -Fqx 'server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "domestic AliDNS IPv6 upstream was not preserved"
 grep -Fqx 'cache-size 2345' "$ROOT/data/smartdns.conf" || fail "operator cache setting was not preserved"
