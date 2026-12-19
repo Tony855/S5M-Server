@@ -43,8 +43,8 @@ rules:
 	names := group["proxies"].([]any)
 	if len(names) != 2 || names[0] != "node-a" || names[1] != "node-b" { t.Fatalf("proxy order lost: %#v", names) }
 	rules := doc["rules"].([]any)
-	if rules[3] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS rule not redirected: %#v", rules) }
-	if rules[4] != "SRC-IP-CIDR,192.168.18.23/32,node-b" { t.Fatalf("ordinary client route changed: %#v", rules) }
+	if rules[5] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" { t.Fatalf("SmartDNS rule not redirected: %#v", rules) }
+	if rules[6] != "SRC-IP-CIDR,192.168.18.23/32,node-b" { t.Fatalf("ordinary client route changed: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedFallbackRejectsReservedNameCollision(t *testing.T) {
@@ -116,9 +116,9 @@ proxies:
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
-	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
-		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
-		rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[3] != "DOMAIN,custom.example.com,DIRECT" {
+	if rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
+		rules[3] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
+		rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[5] != "DOMAIN,custom.example.com,DIRECT" {
 		t.Fatalf("custom domain rule incorrectly precedes SmartDNS routing: %#v", rules)
 	}
 }
@@ -485,7 +485,7 @@ func TestApplySmartDNSSharedFallbackRejectsWhenNoProxyExists(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	if _, exists := doc["proxy-groups"]; exists { t.Fatalf("must not create an empty fallback group: %#v", doc["proxy-groups"]) }
 	rules := doc["rules"].([]any)
-	if rules[3] != "PROCESS-NAME,smartdns,REJECT" {
+	if rules[5] != "PROCESS-NAME,smartdns,REJECT" {
 		t.Fatalf("SmartDNS REJECT rule must precede geography and MATCH rules: %#v", rules)
 	}
 }
@@ -535,7 +535,7 @@ rules:
 		t.Fatalf("fallback members = %#v", group["proxies"])
 	}
 	rules := doc["rules"].([]any)
-	if rules[2] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
+	if rules[4] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" {
 		t.Fatalf("SmartDNS process rule was not forced through fallback: %#v", rules)
 	}
 	for _, raw := range rules {
@@ -653,7 +653,7 @@ rules:
 	groups := doc["proxy-groups"].([]any)
 	if len(groups) != 1 || groups[0].(map[string]any)["name"] != "PROXY" { t.Fatalf("manual selection must reuse PROXY without creating a second group: %#v", groups) }
 	rules := doc["rules"].([]any)
-	if rules[2] != "PROCESS-NAME,smartdns,PROXY" { t.Fatalf("SmartDNS must follow the selected PROXY egress: %#v", rules) }
+	if rules[4] != "PROCESS-NAME,smartdns,PROXY" { t.Fatalf("SmartDNS must follow the selected PROXY egress: %#v", rules) }
 }
 
 func TestApplySmartDNSSharedSelectRejectsMissingManualProxyGroup(t *testing.T) {
