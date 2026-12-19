@@ -149,7 +149,7 @@ if [ -s "$CONFIG_PATH" ]; then
       $0 == new_cf { if (!seen_cf) print; seen_cf=1; next }
       $0 == new_google { if (!seen_google) print; seen_google=1; next }
       $0 == bootstrap_proxy { if (!seen_bootstrap_proxy) print; seen_bootstrap_proxy=1; next }
-      $0 == bootstrap { if (!seen_bootstrap) print; seen_bootstrap=1; next }
+      $0 == bootstrap { if (!seen_bootstrap_proxy) { print bootstrap_proxy; seen_bootstrap_proxy=1 }; if (!seen_bootstrap) print; seen_bootstrap=1; next }
       $0 == bootstrap_cf { if (!seen_cf_ns) print; seen_cf_ns=1; next }
       $0 == bootstrap_google { if (!seen_google_ns) print; seen_google_ns=1; next }
       { print }
@@ -206,7 +206,7 @@ if [ -s "$CONFIG_PATH" ]; then
       BEGIN { seen_proxy=0; seen_bootstrap=0 }
       $0 == old || $0 == old_legacy { next }
       $0 == proxy { if (!seen_proxy) print; seen_proxy=1; next }
-      $0 == bootstrap { if (!seen_bootstrap) print; seen_bootstrap=1; next }
+      $0 == bootstrap { if (!seen_proxy) { print proxy; seen_proxy=1 }; if (!seen_bootstrap) print; seen_bootstrap=1; next }
       { print }
       END {
         if (!seen_proxy) print proxy
