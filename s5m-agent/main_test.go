@@ -2430,6 +2430,9 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 		"rules": []interface{}{
 			"DOMAIN,bind.v2net.cc,DIRECT",
 			"PROCESS-NAME,smartdns,PROXY",
+			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+			"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 			"MATCH,REJECT",
 		},
 	}
