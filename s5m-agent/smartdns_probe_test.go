@@ -629,8 +629,8 @@ func TestBundledSmartDNSConfigUsesEncryptedUpstreams(t *testing.T) {
 	for _, want := range []string{
 		"bind 127.0.0.1:6053",
 		"bind-tcp 127.0.0.1:6053",
-		"server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
-		"server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google",
+		"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
+		"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google",
 		"bind 127.0.0.1:6054 -group china-dot",
 		"bind-tcp 127.0.0.1:6054 -group china-dot",
 		"server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
@@ -1412,8 +1412,11 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 }
 
 func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
-	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -group default\n"
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	valid := base + "server 223.5.5.5 -bootstrap-dns\n"
+	if err := validateSmartDNSConfig([]byte(base)); err == nil {
+		t.Fatal("hostname DoH without a bootstrap resolver must be rejected")
+	}
 	if err := validateSmartDNSConfig([]byte(valid)); err != nil {
 		t.Fatalf("pinned bootstrap resolver rejected: %v", err)
 	}
