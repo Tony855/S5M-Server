@@ -286,6 +286,52 @@ rules:
 	}
 }
 
+func TestValidateMihomoProxyGraphAllowsExactSmartDNSBootstrapDirectRulesBeforeProcess(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - DOMAIN,bind.v2net.cc,DIRECT
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err != nil {
+		t.Fatalf("exact DNS bootstrap DIRECT rules should be accepted before SmartDNS: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsSmartDNSBootstrapDirectRulesAfterProcess(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - PROCESS-NAME,smartdns,node-a
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("DNS bootstrap DIRECT rules after the process fallback must be rejected")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDuplicateSmartDNSBootstrapDirectRule(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
+  - PROCESS-NAME,smartdns,node-a
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, true); err == nil {
+		t.Fatal("duplicate DNS bootstrap DIRECT rule must be rejected")
+	}
+}
+
 func TestValidateMihomoProxyGraphRejectsBroadV2NetDirectSuffixBeforeSmartDNS(t *testing.T) {
 	input := `proxies:
   - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
