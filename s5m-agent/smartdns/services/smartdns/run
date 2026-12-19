@@ -52,7 +52,7 @@ wait_for_upstream_route() {
       continue
     fi
 
-    if /app/s5m-agent --probe-smartdns-upstream-before-service >/dev/null 2>&1; then
+    if output="$(/app/s5m-agent --probe-smartdns-upstream-before-service 2>&1)"; then
       # Close the wait-to-start gap: authorization must still be valid at the
       # point where the resolver is about to bind its listeners.
       if /app/s5m-agent --validate-smartdns-ingress-before-service >/dev/null 2>&1; then
@@ -64,9 +64,6 @@ wait_for_upstream_route() {
     fi
 
     if [ "$route_diagnostic" -eq 0 ]; then
-      if output="$(/app/s5m-agent --probe-smartdns-upstream-before-service 2>&1)"; then
-        continue
-      fi
       [ -z "$output" ] || printf '%s\n' "$output" >&2
       echo "SmartDNS has no usable proxy egress route; keeping the resolver stopped (bootstrap remains available)" >&2
       route_diagnostic=1
