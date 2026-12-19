@@ -338,7 +338,9 @@ jobs:
           ! grep -Eq '^server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-tls 223.5.5.5:853' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-tls 223.6.6.6:853' s5m-agent/smartdns/smartdns.conf
-          grep -Fqx 'server 223.5.5.5 -bootstrap-dns' s5m-agent/smartdns/smartdns.conf
+          grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' s5m-agent/smartdns/smartdns.conf
+          grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' s5m-agent/smartdns/smartdns.conf
+          grep -Fqx 'nameserver /dns.google/bootstrap-dns' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-tls 1.12.12.12:853' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-tls 120.53.53.53:853' s5m-agent/smartdns/smartdns.conf
           grep -q 'GEOIP,CN,PROXY' server/internal/app/configgen*.go
