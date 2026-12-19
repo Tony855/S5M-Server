@@ -11,7 +11,7 @@ import (
 
 var agentSmartDNSAllowedDirectives = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server": true, "server-tls": true, "server-https": true, "server-quic": true,
+	"server": true, "nameserver": true, "server-tls": true, "server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true,
 	"cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -135,6 +135,8 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	domesticDoTUpstreams := 0
 	hostnameDoH := false
 	bootstrapResolver := false
+	bootstrapCloudflareMapping := false
+	bootstrapGoogleMapping := false
 	for lineNo, line := range strings.Split(normalized, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
@@ -190,10 +192,24 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				hasDomesticTCP = hasDomesticTCP || domestic
 			}
 		case "server":
-			if len(fields) != 3 || fields[1] != "223.5.5.5" || fields[2] != "-bootstrap-dns" || bootstrapResolver {
-				return fmt.Errorf("only one pinned 223.5.5.5 -bootstrap-dns resolver is permitted at line %d", lineNo+1)
+			if len(fields) != 5 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || bootstrapResolver {
+				return fmt.Errorf("only one isolated 223.5.5.5 bootstrap-dns resolver is permitted at line %d", lineNo+1)
 			}
 			bootstrapResolver = true
+		case "nameserver":
+			if len(fields) != 2 {
+				return fmt.Errorf("invalid SmartDNS bootstrap nameserver mapping at line %d", lineNo+1)
+			}
+			switch fields[1] {
+			case "/cloudflare-dns.com/bootstrap-dns":
+				if bootstrapCloudflareMapping { return fmt.Errorf("duplicate Cloudflare bootstrap mapping at line %d", lineNo+1) }
+				bootstrapCloudflareMapping = true
+			case "/dns.google/bootstrap-dns":
+				if bootstrapGoogleMapping { return fmt.Errorf("duplicate Google bootstrap mapping at line %d", lineNo+1) }
+				bootstrapGoogleMapping = true
+			default:
+				return fmt.Errorf("unapproved SmartDNS nameserver mapping at line %d", lineNo+1)
+			}
 		case "server-tls", "server-quic":
 			if len(fields) < 3 {
 				return fmt.Errorf("encrypted upstream missing TLS host options at line %d", lineNo+1)
@@ -250,8 +266,11 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	if !hasPrimaryUDP || !hasPrimaryTCP || !hasEncryptedUpstream {
 		return fmt.Errorf("SmartDNS snapshot must contain loopback UDP/TCP listeners and an encrypted upstream")
 	}
-	if hostnameDoH && !bootstrapResolver {
-		return fmt.Errorf("hostname DoH upstream requires the pinned 223.5.5.5 -bootstrap-dns resolver")
+	if hostnameDoH && (!bootstrapResolver || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+		return fmt.Errorf("hostname DoH upstream requires isolated 223.5.5.5 bootstrap DNS and both scoped nameserver mappings")
+	}
+	if (bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
+		return fmt.Errorf("bootstrap nameserver mappings require hostname DoH upstreams")
 	}
 	if hasIPv6UDP != hasIPv6TCP {
 		return fmt.Errorf("IPv6 loopback listener must contain both UDP and TCP binds")
