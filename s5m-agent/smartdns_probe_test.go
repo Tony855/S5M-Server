@@ -1469,7 +1469,7 @@ func TestValidateSmartDNSConfigFailsClosedForPerClientRoutingDirectives(t *testi
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := validateSmartDNSConfig([]byte(valid + tc.line + "\n")); err == nil {
+			if err := validateSmartDNSConfig([]byte(base + tc.line + "\n")); err == nil {
 				t.Fatalf("per-client directive must remain rejected until isolated DNS runtime is implemented: %s", tc.line)
 			}
 		})
