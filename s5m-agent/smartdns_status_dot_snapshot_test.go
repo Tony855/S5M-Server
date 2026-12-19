@@ -57,6 +57,9 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	if restartCalls != 0 {
 		t.Fatalf("partial tuple failure triggered %d global restarts, want 0", restartCalls)
 	}
+	if status["smartdns_per_client_dot_degraded"] != true {
+		t.Fatalf("partial tuple failure must be visible as degraded: %#v", status)
+	}
 	reported, ok := status["smartdns_per_client_dot_health"].([]smartDNSPerClientDoTHealth)
 	if !ok || len(reported) != 2 || !reported[0].Healthy || reported[1].Healthy {
 		t.Fatalf("status did not expose the fresh per-tuple snapshot: %#v", status["smartdns_per_client_dot_health"])
@@ -70,8 +73,11 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	if status["smartdns_dns_healthy"] != false {
 		t.Fatalf("all failed tuples must fail the global readiness gate: %#v", status)
 	}
-	if restartCalls != 1 || waitCalls != 1 {
-		t.Fatalf("all failed tuples should request one recovery attempt: restart=%d wait=%d", restartCalls, waitCalls)
+	if restartCalls != 0 || waitCalls != 0 {
+		t.Fatalf("upstream failures must not restart the shared daemon: restart=%d wait=%d", restartCalls, waitCalls)
+	}
+	if status["smartdns_dns_degraded"] != true {
+		t.Fatalf("all failed upstream tuples must be reported degraded: %#v", status)
 	}
 
 	// A new collection obtains a fresh healthy snapshot. It must clear the
@@ -84,7 +90,7 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	if status["smartdns_dns_healthy"] != true {
 		t.Fatalf("fresh healthy snapshot did not restore readiness: %#v", status)
 	}
-	if restartCalls != 1 {
+	if restartCalls != 0 {
 		t.Fatalf("recovery caused an unnecessary global restart: %d", restartCalls)
 	}
 	if len(snapshots) != 3 {
