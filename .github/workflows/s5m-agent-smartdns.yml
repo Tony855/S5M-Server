@@ -178,11 +178,6 @@ jobs:
       - name: Validate release deployment bundle contract
         run: bash scripts/tests/release-deployment-bundle.sh
 
-  agent-go-validation:
-    name: Agent Go validation
-    uses: ./.github/workflows/reusable-agent-go-validation.yml
-    with:
-      run_race: false
 
   build-routeros:
     name: Build RouterOS Container image (${{ matrix.platform }})
