@@ -2192,10 +2192,6 @@ func TestSetCentralRouteExclusionsKeepsCurrentManagedCIDRWithoutChange(t *testin
 			"DOMAIN,bind.v2net.cc,DIRECT",
 			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 			"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
-			"IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
-			"IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
-			"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
-			"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
 			"MATCH,Proxy",
 		},
 		"tun": map[string]interface{}{
@@ -2427,6 +2423,7 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 			"respect-rules": false,
 			"fake-ip-filter-mode": "whitelist",
 			"fake-ip-filter": []interface{}{"*.lan"},
+			"nameserver": []interface{}{"127.0.0.1:6053"},
 			"nameserver-policy": map[string]interface{}{
 				"geosite:cn": "127.0.0.1:6054",
 			},
