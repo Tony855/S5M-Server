@@ -102,3 +102,71 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	}
 }
 
+
+
+func TestCollectSmartDNSStatusKeepsSharedDaemonRunningForIsolatedDoTFailure(t *testing.T) {
+	config, err := os.ReadFile("smartdns/smartdns.conf")
+	if err != nil { t.Fatal(err) }
+	info, err := os.Stat(os.Args[0])
+	if err != nil { t.Fatal(err) }
+	var restartCalls int
+	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 OK 223.5.5.5:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
+IPv6 FAIL [2400:3200::1]:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com, reason=TLS_HANDSHAKE)
+DoT group summary: default 0/0 healthy
+DoT group summary: china-dot 1/2 healthy
+`))
+	snapshot.Available = true
+	status := map[string]any{}
+	collectSmartDNSStatusWithDependencies(status, smartDNSStatusDependencies{
+		enabled: func() bool { return true },
+		binaryInfo: func() (os.FileInfo, error) { return info, nil },
+		readConfig: func(string) ([]byte, error) { return config, nil },
+		version: func() ([]byte, error) { return []byte("SmartDNS test"), nil },
+		process: func() ([]byte, error) { return []byte("1234"), nil },
+		probe: func() bool { return false },
+		restart: func() error { restartCalls++; return nil },
+		waitHealthy: func(time.Duration) bool { return false },
+		sharedDoTHealthSnapshot: func(string) smartDNSSharedDoTSnapshot { return snapshot },
+	})
+	if restartCalls != 0 {
+		t.Fatalf("isolated DoT endpoint failure restarted shared SmartDNS %d times", restartCalls)
+	}
+	if status["smartdns_dns_degraded"] != true || status["smartdns_shared_dot_degraded"] != true {
+		t.Fatalf("isolated DoT failure was not exposed as degraded: %#v", status)
+	}
+	if status["smartdns_shared_dot_ready"] != true {
+		t.Fatalf("healthy sibling endpoint should keep the DoT listener group ready: %#v", status)
+	}
+}
+
+func TestCollectSmartDNSStatusDoesNotRestartDaemonWhenSharedDoTGroupIsDown(t *testing.T) {
+	config, err := os.ReadFile("smartdns/smartdns.conf")
+	if err != nil { t.Fatal(err) }
+	info, err := os.Stat(os.Args[0])
+	if err != nil { t.Fatal(err) }
+	var restartCalls int
+	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 FAIL 223.5.5.5:853 (group=china-dot, reason=TIMEOUT)
+IPv6 FAIL [2400:3200::1]:853 (group=china-dot, reason=TLS_HANDSHAKE)
+DoT group summary: default 0/0 healthy
+DoT group summary: china-dot 0/2 healthy
+`))
+	snapshot.Available = true
+	status := map[string]any{}
+	collectSmartDNSStatusWithDependencies(status, smartDNSStatusDependencies{
+		enabled: func() bool { return true },
+		binaryInfo: func() (os.FileInfo, error) { return info, nil },
+		readConfig: func(string) ([]byte, error) { return config, nil },
+		version: func() ([]byte, error) { return []byte("SmartDNS test"), nil },
+		process: func() ([]byte, error) { return []byte("1234"), nil },
+		probe: func() bool { return false },
+		restart: func() error { restartCalls++; return nil },
+		waitHealthy: func(time.Duration) bool { return false },
+		sharedDoTHealthSnapshot: func(string) smartDNSSharedDoTSnapshot { return snapshot },
+	})
+	if restartCalls != 0 {
+		t.Fatalf("upstream-only outage restarted SmartDNS %d times", restartCalls)
+	}
+	if status["smartdns_dns_degraded"] != true || status["smartdns_shared_dot_ready"] != false {
+		t.Fatalf("complete upstream outage was not reported accurately: %#v", status)
+	}
+}
