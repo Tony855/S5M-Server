@@ -8,7 +8,8 @@
 
 | 类别 | 目的地来源 | 协议/端口 | 当前路径与约束 | 全出口策略要求 |
 |---|---|---|---|---|
-| Agent 控制面 | 绑定配置中的 central_url（当前默认入口为 bind.v2net.cc，允许管理员配置） | HTTPS / WSS，通常 TCP 443；端口由 URL 决定 | Agent 使用控制面专用 Dialer；Linux 与 RouterOS 均通过 Mihomo 本地 `127.0.0.1:5353` 解析控制面域名，并由 `bind.v2net.cc` 显式 DoT nameserver-policy 使用独立 Bootstrap 上游；控制面主机 IP 被动态写入 Mihomo TUN route-exclude | 必须从实际 central_url 解析主机、端口和 A/AAAA；IP 变化需原子刷新；禁止把整个域名后缀或整个 CDN 网段作为 DIRECT 例外 |
+| Agent 控制面 | 绑定配置中的 central_url（当前默认入口为 bind.v2net.cc，允许管理员配置） | HTTPS / WSS，通常 TCP 443；端口由 URL 决定 | Agent 使用控制面专用 Dialer；域名由独立平台 Bootstrap resolver 解析（默认读取容器 `/etc/resolv.conf`，可用 `S5M_CONTROL_DNS` 指定；旧 RouterOS 变量仅兼容）；控制面主机 IP 被动态写入 Mihomo TUN route-exclude | 必须从实际 central_url 解析主机、端口和 A/AAAA；IP 变化需原子刷新；禁止把整个域名后缀或整个 CDN 网段作为 DIRECT 例外 |
+| Agent Bootstrap DNS | 容器平台 resolver（`/etc/resolv.conf`）或显式 `S5M_CONTROL_DNS` | 通常 UDP/TCP 53；由现场 resolver 决定 | 仅供 Agent 控制面域名解析；不经过 Mihomo DNS `127.0.0.1:5353`，也不经过 SmartDNS；DNS 请求由 Docker/RouterOS/宿主平台的 DNS 转发与防火墙策略承载 | 必须确认 resolver 地址、协议和端口，并在对应平台限制 DNS 出口；不得把 DNS 失败解释为允许全部出口；若平台无法提供独立 resolver，应显式配置专用 DNS 服务 |
 | Mihomo bootstrap DNS | default-nameserver / proxy-server-nameserver | DoT TCP 853 | 默认使用字面 IP 223.5.5.5、223.6.6.6；用于解析代理节点域名及启动阶段 DNS | 仅允许当前配置中经过验证的字面 IP；必须与 Mihomo 运行配置及宿主机 guard 配置一致；不得放行 UDP 853 |
 | Mihomo / SmartDNS 普通 DNS 上游 | 控制面下发的 DNS 配置、SmartDNS 配置 | DoH TCP 443、DoT TCP 853；具体取决于运行模式 | Mihomo DNS 应 respect-rules；SmartDNS 共享模式通过 PROCESS-NAME 路由至选定代理，无可用代理时 REJECT。bootstrap DNS 与普通 DNS 不是同一条链路 | 不能仅按端口放行。普通上游必须经选定代理；DoH 目标地址必须纳入代理/策略模型，不得因 TCP 443 一律放行而旁路 |
 | 代理节点连接 | 控制面下发的 proxies / proxy-providers | 节点自定义协议和端口 | 节点可能是 IP，也可能是域名；可能存在 provider 更新、节点切换及地址变化 | 需要从已验证的有效配置提取 endpoint、端口、传输类型；域名解析、DNS bootstrap、IP 轮换必须有版本化快照和失效策略 |
