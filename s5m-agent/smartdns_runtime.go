@@ -1083,6 +1083,9 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 			snapshot := deps.sharedDoTHealthSnapshot
 			if snapshot == nil { snapshot = smartDNSSharedDoTHealthSnapshot }
 			sharedDoTSnapshot = snapshot(smartDNSConfigPath)
+			if sharedDoTSnapshot.Pending {
+				status["smartdns_shared_dot_probe_pending"] = true
+			}
 			if sharedDoTSnapshot.Available {
 				status["smartdns_shared_dot_health"] = sharedDoTSnapshot.Upstreams
 				status["smartdns_shared_dot_group_health"] = sharedDoTSnapshot.Groups
@@ -1115,9 +1118,9 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但一个或多个客户端 DoT 上游不可用；保留健康客户端并等待故障路径恢复")
 		return
 	}
-	if sharedDoTSnapshot.degraded() {
+	if sharedDoTSnapshot.degraded() || sharedDoTSnapshot.Pending {
 		status["smartdns_dns_degraded"] = true
-		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但 DoT 上游组没有健康端点；不重启整个 DNS 服务，等待上游恢复")
+		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但 DoT 上游检测失败或正在刷新；不重启整个 DNS 服务，等待独立探测结果")
 		return
 	}
 
