@@ -724,7 +724,7 @@ func validateSmartDNSConfig(data []byte) error {
 	bootstrapProxy := false
 	bootstrapCloudflareMapping := false
 	bootstrapGoogleMapping := false
-	domesticDoTUpstreams := 0
+	domesticDoHUpstreams := 0
 	for lineNo, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
@@ -844,7 +844,7 @@ func validateSmartDNSConfig(data []byte) error {
 				if parseErr != nil || endpoint.Scheme != "https" || endpoint.Hostname() != hostName || allowed[fields[1]+"|"+hostIP] != hostName || hostName != verifyName || !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -exclude-default-group ") || strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -proxy ") {
 					return fmt.Errorf("第 %d 行 china-dot 上游不在阿里云/腾讯 hostname DoH/443 固定白名单中", lineNo+1)
 				}
-				domesticDoTUpstreams++
+				domesticDoHUpstreams++
 			}
 		}
 		if strings.HasPrefix(directive, "server") && len(fields) < 2 {
@@ -871,10 +871,10 @@ func validateSmartDNSConfig(data []byte) error {
 		return fmt.Errorf("DoH bootstrap nameserver 映射不能脱离域名形式的 DoH 上游")
 	}
 	if domesticBindUDP != domesticBindTCP {
-		return fmt.Errorf("国内 DoT 监听必须同时配置 UDP/TCP 127.0.0.1:6054")
+		return fmt.Errorf("国内 DoH 监听必须同时配置 UDP/TCP 127.0.0.1:6054")
 	}
-	if domesticBindUDP && domesticDoTUpstreams == 0 {
-		return fmt.Errorf("启用 127.0.0.1:6054 时必须配置固定白名单 china-dot DoT 上游")
+	if domesticBindUDP && domesticDoHUpstreams == 0 {
+		return fmt.Errorf("启用 127.0.0.1:6054 时必须配置固定白名单 china-dot DoH 上游")
 	}
 	return nil
 }
