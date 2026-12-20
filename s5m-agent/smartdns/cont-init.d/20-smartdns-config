@@ -125,7 +125,7 @@ if [ -s "$CONFIG_PATH" ]; then
   # equivalents. Only exact managed upstream lines are rewritten; custom lines
   # and listener/group settings remain untouched.
   OLD_DOMESTIC_LINES=1
-  if grep -Eq '^server-tls (223\\.5\\.5\\.5:853|223\\.6\\.6\\.6:853|\\[2400:3200::1\\]:853|\\[2400:3200:baba::1\\]:853|1\\.12\\.12\\.12:853|120\\.53\\.53\\.53:853) -host-name (dns\\.alidns\\.com|dot\\.pub) ' "$CONFIG_PATH"; then
+  if grep -Eq '^server-tls (223\.5\.5\.5:853|223\.6\.6\.6:853|\[2400:3200::1\]:853|\[2400:3200:baba::1\]:853|1\.12\.12\.12:853|120\.53\.53\.53:853) -host-name (dns\.alidns\.com|dot\.pub) ' "$CONFIG_PATH"; then
     umask 077
     TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
     if ! awk '
