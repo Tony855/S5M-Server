@@ -383,25 +383,8 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			sharedConfig.WriteString(line + "\n")
 		case "server-tls":
 			return fmt.Errorf("line %d: DoT/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443", lineNo+1)
-		default:
-					return fmt.Errorf("line %d: unsupported per-client DoT option %q", lineNo+1, fields[i])
-				}
-			}
-			// The option scan above has already counted all security-sensitive
-			// flags; do not accept unknown SmartDNS upstream options here.
-
-			if group == "china-dot" {
-				return fmt.Errorf("line %d: china-dot no longer permits DoT/853; use hostname DoH/443", lineNo+1)
-				if groupCount != 1 || proxyCount != 0 || excludedCount != 1 || !excluded {
-					return fmt.Errorf("line %d: china-dot upstream must use its fixed group, no proxy, and exclude the default group", lineNo+1)
-				}
-				if endpointErr := validateSmartDNSUpstreamEndpoint("server-tls", fields[1], fields[2:]); endpointErr != nil {
-					return fmt.Errorf("line %d: invalid china-dot encrypted upstream: %w", lineNo+1, endpointErr)
-				}
-				sharedConfig.WriteString(line + "\n")
-				continue
-			}
-			return fmt.Errorf("line %d: per-client overseas upstreams must use hostname-based DoH over HTTPS/443", lineNo+1)
+		case "server-quic":
+			return fmt.Errorf("line %d: DoQ/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443", lineNo+1)
 		default:
 			sharedConfig.WriteString(line + "\n")
 		}
