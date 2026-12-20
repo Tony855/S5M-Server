@@ -159,7 +159,7 @@ rules:
   - PROCESS-NAME,smartdns,REJECT
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("explicit fail-closed SmartDNS route should pass: %v", err)
 	}
 }
@@ -171,7 +171,7 @@ rules:
   - PROCESS-NAME,smartdns,DIRECT
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("expected SmartDNS DIRECT route to be rejected")
 	}
 }
