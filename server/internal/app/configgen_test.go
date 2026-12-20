@@ -1344,7 +1344,7 @@ tun:
 	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "127.0.0.1:6053" {
 		t.Fatalf("nameserver = %#v, want only local SmartDNS", got)
 	}
-	if got := dns["default-nameserver"].([]any); len(got) != 1 || got[0] != "udp://223.5.5.5#REJECT" {
+	if got := dns["default-nameserver"].([]any); len(got) != 1 || got[0] != "223.5.5.5" {
 		t.Fatalf("default-nameserver unexpectedly changed: %#v", got)
 	}
 	if got := dns["proxy-server-nameserver"].([]any); len(got) != 1 || got[0] != "119.29.29.29" {
@@ -2436,7 +2436,7 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
     - 127.0.0.1:6053
   nameserver-policy:
     "geosite:cn": 127.0.0.1:6054
-    "geosite:private": 192.0.2.53
+    "geosite:private": https://private-resolver.example.net/dns-query
   default-nameserver:
     - tls://223.5.5.5
 `
@@ -2455,8 +2455,8 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
 		}
 	}
 	wantPrimary := map[string]bool{
-		"https://dns.cloudflare.com/dns-query": false,
-		"https://dns.google/dns-query": false,
+		"https://dns.cloudflare.com/dns-query#REJECT": false,
+		"https://dns.google/dns-query#REJECT": false,
 	}
 	for _, raw := range dns["nameserver"].([]any) {
 		if _, ok := wantPrimary[raw.(string)]; ok {
@@ -2481,7 +2481,7 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
 	for server, found := range wantCN {
 		if !found { t.Errorf("missing domestic encrypted fallback %q", server) }
 	}
-	if policy["geosite:private"] != "192.0.2.53" {
+	if policy["geosite:private"] != "https://private-resolver.example.net/dns-query#REJECT" {
 		t.Fatalf("unrelated operator nameserver policy changed: %#v", policy["geosite:private"])
 	}
 	if !strings.Contains(got, "tls://223.5.5.5") {
