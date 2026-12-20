@@ -519,10 +519,10 @@
             </div>
           </details>
           <div class="node-config-actions" role="group" aria-label="当前节点配置保存操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
-            <el-button style="min-width:150px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim() || applyingConfig">保存配置草稿</el-button>
+            <el-button style="min-width:150px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim() || applyingConfig">保存节点配置</el-button>
             <el-button type="primary" style="flex:1;min-width:180px;" @click="applyNodeConfig" :loading="applyingConfig" :disabled="!selectedConfigNode || !configYaml.trim() || savingConfig">校验并显式 Apply</el-button>
           </div>
-          <p class="section-hint" style="margin-top:10px;">保存草稿只更新主控端节点配置，不会授权新配置代次。需要推送到 Agent 时，必须点击“校验并显式 Apply”；授权仅绑定本次保存的配置。每个机器码独立保存，未保存配置的节点不会回退到全局 YAML。</p>
+          <p class="section-hint" style="margin-top:10px;">保存只更新主控端节点配置，不会授权 Agent 创建新配置代次。需要推送到 Agent 时，必须点击“校验并显式 Apply”；授权仅绑定本次保存的配置。每个机器码独立保存，未保存配置的节点不会回退到全局 YAML。</p>
           <div v-if="selectedSmartDNSNode && (selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError)" class="instance-summary-error device-detail-error" role="status" aria-label="当前设备运行诊断">{{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}</div>
           <p class="section-hint">设备运行与配置同步诊断集中显示在本页；SmartDNS 专属错误和健康状态仍在 SmartDNS 管理页显示。离线设备的同步命令会等待 Agent 重新连接，排队成功不代表 Agent 已应用。</p>
           <details class="smartdns-section" style="margin-top:10px;">
