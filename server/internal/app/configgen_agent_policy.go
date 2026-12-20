@@ -366,7 +366,9 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	for _, server := range []string{"https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"} {
 		found := false
 		for _, item := range fallback.Content {
-			if item.Value == server {
+			value := strings.TrimSpace(item.Value)
+			base, _, _ := strings.Cut(value, "#")
+			if base == server {
 				found = true
 				break
 			}
