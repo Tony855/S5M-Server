@@ -92,83 +92,65 @@ func (p *mihomoLogicalPayloadParser) skipSpace() {
 
 func (p *mihomoLogicalPayloadParser) parseNode() (string, error) {
 	p.skipSpace()
-	if p.pos >= len(p.input) || p.input[p.pos] != '(' {
-		return "", fmt.Errorf("logical rule child must start with '('")
-	}
-	if p.pos+1 < len(p.input) && p.input[p.pos+1] == '(' {
-		return p.parseGroup()
-	}
+	if p.pos >= len(p.input) || p.input[p.pos] != '(' { return "", fmt.Errorf("logical rule child must start with '('") }
 	p.pos++
-	start := p.pos
-	for p.pos < len(p.input) && p.input[p.pos] != ',' && p.input[p.pos] != ')' {
+	fieldStart := p.pos
+	for p.pos < len(p.input) && p.input[p.pos] != ',' && p.input[p.pos] != ')' { p.pos++ }
+	if p.pos >= len(p.input) || p.input[p.pos] != ',' { return "", fmt.Errorf("logical rule leaf is missing its field separator") }
+	field := strings.TrimSpace(p.input[fieldStart:p.pos])
+	p.pos++
+	valueStart, depth := p.pos, 0
+	escaped := false
+	for p.pos < len(p.input) {
+		ch := p.input[p.pos]
+		if escaped { escaped = false; p.pos++; continue }
+		if ch == 92 { escaped = true; p.pos++; continue }
+		if ch == '(' { depth++; p.pos++; continue }
+		if ch == ')' {
+			if depth == 0 { break }
+			depth--
+			p.pos++
+			continue
+		}
 		p.pos++
 	}
-	if p.pos >= len(p.input) || p.input[p.pos] != ',' {
-		return "", fmt.Errorf("logical rule leaf is missing its field separator")
-	}
-	field := strings.TrimSpace(p.input[start:p.pos])
-	p.pos++
-	valueStart := p.pos
-	for p.pos < len(p.input) && p.input[p.pos] != ')' && p.input[p.pos] != '(' {
-		p.pos++
-	}
-	if p.pos >= len(p.input) || p.input[p.pos] != ')' {
-		return "", fmt.Errorf("logical rule leaf has an invalid value")
-	}
+	if p.pos >= len(p.input) || p.input[p.pos] != ')' { return "", fmt.Errorf("logical rule leaf has an invalid value") }
 	value := strings.TrimSpace(p.input[valueStart:p.pos])
 	p.pos++
-	if field == "" || value == "" {
-		return "", fmt.Errorf("logical rule leaf has an empty field or value")
-	}
+	if field == "" || value == "" { return "", fmt.Errorf("logical rule leaf has an empty field or value") }
 	field = strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(field))
-	// Mihomo's /rules API canonicalizes both IP-CIDR and IP-CIDR6
-	// logical conditions to IPCIDR. Keep the CIDR value exact below.
-	if field == "ipcidr6" {
-		field = "ipcidr"
+	if field == "ipcidr6" { field = "ipcidr" }
+	if field == "and" || field == "or" || field == "not" {
+		normalized, ok := normalizeMihomoLogicalPayload(field, value)
+		if !ok { return "", fmt.Errorf("nested %s rule payload is invalid", field) }
+		value = normalized
 	}
 	return field + ":" + value, nil
 }
 
 func (p *mihomoLogicalPayloadParser) parseGroup() (string, error) {
-	if p.depth >= 32 {
-		return "", fmt.Errorf("logical rule nesting exceeds limit")
-	}
+	if p.depth >= 32 { return "", fmt.Errorf("logical rule nesting exceeds limit") }
 	p.depth++
 	defer func() { p.depth-- }()
 	p.skipSpace()
-	if p.pos >= len(p.input) || p.input[p.pos] != '(' {
-		return "", fmt.Errorf("logical rule group must start with '('")
-	}
+	if p.pos >= len(p.input) || p.input[p.pos] != '(' { return "", fmt.Errorf("logical rule group must start with '('") }
 	p.pos++
 	first, err := p.parseNode()
 	if err != nil { return "", err }
 	children := []string{first}
 	for {
 		p.skipSpace()
-		if p.pos >= len(p.input) {
-			return "", fmt.Errorf("logical rule group is not closed")
-		}
-		if p.input[p.pos] == ')' {
-			p.pos++
-			break
-		}
+		if p.pos >= len(p.input) { return "", fmt.Errorf("logical rule group is not closed") }
+		if p.input[p.pos] == ')' { p.pos++; break }
+		if p.operator == "" { return "", fmt.Errorf("NOT logical rule must contain exactly one condition") }
 		separator := ""
 		switch {
-		case p.input[p.pos] == ',':
-			separator = p.operator
-			p.pos++
-		case strings.HasPrefix(p.input[p.pos:], "&&"):
-			separator = "&&"
-			p.pos += 2
-		case strings.HasPrefix(p.input[p.pos:], "||"):
-			separator = "||"
-			p.pos += 2
-		default:
-			return "", fmt.Errorf("logical rule group has an invalid separator")
+		case p.input[p.pos] == ',': separator = p.operator; p.pos++
+		case strings.HasPrefix(p.input[p.pos:], "&&"): separator = "&&"; p.pos += 2
+		case strings.HasPrefix(p.input[p.pos:], "||"): separator = "||"; p.pos += 2
+		default: return "", fmt.Errorf("logical rule group has an invalid separator")
 		}
-		if separator != p.operator {
-			return "", fmt.Errorf("logical rule separator does not match %s", p.operator)
-		}
+		if separator != p.operator { return "", fmt.Errorf("logical rule separator does not match %s", p.operator) }
 		child, childErr := p.parseNode()
 		if childErr != nil { return "", childErr }
 		children = append(children, child)
@@ -179,38 +161,45 @@ func (p *mihomoLogicalPayloadParser) parseGroup() (string, error) {
 func normalizeMihomoLogicalPayload(ruleType, payload string) (string, bool) {
 	operator := ""
 	switch normalizeMihomoRuleType(ruleType) {
-	case "and":
-		operator = "&&"
-	case "or":
-		operator = "||"
-	default:
-		return "", false
+	case "and": operator = "&&"
+	case "or": operator = "||"
+	case "not":
+	default: return "", false
 	}
 	parser := mihomoLogicalPayloadParser{input: strings.TrimSpace(payload), operator: operator}
 	if parser.input == "" { return "", false }
 	normalized, err := parser.parseGroup()
 	if err != nil { return "", false }
 	parser.skipSpace()
-	if parser.pos != len(parser.input) { return "", false }
-	return normalized, true
+	return normalized, parser.pos == len(parser.input)
 }
 
-// mihomoRulePayloadEqual compares logical rules by parsed condition structure,
-// not by the different textual separators and field-name spellings used by
-// YAML and Mihomo's runtime API. Child order and values remain strict.
+func normalizeMihomoConditionPayload(payload string) (string, bool) {
+	parser := mihomoLogicalPayloadParser{input: strings.TrimSpace(payload)}
+	if parser.input == "" { return "", false }
+	normalized, err := parser.parseNode()
+	if err != nil { return "", false }
+	parser.skipSpace()
+	return normalized, parser.pos == len(parser.input)
+}
+
+// Compare parsed conditions rather than their YAML/API spellings. Values,
+// child order and the rule's target policy remain strict.
 func mihomoRulePayloadEqual(ruleType, expected, actual string) bool {
-	expected = strings.TrimSpace(expected)
-	actual = strings.TrimSpace(actual)
+	expected, actual = strings.TrimSpace(expected), strings.TrimSpace(actual)
 	switch normalizeMihomoRuleType(ruleType) {
-	case "geoip":
-		return strings.EqualFold(expected, actual)
-	case "and", "or":
+	case "geoip": return strings.EqualFold(expected, actual)
+	case "and", "or", "not":
 		want, wantOK := normalizeMihomoLogicalPayload(ruleType, expected)
 		got, gotOK := normalizeMihomoLogicalPayload(ruleType, actual)
 		if wantOK && gotOK { return want == got }
 		return expected == actual
-	default:
+	case "subrule":
+		want, wantOK := normalizeMihomoConditionPayload(expected)
+		got, gotOK := normalizeMihomoConditionPayload(actual)
+		if wantOK && gotOK { return want == got }
 		return expected == actual
+	default: return expected == actual
 	}
 }
 

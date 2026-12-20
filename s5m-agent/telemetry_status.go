@@ -67,7 +67,7 @@ func collectMihomoStatus() map[string]any {
 		"upload_total": int64(0), "download_total": int64(0),
 		"upload_speed": float64(0), "download_speed": float64(0),
 		"connections": 0, "config_sha256": "", "runtime_config_sha256": "", "last_error": "",
-		"mihomo_runtime_rules_verified": false, "runtime_config_generation": uint64(0),
+		"mihomo_runtime_rules_verified": nil, "runtime_config_generation": uint64(0),
 	}
 	collectSmartDNSStatus(status)
 	status["mihomo_process_running"] = exec.Command("pidof", "mihomo").Run() == nil
@@ -137,17 +137,21 @@ func collectMihomoStatus() map[string]any {
 	// Mihomo rule table with the current runtime YAML before reporting this
 	// narrower runtime-policy verification signal.
 	if err := verifyMihomoRuntimeRules(client, "http://127.0.0.1:8088", secret, data); err != nil {
+		status["mihomo_runtime_rules_verified"] = false
 		status["last_error"] = "Mihomo 运行规则回读校验失败: " + err.Error()
 		return status
 	}
+	status["mihomo_runtime_rules_verified"] = true
 	// The rules API read is asynchronous. Re-read the on-disk file afterwards
 	// and refuse to attest a snapshot that changed during the verification window.
 	latestConfig, readErr := os.ReadFile(configPath)
 	if readErr != nil {
+		status["mihomo_runtime_rules_verified"] = nil
 		status["last_error"] = "规则回读后重新读取配置失败: " + readErr.Error()
 		return status
 	}
 	if string(latestConfig) != string(data) {
+		status["mihomo_runtime_rules_verified"] = nil
 		status["last_error"] = "规则回读期间 Mihomo 配置文件发生变化，拒绝确认运行规则"
 		return status
 	}
@@ -163,7 +167,6 @@ func collectMihomoStatus() map[string]any {
 		return status
 	}
 	status["runtime_config_generation"] = generation
-	status["mihomo_runtime_rules_verified"] = true
 	// The dedicated telemetry poller is the sole owner of /connections;
 	// the heartbeat reuses its cached sample instead of issuing a duplicate request.
 	return status

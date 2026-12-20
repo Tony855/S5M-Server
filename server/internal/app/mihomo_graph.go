@@ -26,6 +26,21 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	if len(root) == 0 {
 		return fmt.Errorf("Mihomo 配置必须是非空对象")
 	}
+	subRules := make(map[string][]any)
+	if rawSubRules, exists := root["sub-rules"]; exists && rawSubRules != nil {
+		entries, ok := rawSubRules.(map[string]any)
+		if !ok {
+			return fmt.Errorf("Mihomo sub-rules 必须是对象")
+		}
+		for name, rawRules := range entries {
+			name = strings.TrimSpace(name)
+			ruleList, ok := rawRules.([]any)
+			if name == "" || !ok || len(ruleList) == 0 {
+				return fmt.Errorf("sub-rules 包含无效名称或空规则集 %q", name)
+			}
+			subRules[name] = ruleList
+		}
+	}
 
 	proxyNames := make(map[string]bool)
 	proxies, proxiesOK := root["proxies"].([]any)
@@ -283,23 +298,58 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 				return fmt.Errorf("SmartDNS 进程路由目标 %q 可直接或间接到达 DIRECT", target)
 			}
 		}
-		targetIndex := 2
-		if kind == "MATCH" {
-			targetIndex = 1
-		} else if kind == "AND" || kind == "OR" || kind == "NOT" {
-			targetIndex = len(parts) - 1
-		}
-		if targetIndex >= len(parts) {
-			continue
-		}
-		if targetIndex >= len(parts) {
-			continue
+		targetIndex := mihomoRuleTargetIndex(parts)
+		if targetIndex < 0 || targetIndex >= len(parts) {
+			return fmt.Errorf("rules[%d] 缺少有效策略目标", i)
 		}
 		target := strings.TrimSpace(parts[targetIndex])
-		if target != "" && !validTarget(target) {
+		if kind == "SUB-RULE" {
+			if _, exists := subRules[target]; !exists {
+				return fmt.Errorf("rules[%d] 引用了不存在的 sub-rule %q", i, target)
+			}
+		} else if target != "" && !validTarget(target) {
 			return fmt.Errorf("rules[%d] 引用了不存在的策略或代理组 %q", i, target)
 		}
 	}
+	// Validate every sub-rule's policy targets and reject recursive references.
+	var visitSubRule func(string, map[string]bool) error
+	visitSubRule = func(name string, visiting map[string]bool) error {
+		if visiting[name] {
+			return fmt.Errorf("sub-rule 存在循环引用，涉及 %q", name)
+		}
+		visiting[name] = true
+		defer delete(visiting, name)
+		for i, raw := range subRules[name] {
+			rule, ok := raw.(string)
+			if !ok || strings.TrimSpace(rule) == "" {
+				return fmt.Errorf("sub-rules[%s][%d] 必须是非空字符串", name, i)
+			}
+			parts := strings.Split(strings.TrimSpace(rule), ",")
+			kind := strings.ToUpper(strings.TrimSpace(parts[0]))
+			targetIndex := mihomoRuleTargetIndex(parts)
+			if targetIndex < 0 || targetIndex >= len(parts) {
+				return fmt.Errorf("sub-rules[%s][%d] 缺少有效策略目标", name, i)
+			}
+			target := strings.TrimSpace(parts[targetIndex])
+			if kind == "SUB-RULE" {
+				if _, exists := subRules[target]; !exists {
+					return fmt.Errorf("sub-rules[%s][%d] 引用了不存在的 sub-rule %q", name, i, target)
+				}
+				if err := visitSubRule(target, visiting); err != nil {
+					return err
+				}
+			} else if !validTarget(target) {
+				return fmt.Errorf("sub-rules[%s][%d] 引用了不存在的策略或代理组 %q", name, i, target)
+			}
+		}
+		return nil
+	}
+	for name := range subRules {
+		if err := visitSubRule(name, make(map[string]bool)); err != nil {
+			return err
+		}
+	}
+
 	if matchCount != 1 || matchIndex != len(rules)-1 {
 		return fmt.Errorf("rules 必须且只能在末尾包含一条 MATCH 终止规则")
 	}

@@ -483,3 +483,66 @@ func TestValidateMihomoProxyGraphRejectsUnsafeFamilyBuiltinTargets(t *testing.T)
 		})
 	}
 }
+
+
+func TestValidateMihomoProxyGraphValidatesSubRules(t *testing.T) {
+	input := `proxies:
+  - {name: node-a, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups: []
+rules:
+  - SUB-RULE,(NETWORK,tcp),tcp-rules
+  - MATCH,REJECT
+sub-rules:
+  tcp-rules:
+    - DOMAIN,example.com,node-a
+    - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("valid sub-rule graph rejected: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsMissingSubRule(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - SUB-RULE,(NETWORK,tcp),missing-rules
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("missing sub-rule reference unexpectedly passed")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDanglingSubRulePolicy(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - SUB-RULE,(NETWORK,tcp),tcp-rules
+  - MATCH,REJECT
+sub-rules:
+  tcp-rules:
+    - DOMAIN,example.com,missing-proxy
+    - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("dangling policy inside sub-rule unexpectedly passed")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsSubRuleCycle(t *testing.T) {
+	input := `proxies: []
+proxy-groups: []
+rules:
+  - SUB-RULE,(NETWORK,tcp),first
+  - MATCH,REJECT
+sub-rules:
+  first:
+    - SUB-RULE,(NETWORK,udp),second
+  second:
+    - SUB-RULE,(NETWORK,tcp),first
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("cyclic sub-rule reference unexpectedly passed")
+	}
+}
