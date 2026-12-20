@@ -8,15 +8,14 @@ import (
 )
 
 // mihomoRuleTargetIndex returns the policy target field for a Mihomo rule.
-// AND/OR/NOT rules contain nested commas, so their target is the final field;
-// treating field 2 as the target corrupts nested conditions such as SmartDNS
-// family-specific DoT routes.
+// AND/OR/NOT/SUB-RULE rules contain nested commas, so their target is the
+// final field; treating field 2 as the target corrupts nested conditions.
 func mihomoRuleTargetIndex(parts []string) int {
 	if len(parts) == 0 { return -1 }
 	switch strings.ToUpper(strings.TrimSpace(parts[0])) {
 	case "MATCH":
 		return 1
-	case "AND", "OR", "NOT":
+	case "AND", "OR", "NOT", "SUB-RULE":
 		return len(parts) - 1
 	default:
 		return 2
