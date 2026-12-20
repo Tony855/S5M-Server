@@ -407,7 +407,14 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	for _, server := range []string{"https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"} {
 		found := false
 		for _, item := range fallback.Content {
-			value := strings.TrimSpace(item.Value)
+			valueNode := item
+			seenAliases := make(map[*yaml.Node]bool)
+			for valueNode != nil && valueNode.Kind == yaml.AliasNode && !seenAliases[valueNode] {
+				seenAliases[valueNode] = true
+				valueNode = valueNode.Alias
+			}
+			if valueNode == nil || valueNode.Kind != yaml.ScalarNode { continue }
+			value := strings.TrimSpace(valueNode.Value)
 			base, _, _ := strings.Cut(value, "#")
 			if base == server {
 				found = true
