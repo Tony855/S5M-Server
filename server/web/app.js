@@ -110,6 +110,7 @@ createApp({
     const subUrl = ref('');
     const subUrlError = ref('');
     let subscriptionLoadGeneration = 0;
+    let subscriptionLoadedMachineCode = '';
     const configYaml = ref('');
     const configTunEnabled = ref(false);
     const configDnsEnabled = ref(false);
@@ -2170,31 +2171,56 @@ createApp({
 
 
     const loadSettings = async () => {
-      // The server returns a persistent bearer-token URL. Scope the link to the
-      // selected device so its subscription cannot include another device's proxies.
-      const generation = ++subscriptionLoadGeneration;
+      // Reconnects preserve an issued URL; they must never rotate its credential.
       const code = String(selectedConfigNode.value || '').trim();
-      subUrl.value = '';
+      if (subscriptionLoadedMachineCode !== code) {
+        subUrl.value = '';
+        subscriptionLoadedMachineCode = code;
+      }
+      subUrlError.value = code && !subUrl.value ? '当前设备尚未生成订阅链接；请点击“生成/轮换订阅链接”。' : '';
+    };
+
+    const generateSubscriptionLink = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      if (!code) return showMsg('请先选择设备', 'warning');
+      const generation = ++subscriptionLoadGeneration;
       subUrlError.value = '';
-      if (!code) return;
       try {
-        const result = await sendBrowserWSControl({ type: 'settings.get' });
-        const settings = result.data || {};
-        const configured = String(settings.subscribe_url || settings.sub_url || '').trim();
-        if (!configured) throw new Error('主控端尚未生成订阅链接');
-        const url = new URL(configured, window.location.href);
-        url.searchParams.set('machine_code', code);
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/subscription-token', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || '生成设备订阅链接失败');
         if (generation !== subscriptionLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
-        subUrl.value = url.toString();
+        const configured = String(data.subscribe_url || '').trim();
+        if (!configured) throw new Error('主控端未返回设备订阅链接');
+        subUrl.value = new URL(configured, window.location.href).toString();
+        subscriptionLoadedMachineCode = code;
+        showMsg('设备订阅链接已生成；旧链接已失效，请立即复制保存', 'success');
       } catch (e) {
         if (generation === subscriptionLoadGeneration) {
           subUrl.value = '';
-          subUrlError.value = e && e.message ? e.message : '请检查主控端实时连接后重试';
-          console.warn('生成当前设备订阅链接失败', e);
+          subUrlError.value = e && e.message ? e.message : '请检查主控端连接后重试';
+          showMsg(subUrlError.value, 'error');
         }
       }
-      // Node-specific routing is loaded by the selected-node watcher.
-    }; 
+    };
+
+    const revokeSubscriptionLink = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      if (!code || !subUrl.value) return showMsg('当前设备没有已显示的订阅链接', 'warning');
+      try {
+        await ElementPlus.ElMessageBox.confirm('撤销后当前设备的订阅链接将立即失效，确定继续？', '撤销订阅凭据', { type: 'warning' });
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/subscription-token', { method: 'DELETE' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || '撤销设备订阅凭据失败');
+        if (String(selectedConfigNode.value || '').trim() !== code) return;
+        subUrl.value = '';
+        subUrlError.value = '当前设备订阅凭据已撤销。';
+        showMsg(data.message || '设备订阅凭据已撤销', 'success');
+      } catch (e) {
+        if (e === 'cancel' || e === 'close') return;
+        showMsg(e && e.message ? e.message : '撤销设备订阅凭据失败', 'error');
+      }
+    };
 
     const loadSmartDNSRoutingStrategy = async () => {
       const code = String(selectedConfigNode.value || '').trim();
@@ -2347,7 +2373,7 @@ createApp({
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings, applyNodeConfig, applyingConfig,
-      selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
+      selectedConfigNode, savingConfig, publishing, subUrl, subUrlError, generateSubscriptionLink, revokeSubscriptionLink,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, smartdnsDomesticUpstreamInput, applySmartDNSDomesticUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
       smartdnsRoutingMode, smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsPerClientRoutesInput, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
