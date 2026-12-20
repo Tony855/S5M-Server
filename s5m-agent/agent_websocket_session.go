@@ -151,7 +151,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
 	dialer := newAgentWebSocketDialer()
-	conn, response, err := dialer.Dial(base.String(), header)
+	conn, response, err := dialAgentWebSocket(dialer, base.String(), header)
 	if err != nil {
 		if response != nil {
 			return fmt.Errorf("WebSocket 握手失败：HTTP %d：%w", response.StatusCode, err)
