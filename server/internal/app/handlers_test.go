@@ -97,6 +97,9 @@ func TestDeviceSubscriptionCredentialRevocationAndRotation(t *testing.T) {
 	revokeRec:=httptest.NewRecorder();app.handleRevokeMachineSubscriptionToken(revokeRec,revoke)
 	if revokeRec.Code!=http.StatusOK{t.Fatalf("revoke status=%d body=%s",revokeRec.Code,revokeRec.Body.String())}
 	if request(newToken).Code!=http.StatusForbidden{t.Fatal("revoked credential remained valid")}
+	deletedToken:=generate()
+	if err:=app.store.DeleteAgentBinding(code);err!=nil{t.Fatalf("delete Agent binding: %v",err)}
+	if request(deletedToken).Code!=http.StatusForbidden{t.Fatal("deleting Agent binding did not revoke subscription credential")}
 }
 
 func TestHandleSetMachineDeviceNotePersistsAndListsNote(t *testing.T) {
