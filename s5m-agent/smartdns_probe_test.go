@@ -614,7 +614,7 @@ func TestValidateSmartDNSConfigAcceptsVerifiedEncryptedUpstreams(t *testing.T) {
 			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\n" +
 				"server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n" +
 				"server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google\n" +
-				"proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n" +
+				"proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n" +
 				upstream + "\n")
 			if err := validateSmartDNSConfig(config); err != nil {
 				t.Fatalf("verified encrypted upstream rejected: %v", err)
@@ -652,7 +652,7 @@ func TestBundledSmartDNSConfigUsesEncryptedUpstreams(t *testing.T) {
 	for _, required := range []string{"server-https https://cloudflare-dns.com/dns-query", "server-https https://dns.google/dns-query", "server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5", "server-https https://dns.alidns.com/dns-query -host-ip 223.6.6.6", "server-https https://doh.pub/dns-query -host-ip 1.12.12.12", "server-https https://doh.pub/dns-query -host-ip 120.53.53.53"} {
 		if !strings.Contains(text, required) { t.Fatalf("bundled SmartDNS config missing required encrypted upstream: %s", required) }
 	}
-	if !strings.Contains(text, "proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap") || !strings.Contains(text, "server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap") || !strings.Contains(text, "nameserver /cloudflare-dns.com/bootstrap-dns") || !strings.Contains(text, "nameserver /dns.google/bootstrap-dns") || strings.Contains(text, "server 119.29.29.29") {
+	if !strings.Contains(text, "proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap") || !strings.Contains(text, "server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap") || !strings.Contains(text, "nameserver /cloudflare-dns.com/bootstrap-dns") || !strings.Contains(text, "nameserver /dns.google/bootstrap-dns") || strings.Contains(text, "server 119.29.29.29") {
 		t.Fatal("bundled SmartDNS config must use only the isolated bootstrap resolver through local Mihomo SOCKS")
 	}
 	for _, blocked := range []string{"server-tls 1.1.1.1:853", "server-tls 8.8.8.8:853", "server-tls [2606:4700:4700::1111]:853", "server-tls [2001:4860:4860::8888]:853"} {
@@ -1419,7 +1419,7 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 
 func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
-	valid := base + "proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
+	valid := base + "proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
 	if err := validateSmartDNSConfig([]byte(base)); err == nil {
 		t.Fatal("hostname DoH without a bootstrap resolver must be rejected")
 	}

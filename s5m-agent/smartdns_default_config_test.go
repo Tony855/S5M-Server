@@ -104,7 +104,7 @@ func TestHostnameDoHWithPinnedHostIPsDoesNotRequireBootstrapDNS(t *testing.T) {
 	}
 	config := string(data)
 	for _, line := range []string{
-		"proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap\n",
+		"proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap\n",
 		"server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\n",
 		"nameserver /cloudflare-dns.com/bootstrap-dns\n",
 		"nameserver /dns.google/bootstrap-dns\n",

@@ -202,7 +202,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				hasDomesticTCP = hasDomesticTCP || domestic
 			}
 		case "proxy-server":
-			if len(fields) != 4 || fields[1] != "socks5://127.0.0.1:7890" || fields[2] != "-name" || fields[3] != "mihomo-bootstrap" || bootstrapProxy {
+			if len(fields) != 4 || fields[1] != "socks5://127.0.0.1:7891" || fields[2] != "-name" || fields[3] != "mihomo-bootstrap" || bootstrapProxy {
 				return fmt.Errorf("only the local Mihomo SOCKS bootstrap proxy is permitted at line %d", lineNo+1)
 			}
 			bootstrapProxy = true

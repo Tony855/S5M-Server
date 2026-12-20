@@ -95,7 +95,7 @@ func TestMergeManagedProxySectionsRejectsDuplicateCustomMappingKeys(t *testing.T
 	}
 }
 
-func TestNormalizeAgentProxyConfigKeepsOnlyMixedProxyListenerOn7890(t *testing.T) {
+func TestNormalizeAgentProxyConfigKeepsMixedAndDedicatedSOCKSListeners(t *testing.T) {
 	input := `secret: test-secret
 mixed-port: 7890
 port: 8080
@@ -141,7 +141,10 @@ proxies:
 	if config["mixed-port"] != 7890 {
 		t.Errorf("mixed-port = %#v, want 7890: %s", config["mixed-port"], got)
 	}
-	for _, key := range []string{"port", "socks-port", "redir-port", "tproxy-port", "listeners"} {
+	if config["socks-port"] != 7891 {
+		t.Errorf("dedicated socks-port = %#v, want 7891: %s", config["socks-port"], got)
+	}
+	for _, key := range []string{"port", "redir-port", "tproxy-port", "listeners"} {
 		if _, exists := config[key]; exists {
 			t.Errorf("additional proxy listener %q must be removed: %s", key, got)
 		}
@@ -358,7 +361,10 @@ func TestBuildConfigForMachineExposesOnlyAgentMixedProxyListener(t *testing.T) {
 	if tun, ok := agentConfig["tun"].(map[string]any); !ok || tun["enable"] != true {
 		t.Errorf("new Agent config must enable TUN by default, got %#v:\\n%s", agentConfig["tun"], agentYAML)
 	}
-	for _, forbidden := range []string{"socks-port:", "redir-port:", "tproxy-port:", "listeners:", "allow-lan: true"} {
+	if !strings.Contains(agentYAML, "socks-port: 7891") {
+		t.Errorf("Agent config missing dedicated loopback SOCKS listener 7891:\\n%s", agentYAML)
+	}
+	for _, forbidden := range []string{"redir-port:", "tproxy-port:", "listeners:", "allow-lan: true"} {
 		if strings.Contains(agentYAML, forbidden) {
 			t.Errorf("Agent config must not expose additional proxy listener %q:\\n%s", forbidden, agentYAML)
 		}

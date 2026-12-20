@@ -161,7 +161,7 @@ if [ -s "$CONFIG_PATH" ]; then
   OLD_GOOGLE_DOH='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
   NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   NEW_GOOGLE_DOH='server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google'
-  BOOTSTRAP_PROXY='proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap'
+  BOOTSTRAP_PROXY='proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap'
   BOOTSTRAP_DNS='server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap'
   OLD_BOOTSTRAP_DNS='server 223.5.5.5 -bootstrap-dns'
   OLD_BOOTSTRAP_DNS_GROUP='server 223.5.5.5 -group bootstrap-dns -exclude-default-group'
@@ -229,7 +229,7 @@ if [ -s "$CONFIG_PATH" ]; then
   # Upgrade already-migrated hostname DoH profiles so bootstrap DNS uses
   # Mihomo's local SOCKS listener instead of raw UDP/TCP 53 (which TUN DNS
   # hijacking would otherwise capture and feed back into Mihomo DNS).
-  BOOTSTRAP_PROXY='proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap'
+  BOOTSTRAP_PROXY='proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap'
   BOOTSTRAP_DNS='server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap'
   OLD_BOOTSTRAP_DNS_GROUP='server 223.5.5.5 -group bootstrap-dns -exclude-default-group'
   OLD_BOOTSTRAP_DNS='server 223.5.5.5 -bootstrap-dns'

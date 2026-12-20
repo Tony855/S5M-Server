@@ -338,7 +338,7 @@ jobs:
           ! grep -Eq '^server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-https https://dns.alidns.com/dns-query -host-ip 223.6.6.6' s5m-agent/smartdns/smartdns.conf
-          grep -Fqx 'proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap' s5m-agent/smartdns/smartdns.conf
+          grep -Fqx 'proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap' s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap' s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'nameserver /dns.google/bootstrap-dns' s5m-agent/smartdns/smartdns.conf
@@ -479,6 +479,9 @@ jobs:
           grep -Fq 'image: ${S5M_AGENT_IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}' s5m-agent/docker-compose.yml
           ! grep -q "6053:6053" s5m-agent/docker-compose.yml
           ! grep -q '7890:7890' s5m-agent/docker-compose.yml
+          ! grep -q '7891:7891' s5m-agent/docker-compose.yml
+          ! grep -q 'EXPOSE.*7891' s5m-agent/Dockerfile
+          ! grep -q 'EXPOSE.*7891' s5m-agent/Dockerfile.smartdns
           ! grep -q 'EXPOSE.*7890' s5m-agent/Dockerfile
           ! grep -q 'EXPOSE.*7890' s5m-agent/Dockerfile.smartdns
           ! grep -q 'PORT_PROXY.*7890' scripts/s5m-deploy.sh
