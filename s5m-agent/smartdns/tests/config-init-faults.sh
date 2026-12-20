@@ -112,6 +112,7 @@ grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy m
 grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Cloudflare bootstrap mapping was not installed"
 grep -Fqx 'nameserver /dns.google/bootstrap-dns' "$ROOT/data/smartdns.conf" || fail "Google bootstrap mapping was not installed"
 grep -Fqx 'server-https https://doh.pub/dns-query -host-ip 1.12.12.12 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group' "$ROOT/data/smartdns.conf" || fail "DNSPod IPv4 DoH was not installed"
+if grep -Eq '^server-tls .* -group china-dot([[:space:]]|$)' "$ROOT/data/smartdns.conf"; then fail "domestic DoT upstream survived DoH migration"; fi
 [ "$(stat -c %a "$ROOT/data/smartdns.conf")" = 600 ] || fail "migrated config mode is not 0600"
 pass "stock IPv4 SmartDNS profile migrates atomically to domestic dual-stack DoH plus overseas DoH and preserves custom settings"
 
