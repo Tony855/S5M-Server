@@ -110,10 +110,10 @@ rules:
 func TestValidateMihomoProxyGraphRejectsDNSProxyGroupThatCanBypassProxy(t *testing.T) {
 	for _, unsafe := range []string{"DIRECT","GLOBAL","PASS","COMPATIBLE"} {
 		t.Run(unsafe,func(t *testing.T) {
-			input := "dns:\\n  respect-rules: true\\n  nameserver: [https://resolver.example.net/dns-query#PROXY]\\n" +
-				"proxies:\\n  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}\\n" +
-				"proxy-groups:\\n  - name: PROXY\\n    type: select\\n    proxies: [edge-node, "+unsafe+"]\\n" +
-				"rules:\\n  - MATCH,REJECT\\n"
+			input := "dns:\n  respect-rules: true\n  nameserver: [https://resolver.example.net/dns-query#PROXY]\n" +
+				"proxies:\n  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}\n" +
+				"proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [edge-node, "+unsafe+"]\n" +
+				"rules:\n  - MATCH,REJECT\n"
 			if err := validateMihomoProxyGraph(input, false); err == nil {
 				t.Fatalf("DNS proxy group must not reach unsafe policy %s",unsafe)
 			}
