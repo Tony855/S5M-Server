@@ -218,6 +218,9 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return err
 		}
 	}
+	// Bind an explicit Apply authorization to the exact saved source document,
+	// before runtime-only DNS and platform projections are added.
+	sourceYAML := yml
 	// Repair stale persisted node configs before hashing/sending; otherwise the Agent
 	// would keep receiving the controller's local listener configuration instead of the Agent's transparent-only configuration.
 	normalized, normalizeErr := normalizeAgentProxyConfig(yml)
@@ -355,6 +358,9 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if smartDNSUnsupported && ingressContract != nil {
 		return fmt.Errorf("Agent 镜像不支持 SmartDNS，拒绝发布 per-client ingress 配置")
 	}
+	if smartDNSUnsupported {
+		smartDNSYAML = ""
+	}
 	if ingressContract != nil {
 		smartDNSYAML = generatedPerClientSmartDNS
 	} else if smartDNSUnsupported {
@@ -409,6 +415,8 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		activeTransaction.AppliedSHA256 == hash &&
 		activeTransaction.SmartDNSSHA256 == smartDNSHash &&
 		activeTransaction.SmartDNSAppliedSHA256 == smartDNSHash &&
+		activeTransaction.SourceYAMLSHA256 == agentConfigSourceHash(sourceYAML) &&
+		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSYAML) &&
 		activeTransactionIngressMatches(activeTransaction.Payload, ingressContract)
 	// A matching file hash is not proof that this Agent volume still owns the
 	// activated generation. Reinstallation clears the local lifecycle state while
@@ -424,6 +432,32 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return fmt.Errorf("发送配置未变更确认失败: %w", err)
 		}
 		fmt.Printf("agent_ws: config unchanged machine_code=%q request_id=%q generation=%d sha256=%s smartdns_sha256=%s\\n", machineCode, requestID, currentGeneration, hash, smartDNSHash)
+		return nil
+	}
+	// A regular config.request may recover an immutable transaction, confirm an
+	// unchanged generation, or perform a narrowly-scoped SmartDNS health
+	// transition. It may not publish changed operator configuration or recreate
+	// a lost Agent generation without a one-shot explicit Apply authorization.
+	authorizationValid := validAgentConfigApplyAuthorization(
+		persisted[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, smartDNSYAML, currentGeneration,
+	)
+	healthTransition := activeTransactionRaw != "" &&
+		activeTransaction.State == "activated" &&
+		activeTransaction.Generation == currentGeneration &&
+		clientGeneration == currentGeneration &&
+		activeTransaction.SourceYAMLSHA256 == agentConfigSourceHash(sourceYAML) &&
+		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSYAML) &&
+		((activeTransaction.SmartDNSHealthKnown && activeTransaction.SmartDNSHealthy != currentSmartDNSHealthy) ||
+			(activeTransaction.SmartDNSDomesticKnown && domesticReported && activeTransaction.SmartDNSDomesticListener != domesticListener))
+	bootstrap := currentGeneration == 0 && activeTransactionRaw == ""
+	if !authorizationValid && !healthTransition && !bootstrap {
+		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+			"type": "config.failed.wait", "id": requestID,
+			"config_generation": clientGeneration,
+			"message": "当前配置与已授权快照不同，或 Agent 已丢失已激活代次；普通 config.request 不会创建新 generation。请在节点设备详情执行显式 Apply。",
+		}); err != nil {
+			return fmt.Errorf("发送显式 Apply 等待状态失败: %w", err)
+		}
 		return nil
 	}
 	if currentGeneration == ^uint64(0) {
@@ -457,7 +491,13 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 	pendingTransaction := map[string]any{
 		"id": requestID, "generation": configGeneration, "base_generation": clientGeneration, "base_generation_known": true, "desired_sha256": hash,
-		"smartdns_sha256": smartDNSHash, "state": "pending", "issued_at": time.Now().Unix(),
+		"smartdns_sha256": smartDNSHash, "source_yaml_sha256": agentConfigSourceHash(sourceYAML),
+		"smartdns_source_sha256": agentConfigSourceHash(smartDNSYAML),
+		"smartdns_health_known": runtimeStatus["smartdns_available"] == true,
+		"smartdns_healthy": currentSmartDNSHealthy,
+		"smartdns_domestic_known": domesticReported,
+		"smartdns_domestic_listener": domesticListener,
+		"state": "pending", "issued_at": time.Now().Unix(),
 		"payload": json.RawMessage(payloadJSON),
 	}
 	pendingJSON, err := json.Marshal(pendingTransaction)
@@ -467,6 +507,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if err := a.store.UpdateSettings(map[string]string{
 		generationKey: strconv.FormatUint(configGeneration, 10),
 		transactionKey: string(pendingJSON),
+		agentConfigApplyAuthorizationKey(machineCode): "",
 	}); err != nil {
 		return fmt.Errorf("持久化 Agent 配置事务失败: %w", err)
 	}
