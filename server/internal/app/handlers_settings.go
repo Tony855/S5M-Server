@@ -67,6 +67,7 @@ func (a *App) handleGenerateMachineSubscriptionToken(w http.ResponseWriter, r *h
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil { writeErr(w, http.StatusInternalServerError, "生成设备订阅凭据失败"); return }
 	token := base64.RawURLEncoding.EncodeToString(random)
+	w.Header().Set("Cache-Control", "no-store")
 	if err := a.store.UpdateSettings(map[string]string{subscriptionTokenHashPrefix + code: subscriptionTokenHash(token)}); err != nil {
 		writeErr(w, http.StatusInternalServerError, "保存设备订阅凭据失败"); return
 	}
