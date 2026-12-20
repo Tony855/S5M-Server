@@ -13,7 +13,7 @@ import (
 )
 
 
-func TestSetAgentDNSRespectRulesForcesBooleanTrueAndPreservesResolvers(t *testing.T) {
+func TestSetAgentDNSRespectRulesForcesBooleanTrueAndRejectsNoProxyEgress(t *testing.T) {
 	input := `dns:
   enable: true
   respect-rules: false
@@ -56,6 +56,7 @@ dns:
     - 127.0.0.1:6053
   fallback:
     - tls://1.1.1.1
+    - 8.8.8.8
   nameserver-policy:
     "+.example.test":
       - https://policy.example.net/dns-query
@@ -70,7 +71,7 @@ dns:
 		t.Fatalf("nameserver endpoints were not pinned while preserving the local SmartDNS hop: %#v",servers)
 	}
 	fallback := dns["fallback"].([]any)
-	if fallback[0] != "tls://1.1.1.1#PROXY" { t.Fatalf("fallback DNS was not pinned: %#v",fallback) }
+	if fallback[0] != "tls://1.1.1.1#PROXY" || fallback[1] != "udp://8.8.8.8#PROXY" { t.Fatalf("fallback DNS was not pinned: %#v",fallback) }
 	policy := dns["nameserver-policy"].(map[string]any)
 	policyServers := policy["+.example.test"].([]any)
 	if policyServers[0] != "https://policy.example.net/dns-query#PROXY" { t.Fatalf("policy DNS was not pinned: %#v",policyServers) }
