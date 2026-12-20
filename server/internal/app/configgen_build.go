@@ -133,9 +133,9 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 			yml, err = routeAgentDNSFallbackIfSmartDNS(yml)
 			if err != nil { return "", fmt.Errorf("清理不可用 SmartDNS Agent 的 DNS 配置失败: %w", err) }
 		}
-		// All Agent DNS endpoints must follow Mihomo's generated routing rules.
-		// Do not inherit respect-rules=false from a controller/global template:
-		// that would bypass the proxy policy for DoT/DoH/DoQ fallback resolvers.
+		// Pin every public Agent DNS query upstream to the managed proxy group.
+		// With no eligible proxy, REJECT keeps DNS fail-closed; business-mode
+		// MATCH,DIRECT rules must never decide the DNS transport path.
 		yml, err = setAgentDNSRespectRules(yml)
 		if err != nil { return "", fmt.Errorf("设置 Agent DNS 规则路由失败: %w", err) }
 	}
