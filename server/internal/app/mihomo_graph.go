@@ -38,6 +38,9 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			if name == "" || !ok || len(ruleList) == 0 {
 				return fmt.Errorf("sub-rules 包含无效名称或空规则集 %q", name)
 			}
+			if _, exists := subRules[name]; exists {
+				return fmt.Errorf("sub-rule 名称重复: %q", name)
+			}
 			subRules[name] = ruleList
 		}
 	}

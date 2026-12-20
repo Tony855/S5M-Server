@@ -170,9 +170,9 @@ func TestValidateMihomoTemplateDoesNotRequireControllerBinary(t *testing.T) {
 
 func TestValidateMihomoTemplateRejectsDirectInLogicalRules(t *testing.T) {
 	cases := []struct { name, rule string }{
-		{name: "AND", rule: "  - AND,((NETWORK,tcp),(DST-PORT,443)),DIRECT\\n"},
-		{name: "OR", rule: "  - OR,((NETWORK,tcp),(NETWORK,udp)),DIRECT\\n"},
-		{name: "NOT", rule: "  - NOT,((DOMAIN,example.com)),DIRECT\\n"},
+		{name: "AND", rule: "  - AND,((NETWORK,tcp),(DST-PORT,443)),DIRECT\n"},
+		{name: "OR", rule: "  - OR,((NETWORK,tcp),(NETWORK,udp)),DIRECT\n"},
+		{name: "NOT", rule: "  - NOT,((DOMAIN,example.com)),DIRECT\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,8 +186,8 @@ func TestValidateMihomoTemplateRejectsDirectInLogicalRules(t *testing.T) {
 
 func TestValidateMihomoTemplateRejectsDirectInsideSubRules(t *testing.T) {
 	yaml := strings.Replace(defaultMihomoTemplate, "  - MATCH,REJECT",
-		"  - SUB-RULE,(NETWORK,tcp),unsafe-sub\\n  - MATCH,REJECT", 1)
-	yaml += "\\nsub-rules:\\n  unsafe-sub:\\n    - DOMAIN,example.com,DIRECT\\n    - MATCH,REJECT\\n"
+		"  - SUB-RULE,(NETWORK,tcp),unsafe-sub\n  - MATCH,REJECT", 1)
+	yaml += "\nsub-rules:\n  unsafe-sub:\n    - DOMAIN,example.com,DIRECT\n    - MATCH,REJECT\n"
 	if err := validateMihomoTemplate(yaml); err == nil {
 		t.Fatal("DIRECT inside sub-rules unexpectedly passed template security validation")
 	}
@@ -195,7 +195,7 @@ func TestValidateMihomoTemplateRejectsDirectInsideSubRules(t *testing.T) {
 
 func TestValidateMihomoTemplateRejectsUnknownSubRuleReference(t *testing.T) {
 	yaml := strings.Replace(defaultMihomoTemplate, "  - MATCH,REJECT",
-		"  - SUB-RULE,(NETWORK,tcp),missing-sub\\n  - MATCH,REJECT", 1)
+		"  - SUB-RULE,(NETWORK,tcp),missing-sub\n  - MATCH,REJECT", 1)
 	if err := validateMihomoTemplate(yaml); err == nil {
 		t.Fatal("unknown SUB-RULE reference unexpectedly passed validation")
 	}
