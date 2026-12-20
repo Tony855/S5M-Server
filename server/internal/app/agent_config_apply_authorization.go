@@ -116,8 +116,10 @@ func validAgentConfigApplyAuthorization(raw, nodeYAML, smartDNS string, generati
 	if err := json.Unmarshal([]byte(raw), &authorization); err != nil {
 		return false
 	}
+	now := time.Now().Unix()
 	return authorization.IssuedAt > 0 &&
-		authorization.IssuedAt <= time.Now().Add(time.Minute).Unix() &&
+		authorization.IssuedAt <= now+60 &&
+		now-authorization.IssuedAt <= 10*60 &&
 		authorization.NodeYAMLSHA256 == agentConfigSourceHash(nodeYAML) &&
 		authorization.SmartDNSSHA256 == agentConfigSourceHash(smartDNS) &&
 		authorization.BaseGeneration == generation
