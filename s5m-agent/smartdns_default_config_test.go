@@ -95,3 +95,37 @@ func TestDefaultConfigFlavorsHaveExplicitDNSContracts(t *testing.T) {
 		}
 	}
 }
+
+
+func TestHostnameDoHWithPinnedHostIPsDoesNotRequireBootstrapDNS(t *testing.T) {
+	data, err := os.ReadFile("smartdns/smartdns.conf")
+	if err != nil {
+		t.Fatalf("read combined SmartDNS config: %v", err)
+	}
+	config := string(data)
+	for _, line := range []string{
+		"proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap\\n",
+		"server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\\n",
+		"nameserver /cloudflare-dns.com/bootstrap-dns\\n",
+		"nameserver /dns.google/bootstrap-dns\\n",
+	} {
+		if !strings.Contains(config, line) {
+			t.Fatalf("expected bootstrap line missing: %q", line)
+		}
+		config = strings.Replace(config, line, "", 1)
+	}
+	config = strings.Replace(config,
+		"server-https https://cloudflare-dns.com/dns-query -group default",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -group default", 1)
+	config = strings.Replace(config,
+		"server-https https://dns.google/dns-query -group default",
+		"server-https https://dns.google/dns-query -host-ip 8.8.8.8 -group default", 1)
+	if err := validateSmartDNSConfig([]byte(config)); err != nil {
+		t.Fatalf("pinned hostname DoH without a DNS bootstrap resolver rejected: %v", err)
+	}
+	if err := validateSmartDNSUpstreamEndpoint("server-https", "https://cloudflare-dns.com/dns-query", []string{
+		"-host-ip", "not-an-ip", "-host-name", "cloudflare-dns.com", "-tls-host-verify", "cloudflare-dns.com",
+	}); err == nil {
+		t.Fatal("invalid DoH host-ip was accepted")
+	}
+}
