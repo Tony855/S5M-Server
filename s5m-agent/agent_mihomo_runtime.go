@@ -93,6 +93,9 @@ func (p *mihomoLogicalPayloadParser) skipSpace() {
 func (p *mihomoLogicalPayloadParser) parseNode() (string, error) {
 	p.skipSpace()
 	if p.pos >= len(p.input) || p.input[p.pos] != '(' { return "", fmt.Errorf("logical rule child must start with '('") }
+	if p.pos+1 < len(p.input) && p.input[p.pos+1] == '(' {
+		return p.parseGroup()
+	}
 	p.pos++
 	fieldStart := p.pos
 	for p.pos < len(p.input) && p.input[p.pos] != ',' && p.input[p.pos] != ')' { p.pos++ }
