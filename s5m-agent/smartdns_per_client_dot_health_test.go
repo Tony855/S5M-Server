@@ -161,7 +161,7 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 		socksErr <- nil
 	}()
 
-	_, _, err := net.SplitHostPort(tlsListener.Addr().String())
+	_, _, err = net.SplitHostPort(tlsListener.Addr().String())
 	if err != nil { t.Fatal(err) }
 	upstream := smartDNSPerClientDoTUpstream{
 		Group: "client-a", Family: "ipv4", Listener: "client-a-ipv4",
