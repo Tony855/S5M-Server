@@ -43,6 +43,7 @@ func smartDNSBootstrapRouteRules(target string) []string {
 	target = strings.TrimSpace(target)
 	if target == "" { target = "REJECT" }
 	return []string{
+		"IN-PORT,7891," + target,
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53))," + target,
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53))," + target,
 	}
@@ -64,7 +65,8 @@ func parseSmartDNSBootstrapRouteRule(rule string) (network, target string, ok bo
 
 func isSmartDNSBootstrapRouteRule(rule string) bool {
 	rule = strings.TrimSpace(rule)
-	return strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),") ||
+	return strings.HasPrefix(strings.ToUpper(rule), "IN-PORT,7891,") ||
+		strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),") ||
 		strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),")
 }
 

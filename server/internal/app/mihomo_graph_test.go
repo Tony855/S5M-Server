@@ -3,7 +3,15 @@ package app
 import ("testing"; "strings")
 
 func withSmartDNSBootstrapRules(input string) string {
-	bootstrap := "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n"
+	target := "REJECT"
+	for _, line := range strings.Split(input, "\n") {
+		parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-")), ",")
+		if len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
+			target = strings.TrimSpace(parts[2])
+			break
+		}
+	}
+	bootstrap := "  - IN-PORT,7891," + target + "\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n"
 	// Bootstrap must precede every SmartDNS-specific route, including the
 	// global DNS DIRECT exceptions. Otherwise first-match routing can bypass
 	// the mandatory proxy/reject policy before the process fallback is reached.

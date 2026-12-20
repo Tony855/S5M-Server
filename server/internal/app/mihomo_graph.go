@@ -196,6 +196,8 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	smartDNSIndex := -1
 	familyRouteIndexes := make(map[string]int, 2)
 	bootstrapRouteIndexes := make(map[string]int, 2)
+	bootstrapSOCKSRouteIndex := -1
+	bootstrapSOCKSTarget := ""
 	bootstrapDirectIndexes := make(map[string]int, 6)
 	for i, raw := range rules {
 		rule, ok := raw.(string)
@@ -203,6 +205,24 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			return fmt.Errorf("rules[%d] 必须是非空字符串", i)
 		}
 		trimmedRule := strings.TrimSpace(rule)
+		if strings.HasPrefix(strings.ToUpper(trimmedRule), "IN-PORT,7891,") {
+			parts := strings.Split(trimmedRule, ",")
+			if len(parts) != 3 || strings.TrimSpace(parts[2]) == "" || bootstrapSOCKSRouteIndex >= 0 {
+				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口规则缺失、无效或重复")
+			}
+			bootstrapSOCKSRouteIndex = i
+			bootstrapSOCKSTarget = strings.TrimSpace(parts[2])
+			if strings.EqualFold(bootstrapSOCKSTarget, "DIRECT") ||
+				(mihomoBuiltinPolicies[strings.ToUpper(bootstrapSOCKSTarget)] && !strings.EqualFold(bootstrapSOCKSTarget, "REJECT") && !strings.EqualFold(bootstrapSOCKSTarget, "REJECT-DROP")) {
+				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口不能使用不安全策略 %q", bootstrapSOCKSTarget)
+			}
+			if !validTarget(bootstrapSOCKSTarget) {
+				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口引用了不存在的代理 %q", bootstrapSOCKSTarget)
+			}
+			if groups[bootstrapSOCKSTarget] != nil && reachesDirect(bootstrapSOCKSTarget, make(map[string]bool)) {
+				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口 %q 可直接或间接到达 DIRECT", bootstrapSOCKSTarget)
+			}
+		}
 		if network, target, ok := parseSmartDNSBootstrapRouteRule(rule); ok {
 			if _, exists := bootstrapRouteIndexes[network]; exists { return fmt.Errorf("SmartDNS Bootstrap %s/53 路由规则重复", network) }
 			bootstrapRouteIndexes[network] = i
@@ -331,6 +351,18 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		}
 	}
 	if smartDNSCount > 0 {
+		if bootstrapSOCKSRouteIndex < 0 {
+			return fmt.Errorf("SmartDNS 启用时必须包含 IN-PORT,7891 专用 SOCKS 代理出口规则")
+		}
+		if bootstrapSOCKSRouteIndex >= smartDNSIndex {
+			return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口规则必须位于进程兜底之前")
+		}
+		for required, directIndex := range bootstrapDirectIndexes {
+			if bootstrapSOCKSRouteIndex >= directIndex {
+				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口规则必须位于 DNS 直连例外之前: %q", required)
+			}
+		}
+		_ = bootstrapSOCKSTarget
 		for _, network := range []string{"udp", "tcp"} {
 			index, exists := bootstrapRouteIndexes[network]
 			if !exists { return fmt.Errorf("SmartDNS 启用时必须包含 %s/53 Bootstrap 强制出口规则", strings.ToUpper(network)) }
