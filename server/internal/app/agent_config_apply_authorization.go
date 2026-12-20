@@ -96,12 +96,6 @@ func (a *App) authorizeAgentConfigApply(machineCode string, expectedYAML ...stri
 	}
 
 	smartDNS := settings["smartdns_config_"+machineCode]
-	var runtimeStatus map[string]any
-	if json.Unmarshal([]byte(settings["agent_status_"+machineCode]), &runtimeStatus) == nil {
-		if available, reported := runtimeStatus["smartdns_available"].(bool); reported && !available {
-			smartDNS = ""
-		}
-	}
 	authorization := agentConfigApplyAuthorization{
 		NodeYAMLSHA256: agentConfigSourceHash(nodeConfig.YAML),
 		SmartDNSSHA256: agentConfigSourceHash(smartDNS),
@@ -131,7 +125,7 @@ func validAgentConfigApplyAuthorization(raw, nodeYAML, smartDNS string, generati
 	now := time.Now().Unix()
 	return authorization.IssuedAt > 0 &&
 		authorization.IssuedAt <= now+60 &&
-		now-authorization.IssuedAt <= 10*60 &&
+		now-authorization.IssuedAt <= 24*60*60 &&
 		authorization.NodeYAMLSHA256 == agentConfigSourceHash(nodeYAML) &&
 		authorization.SmartDNSSHA256 == agentConfigSourceHash(smartDNS) &&
 		authorization.BaseGeneration == generation
