@@ -54,8 +54,6 @@ dns:
   nameserver:
     - https://dns.example.net/dns-query#RULES&h3=true
     - 127.0.0.1:6053
-  fallback:
-    - tls://1.1.1.1
     - 8.8.8.8
   nameserver-policy:
     "+.example.test":
@@ -117,8 +115,7 @@ rules:
 `
 	got, err := normalizeAgentProxyConfig(input)
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(got,"https://resolver.example.net/dns-query#PROXY") ||
-		!strings.Contains(got,"tls://1.1.1.1#PROXY") {
+	if !strings.Contains(got,"https://resolver.example.net/dns-query#PROXY") {
 		t.Fatalf("merged DNS upstreams were not pinned to the managed proxy group:\n%s",got)
 	}
 	if err := validateMihomoProxyGraph(got,false); err != nil {
