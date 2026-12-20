@@ -2282,6 +2282,7 @@ func TestSupportedProxyURIImportsPreserveProtocolParameters(t *testing.T) {
 					t.Errorf("Extra[%q] = %#v, want %#v", key, got, want)
 				}
 			}
+			proxy.MachineCode = "node-a"
 			generated, err := buildConfigFromProxiesWithMode(
 				[]Proxy{*proxy}, "node-a", "test-secret", "rule", "",
 			)
@@ -2291,6 +2292,28 @@ func TestSupportedProxyURIImportsPreserveProtocolParameters(t *testing.T) {
 			for key := range tt.want {
 				if !strings.Contains(generated, key) {
 					t.Errorf("generated Mihomo YAML omitted parameter %q: %s", key, generated)
+				}
+			}
+			if tt.wantType == "vless" {
+				reality, ok := proxy.Extra["reality-opts"].(map[string]any)
+				if !ok || reality["public-key"] != "test-public-key" || reality["short-id"] != "abcd" {
+					t.Errorf("VLESS Reality parameters were not preserved: %#v", proxy.Extra["reality-opts"])
+				}
+				ws, ok := proxy.Extra["ws-opts"].(map[string]any)
+				if !ok || ws["path"] != "/edge" {
+					t.Errorf("VLESS WebSocket parameters were not preserved: %#v", proxy.Extra["ws-opts"])
+				}
+			}
+			if tt.wantType == "trojan" {
+				grpc, ok := proxy.Extra["grpc-opts"].(map[string]any)
+				if !ok || grpc["grpc-service-name"] != "grpc-edge" {
+					t.Errorf("Trojan gRPC service name was not preserved: %#v", proxy.Extra["grpc-opts"])
+				}
+			}
+			if tt.wantType == "ss" {
+				pluginOpts, ok := proxy.Extra["plugin-opts"].(map[string]any)
+				if !ok || pluginOpts["mode"] != "websocket" || pluginOpts["host"] != "cdn.example.test" || pluginOpts["path"] != "/ss" || pluginOpts["tls"] != true {
+					t.Errorf("Shadowsocks plugin parameters were not preserved: %#v", proxy.Extra["plugin-opts"])
 				}
 			}
 		})
