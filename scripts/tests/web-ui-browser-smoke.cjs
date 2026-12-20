@@ -82,10 +82,12 @@ async function freePort() {
   const socketOpenEnd = appJS.indexOf('socket.onmessage =', socketOpenStart);
   assert.ok(socketOpenStart >= 0 && socketOpenEnd > socketOpenStart &&
     appJS.slice(socketOpenStart, socketOpenEnd).includes('loadSettings()'),
-    'The device subscription URL must be refreshed after every WebSocket connect/reconnect');
-  assert.ok(appJS.includes('subUrlError') && html.includes('@click="loadSettings"') &&
-    html.includes('订阅链接获取失败'),
-    'Subscription retrieval failures must be visible and manually retryable');
+    'WebSocket reconnect must preserve an issued device URL without rotating credentials');
+  assert.ok(appJS.includes('generateSubscriptionLink') &&
+    html.includes('@click="generateSubscriptionLink"') &&
+    html.includes('@click="revokeSubscriptionLink"') && html.includes('生成/轮换订阅链接') &&
+    appJS.includes('subUrlError'),
+    'Device subscription credentials must support explicit generation, rotation, revocation, and visible errors');
   assert.ok(appJS.includes("page.value === 'device-detail'"), 'Live SmartDNS command updates must refresh the device detail view');
   assert.ok(appCSS.includes('device-detail-tabs'), 'Device detail tabs must have responsive styling');
   const port = await freePort();
