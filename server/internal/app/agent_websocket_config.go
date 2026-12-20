@@ -26,6 +26,12 @@ type agentWSConfigTransaction struct {
 	SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256,omitempty"`
 	SmartDNSHealthKnownAtFailure bool `json:"smartdns_health_known_at_failure,omitempty"`
 	SmartDNSHealthyAtFailure bool `json:"smartdns_healthy_at_failure,omitempty"`
+	SourceYAMLSHA256 string `json:"source_yaml_sha256,omitempty"`
+	SmartDNSSourceSHA256 string `json:"smartdns_source_sha256,omitempty"`
+	SmartDNSHealthKnown bool `json:"smartdns_health_known,omitempty"`
+	SmartDNSHealthy bool `json:"smartdns_healthy,omitempty"`
+	SmartDNSDomesticKnown bool `json:"smartdns_domestic_known,omitempty"`
+	SmartDNSDomesticListener bool `json:"smartdns_domestic_listener,omitempty"`
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
 	ActivatedAt int64 `json:"activated_at,omitempty"`
