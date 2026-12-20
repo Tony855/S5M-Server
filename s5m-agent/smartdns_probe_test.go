@@ -532,7 +532,7 @@ func TestValidateSmartDNSConfigRestrictsPersistentCachePathsAndOptions(t *testin
 func TestValidateSmartDNSConfigRejectsTLSCertificateVerificationBypass(t *testing.T) {
 	for _, flag := range []string{"-no-check-certificate", "-k"} {
 		t.Run(flag, func(t *testing.T) {
-			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com " + flag + "\n")
+			config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com " + flag + "\n")
 			if err := validateSmartDNSConfig(config); err == nil {
 				t.Fatalf("TLS verification bypass flag %q must be rejected", flag)
 			}
@@ -541,7 +541,7 @@ func TestValidateSmartDNSConfigRejectsTLSCertificateVerificationBypass(t *testin
 }
 
 func TestValidateSmartDNSConfigRequiresEncryptedUpstream(t *testing.T) {
-	secure := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
+	secure := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
 	if err := validateSmartDNSConfig(secure); err != nil {
 		t.Fatalf("valid encrypted upstream rejected: %v", err)
 	}
@@ -560,7 +560,7 @@ func TestValidateSmartDNSConfigAcceptsDomesticDoHGroupAndRejectsUnapprovedResolv
 bind-tcp 127.0.0.1:6053
 bind 127.0.0.1:6054 -group china-dot
 bind-tcp 127.0.0.1:6054 -group china-dot
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
 server-https https://dns.alidns.com/dns-query -host-ip 2400:3200::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
 `)
 	if err := validateSmartDNSConfig(valid); err != nil {
@@ -935,7 +935,7 @@ func TestCollectSmartDNSStatusWithDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
+	config := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
 	configHash := sha256.Sum256(config)
 	good := smartDNSStatusDependencies{
 		binaryInfo: func() (os.FileInfo, error) { return binaryInfo, nil },
@@ -1179,7 +1179,7 @@ func TestSafeSmartDNSDiagnosticTruncatesAtUTF8Boundary(t *testing.T) {
 
 func TestReadSmartDNSConfigAtRejectsSymlinksAndInvalidFiles(t *testing.T) {
 	dir := t.TempDir()
-	valid := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
+	valid := []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n")
 	target := filepath.Join(dir, "target.conf")
 	if err := os.WriteFile(target, valid, 0600); err != nil {
 		t.Fatal(err)
@@ -1362,7 +1362,7 @@ func TestCollectSmartDNSStatusReportsFallbackDuringRestartCooldown(t *testing.T)
 	restartCalls := 0
 	deps := smartDNSStatusDependencies{
 		binaryInfo: func() (os.FileInfo, error) { return info, nil },
-		readConfig: func(string) ([]byte, error) { return []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"), nil },
+		readConfig: func(string) ([]byte, error) { return []byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"), nil },
 		version: func() ([]byte, error) { return []byte("SmartDNS test"), nil },
 		process: func() ([]byte, error) { return []byte("1234"), nil },
 		probe: func() bool { return false },
@@ -1395,10 +1395,10 @@ func TestValidateSmartDNSUpstreamRejectsMalformedPortsAndTLSNames(t *testing.T) 
 		{name: "missing TLS name value", line: "server-tls 1.1.1.1:853 -host-name"},
 		{name: "TLS name parsed as option", line: "server-tls 1.1.1.1:853 -host-name -group"},
 		{name: "invalid TLS name", line: "server-tls 1.1.1.1:853 -host-name bad -tls-host-verify bad_name.example"},
-		{name: "duplicate TLS name", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -host-name dns.google -tls-host-verify dns.google"},
+		{name: "duplicate TLS name", line: "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -host-name dns.google -tls-host-verify dns.google"},
 		{name: "missing certificate hostname verification", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com"},
 		{name: "certificate hostname mismatch", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify dns.google"},
-		{name: "duplicate certificate hostname verification", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -tls-host-verify dns.google"},
+		{name: "duplicate certificate hostname verification", line: "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -tls-host-verify dns.google"},
 		{name: "missing certificate hostname value", line: "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify"},
 		{name: "DoH hostname mismatch", line: "server-https https://cloudflare-dns.com/dns-query -host-name dns.google -tls-host-verify dns.google"},
 		{name: "DoH userinfo", line: "server-https https://user:pass@1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"},
@@ -1448,7 +1448,7 @@ func TestValidateSmartDNSConfigAllowsOnlyPinnedBootstrapResolver(t *testing.T) {
 
 func TestValidateSmartDNSUpstreamAcceptsValidTLSNamesAndPorts(t *testing.T) {
 	cases := []string{
-		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 		"server-https https://1.1.1.1:443/dns-query -host-name dns.google -tls-host-verify dns.google",
 		"server-quic [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com",
 	}
@@ -1463,7 +1463,7 @@ func TestValidateSmartDNSUpstreamAcceptsValidTLSNamesAndPorts(t *testing.T) {
 }
 
 func TestValidateSmartDNSConfigFailsClosedForPerClientRoutingDirectives(t *testing.T) {
-	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	cases := []struct {
 		name string
 		line string
@@ -1566,7 +1566,7 @@ func TestCollectSmartDNSStatusDoesNotRestartExplicitlyDisabledService(t *testing
 bind-tcp 127.0.0.1:6053
 bind 127.0.0.1:6054 -group china-dot
 bind-tcp 127.0.0.1:6054 -group china-dot
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
 server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google
 server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
 dualstack-ip-selection no
