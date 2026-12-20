@@ -63,11 +63,12 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 	rootMap := root.Content[0]
 	var find func(*yaml.Node, string) *yaml.Node
 	find = func(mapping *yaml.Node, key string) *yaml.Node {
-		seen := make(map[*yaml.Node]bool)
+		visitedMappings := make(map[*yaml.Node]bool)
 		var resolve func(*yaml.Node) *yaml.Node
 		resolve = func(node *yaml.Node) *yaml.Node {
-			for node != nil && node.Kind == yaml.AliasNode && !seen[node] {
-				seen[node] = true
+			seenAliases := make(map[*yaml.Node]bool)
+			for node != nil && node.Kind == yaml.AliasNode && !seenAliases[node] {
+				seenAliases[node] = true
 				node = node.Alias
 			}
 			return node
@@ -89,8 +90,8 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 		}
 		lookup = func(current *yaml.Node) *yaml.Node {
 			current = resolve(current)
-			if current == nil || seen[current] || current.Kind != yaml.MappingNode { return nil }
-			seen[current] = true
+			if current == nil || visitedMappings[current] || current.Kind != yaml.MappingNode { return nil }
+			visitedMappings[current] = true
 			// Explicit keys override YAML merge keys.
 			for i := 0; i+1 < len(current.Content); i += 2 {
 				if current.Content[i].Value == key { return resolve(current.Content[i+1]) }
