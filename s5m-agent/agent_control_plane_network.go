@@ -93,7 +93,6 @@ func newAgentHTTPClient(timeout time.Duration) *http.Client {
 }
 
 func newAgentWebSocketDialer() *websocket.Dialer {
-	dialer := newAgentControlPlaneDialer()
 	return &websocket.Dialer{
 		HandshakeTimeout: 8 * time.Second,
 		NetDialContext:   dialAgentControlPlaneContext,
