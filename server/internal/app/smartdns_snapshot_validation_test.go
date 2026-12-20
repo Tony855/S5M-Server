@@ -14,7 +14,7 @@ func validAgentSmartDNSConfigSnapshotForTest() string {
 		"bind 127.0.0.1:6054 -group china-dot",
 		"bind-tcp 127.0.0.1:6054 -group china-dot",
 		"server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
-		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group",
 		"cache-persist yes",
 		"cache-file /data/smartdns.cache",
 		"cache-checkpoint-time 3600",
@@ -62,7 +62,7 @@ func TestValidateAgentSmartDNSConfigSnapshotNormalizesCRLFButRejectsBareCR(t *te
 
 func TestValidateAgentSmartDNSConfigSnapshotRequiresTLSHostVerification(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
-	original := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	original := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	cases := []struct {
 		name string
 		line string
@@ -92,7 +92,7 @@ func TestValidateAgentSmartDNSConfigSnapshotRequiresTLSHostVerification(t *testi
 
 func TestValidateAgentSmartDNSConfigSnapshotRejectsTLSCertificateVerificationBypass(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
-	original := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	original := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	for _, flag := range []string{"-no-check-certificate", "-k"} {
 		t.Run(flag, func(t *testing.T) {
 			line := original + " " + flag
@@ -106,7 +106,7 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsTLSCertificateVerificationByp
 
 func TestValidateAgentSmartDNSConfigSnapshotRejectsMismatchedOrDuplicateTLSNames(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
-	original := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	original := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	cases := []struct {
 		name string
 		line string
@@ -180,7 +180,7 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsUnsafeListenersPlaintextAndIn
 
 func TestValidateAgentSmartDNSConfigSnapshotAcceptsPinnedHostnameDoHWithoutBootstrap(t *testing.T) {
 	config := validAgentSmartDNSConfigSnapshotForTest()
-	old := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	old := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	pinned := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	config = strings.Replace(config, old, pinned, 1)
 	if err := validateAgentSmartDNSConfigSnapshot(config); err != nil {
