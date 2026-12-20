@@ -217,11 +217,11 @@ for transport in udp tcp; do
   # Each client must use only its own SOCKS listener. Production per-client
   # groups contain Cloudflare and Google DoH; domestic split-DNS remains on the
   # separate shared 6054 listener and is deliberately outside this 6055 lab.
-  allowed_client_dot='1[.]1[.]1[.]1|8[.]8[.]8[.]8|2606:4700:4700::1111|2001:4860:4860::8888'
-  assert_upstream_route "$NS_A" domestic-a.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
-  assert_upstream_route "$NS_A" international-a.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
-  assert_upstream_route "$NS_B" domestic-b.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
-  assert_upstream_route "$NS_B" international-b.s5m-lab.test "$allowed_client_dot" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
+  allowed_client_doh='1[.]1[.]1[.]1|8[.]8[.]8[.]8|2606:4700:4700::1111|2001:4860:4860::8888'
+  assert_upstream_route "$NS_A" domestic-a.s5m-lab.test "$allowed_client_doh" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_A" international-a.s5m-lab.test "$allowed_client_doh" "$LOG_DIR/proxy-a.log" "$LOG_DIR/proxy-b.log"
+  assert_upstream_route "$NS_B" domestic-b.s5m-lab.test "$allowed_client_doh" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
+  assert_upstream_route "$NS_B" international-b.s5m-lab.test "$allowed_client_doh" "$LOG_DIR/proxy-b.log" "$LOG_DIR/proxy-a.log"
 
   a_before="$(log_count "$LOG_DIR/proxy-a.log")"
   b_before="$(log_count "$LOG_DIR/proxy-b.log")"
