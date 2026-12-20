@@ -462,7 +462,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		}
 		// Application-query resolvers must not inherit business-mode MATCH,DIRECT
 		// through #RULES. The managed normalizer pins nameserver/fallback/policy
-		// endpoints to PROXY (or REJECT when no proxy is configured).
+		// endpoints to PROXY; when no proxy is configured, that group contains only REJECT.
 		if !strings.HasPrefix(endpoint.SourcePath, "dns.nameserver[") &&
 			!strings.HasPrefix(endpoint.SourcePath, "dns.fallback[") &&
 			!strings.HasPrefix(endpoint.SourcePath, "dns.nameserver-policy[") {
