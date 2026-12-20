@@ -71,6 +71,18 @@ func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T)
 				}
 			}
 
+
+			// DNS transport must remain proxy-pinned even when business traffic
+			// intentionally ends in MATCH,DIRECT (return/game modes).
+			for _, required := range []string{
+				"https://dns.cloudflare.com/dns-query#PROXY",
+				"https://dns.google/dns-query#PROXY",
+			} {
+				if !strings.Contains(got, required) {
+					t.Fatalf("no-SmartDNS %s DNS upstream is not pinned to PROXY (%q):\\n%s", mode, required, got)
+				}
+			}
+
 			expected, err := buildConfigFromProxiesWithMode(
 				[]Proxy{{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: machine, Enabled: true}},
 				machine, secret, mode, "",
