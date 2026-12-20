@@ -13,6 +13,7 @@ import (
 type agentConfigApplyAuthorization struct {
 	NodeYAMLSHA256  string `json:"node_yaml_sha256"`
 	SmartDNSSHA256  string `json:"smartdns_sha256"`
+	SmartDNSRoutingSHA256 string `json:"smartdns_routing_sha256,omitempty"`
 	BaseGeneration  uint64 `json:"base_generation"`
 	IssuedAt        int64  `json:"issued_at"`
 }
@@ -24,6 +25,15 @@ func agentConfigApplyAuthorizationKey(machineCode string) string {
 func agentConfigSourceHash(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
+}
+
+// An absent/empty routing draft has the same legacy meaning. Non-empty policy
+// bytes are bound exactly so any post-Apply edit invalidates the authorization.
+func agentSmartDNSRoutingSourceHash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	return agentConfigSourceHash(value)
 }
 
 // authorizeAgentConfigApply records a one-shot authorization for the exact
@@ -99,6 +109,7 @@ func (a *App) authorizeAgentConfigApply(machineCode string, expectedYAML ...stri
 	authorization := agentConfigApplyAuthorization{
 		NodeYAMLSHA256: agentConfigSourceHash(nodeConfig.YAML),
 		SmartDNSSHA256: agentConfigSourceHash(smartDNS),
+		SmartDNSRoutingSHA256: agentSmartDNSRoutingSourceHash(settings["smartdns_routing_config_"+machineCode]),
 		BaseGeneration: generation,
 		IssuedAt: time.Now().Unix(),
 	}
@@ -114,7 +125,7 @@ func (a *App) authorizeAgentConfigApply(machineCode string, expectedYAML ...stri
 	return nil
 }
 
-func validAgentConfigApplyAuthorization(raw, nodeYAML, smartDNS string, generation uint64) bool {
+func validAgentConfigApplyAuthorization(raw, nodeYAML, smartDNS, smartDNSRouting string, generation uint64) bool {
 	if strings.TrimSpace(raw) == "" {
 		return false
 	}
@@ -128,5 +139,6 @@ func validAgentConfigApplyAuthorization(raw, nodeYAML, smartDNS string, generati
 		now-authorization.IssuedAt <= 24*60*60 &&
 		authorization.NodeYAMLSHA256 == agentConfigSourceHash(nodeYAML) &&
 		authorization.SmartDNSSHA256 == agentConfigSourceHash(smartDNS) &&
+		authorization.SmartDNSRoutingSHA256 == agentSmartDNSRoutingSourceHash(smartDNSRouting) &&
 		authorization.BaseGeneration == generation
 }

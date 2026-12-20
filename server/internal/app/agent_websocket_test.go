@@ -172,6 +172,52 @@ func TestAgentWebSocketConfigRequestCannotAllocateChangedGenerationWithoutExplic
 	}
 }
 
+func TestAgentWebSocketApplyAuthorizationIsInvalidatedBySmartDNSRoutingChange(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	initial := "allow-lan: true\nmixed-port: 7890\nsecret: initial-secret\ntun:\n  enable: false\ndns:\n  enable: false\n"
+	if err := app.store.SaveNodeConfig(code, initial); err != nil { t.Fatal(err) }
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3*time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" { t.Fatalf("welcome=%#v err=%v", welcome, err) }
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"routing-snapshot-bootstrap", "config_sha256":""}); err != nil { t.Fatal(err) }
+	var first map[string]any
+	if err := conn.ReadJSON(&first); err != nil { t.Fatal(err) }
+	if first["type"] != "config.sync" { t.Fatalf("initial bootstrap should sync: %#v", first) }
+	acknowledgeConfigSyncForTest(t, conn, first)
+	generation := uint64(first["config_generation"].(float64))
+
+	routingA := `{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-a","ipv6_proxy_name":"proxy-a"}`
+	routingB := `{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-b","ipv6_proxy_name":"proxy-b"}`
+	routingKey := "smartdns_routing_config_"+code
+	if err := app.store.UpdateSettings(map[string]string{routingKey:routingA}); err != nil { t.Fatal(err) }
+	if err := app.authorizeAgentConfigApply(code); err != nil { t.Fatalf("authorize explicit Apply: %v", err) }
+
+	// Simulate a policy edit after the admin approved the exact routing snapshot
+	// but before the Agent requests its next generation.
+	if err := app.store.UpdateSettings(map[string]string{routingKey:routingB}); err != nil { t.Fatal(err) }
+	if err := conn.WriteJSON(map[string]any{
+		"type":"config.request", "id":"routing-snapshot-stale-authorization",
+		"config_sha256":first["sha256"], "active_config_generation":generation,
+	}); err != nil { t.Fatal(err) }
+	var response map[string]any
+	if err := conn.ReadJSON(&response); err != nil { t.Fatal(err) }
+	if response["type"] != "config.failed.wait" {
+		t.Fatalf("stale Apply authorization must not publish changed routing policy: %#v", response)
+	}
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	if settings["agent_config_generation_"+code] != strconv.FormatUint(generation,10) {
+		t.Fatalf("stale routing authorization advanced generation: %#v", settings)
+	}
+}
+
 func TestAgentWebSocketAcceptsHeartbeatAndPersistsStatus(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))

@@ -350,6 +350,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		smartDNSYAML = ""
 	}
 	smartDNSSourceYAML := smartDNSYAML
+	smartDNSRoutingSourceYAML := persisted["smartdns_routing_config_"+machineCode]
 	// An Agent image without the SmartDNS runtime must never receive a
 	// controller-managed SmartDNS document. BuildConfigForMachine has already
 	// projected Mihomo onto encrypted fallback resolvers for this capability;
@@ -421,6 +422,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		activeTransaction.SmartDNSAppliedSHA256 == smartDNSHash &&
 		activeTransaction.SourceYAMLSHA256 == agentConfigSourceHash(sourceYAML) &&
 		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSSourceYAML) &&
+		activeTransaction.SmartDNSRoutingSHA256 == agentSmartDNSRoutingSourceHash(smartDNSRoutingSourceYAML) &&
 		activeTransactionIngressMatches(activeTransaction.Payload, ingressContract)
 	// A matching file hash is not proof that this Agent volume still owns the
 	// activated generation. Reinstallation clears the local lifecycle state while
@@ -443,7 +445,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	// transition. It may not publish changed operator configuration or recreate
 	// a lost Agent generation without a one-shot explicit Apply authorization.
 	authorizationValid := validAgentConfigApplyAuthorization(
-		persisted[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, smartDNSSourceYAML, currentGeneration,
+		persisted[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, smartDNSSourceYAML, smartDNSRoutingSourceYAML, currentGeneration,
 	)
 	healthTransition := activeTransactionRaw != "" &&
 		activeTransaction.State == "activated" &&
@@ -451,9 +453,24 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		clientGeneration == currentGeneration &&
 		activeTransaction.SourceYAMLSHA256 == agentConfigSourceHash(sourceYAML) &&
 		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSSourceYAML) &&
+		activeTransaction.SmartDNSRoutingSHA256 == agentSmartDNSRoutingSourceHash(smartDNSRoutingSourceYAML) &&
 		((activeTransaction.SmartDNSHealthKnown && activeTransaction.SmartDNSHealthy != currentSmartDNSHealthy) ||
 			(activeTransaction.SmartDNSDomesticKnown && domesticReported && activeTransaction.SmartDNSDomesticListener != domesticListener))
 	bootstrap := currentGeneration == 0 && activeTransactionRaw == ""
+	policyReview, reviewErr := a.store.AgentPolicyReview(machineCode)
+	if reviewErr != nil {
+		return fmt.Errorf("读取 Agent 策略复核状态失败: %w", reviewErr)
+	}
+	if !bootstrap && strings.TrimSpace(policyReview) != "" {
+		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
+			"type": "config.failed.wait", "id": requestID,
+			"config_generation": clientGeneration,
+			"message": "节点策略输入在显式 Apply 后发生变化，当前批准快照已失效；请复核并保存完整节点 YAML 后重新点击“校验并应用配置”。",
+		}); err != nil {
+			return fmt.Errorf("发送策略复核等待状态失败: %w", err)
+		}
+		return nil
+	}
 	if !authorizationValid && !healthTransition && !bootstrap {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
@@ -497,6 +514,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		"id": requestID, "generation": configGeneration, "base_generation": clientGeneration, "base_generation_known": true, "desired_sha256": hash,
 		"smartdns_sha256": smartDNSHash, "source_yaml_sha256": agentConfigSourceHash(sourceYAML),
 		"smartdns_source_sha256": agentConfigSourceHash(smartDNSSourceYAML),
+		"smartdns_routing_sha256": agentSmartDNSRoutingSourceHash(smartDNSRoutingSourceYAML),
 		"smartdns_health_known": runtimeStatus["smartdns_available"] == true,
 		"smartdns_healthy": currentSmartDNSHealthy,
 		"smartdns_domestic_known": domesticReported,
