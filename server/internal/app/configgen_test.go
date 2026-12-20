@@ -2508,7 +2508,7 @@ func TestApplyAgentRuntimeDNSFallbackFiltersOnlySmartDNSFromMixedLists(t *testin
 		t.Fatalf("mixed nameserver list not safely filtered: %#v", got)
 	}
 	policy := dns["nameserver-policy"].(map[string]any)
-	if got := policy["geosite:cn"].([]any); len(got) != 1 || got[0] != "223.5.5.5" {
+	if got := policy["geosite:cn"].([]any); len(got) != 1 || got[0] != "udp://223.5.5.5#REJECT" {
 		t.Fatalf("mixed nameserver-policy list not safely filtered: %#v", got)
 	}
 }
