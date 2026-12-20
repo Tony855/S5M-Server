@@ -11,7 +11,7 @@ DIG_BIN="${DIG_BIN:-dig}"
 CR="$(printf '\r')"
 
 fail() {
-  printf 'DoT diagnostic: %s\n' "$*" >&2
+  printf 'DoH/443 diagnostic: %s\n' "$*" >&2
   exit 1
 }
 
@@ -63,10 +63,6 @@ while IFS= read -r line; do
   [ "$#" -ge 2 ] || continue
   endpoint="$2"
   family=Hostname
-  if [ "$#" -ge 2 ]; then
-    :
-  fi
-
   host_name=""
   verify_name=""
   upstream_group="default"
@@ -125,7 +121,7 @@ while IFS= read -r line; do
         shift
         ;;
       *)
-        # Preserve any additional server-tls options supported by the pinned
+        # Preserve any additional server-https options supported by the pinned
         # SmartDNS build. Values are already tokenized and never evaluated.
         server_line="$server_line $1"
         shift
