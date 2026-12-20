@@ -84,13 +84,6 @@ func (a *App) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A successful device registration also ensures the stable subscription
-	// credential exists. The raw bearer token is never returned to the Agent.
-	if _, err := a.ensureSubscriptionToken(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "初始化客户端订阅凭据失败")
-		return
-	}
-
 	version := fmt.Sprintf("%x", sha256.Sum256([]byte(machineToken)))
 	claims := jwt.MapClaims{"sub": in.MachineCode, "role": "agent", "ver": version}
 	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(a.jwtKey)

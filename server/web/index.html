@@ -460,9 +460,11 @@
             <div class="card-panel">
               <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                 <span>客户端订阅链接</span>
-                <el-button size="small" :loading="false" :disabled="!selectedConfigNode" @click="loadSettings">重新获取</el-button>
+                <el-button size="small" type="primary" :loading="false" :disabled="!selectedConfigNode" @click="generateSubscriptionLink">生成/轮换订阅链接</el-button>
+                <el-button size="small" type="danger" plain :disabled="!selectedConfigNode" @click="revokeSubscriptionLink">撤销</el-button>
               </div>
-              <el-input v-model="subUrl" readonly style="margin-bottom:0;"><template #prepend>订阅地址</template></el-input>
+              <el-input v-model="subUrl" readonly style="margin-bottom:0;" placeholder="点击“生成/轮换订阅链接”后显示；凭据仅展示本次生成结果"><template #prepend>订阅地址</template></el-input>
+              <p class="import-note" style="margin:8px 0 0;">每台设备使用独立凭据。轮换后旧链接立即失效；链接仅在生成时返回，请及时复制保存。</p>
               <p v-if="subUrlError" class="import-note" role="alert" style="color:var(--el-color-danger);margin:8px 0 0;">订阅链接获取失败：{{ subUrlError }}</p>
             </div>
           </el-tab-pane>

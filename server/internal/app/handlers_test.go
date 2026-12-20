@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -21,78 +22,88 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestHandleGetSettingsGeneratesPersistentDeviceSubscriptionURL(t *testing.T) {
+func TestHandleGetSettingsDoesNotCreateOrExposeGlobalSubscriptionToken(t *testing.T) {
 	app, _, _ := websocketTestApp(t)
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
-
-	readURL := func() string {
-		recorder := httptest.NewRecorder()
-		app.handleGetSettings(recorder, request)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("handleGetSettings status = %d, body=%s", recorder.Code, recorder.Body.String())
-		}
-		var settings map[string]string
-		if err := json.Unmarshal(recorder.Body.Bytes(), &settings); err != nil {
-			t.Fatalf("decode settings response: %v", err)
-		}
-		if _, leaked := settings["sub_token"]; leaked {
-			t.Fatal("raw subscription bearer token must not be exposed as a setting")
-		}
-		return settings["subscribe_url"]
-	}
-
-	first := readURL()
-	second := readURL()
-	if first == "" || first != second {
-		t.Fatalf("subscription URL should be generated and stable; first=%q second=%q", first, second)
-	}
-	parsed, err := url.Parse(first)
-	if err != nil {
-		t.Fatalf("parse subscription URL: %v", err)
-	}
-	token := parsed.Query().Get("token")
-	if len(token) < 40 {
-		t.Fatalf("subscription URL token is missing or too short: %q", token)
-	}
-	stored, err := app.store.GetSetting("sub_token")
-	if err != nil || stored != token {
-		t.Fatalf("persisted subscription token = %q, err=%v; want token from URL", stored, err)
-	}
+	recorder := httptest.NewRecorder()
+	app.handleGetSettings(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil))
+	if recorder.Code != http.StatusOK { t.Fatalf("handleGetSettings status=%d body=%s", recorder.Code, recorder.Body.String()) }
+	var settings map[string]string
+	if err := json.Unmarshal(recorder.Body.Bytes(), &settings); err != nil { t.Fatalf("decode settings: %v", err) }
+	if _, exists := settings["subscribe_url"]; exists { t.Fatal("generic settings exposed global subscription URL") }
+	if _, exists := settings["sub_token"]; exists { t.Fatal("generic settings exposed global token") }
+	if _, err := app.store.GetSetting("sub_token"); err != sql.ErrNoRows { t.Fatalf("legacy global token should be absent, err=%v", err) }
 }
 
-func TestHandleSubscribeFiltersToSelectedDevice(t *testing.T) {
+func TestDeviceSubscriptionCredentialsAreBoundAndIsolated(t *testing.T) {
 	app, _, _ := websocketTestApp(t)
-	const token = "test-subscription-bearer-token"
-	if err := app.store.UpdateSettings(map[string]string{"sub_token": token}); err != nil {
-		t.Fatalf("save subscription token: %v", err)
+	for _, code := range []string{"device_a", "device_b"} {
+		if err := app.store.UpdateSettings(map[string]string{"agent_machine_"+code:"agent-token-"+code}); err != nil { t.Fatal(err) }
 	}
 	for _, proxy := range []Proxy{
-		{Name: "device-a-proxy", Type: "socks5", Server: "a.example", Port: 1080, SourceCIDR: "0.0.0.0/0", MachineCode: "device_a", Enabled: true, Extra: map[string]any{}},
-		{Name: "device-b-proxy", Type: "socks5", Server: "b.example", Port: 1080, SourceCIDR: "0.0.0.0/0", MachineCode: "device_b", Enabled: true, Extra: map[string]any{}},
-		{Name: "unbound-proxy", Type: "socks5", Server: "staging.example", Port: 1080, SourceCIDR: "0.0.0.0/0", MachineCode: "", Enabled: true, Extra: map[string]any{}},
-	} {
-		if err := app.store.CreateProxy(&proxy); err != nil {
-			t.Fatalf("create proxy %q: %v", proxy.Name, err)
-		}
+		{Name:"device-a-proxy",Type:"socks5",Server:"a.example",Port:1080,SourceCIDR:"0.0.0.0/0",MachineCode:"device_a",Enabled:true,Extra:map[string]any{}},
+		{Name:"device-b-proxy",Type:"socks5",Server:"b.example",Port:1080,SourceCIDR:"0.0.0.0/0",MachineCode:"device_b",Enabled:true,Extra:map[string]any{}},
+		{Name:"unbound-proxy",Type:"socks5",Server:"staging.example",Port:1080,SourceCIDR:"0.0.0.0/0",Enabled:true,Extra:map[string]any{}},
+	} { if err := app.store.CreateProxy(&proxy); err != nil { t.Fatal(err) } }
+	generate := func(code string) string {
+		req:=httptest.NewRequest(http.MethodPost,"/api/v1/nodes/"+code+"/subscription-token",nil);req.SetPathValue("code",code)
+		rec:=httptest.NewRecorder();app.handleGenerateMachineSubscriptionToken(rec,req)
+		if rec.Code!=http.StatusOK { t.Fatalf("generate %s status=%d body=%s",code,rec.Code,rec.Body.String()) }
+		var out map[string]string;if err:=json.Unmarshal(rec.Body.Bytes(),&out);err!=nil{t.Fatal(err)}
+		parsed,err:=url.Parse(out["subscribe_url"]);if err!=nil{t.Fatal(err)}
+		if parsed.Query().Get("machine_code")!=code{t.Fatalf("URL not bound to %s",code)}
+		token:=parsed.Query().Get("token")
+		stored,err:=app.store.GetSetting(subscriptionTokenHashPrefix+code)
+		if len(token)<40||err!=nil||stored!=subscriptionTokenHash(token)||stored==token{t.Fatalf("credential not stored as hash for %s: %q %v",code,stored,err)}
+		return token
 	}
+	tokenA,tokenB:=generate("device_a"),generate("device_b")
+	read:=func(token,code string)*httptest.ResponseRecorder{
+		req:=httptest.NewRequest(http.MethodGet,"/api/v1/subscribe?token="+url.QueryEscape(token)+"&machine_code="+url.QueryEscape(code),nil)
+		rec:=httptest.NewRecorder();app.handleSubscribe(rec,req);return rec
+	}
+	valid:=read(tokenA,"device_a")
+	if valid.Code!=http.StatusOK{t.Fatalf("valid A subscription status=%d body=%s",valid.Code,valid.Body.String())}
+	var payload struct{Proxies []struct{Name string `yaml:"name"`} `yaml:"proxies"`}
+	if err:=yaml.Unmarshal(valid.Body.Bytes(),&payload);err!=nil{t.Fatal(err)}
+	if len(payload.Proxies)!=1||payload.Proxies[0].Name!="device-a-proxy"{t.Fatalf("device A subscription leaked proxies: %+v",payload.Proxies)}
+	for _,tc:=range []struct{name,token,code string}{{"A token with B identity",tokenA,"device_b"},{"B token with A identity",tokenB,"device_a"}}{
+		if got:=read(tc.token,tc.code);got.Code!=http.StatusForbidden{t.Errorf("%s status=%d body=%s",tc.name,got.Code,got.Body.String())}
+	}
+	rotatedA:=generate("device_a")
+	if read(tokenA,"device_a").Code!=http.StatusForbidden{t.Fatal("old A credential remained valid after rotation")}
+	if read(rotatedA,"device_a").Code!=http.StatusOK{t.Fatal("rotated A credential was not accepted")}
+	if read(tokenB,"device_b").Code!=http.StatusOK{t.Fatal("rotating A credential unexpectedly affected B")}
+	missing:=httptest.NewRecorder();app.handleSubscribe(missing,httptest.NewRequest(http.MethodGet,"/api/v1/subscribe?token="+tokenA,nil))
+	if missing.Code!=http.StatusBadRequest{t.Fatalf("missing machine_code status=%d",missing.Code)}
+	if err:=app.store.UpdateSettings(map[string]string{"sub_token":"legacy-global-token"});err!=nil{t.Fatal(err)}
+	legacy:=httptest.NewRecorder();app.handleSubscribe(legacy,httptest.NewRequest(http.MethodGet,"/api/v1/subscribe?token=legacy-global-token&machine_code=device_a",nil))
+	if legacy.Code!=http.StatusForbidden{t.Fatalf("legacy global token status=%d",legacy.Code)}
+}
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/subscribe?token="+token+"&machine_code=device_a", nil)
-	recorder := httptest.NewRecorder()
-	app.handleSubscribe(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("handleSubscribe status = %d, body=%s", recorder.Code, recorder.Body.String())
+func TestDeviceSubscriptionCredentialRevocationAndRotation(t *testing.T) {
+	app,_,_:=websocketTestApp(t);const code="device_rotate"
+	if err:=app.store.UpdateSettings(map[string]string{"agent_machine_"+code:"agent-token"});err!=nil{t.Fatal(err)}
+	generate:=func()string{
+		req:=httptest.NewRequest(http.MethodPost,"/api/v1/nodes/"+code+"/subscription-token",nil);req.SetPathValue("code",code)
+		rec:=httptest.NewRecorder();app.handleGenerateMachineSubscriptionToken(rec,req)
+		if rec.Code!=http.StatusOK{t.Fatalf("generate status=%d body=%s",rec.Code,rec.Body.String())}
+		var out map[string]string;if err:=json.Unmarshal(rec.Body.Bytes(),&out);err!=nil{t.Fatal(err)}
+		parsed,err:=url.Parse(out["subscribe_url"]);if err!=nil{t.Fatal(err)};return parsed.Query().Get("token")
 	}
-	var payload struct {
-		Proxies []struct {
-			Name string `yaml:"name"`
-		} `yaml:"proxies"`
+	request:=func(token string)*httptest.ResponseRecorder{
+		req:=httptest.NewRequest(http.MethodGet,"/api/v1/subscribe?token="+url.QueryEscape(token)+"&machine_code="+code,nil)
+		rec:=httptest.NewRecorder();app.handleSubscribe(rec,req);return rec
 	}
-	if err := yaml.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("decode subscription YAML: %v", err)
-	}
-	if len(payload.Proxies) != 1 || payload.Proxies[0].Name != "device-a-proxy" {
-		t.Fatalf("device A subscription proxies = %+v; want only device-a-proxy", payload.Proxies)
-	}
+	oldToken:=generate();newToken:=generate()
+	if request(oldToken).Code!=http.StatusForbidden{t.Fatal("rotated credential remained valid")}
+	if request(newToken).Code!=http.StatusOK{t.Fatal("new credential was not accepted")}
+	revoke:=httptest.NewRequest(http.MethodDelete,"/api/v1/nodes/"+code+"/subscription-token",nil);revoke.SetPathValue("code",code)
+	revokeRec:=httptest.NewRecorder();app.handleRevokeMachineSubscriptionToken(revokeRec,revoke)
+	if revokeRec.Code!=http.StatusOK{t.Fatalf("revoke status=%d body=%s",revokeRec.Code,revokeRec.Body.String())}
+	if request(newToken).Code!=http.StatusForbidden{t.Fatal("revoked credential remained valid")}
+	deletedToken:=generate()
+	if err:=app.store.DeleteAgentBinding(code);err!=nil{t.Fatalf("delete Agent binding: %v",err)}
+	if request(deletedToken).Code!=http.StatusForbidden{t.Fatal("deleting Agent binding did not revoke subscription credential")}
 }
 
 func TestHandleSetMachineDeviceNotePersistsAndListsNote(t *testing.T) {

@@ -2,8 +2,10 @@ package app
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,60 +22,77 @@ func isInternalSettingKey(key string) bool {
 			return true
 		}
 	}
-	return key == "agent_token" || key == "sub_token" || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
+	return key == "agent_token" || key == "sub_token" || strings.HasPrefix(key, "sub_token_hash_") || key == "tun_enable" || key == "smartdns_routing_config" || strings.HasPrefix(key, "smartdns_routing_config_") || key == "smartdns_routing_migrated_v1"
 }
 
-func (a *App) ensureSubscriptionToken() (string, error) {
-	settings, err := a.store.GetSettings()
-	if err != nil {
-		return "", fmt.Errorf("读取订阅设置失败: %w", err)
-	}
-	token := strings.TrimSpace(settings["sub_token"])
-	if token != "" {
-		return token, nil
-	}
-	random := make([]byte, 32)
-	if _, err := rand.Read(random); err != nil {
-		return "", fmt.Errorf("生成订阅凭据失败: %w", err)
-	}
-	candidate := base64.RawURLEncoding.EncodeToString(random)
-	if _, err := a.store.CreateSettingIfAbsent("sub_token", candidate); err != nil {
-		return "", fmt.Errorf("保存订阅凭据失败: %w", err)
-	}
-	// Concurrent first-time registration/settings reads may race; always use
-	// the single value that won the insert rather than returning a stale candidate.
-	token, err = a.store.GetSetting("sub_token")
-	if err != nil {
-		return "", fmt.Errorf("读取订阅凭据失败: %w", err)
-	}
-	if strings.TrimSpace(token) == "" {
-		return "", fmt.Errorf("读取订阅凭据失败: 保存后凭据为空")
-	}
-	return token, nil
+const subscriptionTokenHashPrefix = "sub_token_hash_"
+
+func subscriptionTokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
+func validSubscriptionMachineCode(code string) bool {
+	return code != "" && code != "__GLOBAL__" && len(code) <= 64 && regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(code)
+}
+
+// Generic settings never issue or reveal subscription bearer credentials.
 func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := a.store.GetSettings()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取设置失败")
-		return
-	}
-	// The subscription token is a bearer credential. Create it once and persist it.
-	subscriptionToken, err := a.ensureSubscriptionToken()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	// Do not return credentials, queued commands, or runtime telemetry through the
-	// generic settings endpoint. Return only the ready-to-use URL to authenticated admins.
-	publicSettings := make(map[string]string, len(settings))
-	for key, value := range settings {
-		if !isInternalSettingKey(key) {
-			publicSettings[key] = value
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取设置失败"); return }
+	// The legacy global bearer is no longer accepted; remove it from storage.
+	if _, exists := settings["sub_token"]; exists {
+		if err := a.store.DeleteSettings([]string{"sub_token"}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "撤销旧版全局订阅凭据失败"); return
 		}
+		delete(settings, "sub_token")
 	}
-	publicSettings["subscribe_url"] = "/api/v1/subscribe?token=" + subscriptionToken
+	publicSettings := make(map[string]string, len(settings))
+	for key, value := range settings { if !isInternalSettingKey(key) { publicSettings[key] = value } }
 	writeJSON(w, http.StatusOK, publicSettings)
+}
+
+// The raw token is returned once; only its SHA-256 hash is persisted.
+func (a *App) handleGenerateMachineSubscriptionToken(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if !validSubscriptionMachineCode(code) { writeErr(w, http.StatusBadRequest, "设备机器码无效"); return }
+	agentTokenGenerateMu.Lock()
+	defer agentTokenGenerateMu.Unlock()
+	settings, err := a.store.GetSettings()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取设备授权失败"); return }
+	machineToken := strings.TrimSpace(settings["agent_machine_"+code])
+	if machineToken == "" || machineToken == strings.TrimSpace(settings["agent_token"]) {
+		writeErr(w, http.StatusNotFound, "设备不存在或未授权"); return
+	}
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil { writeErr(w, http.StatusInternalServerError, "生成设备订阅凭据失败"); return }
+	token := base64.RawURLEncoding.EncodeToString(random)
+	w.Header().Set("Cache-Control", "no-store")
+	if err := a.store.UpdateSettings(map[string]string{subscriptionTokenHashPrefix + code: subscriptionTokenHash(token)}); err != nil {
+		writeErr(w, http.StatusInternalServerError, "保存设备订阅凭据失败"); return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"machine_code": code,
+		"subscribe_url": "/api/v1/subscribe?token=" + token + "&machine_code=" + code,
+		"message": "设备订阅凭据已生成；旧链接已立即失效，请妥善保存",
+	})
+}
+
+func (a *App) handleRevokeMachineSubscriptionToken(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.PathValue("code"))
+	if !validSubscriptionMachineCode(code) { writeErr(w, http.StatusBadRequest, "设备机器码无效"); return }
+	agentTokenGenerateMu.Lock()
+	defer agentTokenGenerateMu.Unlock()
+	settings, err := a.store.GetSettings()
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取设备授权失败"); return }
+	machineToken := strings.TrimSpace(settings["agent_machine_"+code])
+	if machineToken == "" || machineToken == strings.TrimSpace(settings["agent_token"]) {
+		writeErr(w, http.StatusNotFound, "设备不存在或未授权"); return
+	}
+	if err := a.store.DeleteSettings([]string{subscriptionTokenHashPrefix + code}); err != nil {
+		writeErr(w, http.StatusInternalServerError, "撤销设备订阅凭据失败"); return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"machine_code": code, "message": "当前设备订阅凭据已撤销"})
 }
 
 func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
