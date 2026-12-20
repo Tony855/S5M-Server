@@ -183,6 +183,7 @@ func TestHasPerClientSmartDNSDirectives(t *testing.T) {
 		want bool
 	}{
 		{name: "shared loopback", config: "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853", want: false},
+		{name: "shared bootstrap proxy", config: "proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap", want: false},
 		{name: "dedicated ingress listener", config: "bind 172.31.0.10:6055", want: true},
 		{name: "proxy declaration", config: "proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-ipv4-16000", want: true},
 		{name: "client match group", config: "group-match -client-ip 192.168.50.0/24", want: true},
