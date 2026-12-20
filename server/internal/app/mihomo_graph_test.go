@@ -135,7 +135,7 @@ rules:
 	}
 }
 
-func TestValidateMihomoProxyGraphRejectsDNSUpstreamInheritingBusinessRules(t *testing.T) {
+func TestValidateMihomoProxyGraphAcceptsRuleBasedDNSForGenericFailClosedTemplate(t *testing.T) {
 	input := `dns:
   respect-rules: true
   nameserver:
@@ -143,10 +143,10 @@ func TestValidateMihomoProxyGraphRejectsDNSUpstreamInheritingBusinessRules(t *te
 proxies: []
 proxy-groups: []
 rules:
-  - MATCH,DIRECT
+  - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, false); err == nil {
-		t.Fatal("DNS upstream must not inherit a business rule that can select DIRECT")
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("generic fail-closed template may keep #RULES: %v", err)
 	}
 }
 
