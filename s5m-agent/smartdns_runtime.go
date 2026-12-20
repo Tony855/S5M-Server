@@ -807,7 +807,10 @@ func validateSmartDNSConfig(data []byte) error {
 		if directive == "server-tls" {
 			return fmt.Errorf("第 %d 行不再允许 DoT/853 上游，必须使用 hostname DoH/443", lineNo+1)
 		}
-		if directive == "server-https" || directive == "server-quic" {
+		if directive == "server-quic" {
+			return fmt.Errorf("第 %d 行不再允许 DoQ/853 上游，必须使用 hostname DoH/443", lineNo+1)
+		}
+		if directive == "server-https" {
 			if len(fields) < 3 {
 				return fmt.Errorf("第 %d 行加密上游缺少地址或 TLS 主机名", lineNo+1)
 			}
