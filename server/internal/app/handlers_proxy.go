@@ -90,7 +90,7 @@ func (a *App) validateProxy(p *Proxy) string {
 	p.Mode = "rule"
 	p.Type = normalizeProxyType(p.Type)
 	p.Server = strings.TrimSpace(p.Server)
-	switch p.Type { case "socks5", "http", "ss", "vmess", "vless", "trojan": default: return "代理类型无效，必须是 socks5、http、ss、vmess、vless 或 trojan" }
+	if !isSupportedProxyType(p.Type) { return "代理类型无效，必须是 socks5、http、ss、vmess、vless 或 trojan" }
 	if p.Server == "" || strings.ContainsAny(p.Server, " \t\r\n") { return "代理必须填写有效的服务器地址和端口，服务器地址不能包含空白字符" }
 	if p.Port < 1 || p.Port > 65535 { return "代理端口必须在 1-65535 之间" }
 	p.SourceCIDR = strings.TrimSpace(p.SourceCIDR)
