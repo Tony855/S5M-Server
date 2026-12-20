@@ -23,13 +23,13 @@ var agentSmartDNSAllowedDirectives = map[string]bool{
 
 // Keep the controller-side snapshot guard aligned with the Agent TLS identity
 // contract: SNI and certificate verification must be the same valid DNS name.
-var agentSmartDNSDomesticDoTUpstreams = map[string]string{
-	"223.5.5.5:853":           "dns.alidns.com",
-	"223.6.6.6:853":           "dns.alidns.com",
-	"[2400:3200::1]:853":      "dns.alidns.com",
-	"[2400:3200:baba::1]:853": "dns.alidns.com",
-	"1.12.12.12:853":          "dot.pub",
-	"120.53.53.53:853":        "dot.pub",
+var agentSmartDNSDomesticDoHUpstreams = map[string]string{
+	"https://dns.alidns.com/dns-query|223.5.5.5": "dns.alidns.com",
+	"https://dns.alidns.com/dns-query|223.6.6.6": "dns.alidns.com",
+	"https://dns.alidns.com/dns-query|2400:3200::1": "dns.alidns.com",
+	"https://dns.alidns.com/dns-query|2400:3200:baba::1": "dns.alidns.com",
+	"https://doh.pub/dns-query|1.12.12.12": "doh.pub",
+	"https://doh.pub/dns-query|120.53.53.53": "doh.pub",
 }
 
 func validAgentSmartDNSTLSName(value string) bool {
@@ -140,7 +140,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	hasPrimaryUDP, hasPrimaryTCP := false, false
 	hasIPv6UDP, hasIPv6TCP := false, false
 	hasDomesticUDP, hasDomesticTCP := false, false
-	domesticDoTUpstreams := 0
+	domesticDoHUpstreams := 0
 	hostnameDoH := false
 	hostnameDoHNeedsBootstrap := false
 	bootstrapResolver := false
@@ -241,11 +241,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				return err
 			}
 			if directive == "server-tls" && hasAgentSmartDNSOption(fields[2:], "-group", "china-dot") {
-				expectedName, allowed := agentSmartDNSDomesticDoTUpstreams[fields[1]]
-				if !allowed || expectedName != hostName || !containsAgentSmartDNSFlag(fields[2:], "-exclude-default-group") {
-					return fmt.Errorf("china-dot upstream is outside the fixed DoT allowlist at line %d", lineNo+1)
-				}
-				domesticDoTUpstreams++
+				return fmt.Errorf("china-dot no longer permits DoT/853 at line %d", lineNo+1)
 			}
 			hasEncryptedUpstream = true
 		case "server-https":
@@ -278,6 +274,15 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 					hostnameDoHNeedsBootstrap = true
 				}
 			}
+			if hasAgentSmartDNSOption(fields[2:], "-group", "china-dot") {
+				hostIP := ""
+				for i := 0; i+1 < len(fields[2:]); i++ { if fields[i+2] == "-host-ip" { hostIP = strings.Trim(fields[i+3], "[]"); break } }
+				expectedName, allowed := agentSmartDNSDomesticDoHUpstreams[fields[1]+"|"+hostIP]
+				if !allowed || expectedName != urlHost || hostName != expectedName || !containsAgentSmartDNSFlag(fields[2:], "-exclude-default-group") {
+					return fmt.Errorf("china-dot upstream is outside the fixed hostname DoH/443 allowlist at line %d", lineNo+1)
+				}
+				domesticDoHUpstreams++
+			}
 			hasEncryptedUpstream = true
 		}
 	}
@@ -296,8 +301,8 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	if hasDomesticUDP != hasDomesticTCP {
 		return fmt.Errorf("domestic loopback listener must contain both UDP and TCP binds")
 	}
-	if hasDomesticUDP && domesticDoTUpstreams == 0 {
-		return fmt.Errorf("domestic listener requires an allowlisted china-dot DoT upstream")
+	if hasDomesticUDP && domesticDoHUpstreams == 0 {
+		return fmt.Errorf("domestic listener requires an allowlisted china-dot hostname DoH/443 upstream")
 	}
 	return nil
 }
