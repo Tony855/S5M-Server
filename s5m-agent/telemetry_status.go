@@ -67,7 +67,7 @@ func collectMihomoStatus() map[string]any {
 		"upload_total": int64(0), "download_total": int64(0),
 		"upload_speed": float64(0), "download_speed": float64(0),
 		"connections": 0, "config_sha256": "", "runtime_config_sha256": "", "last_error": "",
-		"mihomo_runtime_rules_verified": nil, "runtime_config_generation": uint64(0),
+		"mihomo_runtime_rules_verified": false, "runtime_config_generation": uint64(0),
 	}
 	collectSmartDNSStatus(status)
 	status["mihomo_process_running"] = exec.Command("pidof", "mihomo").Run() == nil

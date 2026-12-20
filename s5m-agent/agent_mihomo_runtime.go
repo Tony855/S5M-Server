@@ -121,7 +121,7 @@ func (p *mihomoLogicalPayloadParser) parseNode() (string, error) {
 	field = strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(field))
 	if field == "ipcidr6" { field = "ipcidr" }
 	if field == "and" || field == "or" || field == "not" {
-		normalized, ok := normalizeMihomoLogicalPayload(field, value)
+		normalized, ok := normalizeMihomoLogicalPayloadDepth(field, value, p.depth)
 		if !ok { return "", fmt.Errorf("nested %s rule payload is invalid", field) }
 		value = normalized
 	}
@@ -159,6 +159,10 @@ func (p *mihomoLogicalPayloadParser) parseGroup() (string, error) {
 }
 
 func normalizeMihomoLogicalPayload(ruleType, payload string) (string, bool) {
+	return normalizeMihomoLogicalPayloadDepth(ruleType, payload, 0)
+}
+
+func normalizeMihomoLogicalPayloadDepth(ruleType, payload string, depth int) (string, bool) {
 	operator := ""
 	switch normalizeMihomoRuleType(ruleType) {
 	case "and": operator = "&&"
@@ -166,7 +170,7 @@ func normalizeMihomoLogicalPayload(ruleType, payload string) (string, bool) {
 	case "not":
 	default: return "", false
 	}
-	parser := mihomoLogicalPayloadParser{input: strings.TrimSpace(payload), operator: operator}
+	parser := mihomoLogicalPayloadParser{input: strings.TrimSpace(payload), operator: operator, depth: depth}
 	if parser.input == "" { return "", false }
 	normalized, err := parser.parseGroup()
 	if err != nil { return "", false }
