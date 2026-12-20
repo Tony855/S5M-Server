@@ -371,7 +371,7 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 			var payload map[string]any
 			_ = json.Unmarshal(rec.Body.Bytes(), &payload)
 			if rec.Code >= 200 && rec.Code < 300 {
-				if err := a.authorizeAgentConfigApply(message.MachineCode); err != nil {
+				if err := a.authorizeAgentConfigApply(message.MachineCode, message.ConfigYAML); err != nil {
 					_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":false,"error":"配置已保存，但显式 Apply 授权失败："+err.Error()})
 					continue
 				}
