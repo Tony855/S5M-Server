@@ -624,7 +624,7 @@
               <small>按节点独立设置 · 不允许回落 DIRECT</small>
             </summary>
             <div class="smartdns-section-body">
-              <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。IPv4 DoH 与 IPv6 DoH 必须分别指定代理节点，按 TCP/853 目标地址族严格匹配；未指定的地址族将被拒绝，不会回落到共享代理组或 DIRECT。</p>
+              <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。IPv4 DoH 与 IPv6 DoH 必须分别指定代理节点，按 TCP/443 目标地址族严格匹配；未指定的地址族将被拒绝，不会回落到共享代理组或 DIRECT。</p>
               <div class="smartdns-inline-controls" role="group" aria-label="SmartDNS DNS 出口模式">
                 <el-select v-model="smartdnsRoutingMode" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="SmartDNS DNS 出口模式">
                   <el-option label="共享出口模式" value="shared"></el-option>
