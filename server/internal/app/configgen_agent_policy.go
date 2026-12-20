@@ -72,8 +72,8 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 	if dns == nil { return nil }
 	if dns.Kind != yaml.MappingNode { return fmt.Errorf("Agent dns 配置必须是 YAML 对象") }
 
-	target := "REJECT"
-	outboundNames := map[string]bool{"REJECT":true,"REJECT-DROP":true}
+	target := "PROXY"
+	outboundNames := map[string]bool{"REJECT":true,"REJECT-DROP":true,"PROXY":true}
 	for _, key := range []string{"proxies","proxy-groups"} {
 		items := find(rootMap,key)
 		if items == nil || items.Kind != yaml.SequenceNode { continue }
@@ -82,9 +82,36 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 			if name == nil || name.Kind != yaml.ScalarNode { continue }
 			value := strings.TrimSpace(name.Value)
 			if value != "" { outboundNames[value] = true }
-			if key == "proxy-groups" && strings.EqualFold(value,"PROXY") { target = "PROXY" }
+			if key == "proxy-groups" && value == "PROXY" { target = "PROXY" }
 		}
 	}
+
+	// Keep a stable managed DNS selector even before the device has an
+	// eligible proxy. In that state it contains only REJECT, never DIRECT.
+	groups := find(rootMap,"proxy-groups")
+	if groups == nil {
+		groups = &yaml.Node{Kind:yaml.SequenceNode,Tag:"!!seq"}
+		rootMap.Content = append(rootMap.Content,&yaml.Node{Kind:yaml.ScalarNode,Tag:"!!str",Value:"proxy-groups"},groups)
+	}
+	if groups.Kind != yaml.SequenceNode { return fmt.Errorf("Agent proxy-groups 必须是数组") }
+	hasManagedProxyGroup := false
+	for _, group := range groups.Content {
+		name := find(group,"name")
+		if name != nil && name.Kind == yaml.ScalarNode && name.Value == "PROXY" {
+			hasManagedProxyGroup = true
+			break
+		}
+	}
+	if !hasManagedProxyGroup {
+		groups.Content = append(groups.Content,&yaml.Node{Kind:yaml.MappingNode,Tag:"!!map",Content:[]*yaml.Node{
+			{Kind:yaml.ScalarNode,Tag:"!!str",Value:"name"},{Kind:yaml.ScalarNode,Tag:"!!str",Value:"PROXY"},
+			{Kind:yaml.ScalarNode,Tag:"!!str",Value:"type"},{Kind:yaml.ScalarNode,Tag:"!!str",Value:"select"},
+			{Kind:yaml.ScalarNode,Tag:"!!str",Value:"proxies"},{Kind:yaml.SequenceNode,Tag:"!!seq",Content:[]*yaml.Node{
+				{Kind:yaml.ScalarNode,Tag:"!!str",Value:"REJECT"},
+			}},
+		}})
+	}
+	target = "PROXY"
 
 	if direct := find(dns,"direct-nameserver"); direct != nil {
 		if direct.Kind != yaml.ScalarNode || strings.TrimSpace(direct.Value) != "" {
