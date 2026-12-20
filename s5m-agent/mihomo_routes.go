@@ -252,7 +252,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		policy = map[string]interface{}{}; dns["nameserver-policy"] = policy; changed = true
 	}
 	if _, exists := policy["+.v2net.cc"]; exists { delete(policy, "+.v2net.cc"); changed = true }
-	// Mihomo's own DoH/DoH requests must obey the same proxy routing
+	// Mihomo's own DoH requests must obey the same proxy routing
 	// policy as application traffic. Never allow a controller payload to
 	// disable this and bypass the SmartDNS/proxy egress rules.
 	if value, ok := dns["respect-rules"].(bool); !ok || !value {
@@ -342,7 +342,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		}
 	}
 	// Global literal-IP DIRECT exceptions are for Mihomo's own resolver and
-	// domestic DoH. Keep them after SmartDNS's explicit 53/853 bootstrap route
+	// domestic DoH. Keep them after SmartDNS's explicit 53/443 bootstrap route
 	// but before the family-specific DoH rules so domestic DoH stays DIRECT.
 	insertAt := smartDNSFamilyRouteIndex
 	if insertAt < 0 { insertAt = smartDNSProcessRouteIndex }

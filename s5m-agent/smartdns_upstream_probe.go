@@ -147,7 +147,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		}
 	}
 
-	// Explicit family-specific TCP/853 routes take precedence over the shared
+	// Explicit family-specific TCP/443 routes take precedence over the shared
 	// SmartDNS fallback for DoH. Probe each selected node independently and
 	// allow startup when either family has a working egress; a single-family
 	// outage must not make the healthy family's resolver unavailable.
@@ -341,7 +341,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 
 
 // isSmartDNSFamilyDoHRouteCandidate identifies rules that attempt to override
-// the SmartDNS TCP/853 family routes. A malformed override must fail closed;
+// the SmartDNS TCP/443 family routes. A malformed override must fail closed;
 // silently skipping it would make startup probe the shared fallback instead
 // of the route Mihomo will actually evaluate.
 func isSmartDNSFamilyDoHRouteCandidate(rule string) bool {

@@ -8,7 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// smartDNSFamilyRouteRules creates optional, explicit TCP/853 routes before the
+// smartDNSFamilyRouteRules creates optional, explicit TCP/443 routes before the
 // shared process fallback. The destination address family, not the proxy
 // server's own address family, determines which selected node receives a DoH
 // connection.
