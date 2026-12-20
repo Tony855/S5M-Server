@@ -118,7 +118,7 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 		query, err := io.ReadAll(req.Body)
 		if err != nil { serverErr <- err; return }
 		response := makeSmartDNSProbeAResponse(query)
-		_, err = fmt.Fprintf(conn, "HTTP/1.1 200 OK\\r\\nContent-Type: application/dns-message\\r\\nContent-Length: %d\\r\\nConnection: close\\r\\n\\r\\n", len(response))
+		_, err = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", len(response))
 		if err == nil { _, err = conn.Write(response) }
 		serverErr <- err
 	}()
@@ -162,7 +162,7 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 		socksErr <- nil
 	}()
 
-	_, port, err := net.SplitHostPort(tlsListener.Addr().String())
+	_, _, err := net.SplitHostPort(tlsListener.Addr().String())
 	if err != nil { t.Fatal(err) }
 	upstream := smartDNSPerClientDoTUpstream{
 		Group: "client-a", Family: "ipv4", Listener: "client-a-ipv4",
