@@ -2060,9 +2060,11 @@ createApp({
 
     const applySmartDNSDomesticUpstreamDraft = () => {
       const code = String(selectedConfigNode.value || '').trim();
+      const node = selectedSmartDNSNode.value;
       if (!code) return showMsg('请先选择 Agent 节点', 'warning');
-      if (!selectedSmartDNSNode.value || !selectedSmartDNSNode.value.smartdnsAvailable) {
-        return showMsg('当前 Agent 不支持 SmartDNS 远程管理', 'warning');
+      if (!node || !node.online || !node.runtimeReported || !node.smartdnsImageIncludedReported
+          || !node.smartdnsImageIncluded || !node.smartdnsAvailable) {
+        return showMsg('需要在线 Agent 确认 SmartDNS 镜像、程序和远程管理能力后才能编辑国内上游', 'warning');
       }
       if (!String(smartdnsYaml.value || '').trim()) {
         return showMsg('请先读取当前 SmartDNS 配置，再更新国内上游', 'warning');
@@ -2070,21 +2072,36 @@ createApp({
       const entries = String(smartdnsDomesticUpstreamInput.value || '').split(/\r?\n/)
         .map(line => line.trim()).filter(Boolean);
       if (!entries.length) return showMsg('至少填写一条国内 DoH/HTTPS/443 上游；留空不会清除现有国内组', 'warning');
+      const allowlist = {
+        'https://dns.alidns.com/dns-query|223.5.5.5': 'dns.alidns.com',
+        'https://dns.alidns.com/dns-query|223.6.6.6': 'dns.alidns.com',
+        'https://dns.alidns.com/dns-query|2400:3200::1': 'dns.alidns.com',
+        'https://dns.alidns.com/dns-query|2400:3200:baba::1': 'dns.alidns.com',
+        'https://doh.pub/dns-query|1.12.12.12': 'doh.pub',
+        'https://doh.pub/dns-query|120.53.53.53': 'doh.pub'
+      };
       for (const [index, line] of entries.entries()) {
         const fields = line.split(/\s+/);
         if (fields[0] !== 'server-https' || fields.length < 3
-            || /[\x00-\x1f\x7f$\x60]/.test(line)
-            || fields.includes('-proxy') || fields.includes('-no-check-certificate') || fields.includes('-k')
-            || !fields.includes('-exclude-default-group')) {
-          return showMsg('第 ' + (index + 1) + ' 条国内上游无效：仅允许 HTTPS/443、排除默认组且启用证书校验的 server-https 指令', 'error');
+            || /[\x00-\x1f\x7f$\x60]/.test(line)) {
+          return showMsg('第 ' + (index + 1) + ' 条国内上游格式无效，只允许固定白名单 HTTPS/443 指令', 'error');
         }
-        const groupIndex = fields.indexOf('-group');
-        const hostNameIndex = fields.indexOf('-host-name');
-        const verifyIndex = fields.indexOf('-tls-host-verify');
-        if (groupIndex < 0 || fields[groupIndex + 1] !== 'china-dot'
-            || hostNameIndex < 0 || !fields[hostNameIndex + 1]
-            || verifyIndex < 0 || !fields[verifyIndex + 1]) {
-          return showMsg('第 ' + (index + 1) + ' 条国内上游必须指定 -group china-dot、-host-name 和 -tls-host-verify', 'error');
+        const values = {};
+        let excludeDefaultGroup = 0;
+        for (let i = 2; i < fields.length; i++) {
+          const flag = fields[i];
+          if (flag === '-exclude-default-group') { excludeDefaultGroup++; continue; }
+          if (!['-host-ip', '-host-name', '-tls-host-verify', '-group'].includes(flag)
+              || !fields[i + 1] || fields[i + 1].startsWith('-') || values[flag]) {
+            return showMsg('第 ' + (index + 1) + ' 条国内上游包含不支持、重复或缺少参数的选项', 'error');
+          }
+          values[flag] = fields[++i];
+        }
+        const expectedHost = allowlist[fields[1] + '|' + (values['-host-ip'] || '')];
+        if (!expectedHost || values['-host-name'] !== expectedHost
+            || values['-tls-host-verify'] !== expectedHost
+            || values['-group'] !== 'china-dot' || excludeDefaultGroup !== 1) {
+          return showMsg('第 ' + (index + 1) + ' 条国内上游必须匹配 Agent 固定白名单：阿里云/腾讯 DoH 域名、固定 IP、TLS 主机名及 china-dot 组', 'error');
         }
       }
       const currentLines = String(smartdnsYaml.value || '').split(/\r?\n/);
