@@ -354,7 +354,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			serverProxyByGroupFamily[group][family] = proxy
 			upstreamCounts[group]++
 			upstreamCountsByGroupFamily[group+"|"+family]++
-			sharedConfig.WriteString(line + "\\n")
+			sharedConfig.WriteString(line + "\n")
 		case "server-tls":
 			if activeGroup != "" {
 				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
