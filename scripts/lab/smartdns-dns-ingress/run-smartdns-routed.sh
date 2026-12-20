@@ -193,7 +193,7 @@ assert_upstream_route() {
     exit 1
   }
   wait_for_quiet
-  tail -n "+$((expected_before + 1))" "$expected_log" | grep -Eq "^CONNECT ($expected_pattern):443$" || {
+  tail -n "+$((expected_before + 1))" "$expected_log" | grep -E "^CONNECT ($expected_pattern):443$" >/dev/null || {
     echo "query $domain did not select an allowed per-client DoH upstream ($expected_pattern)" >&2
     cat "$expected_log" 2>/dev/null || true
     exit 1

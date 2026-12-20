@@ -383,8 +383,6 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			sharedConfig.WriteString(line + "\n")
 		case "server-tls":
 			return fmt.Errorf("line %d: DoT/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443", lineNo+1)
-		case "server-quic":
-			return fmt.Errorf("line %d: DoQ/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443", lineNo+1)
 		default:
 			sharedConfig.WriteString(line + "\n")
 		}
