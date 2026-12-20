@@ -434,6 +434,7 @@ func (a *App) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	b, err := yaml.Marshal(map[string]any{"proxies":outs, "rules":[]string{"MATCH,DIRECT"}})
 	if err != nil { writeErr(w, http.StatusInternalServerError, "生成订阅配置失败"); return }
 	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b)
 }
