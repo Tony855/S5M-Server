@@ -59,7 +59,7 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
 		if got := policy["geosite:cn"]; got != "127.0.0.1:6054" {
 			t.Fatalf("geosite:cn must use domestic listener 6054, got %#v", got)
 		}
-		if got := policy["+.internal"]; !reflect.DeepEqual(got, []any{"10.0.0.1"}) {
+		if got := policy["+.internal"]; !reflect.DeepEqual(got, []any{"https://internal-resolver.example.net/dns-query#REJECT"}) {
 			t.Fatalf("custom nameserver policy changed: %#v", got)
 		}
 		for _, key := range []string{"fallback", "fallback-filter"} {
@@ -86,7 +86,7 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
 		}
 		policy := dns["nameserver-policy"].(map[string]any)
 		domestic, ok := policy["geosite:cn"].([]any)
-		if !ok || len(domestic) != 2 || domestic[0] != "https://dns.alidns.com/dns-query" || domestic[1] != "https://doh.pub/dns-query" {
+		if !ok || len(domestic) != 2 || domestic[0] != "https://dns.alidns.com/dns-query#REJECT" || domestic[1] != "https://doh.pub/dns-query#REJECT" {
 			t.Fatalf("missing domestic encrypted fallback when 6054 is unavailable: %#v", policy["geosite:cn"])
 		}
 		if strings.Contains(got, "127.0.0.1:6054") {
@@ -101,12 +101,12 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
 		}
 		dns := decodeAgentDNSContract(t, got)
 		nameservers, ok := dns["nameserver"].([]any)
-		if !ok || len(nameservers) != 2 || nameservers[0] != "https://dns.cloudflare.com/dns-query" || nameservers[1] != "https://dns.google/dns-query" {
+		if !ok || len(nameservers) != 2 || nameservers[0] != "https://dns.cloudflare.com/dns-query#REJECT" || nameservers[1] != "https://dns.google/dns-query#REJECT" {
 			t.Fatalf("unhealthy SmartDNS must restore encrypted ordinary resolvers: %#v", dns["nameserver"])
 		}
 		policy := dns["nameserver-policy"].(map[string]any)
 		domestic, ok := policy["geosite:cn"].([]any)
-		if !ok || len(domestic) != 2 || domestic[0] != "https://dns.alidns.com/dns-query" || domestic[1] != "https://doh.pub/dns-query" {
+		if !ok || len(domestic) != 2 || domestic[0] != "https://dns.alidns.com/dns-query#REJECT" || domestic[1] != "https://doh.pub/dns-query#REJECT" {
 			t.Fatalf("unhealthy SmartDNS must restore encrypted domestic resolvers: %#v", policy["geosite:cn"])
 		}
 		if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
