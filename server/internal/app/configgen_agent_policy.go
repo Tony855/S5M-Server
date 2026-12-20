@@ -61,12 +61,38 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 		return fmt.Errorf("Agent Mihomo 配置必须是 YAML 对象")
 	}
 	rootMap := root.Content[0]
-	find := func(mapping *yaml.Node, key string) *yaml.Node {
-		if mapping == nil || mapping.Kind != yaml.MappingNode { return nil }
-		for i := 0; i+1 < len(mapping.Content); i += 2 {
-			if mapping.Content[i].Value == key { return mapping.Content[i+1] }
+	var find func(*yaml.Node, string) *yaml.Node
+	find = func(mapping *yaml.Node, key string) *yaml.Node {
+		seen := make(map[*yaml.Node]bool)
+		var lookup func(*yaml.Node) *yaml.Node
+		lookup = func(current *yaml.Node) *yaml.Node {
+			if current == nil || seen[current] { return nil }
+			seen[current] = true
+			if current.Kind == yaml.AliasNode { return lookup(current.Alias) }
+			if current.Kind != yaml.MappingNode { return nil }
+			// Explicit keys override YAML merge keys.
+			for i := 0; i+1 < len(current.Content); i += 2 {
+				if current.Content[i].Value == key {
+					value := current.Content[i+1]
+					if value != nil && value.Kind == yaml.AliasNode { return lookup(value.Alias) }
+					return value
+				}
+			}
+			for i := 0; i+1 < len(current.Content); i += 2 {
+				if current.Content[i].Value != "<<" { continue }
+				merge := current.Content[i+1]
+				switch merge.Kind {
+				case yaml.AliasNode, yaml.MappingNode:
+					if value := lookup(merge); value != nil { return value }
+				case yaml.SequenceNode:
+					for _, item := range merge.Content {
+						if value := lookup(item); value != nil { return value }
+					}
+				}
+			}
+			return nil
 		}
-		return nil
+		return lookup(mapping)
 	}
 	dns := find(rootMap, "dns")
 	if dns == nil { return nil }
@@ -95,6 +121,8 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 	pinValue = func(node *yaml.Node, source string) error {
 		if node == nil { return nil }
 		switch node.Kind {
+		case yaml.AliasNode:
+			return pinValue(node.Alias,source)
 		case yaml.ScalarNode:
 			value := strings.TrimSpace(node.Value)
 			if value == "" { return fmt.Errorf("%s 不能为空",source) }
