@@ -29,7 +29,7 @@ func TestApplyAgentRuntimeDNSSharedSmartDNSListenerContract(t *testing.T) {
   nameserver-policy:
     geosite:cn: 127.0.0.1:6054
     +.internal:
-      - 10.0.0.1
+      - https://internal-resolver.example.net/dns-query
   default-nameserver:
     - tls://223.5.5.5
     - tls://223.6.6.6
