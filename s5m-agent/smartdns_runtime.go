@@ -644,9 +644,14 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 		return fmt.Errorf("DoT/DoQ 上游地址必须使用字面 IP")
 	}
 	hostName, verifyName := "", ""
-	hostNameCount, verifyNameCount := 0, 0
+	hostNameCount, verifyNameCount, hostIPCount := 0, 0, 0
 	for i := 0; i < len(options); i++ {
 		switch options[i] {
+		case "-host-ip":
+			hostIPCount++
+			if i+1 >= len(options) || net.ParseIP(strings.Trim(options[i+1], "[]")) == nil {
+				return fmt.Errorf("-host-ip 必须是有效的字面 IP 地址")
+			}
 		case "-no-check-certificate", "-k":
 			return fmt.Errorf("禁止关闭上游 TLS 证书校验（%s）", options[i])
 		case "-host-name":
@@ -671,6 +676,9 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 	}
 	if hostName != verifyName {
 		return fmt.Errorf("-host-name 与 -tls-host-verify 必须匹配，防止 TLS SNI 与证书校验名称不一致")
+	}
+	if hostIPCount > 1 {
+		return fmt.Errorf("-host-ip 只能配置一次")
 	}
 	if directive == "server-https" && net.ParseIP(strings.Trim(host, "[]")) == nil && hostName != host {
 		return fmt.Errorf("域名 DoH 的 -host-name 与 -tls-host-verify 必须同时匹配 URL 主机名")
@@ -711,6 +719,7 @@ func validateSmartDNSConfig(data []byte) error {
 	domesticBindUDP, domesticBindTCP := false, false
 	encryptedUpstream := false
 	hostnameDoH := false
+	hostnameDoHNeedsBootstrap := false
 	bootstrapResolver := false
 	bootstrapProxy := false
 	bootstrapCloudflareMapping := false
@@ -805,6 +814,9 @@ func validateSmartDNSConfig(data []byte) error {
 			if directive == "server-https" {
 				if u, err := url.Parse(fields[1]); err == nil && net.ParseIP(u.Hostname()) == nil {
 					hostnameDoH = true
+					if !hasSmartDNSOption(fields[2:], "-host-ip") {
+						hostnameDoHNeedsBootstrap = true
+					}
 				}
 			}
 			encryptedUpstream = true
@@ -846,7 +858,7 @@ func validateSmartDNSConfig(data []byte) error {
 	if !encryptedUpstream {
 		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
 	}
-	if hostnameDoH && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+	if hostnameDoHNeedsBootstrap && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
 		return fmt.Errorf("域名形式的 DoH 上游必须配置隔离的 223.5.5.5 bootstrap-dns 及 Cloudflare/Google nameserver 映射")
 	}
 	if (bootstrapResolver || bootstrapProxy || bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
