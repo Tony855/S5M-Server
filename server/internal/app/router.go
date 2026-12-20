@@ -99,6 +99,8 @@ func (a *App) Router(static fs.FS) http.Handler {
 		"GET /api/v1/agents/kernel-update-info":    a.handleAgentMihomoUpdateInfo,
 		"POST /api/v1/agents/kernel-update":        a.handleQueueMihomoUpdate,
 		"DELETE /api/v1/agents":                    a.handleDeleteAgent,
+		"POST /api/v1/nodes/{code}/subscription-token": a.handleGenerateMachineSubscriptionToken,
+		"DELETE /api/v1/nodes/{code}/subscription-token": a.handleRevokeMachineSubscriptionToken,
 		"PUT /api/v1/auth/password":                a.handlePassword,
 		"GET /api/v1/settings":                     a.handleGetSettings,
 		"GET /api/v1/mihomo/template":              a.handleGetMihomoTemplate,
