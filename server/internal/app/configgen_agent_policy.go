@@ -128,9 +128,11 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 			return fmt.Errorf("dns.direct-nameserver 属于未授权直连上游，拒绝发布")
 		}
 	}
+	visitedDNSNodes := make(map[*yaml.Node]bool)
 	var pinValue func(*yaml.Node, string) error
 	pinValue = func(node *yaml.Node, source string) error {
-		if node == nil { return nil }
+		if node == nil || visitedDNSNodes[node] { return nil }
+		visitedDNSNodes[node] = true
 		switch node.Kind {
 		case yaml.AliasNode:
 			return pinValue(node.Alias,source)
