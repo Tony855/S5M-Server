@@ -191,11 +191,11 @@ func TestExtractMihomoProxyProtocolTransportMatrix(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			config := "proxies:\\n" +
-				"  - name: protocol-test\\n" +
-				"    type: " + tt.proxyType + "\\n" +
-				"    server: edge.example.net\\n" +
-				"    port: 443\\n"
+			config := "proxies:\n" +
+				"  - name: protocol-test\n" +
+				"    type: " + tt.proxyType + "\n" +
+				"    server: edge.example.net\n" +
+				"    port: 443\n"
 			got, err := ExtractMihomoEgressCandidates(config)
 			if err != nil {
 				t.Fatalf("extract %s proxy endpoint: %v", tt.proxyType, err)
