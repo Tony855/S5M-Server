@@ -240,7 +240,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 			if err != nil {
 				return err
 			}
-			if directive == "server-tls" && hasAgentSmartDNSOption(fields[2:], "-group", "china-dot") {
+			if (directive == "server-tls" || directive == "server-quic") && hasAgentSmartDNSOption(fields[2:], "-group", "china-dot") {
 				return fmt.Errorf("china-dot no longer permits DoT/853 at line %d", lineNo+1)
 			}
 			hasEncryptedUpstream = true
@@ -278,7 +278,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 				hostIP := ""
 				for i := 0; i+1 < len(fields[2:]); i++ { if fields[i+2] == "-host-ip" { hostIP = strings.Trim(fields[i+3], "[]"); break } }
 				expectedName, allowed := agentSmartDNSDomesticDoHUpstreams[fields[1]+"|"+hostIP]
-				if !allowed || expectedName != urlHost || hostName != expectedName || !containsAgentSmartDNSFlag(fields[2:], "-exclude-default-group") {
+				if !allowed || expectedName != urlHost || hostName != expectedName || !containsAgentSmartDNSFlag(fields[2:], "-exclude-default-group") || containsAgentSmartDNSFlag(fields[2:], "-proxy") {
 					return fmt.Errorf("china-dot upstream is outside the fixed hostname DoH/443 allowlist at line %d", lineNo+1)
 				}
 				domesticDoHUpstreams++
