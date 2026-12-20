@@ -195,7 +195,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		if group != nil {
 			if members, ok := group["proxies"].([]any); ok {
 				for _, raw := range members {
-					if member, ok := raw.(string); ok && strings.EqualFold(strings.TrimSpace(member), "DIRECT") {
+					if member, ok := raw.(string); ok && reachesDirect(strings.TrimSpace(member), seen) {
 						return true
 					}
 				}
