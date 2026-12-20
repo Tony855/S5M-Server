@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const smartDNSSharedDoHDiagnosticPath = "/usr/local/bin/s5m-smartdns-dot-diagnose"
+const smartDNSSharedDoHDiagnosticPath = "/usr/local/bin/s5m-smartdns-doh-diagnose"
 
 type smartDNSSharedDoHUpstreamHealth struct {
 	Family   string `json:"family"`

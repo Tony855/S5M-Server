@@ -111,7 +111,7 @@ func TestCollectSmartDNSStatusKeepsSharedDaemonRunningForIsolatedDoHFailure(t *t
 	if err != nil { t.Fatal(err) }
 	var restartCalls int
 	snapshot := parseSmartDNSSharedDoHDiagnosticOutput([]byte(`IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
-IPv6 FAIL [2400:3200::1]:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com, reason=TLS_HANDSHAKE)
+IPv6 FAIL https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com, reason=TLS_HANDSHAKE)
 DoH/443 group summary: default 0/0 healthy
 DoH/443 group summary: china-dot 1/2 healthy
 `))
@@ -146,7 +146,7 @@ func TestCollectSmartDNSStatusDoesNotRestartDaemonWhenSharedDoHGroupIsDown(t *te
 	if err != nil { t.Fatal(err) }
 	var restartCalls int
 	snapshot := parseSmartDNSSharedDoHDiagnosticOutput([]byte(`IPv4 FAIL https://dns.alidns.com/dns-query (group=china-dot, reason=TIMEOUT)
-IPv6 FAIL [2400:3200::1]:853 (group=china-dot, reason=TLS_HANDSHAKE)
+IPv6 FAIL https://dns.alidns.com/dns-query (group=china-dot, reason=TLS_HANDSHAKE)
 DoH/443 group summary: default 0/0 healthy
 DoH/443 group summary: china-dot 0/2 healthy
 `))

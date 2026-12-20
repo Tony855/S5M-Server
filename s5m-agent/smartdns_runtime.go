@@ -1144,7 +1144,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 			if snapshot == nil { snapshot = smartDNSPerClientDoHHealthSnapshot }
 			perClientDoHHealth = snapshot(smartDNSConfigData)
 			// Historical *_dot_* status keys are retained for Agent/Master wire compatibility; results are DoH/443 probes.
-      status["smartdns_per_client_dot_health"] = perClientDoHHealth
+			status["smartdns_per_client_dot_health"] = perClientDoHHealth
 			status["smartdns_per_client_dot_degraded"] = smartDNSPerClientDoHHealthDegraded(perClientDoHHealth)
 			perClientProbe := deps.perClientProbe
 			if perClientProbe != nil {
@@ -1161,7 +1161,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 			}
 			if sharedDoHSnapshot.Available {
 				// Historical *_dot_* status keys are retained for Agent/Master wire compatibility; results are DoH/443 probes.
-        status["smartdns_shared_dot_health"] = sharedDoHSnapshot.Upstreams
+				status["smartdns_shared_dot_health"] = sharedDoHSnapshot.Upstreams
 				status["smartdns_shared_dot_group_health"] = sharedDoHSnapshot.Groups
 				status["smartdns_shared_dot_family_health"] = sharedDoHSnapshot.Families
 				status["smartdns_shared_dot_ready"] = sharedDoHSnapshot.ready()
@@ -1673,7 +1673,7 @@ func smartDNSPerClientRuntimeHealthyWithDoHHealth(data []byte, attestation smart
 			if err != nil || !bound { return false }
 		}
 	}
-	// Per-client readiness requires a real DNS-over-TLS transaction through
+	// Per-client readiness requires a real DNS-over-HTTPS transaction through
 	// each configured client/family SOCKS listener. Mihomo node delay alone
 	// cannot prove that SmartDNS can complete TLS verification and DNS queries.
 	return smartDNSPerClientDoHHealthReady(data, dohHealth)
