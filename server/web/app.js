@@ -1933,13 +1933,13 @@ createApp({
       try {
         const result = await sendBrowserWSControl({ type: 'node.config.apply', machine_code: code, config_yaml: yaml });
         const data = result.data || result;
-        if (result.ok === false || data.ok === false || data.error) throw new Error(result.error || data.error || data.message || '服务器拒绝显式 Apply');
+        if (result.ok === false || data.ok === false || data.error) throw new Error(result.error || data.error || data.message || '服务器拒绝应用配置');
         if (String(selectedConfigNode.value || '').trim() !== code) return;
         if (String(configYaml.value || '') !== yaml) {
-          showMsg('已授权提交时的配置；编辑器内容已变化，请再次执行显式 Apply', 'warning');
+          showMsg('已授权提交时的配置；编辑器内容已变化，请再次执行“校验并应用配置”', 'warning');
           return;
         }
-        showMsg(data.message || '显式 Apply 已授权；等待 Agent 回传应用结果', 'info');
+        showMsg(data.message || '配置应用授权成功；等待 Agent 回传应用结果', 'info');
       } catch (e) {
         if (String(selectedConfigNode.value || '').trim() === code) showMsg('Apply 失败：' + (e.message || String(e)), 'error');
       } finally {
