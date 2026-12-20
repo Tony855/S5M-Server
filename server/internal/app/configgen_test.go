@@ -1757,6 +1757,7 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
+	generated = withSmartDNSBootstrapRules(generated)
 	got, err := mergeManagedProxySections(custom, generated)
 	if err != nil { t.Fatalf("merge proxy groups: %v", err) }
 	var doc map[string]any
@@ -2086,6 +2087,7 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `
+	generated = withSmartDNSBootstrapRules(generated)
 	got, err := mergeManagedProxySections(custom, generated)
 	if err != nil { t.Fatalf("refresh managed SmartDNS group: %v", err) }
 	var doc map[string]any
