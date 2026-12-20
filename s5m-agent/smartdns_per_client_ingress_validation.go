@@ -359,7 +359,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			if activeGroup != "" {
 				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
 			}
-			group, proxy, excluded := "", "", false
+			group, excluded := "", false
 			groupCount, proxyCount, excludedCount := 0, 0, 0
 			for i := 2; i < len(fields); i++ {
 				switch fields[i] {
