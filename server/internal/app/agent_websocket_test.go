@@ -116,6 +116,62 @@ func TestAgentWebSocketRejectsUnauthorizedHandshake(t *testing.T) {
 	}
 }
 
+func TestAgentWebSocketConfigRequestCannotAllocateChangedGenerationWithoutExplicitApply(t *testing.T) {
+	app, code, token := websocketTestApp(t)
+	initial := "allow-lan: true\nmixed-port: 7890\nsecret: initial-secret\ntun:\n  enable: false\ndns:\n  enable: false\n"
+	if err := app.store.SaveNodeConfig(code, initial); err != nil { t.Fatal(err) }
+	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
+	defer server.Close()
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3*time.Second))
+	var welcome map[string]any
+	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" { t.Fatalf("welcome=%#v err=%v", welcome, err) }
+	if err := conn.WriteJSON(map[string]any{"type":"config.request","id":"explicit-apply-initial","config_sha256":""}); err != nil { t.Fatal(err) }
+	var first map[string]any
+	if err := conn.ReadJSON(&first); err != nil { t.Fatal(err) }
+	if first["type"] != "config.sync" { t.Fatalf("initial bootstrap should sync once: %#v", first) }
+	acknowledgeConfigSyncForTest(t, conn, first)
+	firstGeneration := uint64(first["config_generation"].(float64))
+
+	changed := strings.Replace(initial, "initial-secret", "changed-secret", 1)
+	if err := app.store.SaveNodeConfig(code, changed); err != nil { t.Fatal(err) }
+	request := func(id string) map[string]any {
+		t.Helper()
+		if err := conn.WriteJSON(map[string]any{"type":"config.request","id":id,"config_sha256":first["sha256"],"active_config_generation":firstGeneration}); err != nil { t.Fatal(err) }
+		var response map[string]any
+		if err := conn.ReadJSON(&response); err != nil { t.Fatal(err) }
+		return response
+	}
+	blocked := request("explicit-apply-required")
+	if blocked["type"] != "config.failed.wait" { t.Fatalf("changed config.request must wait for explicit Apply: %#v", blocked) }
+	settings, err := app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	if settings["agent_config_generation_"+code] != strconv.FormatUint(firstGeneration,10) {
+		t.Fatalf("unauthorized config.request advanced generation: %#v", settings)
+	}
+	if strings.TrimSpace(settings[agentConfigApplyAuthorizationKey(code)]) != "" {
+		t.Fatal("unauthorized config.request unexpectedly created or retained Apply authorization")
+	}
+
+	if err := app.authorizeAgentConfigApply(code); err != nil { t.Fatalf("explicit Apply authorization: %v", err) }
+	applied := request("explicit-apply-authorized")
+	if applied["type"] != "config.sync" || applied["yaml"] == first["yaml"] {
+		t.Fatalf("authorized Apply did not deliver changed configuration: %#v", applied)
+	}
+	if uint64(applied["config_generation"].(float64)) != firstGeneration+1 {
+		t.Fatalf("authorized Apply generation = %#v, want %d", applied["config_generation"], firstGeneration+1)
+	}
+	settings, err = app.store.GetSettings()
+	if err != nil { t.Fatal(err) }
+	if strings.TrimSpace(settings[agentConfigApplyAuthorizationKey(code)]) != "" {
+		t.Fatal("Apply authorization was not consumed with the immutable transaction")
+	}
+}
+
 func TestAgentWebSocketAcceptsHeartbeatAndPersistsStatus(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
@@ -1055,10 +1111,12 @@ func TestAgentWebSocketConfigSyncAndUnchangedHash(t *testing.T) {
 	}
 	acknowledgeConfigSyncForTest(t, conn, first)
 
-	// Simulate a full Agent data-volume reset: the controller still has an
-	// Activated transaction, but the new Agent lifecycle is Bootstrap Direct
-	// and therefore reports active generation zero. Matching bytes alone must
-	// not let the controller skip the first Managed Apply.
+	// A reset Agent has lost its local generation. It must not receive a new
+	// generation from config.request alone; an administrator explicitly reapplies
+	// the saved policy before the Server authorizes the recovery transaction.
+	if err := app.authorizeAgentConfigApply(code); err != nil {
+		t.Fatalf("authorize explicit Apply after Agent reset: %v", err)
+	}
 	if err := conn.WriteJSON(map[string]any{
 		"type": "config.request", "id": "config-request-after-reset",
 		"config_sha256": expectedHash, "active_config_generation": uint64(0),
@@ -1922,7 +1980,8 @@ func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDN
 	if stored == nil || stored.YAML != persisted { t.Fatalf("runtime DNS leaked into persisted node config: %#v", stored) }
 
 	setHealth(false, "smartdns-health-lost")
-	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-unhealthy", "config_sha256":healthyHash}); err != nil { t.Fatal(err) }
+	activeGeneration := uint64(healthy["config_generation"].(float64))
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-unhealthy", "config_sha256":healthyHash, "active_config_generation":activeGeneration}); err != nil { t.Fatal(err) }
 	var fallback map[string]any
 	if err := conn.ReadJSON(&fallback); err != nil { t.Fatalf("read fallback config: %v", err) }
 	fallbackYAML, _ := fallback["yaml"].(string)
@@ -1940,7 +1999,8 @@ func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDN
 	fallbackHash, ok := fallback["sha256"].(string)
 	if !ok || fallbackHash == "" { t.Fatalf("missing fallback config hash: %#v", fallback) }
 	setHealth(true, "smartdns-health-recovered")
-	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-recovered", "config_sha256":fallbackHash}); err != nil { t.Fatal(err) }
+	fallbackGeneration := uint64(fallback["config_generation"].(float64))
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-recovered", "config_sha256":fallbackHash, "active_config_generation":fallbackGeneration}); err != nil { t.Fatal(err) }
 	var recovered map[string]any
 	if err := conn.ReadJSON(&recovered); err != nil { t.Fatalf("read recovered config: %v", err) }
 	recoveredYAML, _ := recovered["yaml"].(string)
@@ -2433,6 +2493,9 @@ func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
 		t.Fatalf("SmartDNS SHA mismatch: got %#v want %s", first["smartdns_sha256"], smartHash)
 	}
 	acknowledgeConfigSyncForTest(t, conn, first)
+	if err := app.authorizeAgentConfigApply(code); err != nil {
+		t.Fatalf("authorize explicit Apply for managed SmartDNS resync: %v", err)
+	}
 	mihomoHash, ok := first["sha256"].(string)
 	if !ok || len(mihomoHash) != 64 {
 		t.Fatalf("invalid Mihomo hash in response: %#v", first["sha256"])
