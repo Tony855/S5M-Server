@@ -458,7 +458,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
 			"config_generation": clientGeneration,
-			"message": "当前配置与已授权快照不同，或 Agent 已丢失已激活代次；普通 config.request 不会创建新 generation。请在节点设备详情执行显式 Apply。",
+			"message": "当前配置与已授权快照不同，或 Agent 已丢失已激活代次；普通 config.request 不会创建新 generation。请在节点设备详情点击“校验并应用配置”。",
 		}); err != nil {
 			return fmt.Errorf("发送显式 Apply 等待状态失败: %w", err)
 		}
