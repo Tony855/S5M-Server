@@ -1568,7 +1568,7 @@ bind 127.0.0.1:6054 -group china-dot
 bind-tcp 127.0.0.1:6054 -group china-dot
 server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com
 server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google
-server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
+server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group
 dualstack-ip-selection no
 dualstack-ip-selection-threshold 10
 dualstack-ip-allow-force-AAAA yes
