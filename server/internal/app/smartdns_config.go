@@ -153,10 +153,10 @@ func buildSmartDNSPerClientConfigInternal(mappings []SmartDNSClientRuntimeMappin
 			fmt.Fprintf(&b, "proxy-server socks5://127.0.0.1:%d -name %s\n", m.ListenerPort, m.ListenerName)
 		}
 		groupName := pair.v4.GroupName
-		fmt.Fprintf(&b, "server-https https://cloudflare-dns.com/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
-		fmt.Fprintf(&b, "server-https https://dns.google/dns-query -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
-		fmt.Fprintf(&b, "server-https https://cloudflare-dns.com/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
-		fmt.Fprintf(&b, "server-https https://dns.google/dns-query -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
+		fmt.Fprintf(&b, "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
+		fmt.Fprintf(&b, "server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
+		fmt.Fprintf(&b, "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
+		fmt.Fprintf(&b, "server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
 		fmt.Fprintf(&b, "group-begin %s\ngroup-match -client-ip %s\ngroup-end\n\n", groupName, cidr)
 	}
 	b.WriteString("# Preserve A and AAAA answers; allow IPv6-only domains on dual-stack resolvers.\n")
