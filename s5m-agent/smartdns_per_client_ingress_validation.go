@@ -396,6 +396,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				sharedConfig.WriteString(line + "\n")
 				continue
 			}
+			return fmt.Errorf("line %d: per-client overseas upstreams must use hostname-based DoH over HTTPS/443", lineNo+1)
 			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded {
 				return fmt.Errorf("line %d: every per-client DoT upstream must be pinned to one group/proxy and exclude the default group", lineNo+1)
 			}
