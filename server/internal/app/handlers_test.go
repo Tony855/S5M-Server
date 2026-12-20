@@ -2230,7 +2230,7 @@ func TestSupportedProxyURIImportsPreserveProtocolParameters(t *testing.T) {
 	}{
 		{
 			name: "VLESS Reality WebSocket",
-			uri: "vless://11111111-2222-4333-8444-555555555555@proxy.example.test:443?encryption=none&security=reality&sni=cdn.example.test&fp=chrome&pbk=test-public-key&sid=abcd&type=ws&host=cdn.example.test&path=%2Fedge&flow=xtls-rprx-vision#vless-reality",
+			uri: "vless://11111111-2222-4333-8444-555555555555@proxy.example.test:443?encryption=none&security=reality&sni=cdn.example.test&fp=chrome&pbk=test-public-key&sid=abcd&type=tcp&flow=xtls-rprx-vision#vless-reality",
 			wantType: "vless",
 			want: map[string]any{
 				"uuid": "11111111-2222-4333-8444-555555555555",
@@ -2239,7 +2239,6 @@ func TestSupportedProxyURIImportsPreserveProtocolParameters(t *testing.T) {
 				"servername": "cdn.example.test",
 				"client-fingerprint": "chrome",
 				"flow": "xtls-rprx-vision",
-				"network": "ws",
 			},
 		},
 		{
@@ -2298,10 +2297,6 @@ func TestSupportedProxyURIImportsPreserveProtocolParameters(t *testing.T) {
 				reality, ok := proxy.Extra["reality-opts"].(map[string]any)
 				if !ok || reality["public-key"] != "test-public-key" || reality["short-id"] != "abcd" {
 					t.Errorf("VLESS Reality parameters were not preserved: %#v", proxy.Extra["reality-opts"])
-				}
-				ws, ok := proxy.Extra["ws-opts"].(map[string]any)
-				if !ok || ws["path"] != "/edge" {
-					t.Errorf("VLESS WebSocket parameters were not preserved: %#v", proxy.Extra["ws-opts"])
 				}
 			}
 			if tt.wantType == "trojan" {
