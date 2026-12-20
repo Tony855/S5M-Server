@@ -96,7 +96,7 @@ func fetchAgentConfigWebSocket(cfg Config, localHash string) ([]byte, bool, erro
 	base.RawPath = ""
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	conn, response, err := newAgentWebSocketDialer().Dial(base.String(), header)
+	conn, response, err := dialAgentWebSocket(newAgentWebSocketDialer(), base.String(), header)
 	if err != nil {
 		if response != nil {
 			return nil, false, fmt.Errorf("WebSocket 握手失败：HTTP %d：%w", response.StatusCode, err)
@@ -270,7 +270,7 @@ func processAgentCommandWebSocket(cfg Config) error {
 	base.RawPath = ""
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+cfg.Token)
-	conn, response, err := newAgentWebSocketDialer().Dial(base.String(), header)
+	conn, response, err := dialAgentWebSocket(newAgentWebSocketDialer(), base.String(), header)
 	if err != nil {
 		if response != nil {
 			return fmt.Errorf("WebSocket 握手失败：HTTP %d：%w", response.StatusCode, err)
