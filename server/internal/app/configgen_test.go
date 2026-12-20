@@ -60,6 +60,8 @@ dns:
   nameserver-policy:
     "+.example.test":
       - https://policy.example.net/dns-query
+rules:
+  - MATCH,DIRECT
 `
 	got, err := setAgentDNSRespectRules(input)
 	if err != nil { t.Fatal(err) }
@@ -75,6 +77,9 @@ dns:
 	policy := dns["nameserver-policy"].(map[string]any)
 	policyServers := policy["+.example.test"].([]any)
 	if policyServers[0] != "https://policy.example.net/dns-query#PROXY" { t.Fatalf("policy DNS was not pinned: %#v",policyServers) }
+	if err := validateMihomoProxyGraph(got,false); err != nil {
+		t.Fatalf("DNS upstreams must remain proxy-pinned even when business rules MATCH,DIRECT: %v",err)
+	}
 }
 
 func TestSetAgentDNSRespectRulesRejectsExplicitDirectDNSUpstream(t *testing.T) {
