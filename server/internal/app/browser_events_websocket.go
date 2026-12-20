@@ -372,7 +372,7 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 			_ = json.Unmarshal(rec.Body.Bytes(), &payload)
 			if rec.Code >= 200 && rec.Code < 300 {
 				if err := a.authorizeAgentConfigApply(message.MachineCode, message.ConfigYAML); err != nil {
-					_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":false,"error":"配置已保存，但显式 Apply 授权失败："+err.Error()})
+					_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":false,"error":"配置已保存，但应用配置授权失败："+err.Error()})
 					continue
 				}
 				payload["message"] = "节点配置已保存并获得一次性 Apply 授权；Agent 下次请求配置时才会创建新 generation"
