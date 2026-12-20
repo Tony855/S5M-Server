@@ -54,6 +54,8 @@ dns:
   nameserver:
     - https://dns.example.net/dns-query#RULES&h3=true
     - 127.0.0.1:6053
+  fallback:
+    - tls://1.1.1.1
     - 8.8.8.8
   nameserver-policy:
     "+.example.test":
