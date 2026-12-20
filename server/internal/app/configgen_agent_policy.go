@@ -86,8 +86,10 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 		}
 	}
 
-	if direct := find(dns,"direct-nameserver"); direct != nil && direct.Kind != yaml.ScalarNode || direct != nil && strings.TrimSpace(direct.Value) != "" {
-		return fmt.Errorf("dns.direct-nameserver 属于未授权直连上游，拒绝发布")
+	if direct := find(dns,"direct-nameserver"); direct != nil {
+		if direct.Kind != yaml.ScalarNode || strings.TrimSpace(direct.Value) != "" {
+			return fmt.Errorf("dns.direct-nameserver 属于未授权直连上游，拒绝发布")
+		}
 	}
 	var pinValue func(*yaml.Node, string) error
 	pinValue = func(node *yaml.Node, source string) error {
@@ -99,6 +101,10 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 			if isMihomoLocalSmartDNSStub(value) { return nil }
 			base, fragment, hasFragment := strings.Cut(value,"#")
 			if base == "" { return fmt.Errorf("%s DNS endpoint 无效",source) }
+			if strings.EqualFold(base,"system") || strings.HasPrefix(strings.ToLower(base),"dhcp://") {
+				return fmt.Errorf("%s 不允许 system/DHCP DNS 别名",source)
+			}
+			if !strings.Contains(base,"://") { base = "udp://" + base }
 			options := make([]string,0,1)
 			routeSeen := false
 			pinnedTarget := target
