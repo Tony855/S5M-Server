@@ -814,7 +814,7 @@ func validateSmartDNSConfig(data []byte) error {
 			if directive == "server-https" {
 				if u, err := url.Parse(fields[1]); err == nil && net.ParseIP(u.Hostname()) == nil {
 					hostnameDoH = true
-					if !hasSmartDNSOption(fields[2:], "-host-ip") {
+					if !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -host-ip ") {
 						hostnameDoHNeedsBootstrap = true
 					}
 				}
