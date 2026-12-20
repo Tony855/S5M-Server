@@ -57,19 +57,53 @@ rules:
 }
 
 
-func TestValidateMihomoProxyGraphAcceptsTypedDNSRoutingModifiers(t *testing.T) {
+func TestValidateMihomoProxyGraphAcceptsExplicitProxyDNSRoutingModifiers(t *testing.T) {
 	input := `dns:
   respect-rules: false
   nameserver:
-    - https://dns.example.net/dns-query#RULES
+    - https://dns.example.net/dns-query#PROXY
+    - https://h3.example.net/dns-query#PROXY&h3=true
+proxies:
+  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("explicit proxy DNS routing modifiers should pass typed validation: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDirectDNSUpstream(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
     - https://direct.example.net/dns-query#DIRECT
 proxies: []
 proxy-groups: []
 rules:
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, false); err != nil {
-		t.Fatalf("explicit DNS routing modifiers should pass typed validation: %v", err)
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("DNS direct-upstream must remain rejected until separately authorized")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDNSUpstreamInheritingBusinessRules(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
+    - https://resolver.example.net/dns-query#RULES
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,DIRECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("DNS upstream must not inherit a business rule that can select DIRECT")
 	}
 }
 
