@@ -468,6 +468,12 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			!strings.HasPrefix(endpoint.SourcePath, "dns.nameserver-policy[") {
 			continue
 		}
+		// Generic templates/controller configs may deliberately use #RULES.
+		// Every Agent config passes through pinMihomoDNSUpstreamsToProxy first,
+		// which replaces rule inheritance with explicit PROXY/REJECT routing.
+		if endpoint.RoutingIntent == "rules" {
+			continue
+		}
 		if endpoint.RoutingIntent != "proxy" || endpoint.ProxyGroup == nil {
 			return fmt.Errorf("DNS 上游 %s 未绑定明确的代理出口或 REJECT 策略", endpoint.SourcePath)
 		}
