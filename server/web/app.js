@@ -121,6 +121,7 @@ createApp({
     const savingConfig = ref(false);
     const smartdnsYaml = ref('');
     const smartdnsUpstreamInput = ref('');
+    const smartdnsDomesticUpstreamInput = ref('');
     const loadingSmartDNS = ref(false);
     const applyingSmartDNS = ref(false);
     const smartdnsResult = ref('');
@@ -195,6 +196,7 @@ createApp({
       loadingSmartDNS.value = false;
       smartdnsYaml.value = '';
       smartdnsUpstreamInput.value = '';
+      smartdnsDomesticUpstreamInput.value = '';
       smartdnsResult.value = '';
       smartdnsStatus.value = { available:false, running:false, dnsHealthy:false, version:'', configHash:'', lastError:'' };
       configYaml.value = '';
@@ -1941,6 +1943,10 @@ createApp({
         .map(line => line.trim())
         .filter(line => /^server-https\s/.test(line) && !/\s-group\s/.test(line))
         .join('\n');
+      smartdnsDomesticUpstreamInput.value = config.split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => /^server-https\s/.test(line) && /\s-group\s+china-dot(?:\s|$)/.test(line))
+        .join('\n');
       smartdnsResult.value = config
         ? '已显示该节点最近一次从 Agent 确认保存的 SmartDNS 配置'
         : '当前节点尚无已回传的 SmartDNS 配置；正在请求 Agent 读取磁盘配置';
@@ -2050,6 +2056,51 @@ createApp({
       smartdnsYaml.value = candidate;
       smartdnsResult.value = '上游 DNS 已更新到配置草稿；尚未应用到 Agent，请点击“校验并应用配置”。';
       showMsg('已更新 SmartDNS YAML 草稿', 'success');
+    };
+
+    const applySmartDNSDomesticUpstreamDraft = () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      if (!code) return showMsg('请先选择 Agent 节点', 'warning');
+      if (!selectedSmartDNSNode.value || !selectedSmartDNSNode.value.smartdnsAvailable) {
+        return showMsg('当前 Agent 不支持 SmartDNS 远程管理', 'warning');
+      }
+      if (!String(smartdnsYaml.value || '').trim()) {
+        return showMsg('请先读取当前 SmartDNS 配置，再更新国内上游', 'warning');
+      }
+      const entries = String(smartdnsDomesticUpstreamInput.value || '').split(/\r?\n/)
+        .map(line => line.trim()).filter(Boolean);
+      if (!entries.length) return showMsg('至少填写一条国内 DoH/HTTPS/443 上游；留空不会清除现有国内组', 'warning');
+      for (const [index, line] of entries.entries()) {
+        const fields = line.split(/\s+/);
+        if (fields[0] !== 'server-https' || fields.length < 3
+            || /[\x00-\x1f\x7f$\x60]/.test(line)
+            || fields.includes('-proxy') || fields.includes('-no-check-certificate') || fields.includes('-k')
+            || !fields.includes('-exclude-default-group')) {
+          return showMsg('第 ' + (index + 1) + ' 条国内上游无效：仅允许 HTTPS/443、排除默认组且启用证书校验的 server-https 指令', 'error');
+        }
+        const groupIndex = fields.indexOf('-group');
+        const hostNameIndex = fields.indexOf('-host-name');
+        const verifyIndex = fields.indexOf('-tls-host-verify');
+        if (groupIndex < 0 || fields[groupIndex + 1] !== 'china-dot'
+            || hostNameIndex < 0 || !fields[hostNameIndex + 1]
+            || verifyIndex < 0 || !fields[verifyIndex + 1]) {
+          return showMsg('第 ' + (index + 1) + ' 条国内上游必须指定 -group china-dot、-host-name 和 -tls-host-verify', 'error');
+        }
+      }
+      const currentLines = String(smartdnsYaml.value || '').split(/\r?\n/);
+      const retained = currentLines.filter(line => {
+        const trimmed = line.trim();
+        return !(/^server-(tls|https|quic)\s/.test(trimmed) && /\s-group\s+china-dot(?:\s|$)/.test(trimmed));
+      });
+      const next = retained.filter(line => line.trim() !== '# 主控端国内加密上游');
+      next.push('', '# 主控端国内加密上游', ...entries);
+      const candidate = next.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+      if (new TextEncoder().encode(candidate).length > 8 * 1024) {
+        return showMsg('更新后的 SmartDNS 配置超过 Agent 允许的 8 KiB 限制', 'error');
+      }
+      smartdnsYaml.value = candidate;
+      smartdnsResult.value = '国内 china-dot 上游已更新到配置草稿；尚未应用到 Agent，请点击“校验并应用配置”。';
+      showMsg('已更新国内 SmartDNS YAML 草稿', 'success');
     };
 
     const safeCopy = async (text) => {
@@ -2253,7 +2304,7 @@ createApp({
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
-      smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
+      smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, smartdnsDomesticUpstreamInput, applySmartDNSDomesticUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
       smartdnsRoutingMode, smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsPerClientRoutesInput, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,
