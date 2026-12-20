@@ -286,8 +286,75 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				return fmt.Errorf("line %d: invalid group-end", lineNo+1)
 			}
 			activeGroup = ""
-		case "server-https", "server-quic":
-			return fmt.Errorf("line %d: per-client mode currently permits only pinned DoT upstreams", lineNo+1)
+		case "server-quic":
+			return fmt.Errorf("line %d: per-client mode does not permit DoQ upstreams", lineNo+1)
+		case "server-https":
+			if activeGroup != "" {
+				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
+			}
+			group, proxy, hostIP := "", "", ""
+			groupCount, proxyCount, excludedCount, hostIPCount := 0, 0, 0, 0
+			excluded := false
+			for i := 2; i < len(fields); i++ {
+				switch fields[i] {
+				case "-host-name", "-tls-host-verify", "-host-ip", "-group", "-proxy":
+					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing DoH option value", lineNo+1) }
+					value := fields[i+1]
+					switch fields[i] {
+					case "-host-name", "-tls-host-verify":
+					case "-host-ip":
+						hostIPCount++
+						hostIP = value
+					case "-group":
+						groupCount++
+						group = value
+					case "-proxy":
+						proxyCount++
+						proxy = value
+					}
+					i++
+				case "-exclude-default-group":
+					excludedCount++
+					excluded = true
+				default:
+					return fmt.Errorf("line %d: unsupported per-client DoH option %q", lineNo+1, fields[i])
+				}
+			}
+			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded || hostIPCount != 1 {
+				return fmt.Errorf("line %d: every per-client DoH upstream must pin one group, proxy, host IP and exclude the default group", lineNo+1)
+			}
+			endpointIP, ipErr := netip.ParseAddr(strings.Trim(hostIP, "[]"))
+			if ipErr != nil {
+				return fmt.Errorf("line %d: per-client DoH host IP must be a literal IP address", lineNo+1)
+			}
+			if _, ok := proxies[proxy]; !ok {
+				return fmt.Errorf("line %d: DoH upstream references an undeclared proxy", lineNo+1)
+			}
+			if endpointErr := validateSmartDNSUpstreamEndpoint("server-https", fields[1], fields[2:]); endpointErr != nil {
+				return fmt.Errorf("line %d: invalid DoH upstream: %w", lineNo+1, endpointErr)
+			}
+			family := "ipv6"
+			if endpointIP.Is4() { family = "ipv4" }
+			if mappingRequired {
+				var expected *smartDNSPerClientIngressMapping
+				for _, pair := range mappingsByCIDR {
+					for _, candidate := range pair {
+						if candidate.GroupName == group && candidate.Family == family { copy := candidate; expected = &copy; break }
+					}
+				}
+				if expected == nil || expected.ListenerName != proxy {
+					return fmt.Errorf("line %d: DoH endpoint family is not pinned to its contract-assigned listener", lineNo+1)
+				}
+			}
+			serverGroups[group] = true
+			if serverProxyByGroupFamily[group] == nil { serverProxyByGroupFamily[group] = make(map[string]string) }
+			if existingProxy, ok := serverProxyByGroupFamily[group][family]; ok && existingProxy != proxy {
+				return fmt.Errorf("line %d: one client group family references multiple proxy listeners", lineNo+1)
+			}
+			serverProxyByGroupFamily[group][family] = proxy
+			upstreamCounts[group]++
+			upstreamCountsByGroupFamily[group+"|"+family]++
+			sharedConfig.WriteString(line + "\\n")
 		case "server-tls":
 			if activeGroup != "" {
 				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
