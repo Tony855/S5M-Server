@@ -32,6 +32,32 @@ func TestMihomoLogicalPayloadNormalization(t *testing.T) {
 			wantEqual: true,
 		},
 		{
+			name: "IPv6 IP-CIDR6 YAML leaf matches Mihomo IPCIDR readback",
+			ruleType: "AND",
+			expected: "((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,2001:db8:abcd::/48))",
+			actual: "((ProcessName,smartdns) && (Network,tcp) && (DstPort,443) && (IPCIDR,2001:db8:abcd::/48))",
+			wantEqual: true,
+		},
+		{
+			name: "IPv4 IP-CIDR YAML leaf matches Mihomo IPCIDR readback",
+			ruleType: "AND",
+			expected: "((NETWORK,tcp),(IP-CIDR,192.0.2.0/24))",
+			actual: "((Network,tcp) && (IPCIDR,192.0.2.0/24))",
+			wantEqual: true,
+		},
+		{
+			name: "IPv6 CIDR value mismatch is rejected",
+			ruleType: "AND",
+			expected: "((PROCESS-NAME,smartdns),(IP-CIDR6,2001:db8:abcd::/48))",
+			actual: "((ProcessName,smartdns) && (IPCIDR,2001:db8:ffff::/48))",
+		},
+		{
+			name: "IPv6 CIDR prefix mismatch is rejected",
+			ruleType: "AND",
+			expected: "((PROCESS-NAME,smartdns),(IP-CIDR6,2001:db8:abcd::/48))",
+			actual: "((ProcessName,smartdns) && (IPCIDR,2001:db8:abcd::/64))",
+		},
+		{
 			name: "different condition value is rejected",
 			ruleType: "AND",
 			expected: "((PROCESS-NAME,smartdns),(NETWORK,udp))",
