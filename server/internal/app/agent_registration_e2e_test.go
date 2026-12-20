@@ -1,6 +1,7 @@
 package app
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -30,11 +31,12 @@ func TestAgentRegisterTokenAuthenticatesAndIsRevokedAfterRotation(t *testing.T) 
 	if strings.TrimSpace(response.Token) == "" {
 		t.Fatal("registration succeeded without returning an Agent token")
 	}
-	subscriptionToken, err := app.store.GetSetting("sub_token")
-	if err != nil || len(subscriptionToken) < 40 {
-		t.Fatalf("successful registration did not persist a strong subscription token: length=%d err=%v", len(subscriptionToken), err)
+	if _, err := app.store.GetSetting("sub_token"); err != sql.ErrNoRows {
+		t.Fatalf("Agent registration must not create a shared subscription credential, err=%v", err)
 	}
-	// Re-registering the same device must not rotate the shared subscription token.
+	if _, err := app.store.GetSetting(subscriptionTokenHashPrefix + code); err != sql.ErrNoRows {
+		t.Fatalf("Agent registration must not implicitly issue a device subscription credential, err=%v", err)
+	}
 	repeatReq := httptest.NewRequest(http.MethodPost, "/api/v1/agent/register",
 		strings.NewReader(`{"machine_code":"ws_node_01","secret":"ws-dedicated-secret"}`))
 	repeatReq.Header.Set("Content-Type", "application/json")
@@ -43,9 +45,8 @@ func TestAgentRegisterTokenAuthenticatesAndIsRevokedAfterRotation(t *testing.T) 
 	if repeatRec.Code != http.StatusOK {
 		t.Fatalf("repeat registration status = %d, body=%s", repeatRec.Code, repeatRec.Body.String())
 	}
-	stableSubscriptionToken, err := app.store.GetSetting("sub_token")
-	if err != nil || stableSubscriptionToken != subscriptionToken {
-		t.Fatalf("subscription token changed on repeat registration: first=%q second=%q err=%v", subscriptionToken, stableSubscriptionToken, err)
+	if _, err := app.store.GetSetting(subscriptionTokenHashPrefix + code); err != sql.ErrNoRows {
+		t.Fatalf("repeat registration unexpectedly issued subscription credential, err=%v", err)
 	}
 
 	authReq := httptest.NewRequest(http.MethodGet, "/api/v1/agent/config", nil)
