@@ -535,19 +535,35 @@
           <el-tab-pane label="DNS 配置" name="dns">
             <div class="card-panel">
               <div class="card-title">Mihomo DNS 设置</div>
-              <p class="import-note">以下设置只修改当前设备的 Mihomo DNS。SmartDNS 作为独立服务，在“SmartDNS 管理”页单独配置和查看状态。</p>
+              <p class="import-note">以下设置只修改当前设备的 Mihomo DNS YAML 草稿，按镜像能力分别生效：无 SmartDNS 镜像使用 Mihomo 原生 DNS；有 SmartDNS 镜像时普通客户端查询仍由 Mihomo DNS 转发到 SmartDNS 6053/6054，SmartDNS 上游与出口在“SmartDNS 管理”页配置。不要在 SmartDNS 镜像上把 6053/6054 替换成外部上游。</p>
               <div class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置">
                 <div class="card-panel" style="margin:0;padding:14px;background:var(--panel,rgba(127,127,127,.06));">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><strong>DNS 接管</strong><el-switch class="config-quick-switch" v-model="configDnsEnabled" inline-prompt active-text="开" inactive-text="关" @change="applyConfigQuickSettings" :disabled="!selectedConfigNode" /></div>
                   <p class="section-hint" style="margin:8px 0 0;">控制当前设备 Mihomo DNS 模块，不影响其他设备。</p>
                 </div>
               </div>
-              <div style="margin:12px 0;">
-                <div style="font-weight:600;margin-bottom:8px;">DNS 上游服务器</div>
-                <el-input class="config-dns-input" aria-label="DNS 上游服务器，每行一个地址" v-model="configDnsNameservers" type="textarea" :rows="4" :disabled="!selectedConfigNode" placeholder="每行一个 DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
-                <div style="display:flex;justify-content:flex-end;margin-top:8px;"><el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用 DNS 设置到 YAML 草稿</el-button></div>
+              <div style="margin:12px 0;display:grid;gap:12px;">
+                <div>
+                  <div style="font-weight:600;margin-bottom:8px;">普通 DNS 上游（nameserver）</div>
+                  <el-input class="config-dns-input" aria-label="普通 DNS 上游服务器，每行一个地址" v-model="configDnsNameservers" type="textarea" :rows="3" :disabled="!selectedConfigNode" placeholder="每行一个 Mihomo DNS 地址，例如 https://dns.cloudflare.com/dns-query" />
+                </div>
+                <div>
+                  <div style="font-weight:600;margin-bottom:8px;">备用 DNS 上游（fallback）</div>
+                  <el-input class="config-dns-input" aria-label="备用 DNS 上游服务器，每行一个地址" v-model="configDnsFallback" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="每行一个备用 DoH/DoT 地址；不需要时留空" />
+                </div>
+                <div>
+                  <div style="font-weight:600;margin-bottom:8px;">启动 Bootstrap DNS（default-nameserver）</div>
+                  <el-input class="config-dns-input" aria-label="Bootstrap DNS 服务器，每行一个地址" v-model="configDnsDefaultNameservers" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="建议使用可直连的 IP 字面地址 DoT/UDP 引导解析器" />
+                </div>
+                <div>
+                  <div style="font-weight:600;margin-bottom:8px;">代理节点域名解析（proxy-server-nameserver）</div>
+                  <el-input class="config-dns-input" aria-label="代理节点 DNS 服务器，每行一个地址" v-model="configDnsProxyServerNameservers" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="用于解析代理节点服务器域名，避免依赖代理自身" />
+                </div>
+                <div style="display:flex;justify-content:flex-end;">
+                  <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用 DNS 设置到 YAML 草稿</el-button>
+                </div>
               </div>
-              <p class="section-hint">Fake-IP、DNS 上游和 DNS 规则等高级参数保留在本设备 Mihomo YAML 中；常用 DNS 开关与上游入口位于独立的“DNS 配置”标签。</p>
+              <p class="section-hint">以上四项均按设备写入 Mihomo YAML 草稿，必须再点击“保存当前节点配置”。Bootstrap DNS 应避免依赖 SmartDNS 或尚未建立的代理链路。Fake-IP、nameserver-policy、respect-rules 和 TUN DNS 劫持等高级参数仍保留在完整 YAML 中。</p>
             </div>
           </el-tab-pane>
           <el-tab-pane label="SmartDNS 管理" name="smartdns">
