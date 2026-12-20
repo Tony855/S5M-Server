@@ -1928,6 +1928,7 @@ createApp({
           showMsg('保存已返回，但 WebSocket 回读内容不一致；请重新加载核对', 'error');
           return;
         }
+        if (String(selectedConfigNode.value || '').trim() !== code) return;
         if (verify.needs_review === true) {
           nodeConfigNeedsReview.value = true;
           nodeConfigReviewReason.value = String(verify.review_reason || '服务器仍标记该节点策略待复核');
@@ -1936,7 +1937,6 @@ createApp({
         }
         nodeConfigNeedsReview.value = false;
         nodeConfigReviewReason.value = '';
-        if (String(selectedConfigNode.value || '').trim() !== code) return;
         if (String(configYaml.value || '') !== yaml) {
           showMsg('已保存并验证提交时的 YAML；编辑器内容在保存期间发生变化，请再次保存最新修改', 'warning');
           return;
