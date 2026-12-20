@@ -30,7 +30,7 @@ func TestSmartDNSImageDefaultConfigFailsClosed(t *testing.T) {
 		"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
 	} {
-		if !strings.Contains(config, required) { t.Errorf("SmartDNS image default missing exact domestic DoT route %q", required) }
+		if !strings.Contains(config, required) { t.Errorf("SmartDNS image default missing exact domestic DoH route %q", required) }
 	}
 	if strings.Contains(config, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
 		t.Fatal("default config must not allow the whole controller parent domain to bypass the proxy")
