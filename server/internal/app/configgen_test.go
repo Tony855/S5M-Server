@@ -36,8 +36,59 @@ func TestSetAgentDNSRespectRulesForcesBooleanTrueAndPreservesResolvers(t *testin
 		t.Fatalf("respect-rules must be boolean true, got %#v", dns["respect-rules"])
 	}
 	servers, ok := dns["nameserver"].([]any)
-	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query" {
-		t.Fatalf("forcing rule-aware routing must preserve configured resolvers: %#v", dns["nameserver"])
+	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query#REJECT" {
+		t.Fatalf("forcing rule-aware routing must pin configured resolvers to REJECT without a proxy: %#v", dns["nameserver"])
+	}
+}
+
+func TestSetAgentDNSRespectRulesPinsExternalUpstreamsToManagedProxy(t *testing.T) {
+	input := `proxies:
+  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+dns:
+  enable: true
+  respect-rules: true
+  nameserver:
+    - https://dns.example.net/dns-query#RULES&h3=true
+    - 127.0.0.1:6053
+  fallback:
+    - tls://1.1.1.1
+  nameserver-policy:
+    "+.example.test":
+      - https://policy.example.net/dns-query
+`
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil { t.Fatal(err) }
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got), &document); err != nil { t.Fatal(err) }
+	dns := document["dns"].(map[string]any)
+	servers := dns["nameserver"].([]any)
+	if servers[0] != "https://dns.example.net/dns-query#PROXY&h3=true" || servers[1] != "127.0.0.1:6053" {
+		t.Fatalf("nameserver endpoints were not pinned while preserving the local SmartDNS hop: %#v",servers)
+	}
+	fallback := dns["fallback"].([]any)
+	if fallback[0] != "tls://1.1.1.1#PROXY" { t.Fatalf("fallback DNS was not pinned: %#v",fallback) }
+	policy := dns["nameserver-policy"].(map[string]any)
+	policyServers := policy["+.example.test"].([]any)
+	if policyServers[0] != "https://policy.example.net/dns-query#PROXY" { t.Fatalf("policy DNS was not pinned: %#v",policyServers) }
+}
+
+func TestSetAgentDNSRespectRulesRejectsExplicitDirectDNSUpstream(t *testing.T) {
+	input := "dns:\\n  nameserver: [https://resolver.example.net/dns-query#DIRECT]\\n"
+	if _, err := setAgentDNSRespectRules(input); err == nil {
+		t.Fatal("explicit DNS #DIRECT must be rejected")
+	}
+}
+
+func TestSetAgentDNSRespectRulesUsesRejectWhenProxyGroupIsUnavailable(t *testing.T) {
+	input := "dns:\\n  nameserver: [https://resolver.example.net/dns-query#RULES]\\n"
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(got,"https://resolver.example.net/dns-query#REJECT") {
+		t.Fatalf("DNS must fail closed when no proxy group exists: %s",got)
 	}
 }
 
