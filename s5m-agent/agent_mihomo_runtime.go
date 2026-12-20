@@ -121,6 +121,11 @@ func (p *mihomoLogicalPayloadParser) parseNode() (string, error) {
 		return "", fmt.Errorf("logical rule leaf has an empty field or value")
 	}
 	field = strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(field))
+	// Mihomo's /rules API canonicalizes both IP-CIDR and IP-CIDR6
+	// logical conditions to IPCIDR. Keep the CIDR value exact below.
+	if field == "ipcidr6" {
+		field = "ipcidr"
+	}
 	return field + ":" + value, nil
 }
 
