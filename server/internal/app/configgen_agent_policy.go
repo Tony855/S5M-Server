@@ -64,30 +64,40 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 	var find func(*yaml.Node, string) *yaml.Node
 	find = func(mapping *yaml.Node, key string) *yaml.Node {
 		seen := make(map[*yaml.Node]bool)
+		var resolve func(*yaml.Node) *yaml.Node
+		resolve = func(node *yaml.Node) *yaml.Node {
+			for node != nil && node.Kind == yaml.AliasNode && !seen[node] {
+				seen[node] = true
+				node = node.Alias
+			}
+			return node
+		}
 		var lookup func(*yaml.Node) *yaml.Node
-		lookup = func(current *yaml.Node) *yaml.Node {
-			if current == nil || seen[current] { return nil }
-			seen[current] = true
-			if current.Kind == yaml.AliasNode { return lookup(current.Alias) }
-			if current.Kind != yaml.MappingNode { return nil }
-			// Explicit keys override YAML merge keys.
-			for i := 0; i+1 < len(current.Content); i += 2 {
-				if current.Content[i].Value == key {
-					value := current.Content[i+1]
-					if value != nil && value.Kind == yaml.AliasNode { return lookup(value.Alias) }
-					return value
+		var searchMerge func(*yaml.Node) *yaml.Node
+		searchMerge = func(node *yaml.Node) *yaml.Node {
+			node = resolve(node)
+			if node == nil { return nil }
+			switch node.Kind {
+			case yaml.MappingNode:
+				return lookup(node)
+			case yaml.SequenceNode:
+				for _, item := range node.Content {
+					if value := searchMerge(item); value != nil { return value }
 				}
 			}
+			return nil
+		}
+		lookup = func(current *yaml.Node) *yaml.Node {
+			current = resolve(current)
+			if current == nil || seen[current] || current.Kind != yaml.MappingNode { return nil }
+			seen[current] = true
+			// Explicit keys override YAML merge keys.
 			for i := 0; i+1 < len(current.Content); i += 2 {
-				if current.Content[i].Value != "<<" { continue }
-				merge := current.Content[i+1]
-				switch merge.Kind {
-				case yaml.AliasNode, yaml.MappingNode:
-					if value := lookup(merge); value != nil { return value }
-				case yaml.SequenceNode:
-					for _, item := range merge.Content {
-						if value := lookup(item); value != nil { return value }
-					}
+				if current.Content[i].Value == key { return resolve(current.Content[i+1]) }
+			}
+			for i := 0; i+1 < len(current.Content); i += 2 {
+				if current.Content[i].Value == "<<" {
+					if value := searchMerge(current.Content[i+1]); value != nil { return value }
 				}
 			}
 			return nil
