@@ -176,8 +176,11 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	// nested group. An unavailable proxy is represented by REJECT, not DIRECT.
 	var reachesDirect func(string, map[string]bool) bool
 	reachesDirect = func(name string, seen map[string]bool) bool {
-		if strings.EqualFold(name, "DIRECT") {
+		switch strings.ToUpper(strings.TrimSpace(name)) {
+		case "DIRECT", "GLOBAL", "PASS", "COMPATIBLE":
 			return true
+		case "REJECT", "REJECT-DROP":
+			return false
 		}
 		if seen[name] {
 			return false
