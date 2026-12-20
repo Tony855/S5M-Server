@@ -95,24 +95,31 @@ func (a *App) agentSmartDNSDomesticListenerStatus(machineCode string) (bool, boo
 
 // applyAgentRuntimeDNS derives the outgoing Agent config without mutating its persisted source.
 func applyAgentRuntimeDNS(yml string, smartDNSHealthy bool, domesticListener ...bool) (string, error) {
+	var result string
+	var err error
 	if smartDNSHealthy {
 		if len(domesticListener) > 0 {
 			if domesticListener[0] {
-				return routeAgentDNSViaSmartDNSWithDomestic(yml)
+				result, err = routeAgentDNSViaSmartDNSWithDomestic(yml)
+			} else {
+				// A new Agent explicitly reports that the domestic listener is
+				// absent: keep primary SmartDNS, but restore domestic fallback DNS.
+				var fallback string
+				fallback, err = routeAgentDNSFallbackIfSmartDNS(yml)
+				if err == nil { result, err = routeAgentDNSViaSmartDNS(fallback) }
 			}
-			// A new Agent explicitly reports that the domestic listener is
-			// absent: keep primary SmartDNS, but restore domestic fallback DNS.
-			fallback, err := routeAgentDNSFallbackIfSmartDNS(yml)
-			if err != nil { return "", err }
-			return routeAgentDNSViaSmartDNS(fallback)
+		} else {
+			// Older Agent builds do not report the domestic listener capability.
+			// Preserve their exact historical primary-only routing and policy.
+			result, err = routeAgentDNSViaSmartDNS(yml)
 		}
-		// Older Agent builds do not report the domestic listener capability.
-		// Preserve their exact historical primary-only routing and policy.
-		return routeAgentDNSViaSmartDNS(yml)
+	} else {
+		// Never leave the generated SmartDNS loopback as the only resolver when
+		// SmartDNS is unhealthy. Preserve operator-selected nameservers otherwise.
+		result, err = routeAgentDNSFallbackIfSmartDNS(yml)
 	}
-	// Never leave the generated SmartDNS loopback as the only resolver when
-	// SmartDNS is unhealthy. Preserve operator-selected nameservers otherwise.
-	return routeAgentDNSFallbackIfSmartDNS(yml)
+	if err != nil { return "", err }
+	return setAgentDNSRespectRules(result)
 }
 
 func setAgentDNSRespectRules(yml string) (string, error) {
@@ -129,17 +136,20 @@ func setAgentDNSRespectRules(yml string) (string, error) {
 		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "dns"}, dns)
 	}
 	if dns.Kind != yaml.MappingNode { return "", fmt.Errorf("Agent dns 配置必须是 YAML 对象") }
+	found := false
 	for i := 0; i+1 < len(dns.Content); i += 2 {
 		if dns.Content[i].Value == "respect-rules" {
 			dns.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}
-			var out strings.Builder
-			enc := yaml.NewEncoder(&out); enc.SetIndent(2)
-			if err := enc.Encode(&doc); err != nil { return "", err }
-			if err := enc.Close(); err != nil { return "", err }
-			return out.String(), nil
+			found = true
+			break
 		}
 	}
-	dns.Content = append(dns.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "respect-rules"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	if !found {
+		dns.Content = append(dns.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "respect-rules"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	}
+	if err := pinMihomoDNSUpstreamsToProxy(&doc); err != nil {
+		return "", fmt.Errorf("固定 Agent DNS 上游代理出口失败: %w", err)
+	}
 	var out strings.Builder
 	enc := yaml.NewEncoder(&out); enc.SetIndent(2)
 	if err := enc.Encode(&doc); err != nil { return "", err }
