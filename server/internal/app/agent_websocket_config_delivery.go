@@ -364,7 +364,6 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 	if smartDNSUnsupported {
 		smartDNSYAML = ""
-		smartDNSSourceYAML = ""
 	}
 	if ingressContract != nil {
 		smartDNSYAML = generatedPerClientSmartDNS
