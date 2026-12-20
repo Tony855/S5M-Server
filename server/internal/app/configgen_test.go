@@ -1388,7 +1388,7 @@ func TestApplyAgentRuntimeDNSRemovesFallbackForBothSmartDNSListenerModes(t *test
 	var fallbackConfig map[string]any
 	if err := yaml.Unmarshal([]byte(unhealthy), &fallbackConfig); err != nil { t.Fatalf("decode fallback config: %v", err) }
 	fallbackDNS := fallbackConfig["dns"].(map[string]any)
-	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query" {
+	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query#REJECT" {
 		t.Fatalf("unhealthy SmartDNS must retain configured Mihomo fallback: %#v", fallbackDNS["fallback"])
 	}
 	if _, exists := fallbackDNS["fallback-filter"]; !exists { t.Fatal("unhealthy SmartDNS must retain fallback-filter") }
