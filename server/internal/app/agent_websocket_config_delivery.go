@@ -349,6 +349,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if smartDNSErr == sql.ErrNoRows {
 		smartDNSYAML = ""
 	}
+	smartDNSSourceYAML := smartDNSYAML
 	// An Agent image without the SmartDNS runtime must never receive a
 	// controller-managed SmartDNS document. BuildConfigForMachine has already
 	// projected Mihomo onto encrypted fallback resolvers for this capability;
@@ -363,6 +364,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 	if smartDNSUnsupported {
 		smartDNSYAML = ""
+		smartDNSSourceYAML = ""
 	}
 	if ingressContract != nil {
 		smartDNSYAML = generatedPerClientSmartDNS
@@ -419,7 +421,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		activeTransaction.SmartDNSSHA256 == smartDNSHash &&
 		activeTransaction.SmartDNSAppliedSHA256 == smartDNSHash &&
 		activeTransaction.SourceYAMLSHA256 == agentConfigSourceHash(sourceYAML) &&
-		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSYAML) &&
+		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSSourceYAML) &&
 		activeTransactionIngressMatches(activeTransaction.Payload, ingressContract)
 	// A matching file hash is not proof that this Agent volume still owns the
 	// activated generation. Reinstallation clears the local lifecycle state while
@@ -442,14 +444,14 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	// transition. It may not publish changed operator configuration or recreate
 	// a lost Agent generation without a one-shot explicit Apply authorization.
 	authorizationValid := validAgentConfigApplyAuthorization(
-		persisted[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, smartDNSYAML, currentGeneration,
+		persisted[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, smartDNSSourceYAML, currentGeneration,
 	)
 	healthTransition := activeTransactionRaw != "" &&
 		activeTransaction.State == "activated" &&
 		activeTransaction.Generation == currentGeneration &&
 		clientGeneration == currentGeneration &&
 		activeTransaction.SourceYAMLSHA256 == agentConfigSourceHash(sourceYAML) &&
-		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSYAML) &&
+		activeTransaction.SmartDNSSourceSHA256 == agentConfigSourceHash(smartDNSSourceYAML) &&
 		((activeTransaction.SmartDNSHealthKnown && activeTransaction.SmartDNSHealthy != currentSmartDNSHealthy) ||
 			(activeTransaction.SmartDNSDomesticKnown && domesticReported && activeTransaction.SmartDNSDomesticListener != domesticListener))
 	bootstrap := currentGeneration == 0 && activeTransactionRaw == ""
@@ -495,7 +497,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	pendingTransaction := map[string]any{
 		"id": requestID, "generation": configGeneration, "base_generation": clientGeneration, "base_generation_known": true, "desired_sha256": hash,
 		"smartdns_sha256": smartDNSHash, "source_yaml_sha256": agentConfigSourceHash(sourceYAML),
-		"smartdns_source_sha256": agentConfigSourceHash(smartDNSYAML),
+		"smartdns_source_sha256": agentConfigSourceHash(smartDNSSourceYAML),
 		"smartdns_health_known": runtimeStatus["smartdns_available"] == true,
 		"smartdns_healthy": currentSmartDNSHealthy,
 		"smartdns_domestic_known": domesticReported,
