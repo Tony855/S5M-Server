@@ -413,6 +413,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			// flags; do not accept unknown SmartDNS upstream options here.
 
 			if group == "china-dot" {
+				return fmt.Errorf("line %d: china-dot no longer permits DoT/853; use hostname DoH/443", lineNo+1)
 				if groupCount != 1 || proxyCount != 0 || excludedCount != 1 || !excluded {
 					return fmt.Errorf("line %d: china-dot upstream must use its fixed group, no proxy, and exclude the default group", lineNo+1)
 				}
