@@ -256,6 +256,9 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		}
 	}
 
+	// The authorization must bind the post-normalization persisted source bytes.
+	sourceYAML = yml
+
 	generatedPerClientSmartDNS := ""
 	if ingressContract != nil {
 		rawRouting, readErr := a.store.GetSetting("smartdns_routing_config_" + machineCode)
