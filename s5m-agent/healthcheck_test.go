@@ -117,7 +117,7 @@ func runHealthcheckFixtureWithAgentConfig(t *testing.T, disabled, smartDNSRunnin
 	config := "dns:\n  ipv6: true\n  listen: 127.0.0.1:5353\n"
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil { t.Fatal(err) }
 	smartConfigPath := filepath.Join(dataDir, "smartdns.conf")
-	smartConfig := "bind 127.0.0.1:6054 -group china-dot\nbind-tcp 127.0.0.1:6054 -group china-dot\nserver-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n"
+	smartConfig := "bind 127.0.0.1:6054 -group china-dot\nbind-tcp 127.0.0.1:6054 -group china-dot\nserver-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n"
 	if err := os.WriteFile(smartConfigPath, []byte(smartConfig), 0600); err != nil { t.Fatal(err) }
 
 	expectedMMDBSHA := "4d6e48b9e08fc4e7c5caa7dcda5f12d56648e515dcfc9303954b27c28963dfd9"
