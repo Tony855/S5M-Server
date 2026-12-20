@@ -74,17 +74,139 @@ func normalizeMihomoRuleType(value string) string {
 	return value
 }
 
-// mihomoRulePayloadEqual applies case-insensitive comparison only where the
-// rule grammar defines the payload as case-insensitive. GEOIP country codes are
-// case-insensitive (for example CN and cn); domain matching, regexes, file
-// paths, and other rule payloads retain their existing exact comparison.
+// mihomoLogicalPayloadParser converts Mihomo's YAML and /rules API
+// renderings of logical rules into the same ordered expression. YAML uses
+// comma-separated child tuples; the API renders those children with && or ||.
+type mihomoLogicalPayloadParser struct {
+	input string
+	pos int
+	operator string
+	depth int
+}
+
+func (p *mihomoLogicalPayloadParser) skipSpace() {
+	for p.pos < len(p.input) && (p.input[p.pos] == ' ' || p.input[p.pos] == '\\t' || p.input[p.pos] == '\\n' || p.input[p.pos] == '\\r') {
+		p.pos++
+	}
+}
+
+func (p *mihomoLogicalPayloadParser) parseNode() (string, error) {
+	p.skipSpace()
+	if p.pos >= len(p.input) || p.input[p.pos] != '(' {
+		return "", fmt.Errorf("logical rule child must start with '('")
+	}
+	if p.pos+1 < len(p.input) && p.input[p.pos+1] == '(' {
+		return p.parseGroup()
+	}
+	p.pos++
+	start := p.pos
+	for p.pos < len(p.input) && p.input[p.pos] != ',' && p.input[p.pos] != ')' {
+		p.pos++
+	}
+	if p.pos >= len(p.input) || p.input[p.pos] != ',' {
+		return "", fmt.Errorf("logical rule leaf is missing its field separator")
+	}
+	field := strings.TrimSpace(p.input[start:p.pos])
+	p.pos++
+	valueStart := p.pos
+	for p.pos < len(p.input) && p.input[p.pos] != ')' && p.input[p.pos] != '(' {
+		p.pos++
+	}
+	if p.pos >= len(p.input) || p.input[p.pos] != ')' {
+		return "", fmt.Errorf("logical rule leaf has an invalid value")
+	}
+	value := strings.TrimSpace(p.input[valueStart:p.pos])
+	p.pos++
+	if field == "" || value == "" {
+		return "", fmt.Errorf("logical rule leaf has an empty field or value")
+	}
+	field = strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(field))
+	return field + ":" + value, nil
+}
+
+func (p *mihomoLogicalPayloadParser) parseGroup() (string, error) {
+	if p.depth >= 32 {
+		return "", fmt.Errorf("logical rule nesting exceeds limit")
+	}
+	p.depth++
+	defer func() { p.depth-- }()
+	p.skipSpace()
+	if p.pos >= len(p.input) || p.input[p.pos] != '(' {
+		return "", fmt.Errorf("logical rule group must start with '('")
+	}
+	p.pos++
+	first, err := p.parseNode()
+	if err != nil { return "", err }
+	children := []string{first}
+	for {
+		p.skipSpace()
+		if p.pos >= len(p.input) {
+			return "", fmt.Errorf("logical rule group is not closed")
+		}
+		if p.input[p.pos] == ')' {
+			p.pos++
+			break
+		}
+		separator := ""
+		switch {
+		case p.input[p.pos] == ',':
+			separator = p.operator
+			p.pos++
+		case strings.HasPrefix(p.input[p.pos:], "&&"):
+			separator = "&&"
+			p.pos += 2
+		case strings.HasPrefix(p.input[p.pos:], "||"):
+			separator = "||"
+			p.pos += 2
+		default:
+			return "", fmt.Errorf("logical rule group has an invalid separator")
+		}
+		if separator != p.operator {
+			return "", fmt.Errorf("logical rule separator does not match %s", p.operator)
+		}
+		child, childErr := p.parseNode()
+		if childErr != nil { return "", childErr }
+		children = append(children, child)
+	}
+	return "(" + strings.Join(children, p.operator) + ")", nil
+}
+
+func normalizeMihomoLogicalPayload(ruleType, payload string) (string, bool) {
+	operator := ""
+	switch normalizeMihomoRuleType(ruleType) {
+	case "and":
+		operator = "&&"
+	case "or":
+		operator = "||"
+	default:
+		return "", false
+	}
+	parser := mihomoLogicalPayloadParser{input: strings.TrimSpace(payload), operator: operator}
+	if parser.input == "" { return "", false }
+	normalized, err := parser.parseGroup()
+	if err != nil { return "", false }
+	parser.skipSpace()
+	if parser.pos != len(parser.input) { return "", false }
+	return normalized, true
+}
+
+// mihomoRulePayloadEqual compares logical rules by parsed condition structure,
+// not by the different textual separators and field-name spellings used by
+// YAML and Mihomo's runtime API. Child order and values remain strict.
 func mihomoRulePayloadEqual(ruleType, expected, actual string) bool {
 	expected = strings.TrimSpace(expected)
 	actual = strings.TrimSpace(actual)
-	if normalizeMihomoRuleType(ruleType) == "geoip" {
+	switch normalizeMihomoRuleType(ruleType) {
+	case "geoip":
 		return strings.EqualFold(expected, actual)
+	case "and", "or":
+		want, wantOK := normalizeMihomoLogicalPayload(ruleType, expected)
+		got, gotOK := normalizeMihomoLogicalPayload(ruleType, actual)
+		if wantOK && gotOK { return want == got }
+		return expected == actual
+	default:
+		return expected == actual
 	}
-	return expected == actual
 }
 
 func compareMihomoRuntimeRules(expected, actual []mihomoRuntimeRule) error {
