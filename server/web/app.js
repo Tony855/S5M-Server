@@ -2206,7 +2206,7 @@ createApp({
 
     const revokeSubscriptionLink = async () => {
       const code = String(selectedConfigNode.value || '').trim();
-      if (!code || !subUrl.value) return showMsg('当前设备没有已显示的订阅链接', 'warning');
+      if (!code) return showMsg('请先选择设备', 'warning');
       try {
         await ElementPlus.ElMessageBox.confirm('撤销后当前设备的订阅链接将立即失效，确定继续？', '撤销订阅凭据', { type: 'warning' });
         const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/subscription-token', { method: 'DELETE' });
