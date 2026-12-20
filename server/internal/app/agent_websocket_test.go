@@ -174,7 +174,7 @@ func TestAgentWebSocketConfigRequestCannotAllocateChangedGenerationWithoutExplic
 
 func TestAgentWebSocketApplyAuthorizationIsInvalidatedBySmartDNSRoutingChange(t *testing.T) {
 	app, code, token := websocketTestApp(t)
-	initial := "allow-lan: true\\nmixed-port: 7890\\nsecret: initial-secret\\ntun:\\n  enable: false\\ndns:\\n  enable: false\\n"
+	initial := "allow-lan: true\nmixed-port: 7890\nsecret: initial-secret\ntun:\n  enable: false\ndns:\n  enable: false\n"
 	if err := app.store.SaveNodeConfig(code, initial); err != nil { t.Fatal(err) }
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
 	defer server.Close()
