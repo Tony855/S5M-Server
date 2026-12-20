@@ -2219,3 +2219,98 @@ func TestRemoteAgentPlanV2ReadinessRequiresMatchingSignedPlanAndPolicy(t *testin
 		t.Fatal("legacy v1 transaction inherited Plan v2 readiness")
 	}
 }
+
+
+func TestSupportedProxyURIImportsPreserveProtocolParameters(t *testing.T) {
+	tests := []struct {
+		name string
+		uri string
+		wantType string
+		want map[string]any
+	}{
+		{
+			name: "VLESS Reality WebSocket",
+			uri: "vless://11111111-2222-4333-8444-555555555555@proxy.example.test:443?encryption=none&security=reality&sni=cdn.example.test&fp=chrome&pbk=test-public-key&sid=abcd&type=tcp&flow=xtls-rprx-vision#vless-reality",
+			wantType: "vless",
+			want: map[string]any{
+				"uuid": "11111111-2222-4333-8444-555555555555",
+				"encryption": "none",
+				"tls": true,
+				"servername": "cdn.example.test",
+				"client-fingerprint": "chrome",
+				"flow": "xtls-rprx-vision",
+			},
+		},
+		{
+			name: "Trojan TLS gRPC",
+			uri: "trojan://test-password@proxy.example.test:443?security=tls&sni=origin.example.test&type=grpc&serviceName=grpc-edge#trojan-grpc",
+			wantType: "trojan",
+			want: map[string]any{
+				"password": "test-password",
+				"tls": true,
+				"servername": "origin.example.test",
+				"network": "grpc",
+			},
+		},
+		{
+			name: "Shadowsocks SIP002 v2ray plugin",
+			uri: "ss://YWVzLTI1Ni1nY206dGVzdC1wYXNzd29yZA==@proxy.example.test:8388/?plugin=v2ray-plugin%3Bmode%3Dwebsocket%3Bhost%3Dcdn.example.test%3Bpath%3D%2Fss%3Btls#ss-plugin",
+			wantType: "ss",
+			want: map[string]any{
+				"cipher": "aes-256-gcm",
+				"password": "test-password",
+				"plugin": "v2ray-plugin",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			proxy, err := parseProxyLine(tt.uri)
+			if err != nil {
+				t.Fatalf("parseProxyLine() error = %v", err)
+			}
+			if proxy.Type != tt.wantType {
+				t.Fatalf("type = %q, want %q", proxy.Type, tt.wantType)
+			}
+			if msg := (&App{}).validateProxy(proxy); msg != "" {
+				t.Fatalf("validateProxy() = %q", msg)
+			}
+			for key, want := range tt.want {
+				if got := proxy.Extra[key]; got != want {
+					t.Errorf("Extra[%q] = %#v, want %#v", key, got, want)
+				}
+			}
+			proxy.MachineCode = "node-a"
+			generated, err := buildConfigFromProxiesWithMode(
+				[]Proxy{*proxy}, "node-a", "test-secret", "rule", "",
+			)
+			if err != nil {
+				t.Fatalf("buildConfigFromProxiesWithMode() error = %v", err)
+			}
+			for key := range tt.want {
+				if !strings.Contains(generated, key) {
+					t.Errorf("generated Mihomo YAML omitted parameter %q: %s", key, generated)
+				}
+			}
+			if tt.wantType == "vless" {
+				reality, ok := proxy.Extra["reality-opts"].(map[string]any)
+				if !ok || reality["public-key"] != "test-public-key" || reality["short-id"] != "abcd" {
+					t.Errorf("VLESS Reality parameters were not preserved: %#v", proxy.Extra["reality-opts"])
+				}
+			}
+			if tt.wantType == "trojan" {
+				grpc, ok := proxy.Extra["grpc-opts"].(map[string]any)
+				if !ok || grpc["grpc-service-name"] != "grpc-edge" {
+					t.Errorf("Trojan gRPC service name was not preserved: %#v", proxy.Extra["grpc-opts"])
+				}
+			}
+			if tt.wantType == "ss" {
+				pluginOpts, ok := proxy.Extra["plugin-opts"].(map[string]any)
+				if !ok || pluginOpts["mode"] != "websocket" || pluginOpts["host"] != "cdn.example.test" || pluginOpts["path"] != "/ss" || pluginOpts["tls"] != true {
+					t.Errorf("Shadowsocks plugin parameters were not preserved: %#v", proxy.Extra["plugin-opts"])
+				}
+			}
+		})
+	}
+}
