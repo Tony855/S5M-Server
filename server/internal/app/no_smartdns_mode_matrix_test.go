@@ -91,6 +91,9 @@ func TestNoSmartDNSAgentDNSContractAcrossBusinessModes(t *testing.T) {
 					if !ok || !(strings.HasPrefix(endpoint, "https://") || strings.HasPrefix(endpoint, "tls://")) {
 						t.Errorf("dns.%s contains a non-encrypted endpoint: %#v", key, raw)
 					}
+					if !strings.HasSuffix(endpoint,"#REJECT") {
+						t.Errorf("dns.%s must fail closed without a proxy group: %#v",key,raw)
+					}
 				}
 			}
 			rawRules, ok := config["rules"].([]any)

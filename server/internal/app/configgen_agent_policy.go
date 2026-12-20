@@ -52,6 +52,152 @@ func validateUniqueYAMLMappingKeys(node *yaml.Node) error {
 	return walk(node)
 }
 
+// pinMihomoDNSUpstreamsToProxy keeps DNS transport independent from business
+// routing modes. Public query upstreams are pinned to the managed PROXY group;
+// when no proxy group exists they are pinned to REJECT. Bootstrap resolvers and
+// the two Agent-local SmartDNS listeners are deliberately left untouched.
+func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
+	if root == nil || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("Agent Mihomo 配置必须是 YAML 对象")
+	}
+	rootMap := root.Content[0]
+	var find func(*yaml.Node, string) *yaml.Node
+	find = func(mapping *yaml.Node, key string) *yaml.Node {
+		visitedMappings := make(map[*yaml.Node]bool)
+		var resolve func(*yaml.Node) *yaml.Node
+		resolve = func(node *yaml.Node) *yaml.Node {
+			seenAliases := make(map[*yaml.Node]bool)
+			for node != nil && node.Kind == yaml.AliasNode && !seenAliases[node] {
+				seenAliases[node] = true
+				node = node.Alias
+			}
+			return node
+		}
+		var lookup func(*yaml.Node) *yaml.Node
+		var searchMerge func(*yaml.Node) *yaml.Node
+		searchMerge = func(node *yaml.Node) *yaml.Node {
+			node = resolve(node)
+			if node == nil { return nil }
+			switch node.Kind {
+			case yaml.MappingNode:
+				return lookup(node)
+			case yaml.SequenceNode:
+				for _, item := range node.Content {
+					if value := searchMerge(item); value != nil { return value }
+				}
+			}
+			return nil
+		}
+		lookup = func(current *yaml.Node) *yaml.Node {
+			current = resolve(current)
+			if current == nil || visitedMappings[current] || current.Kind != yaml.MappingNode { return nil }
+			visitedMappings[current] = true
+			// Explicit keys override YAML merge keys.
+			for i := 0; i+1 < len(current.Content); i += 2 {
+				if current.Content[i].Value == key { return resolve(current.Content[i+1]) }
+			}
+			for i := 0; i+1 < len(current.Content); i += 2 {
+				if current.Content[i].Value == "<<" {
+					if value := searchMerge(current.Content[i+1]); value != nil { return value }
+				}
+			}
+			return nil
+		}
+		return lookup(mapping)
+	}
+	dns := find(rootMap, "dns")
+	if dns == nil { return nil }
+	if dns.Kind != yaml.MappingNode { return fmt.Errorf("Agent dns 配置必须是 YAML 对象") }
+
+	target := "REJECT"
+	outboundNames := map[string]bool{"REJECT":true,"REJECT-DROP":true}
+	for _, key := range []string{"proxies","proxy-groups"} {
+		items := find(rootMap,key)
+		if items == nil || items.Kind != yaml.SequenceNode { continue }
+		for _, item := range items.Content {
+			name := find(item,"name")
+			if name == nil || name.Kind != yaml.ScalarNode { continue }
+			value := strings.TrimSpace(name.Value)
+			if value != "" { outboundNames[value] = true }
+			if key == "proxy-groups" && value == "PROXY" { target = "PROXY" }
+		}
+	}
+
+	if direct := find(dns,"direct-nameserver"); direct != nil {
+		if direct.Kind != yaml.ScalarNode || strings.TrimSpace(direct.Value) != "" {
+			return fmt.Errorf("dns.direct-nameserver 属于未授权直连上游，拒绝发布")
+		}
+	}
+	visitedDNSNodes := make(map[*yaml.Node]bool)
+	var pinValue func(*yaml.Node, string) error
+	pinValue = func(node *yaml.Node, source string) error {
+		if node == nil || visitedDNSNodes[node] { return nil }
+		visitedDNSNodes[node] = true
+		switch node.Kind {
+		case yaml.AliasNode:
+			return pinValue(node.Alias,source)
+		case yaml.ScalarNode:
+			value := strings.TrimSpace(node.Value)
+			if value == "" { return fmt.Errorf("%s 不能为空",source) }
+			if isMihomoLocalSmartDNSStub(value) { return nil }
+			base, fragment, hasFragment := strings.Cut(value,"#")
+			if base == "" { return fmt.Errorf("%s DNS endpoint 无效",source) }
+			if strings.EqualFold(base,"system") || strings.HasPrefix(strings.ToLower(base),"dhcp://") {
+				return fmt.Errorf("%s 不允许 system/DHCP DNS 别名",source)
+			}
+			if !strings.Contains(base,"://") { base = "udp://" + base }
+			options := make([]string,0,1)
+			routeSeen := false
+			pinnedTarget := target
+			if hasFragment {
+				if fragment == "" { return fmt.Errorf("%s DNS endpoint modifier 不能为空",source) }
+				for _, token := range strings.Split(fragment,"&") {
+					if token == "" { return fmt.Errorf("%s DNS endpoint 存在空 modifier",source) }
+					switch {
+					case strings.EqualFold(token,"DIRECT"):
+						return fmt.Errorf("%s DNS endpoint 不允许 #DIRECT 直连出口",source)
+					case strings.EqualFold(token,"interface"):
+						return fmt.Errorf("%s DNS endpoint 不允许未建模的 interface 路由",source)
+					case strings.EqualFold(token,"RULES"), strings.EqualFold(token,"PROXY"), strings.EqualFold(token,"REJECT"), strings.EqualFold(token,"REJECT-DROP"), outboundNames[token]:
+						if routeSeen { return fmt.Errorf("%s DNS endpoint 包含多个路由目标",source) }
+						routeSeen = true
+						if strings.EqualFold(token,"REJECT") || strings.EqualFold(token,"REJECT-DROP") { pinnedTarget = strings.ToUpper(token) }
+					case strings.Contains(token,"="):
+						if !strings.EqualFold(token,"h3=true") || len(options)>0 {
+							return fmt.Errorf("%s DNS endpoint 包含不支持或重复的 modifier %q",source,token)
+						}
+						options = append(options,token)
+					default:
+						return fmt.Errorf("%s DNS endpoint 引用了未知路由目标或 modifier %q",source,token)
+					}
+				}
+			}
+			node.Value = base + "#" + pinnedTarget
+			if len(options)>0 { node.Value += "&" + strings.Join(options,"&") }
+			return nil
+		case yaml.SequenceNode:
+			for i,item := range node.Content {
+				if err := pinValue(item,fmt.Sprintf("%s[%d]",source,i)); err != nil { return err }
+			}
+			return nil
+		default:
+			return fmt.Errorf("%s 必须是字符串或字符串数组",source)
+		}
+	}
+	for _, key := range []string{"nameserver","fallback"} {
+		if value := find(dns,key); value != nil {
+			if err := pinValue(value,"dns."+key); err != nil { return err }
+		}
+	}
+	if policy := find(dns,"nameserver-policy"); policy != nil {
+		if policy.Kind != yaml.MappingNode { return fmt.Errorf("dns.nameserver-policy 必须是对象") }
+		for i:=0;i+1<len(policy.Content);i+=2 {
+			if err := pinValue(policy.Content[i+1],"dns.nameserver-policy["+policy.Content[i].Value+"]"); err != nil { return err }
+		}
+	}
+	return nil
+}
+
 // normalizeAgentProxyConfig applies the Agent policy until the serialized YAML reaches a stable fixed point.
 // This keeps persisted configuration and its SHA-256 stable across repeated WebSocket requests.
 func normalizeAgentProxyConfig(yml string) (string, error) {
@@ -261,7 +407,16 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	for _, server := range []string{"https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"} {
 		found := false
 		for _, item := range fallback.Content {
-			if item.Value == server {
+			valueNode := item
+			seenAliases := make(map[*yaml.Node]bool)
+			for valueNode != nil && valueNode.Kind == yaml.AliasNode && !seenAliases[valueNode] {
+				seenAliases[valueNode] = true
+				valueNode = valueNode.Alias
+			}
+			if valueNode == nil || valueNode.Kind != yaml.ScalarNode { continue }
+			value := strings.TrimSpace(valueNode.Value)
+			base, _, _ := strings.Cut(value, "#")
+			if base == server {
 				found = true
 				break
 			}
@@ -307,6 +462,7 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 		}
 	}
 	setScalar(nameserverPolicy, "geosite:cn", "127.0.0.1:6054", "!!str")
+	if err := pinMihomoDNSUpstreamsToProxy(&doc); err != nil { return "", fmt.Errorf("固定 DNS 上游代理出口失败: %w", err) }
 
 	// Exclude private/local ranges from TUN route capture and also exclude literal
 	// proxy endpoint IPs so TUN cannot recursively route its own upstream transport.

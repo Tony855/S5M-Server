@@ -13,7 +13,7 @@ import (
 )
 
 
-func TestSetAgentDNSRespectRulesForcesBooleanTrueAndPreservesResolvers(t *testing.T) {
+func TestSetAgentDNSRespectRulesForcesBooleanTrueAndRejectsNoProxyEgress(t *testing.T) {
 	input := `dns:
   enable: true
   respect-rules: false
@@ -36,8 +36,92 @@ func TestSetAgentDNSRespectRulesForcesBooleanTrueAndPreservesResolvers(t *testin
 		t.Fatalf("respect-rules must be boolean true, got %#v", dns["respect-rules"])
 	}
 	servers, ok := dns["nameserver"].([]any)
-	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query" {
-		t.Fatalf("forcing rule-aware routing must preserve configured resolvers: %#v", dns["nameserver"])
+	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query#REJECT" {
+		t.Fatalf("forcing rule-aware routing must pin configured resolvers to the fail-closed PROXY group: %#v", dns["nameserver"])
+	}
+}
+
+func TestSetAgentDNSRespectRulesPinsExternalUpstreamsToManagedProxy(t *testing.T) {
+	input := `proxies:
+  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+dns:
+  enable: true
+  respect-rules: true
+  nameserver:
+    - https://dns.example.net/dns-query#RULES&h3=true
+    - 127.0.0.1:6053
+  fallback:
+    - tls://1.1.1.1
+    - 8.8.8.8
+  nameserver-policy:
+    "+.example.test":
+      - https://policy.example.net/dns-query
+rules:
+  - MATCH,DIRECT
+`
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil { t.Fatal(err) }
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got), &document); err != nil { t.Fatal(err) }
+	dns := document["dns"].(map[string]any)
+	servers := dns["nameserver"].([]any)
+	if servers[0] != "https://dns.example.net/dns-query#PROXY&h3=true" || servers[1] != "127.0.0.1:6053" {
+		t.Fatalf("nameserver endpoints were not pinned while preserving the local SmartDNS hop: %#v",servers)
+	}
+	fallback := dns["fallback"].([]any)
+	if fallback[0] != "tls://1.1.1.1#PROXY" || fallback[1] != "udp://8.8.8.8#PROXY" { t.Fatalf("fallback DNS was not pinned: %#v",fallback) }
+	policy := dns["nameserver-policy"].(map[string]any)
+	policyServers := policy["+.example.test"].([]any)
+	if policyServers[0] != "https://policy.example.net/dns-query#PROXY" { t.Fatalf("policy DNS was not pinned: %#v",policyServers) }
+	if err := validateMihomoProxyGraph(got,false); err != nil {
+		t.Fatalf("DNS upstreams must remain proxy-pinned even when business rules MATCH,DIRECT: %v",err)
+	}
+}
+
+func TestSetAgentDNSRespectRulesRejectsExplicitDirectDNSUpstream(t *testing.T) {
+	input := "dns:\n  nameserver: [https://resolver.example.net/dns-query#DIRECT]\n"
+	if _, err := setAgentDNSRespectRules(input); err == nil {
+		t.Fatal("explicit DNS #DIRECT must be rejected")
+	}
+}
+
+func TestSetAgentDNSRespectRulesUsesRejectWhenProxyGroupUnavailable(t *testing.T) {
+	input := "dns:\n  nameserver: [https://resolver.example.net/dns-query#RULES]\n"
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(got,"https://resolver.example.net/dns-query#REJECT") {
+		t.Fatalf("DNS must fail closed when no proxy group exists: %s",got)
+	}
+}
+
+func TestNormalizeAgentProxyConfigPinsDNSUpstreamsInheritedThroughYAMLMerge(t *testing.T) {
+	input := `dns_defaults: &dns_defaults
+  nameserver:
+    - https://resolver.example.net/dns-query#RULES
+  fallback:
+    - tls://1.1.1.1
+proxies:
+  - {name: edge-node, type: socks5, server: 1.2.3.4, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+dns:
+  <<: *dns_defaults
+rules:
+  - MATCH,DIRECT
+`
+	got, err := normalizeAgentProxyConfig(input)
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(got,"https://resolver.example.net/dns-query#PROXY") {
+		t.Fatalf("merged DNS upstreams were not pinned to the managed proxy group:\n%s",got)
+	}
+	if err := validateMihomoProxyGraph(got,false); err != nil {
+		t.Fatalf("normalized merged DNS config must validate despite MATCH,DIRECT business routing: %v",err)
 	}
 }
 
@@ -310,7 +394,7 @@ dns:
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("geosite:cn policy = %#v, want domestic SmartDNS listener; YAML:\n%s", policy["geosite:cn"], got)
 	}
-	if policy["+.internal"] != "10.0.0.1" {
+	if policy["+.internal"] != "udp://10.0.0.1#REJECT" {
 		t.Fatalf("custom nameserver policy was not preserved: %#v", policy)
 	}
 }
@@ -352,29 +436,29 @@ func TestBuildConfigForMachineExposesOnlyAgentMixedProxyListener(t *testing.T) {
 	agentYAML, err := app.BuildConfigForMachine("node-a")
 	if err != nil { t.Fatalf("BuildConfigForMachine(agent): %v", err) }
 	if !strings.Contains(agentYAML, "mixed-port: 7890") {
-		t.Errorf("Agent config missing mixed-port 7890:\\n%s", agentYAML)
+		t.Errorf("Agent config missing mixed-port 7890:\n%s", agentYAML)
 	}
 	var agentConfig map[string]any
 	if err := yaml.Unmarshal([]byte(agentYAML), &agentConfig); err != nil {
 		t.Fatalf("decode generated Agent config: %v", err)
 	}
 	if tun, ok := agentConfig["tun"].(map[string]any); !ok || tun["enable"] != true {
-		t.Errorf("new Agent config must enable TUN by default, got %#v:\\n%s", agentConfig["tun"], agentYAML)
+		t.Errorf("new Agent config must enable TUN by default, got %#v:\n%s", agentConfig["tun"], agentYAML)
 	}
 	if !strings.Contains(agentYAML, "socks-port: 7891") {
-		t.Errorf("Agent config missing dedicated loopback SOCKS listener 7891:\\n%s", agentYAML)
+		t.Errorf("Agent config missing dedicated loopback SOCKS listener 7891:\n%s", agentYAML)
 	}
 	for _, forbidden := range []string{"redir-port:", "tproxy-port:", "listeners:", "allow-lan: true"} {
 		if strings.Contains(agentYAML, forbidden) {
-			t.Errorf("Agent config must not expose additional proxy listener %q:\\n%s", forbidden, agentYAML)
+			t.Errorf("Agent config must not expose additional proxy listener %q:\n%s", forbidden, agentYAML)
 		}
 	}
 	if strings.Contains(agentYAML, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
-		t.Fatalf("generated Agent config must not add a broad controller-domain DIRECT bypass:\\n%s", agentYAML)
+		t.Fatalf("generated Agent config must not add a broad controller-domain DIRECT bypass:\n%s", agentYAML)
 	}
 	for _, want := range []string{"allow-lan: false", "external-controller: 127.0.0.1:8088", "listen: 127.0.0.1:5353", "enable: true", "127.0.0.1:6053"} {
 		if !strings.Contains(agentYAML, want) {
-			t.Errorf("Agent initial config missing %q:\\n%s", want, agentYAML)
+			t.Errorf("Agent initial config missing %q:\n%s", want, agentYAML)
 		}
 	}
 }
@@ -707,7 +791,7 @@ func TestBuildConfigNormalizesPersistedProxyFields(t *testing.T) {
 	}
 	for _, want := range []string{"name: proxy-a", "type: socks5", "server: proxy.example"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("generated config missing normalized field %q:\\n%s", want, got)
+			t.Errorf("generated config missing normalized field %q:\n%s", want, got)
 		}
 	}
 }
@@ -897,29 +981,29 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 			}
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
-					t.Errorf("mode %s missing %q:\\n%s", tt.mode, want, got)
+					t.Errorf("mode %s missing %q:\n%s", tt.mode, want, got)
 				}
 			}
 			if tt.mode == "split" && strings.Contains(got, "GEOIP,CN,") {
-				t.Errorf("split mode must not add a forced mainland route:\\n%s", got)
+				t.Errorf("split mode must not add a forced mainland route:\n%s", got)
 			}
 			if tt.mode == "return" {
 				if strings.Contains(got, "GEOIP,CN,DIRECT") || strings.Contains(got, "MATCH,proxy-a") {
-					t.Errorf("return mode must proxy CN and send non-CN traffic direct:\\n%s", got)
+					t.Errorf("return mode must proxy CN and send non-CN traffic direct:\n%s", got)
 				}
 				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "GEOIP,CN,PROXY") {
-					t.Errorf("controller/domain bypasses must precede the CN proxy rule:\\n%s", got)
+					t.Errorf("controller/domain bypasses must precede the CN proxy rule:\n%s", got)
 				}
 			}
 			if tt.mode == "rule" {
 				if !strings.Contains(got, "MATCH,PROXY") || strings.Contains(got, "MATCH,DIRECT") || strings.Contains(got, "MATCH,REJECT") {
-					t.Errorf("rule mode must route unmatched traffic through PROXY:\\n%s", got)
+					t.Errorf("rule mode must route unmatched traffic through PROXY:\n%s", got)
 				}
 				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "MATCH,PROXY") {
-					t.Errorf("controller bypass must appear before terminal proxy rule:\\n%s", got)
+					t.Errorf("controller bypass must appear before terminal proxy rule:\n%s", got)
 				}
 				if strings.Index(got, "PROCESS-NAME,smartdns,proxy-a") > strings.Index(got, "MATCH,PROXY") {
-					t.Errorf("SmartDNS encrypted upstream traffic must use the proxy before terminal proxy rule:\\n%s", got)
+					t.Errorf("SmartDNS encrypted upstream traffic must use the proxy before terminal proxy rule:\n%s", got)
 				}
 			}
 		})
@@ -938,7 +1022,7 @@ func TestReturnModeWithoutProxyRejectsMainlandAndKeepsOverseasDirect(t *testing.
 	if err != nil { t.Fatalf("build return config: %v", err) }
 	if !strings.Contains(got, "GEOIP,CN,REJECT") || !strings.Contains(got, "MATCH,DIRECT") ||
 		strings.Contains(got, "GEOIP,CN,DIRECT") || strings.Contains(got, "GEOIP,CN,proxy") {
-		t.Fatalf("without a mainland egress, CN traffic must fail closed while overseas traffic stays direct:\\n%s", got)
+		t.Fatalf("without a mainland egress, CN traffic must fail closed while overseas traffic stays direct:\n%s", got)
 	}
 }
 
@@ -961,10 +1045,10 @@ func TestLegacySplitModeKeepsHistoricalFallback(t *testing.T) {
 		t.Fatalf("build legacy split config: %v", err)
 	}
 	if !strings.Contains(got, "MATCH,DIRECT") {
-		t.Fatalf("legacy split mode without a proxy must preserve its historical MATCH,DIRECT fallback:\\n%s", got)
+		t.Fatalf("legacy split mode without a proxy must preserve its historical MATCH,DIRECT fallback:\n%s", got)
 	}
 	if strings.Contains(got, "MATCH,REJECT") {
-		t.Fatalf("legacy split mode must not be silently upgraded to strict rule mode:\\n%s", got)
+		t.Fatalf("legacy split mode must not be silently upgraded to strict rule mode:\n%s", got)
 	}
 }
 
@@ -980,7 +1064,7 @@ func TestStrictRuleModeIsDefault(t *testing.T) {
 		t.Fatalf("build default config: %v", err)
 	}
 	if !strings.Contains(generated, "MATCH,REJECT") || strings.Contains(generated, "MATCH,DIRECT") {
-		t.Fatalf("default config must reject unmatched traffic:\\n%s", generated)
+		t.Fatalf("default config must reject unmatched traffic:\n%s", generated)
 	}
 }
 
@@ -1064,7 +1148,7 @@ func TestBuildConfigRoutesConfiguredDoHThroughProxy(t *testing.T) {
 		"DOMAIN-SUFFIX,dns.google,PROXY",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("generated config missing %q:\\n%s", want, got)
+			t.Errorf("generated config missing %q:\n%s", want, got)
 		}
 	}
 }
@@ -1134,11 +1218,11 @@ func TestBuildConfigUsesSharedYAMLAnchorForSameProtocolAndServer(t *testing.T) {
 		t.Fatalf("build config: %v", err)
 	}
 	if !strings.Contains(got, "&s5m_shared_proxy") || !strings.Contains(got, "<<: *s5m_shared_proxy") {
-		t.Fatalf("expected YAML merge anchor for equivalent proxies:\\n%s", got)
+		t.Fatalf("expected YAML merge anchor for equivalent proxies:\n%s", got)
 	}
 	var decoded map[string]any
 	if err := yaml.Unmarshal([]byte(got), &decoded); err != nil {
-		t.Fatalf("generated anchor YAML did not parse: %v\\n%s", err, got)
+		t.Fatalf("generated anchor YAML did not parse: %v\n%s", err, got)
 	}
 	items, ok := decoded["proxies"].([]any)
 	if !ok || len(items) != 3 {
@@ -1206,7 +1290,7 @@ func TestMarshalProxiesWithSharedAnchorFallsBackForDifferentProtocolOptions(t *t
 		t.Fatalf("marshal: %v", err)
 	}
 	if strings.Contains(string(got), "&s5m_shared_proxy") || strings.Contains(string(got), "<<:") {
-		t.Fatalf("different credentials must not be merged through an anchor:\\n%s", got)
+		t.Fatalf("different credentials must not be merged through an anchor:\n%s", got)
 	}
 	var decoded []map[string]any
 	if err := yaml.Unmarshal(got, &decoded); err != nil {
@@ -1267,7 +1351,7 @@ func TestBuildConfigForMachineIgnoresLegacyGlobalTUNSetting(t *testing.T) {
 	var generated map[string]any
 	if err := yaml.Unmarshal([]byte(got), &generated); err != nil { t.Fatalf("decode generated config: %v", err) }
 	if tun, ok := generated["tun"].(map[string]any); !ok || tun["enable"] != true {
-		t.Fatalf("legacy global TUN setting must not override node configuration, got %#v:\\n%s", generated["tun"], got)
+		t.Fatalf("legacy global TUN setting must not override node configuration, got %#v:\n%s", generated["tun"], got)
 	}
 }
 
@@ -1336,7 +1420,7 @@ func TestApplyAgentRuntimeDNSRemovesFallbackForBothSmartDNSListenerModes(t *test
 	var fallbackConfig map[string]any
 	if err := yaml.Unmarshal([]byte(unhealthy), &fallbackConfig); err != nil { t.Fatalf("decode fallback config: %v", err) }
 	fallbackDNS := fallbackConfig["dns"].(map[string]any)
-	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query" {
+	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query#REJECT" {
 		t.Fatalf("unhealthy SmartDNS must retain configured Mihomo fallback: %#v", fallbackDNS["fallback"])
 	}
 	if _, exists := fallbackDNS["fallback-filter"]; !exists { t.Fatal("unhealthy SmartDNS must retain fallback-filter") }
@@ -1412,19 +1496,19 @@ func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndFallsBack(t *testing.T) {
 	if err != nil { t.Fatalf("fallback generated SmartDNS DNS: %v", err) }
 	var fallbackConfig map[string]any
 	if err := yaml.Unmarshal([]byte(safeFallback), &fallbackConfig); err != nil {
-		t.Fatalf("decode unhealthy SmartDNS fallback: %v\\n%s", err, safeFallback)
+		t.Fatalf("decode unhealthy SmartDNS fallback: %v\n%s", err, safeFallback)
 	}
 	fallbackDNS, ok := fallbackConfig["dns"].(map[string]any)
 	if !ok {
-		t.Fatalf("fallback dns section missing or invalid:\\n%s", safeFallback)
+		t.Fatalf("fallback dns section missing or invalid:\n%s", safeFallback)
 	}
 	fallbackServers, ok := fallbackDNS["nameserver"].([]any)
 	if !ok {
-		t.Fatalf("fallback dns.nameserver missing or invalid:\\n%s", safeFallback)
+		t.Fatalf("fallback dns.nameserver missing or invalid:\n%s", safeFallback)
 	}
 	wantFallback := map[string]bool{
-		"https://dns.cloudflare.com/dns-query": false,
-		"https://dns.google/dns-query": false,
+		"https://dns.cloudflare.com/dns-query#REJECT": false,
+		"https://dns.google/dns-query#REJECT": false,
 	}
 	for _, raw := range fallbackServers {
 		server, ok := raw.(string)
@@ -2016,10 +2100,10 @@ func TestBuildConfigForMachinePreservesLegacySmartDNSRoutingWhenUnset(t *testing
 	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
 	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
 	if strings.Contains(got, SmartDNSGroupName) || strings.Contains(got, "PROCESS-NAME,smartdns,") {
-		t.Fatalf("unset SmartDNS routing setting changed legacy node behavior:\\n%s", got)
+		t.Fatalf("unset SmartDNS routing setting changed legacy node behavior:\n%s", got)
 	}
 	if !strings.Contains(got, "MATCH,DIRECT") {
-		t.Fatalf("legacy return-mode fallback was unexpectedly changed:\\n%s", got)
+		t.Fatalf("legacy return-mode fallback was unexpectedly changed:\n%s", got)
 	}
 }
 
@@ -2384,7 +2468,7 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
     - 127.0.0.1:6053
   nameserver-policy:
     "geosite:cn": 127.0.0.1:6054
-    "geosite:private": 192.0.2.53
+    "geosite:private": https://private-resolver.example.net/dns-query
   default-nameserver:
     - tls://223.5.5.5
 `
@@ -2403,8 +2487,8 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
 		}
 	}
 	wantPrimary := map[string]bool{
-		"https://dns.cloudflare.com/dns-query": false,
-		"https://dns.google/dns-query": false,
+		"https://dns.cloudflare.com/dns-query#REJECT": false,
+		"https://dns.google/dns-query#REJECT": false,
 	}
 	for _, raw := range dns["nameserver"].([]any) {
 		if _, ok := wantPrimary[raw.(string)]; ok {
@@ -2418,8 +2502,8 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
 	cnFallback, ok := policy["geosite:cn"].([]any)
 	if !ok { t.Fatalf("China policy was not converted to fallback list: %#v", policy["geosite:cn"]) }
 	wantCN := map[string]bool{
-		"https://dns.alidns.com/dns-query": false,
-		"https://doh.pub/dns-query": false,
+		"https://dns.alidns.com/dns-query#REJECT": false,
+		"https://doh.pub/dns-query#REJECT": false,
 	}
 	for _, raw := range cnFallback {
 		server := raw.(string)
@@ -2429,7 +2513,7 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
 	for server, found := range wantCN {
 		if !found { t.Errorf("missing domestic encrypted fallback %q", server) }
 	}
-	if policy["geosite:private"] != "192.0.2.53" {
+	if policy["geosite:private"] != "https://private-resolver.example.net/dns-query#REJECT" {
 		t.Fatalf("unrelated operator nameserver policy changed: %#v", policy["geosite:private"])
 	}
 	if !strings.Contains(got, "tls://223.5.5.5") {
@@ -2452,11 +2536,11 @@ func TestApplyAgentRuntimeDNSFallbackFiltersOnlySmartDNSFromMixedLists(t *testin
 	var root map[string]any
 	if err := yaml.Unmarshal([]byte(got), &root); err != nil { t.Fatal(err) }
 	dns := root["dns"].(map[string]any)
-	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "1.1.1.1" {
+	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "udp://1.1.1.1#REJECT" {
 		t.Fatalf("mixed nameserver list not safely filtered: %#v", got)
 	}
 	policy := dns["nameserver-policy"].(map[string]any)
-	if got := policy["geosite:cn"].([]any); len(got) != 1 || got[0] != "223.5.5.5" {
+	if got := policy["geosite:cn"].([]any); len(got) != 1 || got[0] != "udp://223.5.5.5#REJECT" {
 		t.Fatalf("mixed nameserver-policy list not safely filtered: %#v", got)
 	}
 }
@@ -2591,7 +2675,7 @@ func TestGlobalModeWithoutEligibleProxyRejectsInsteadOfDirect(t *testing.T) {
 	got, err := buildConfigFromProxiesWithMode(nil, "node-a", "test-secret", "global", "")
 	if err != nil { t.Fatalf("build global config: %v", err) }
 	if !strings.Contains(got, "MATCH,REJECT") || strings.Contains(got, "MATCH,DIRECT") {
-		t.Fatalf("global mode without an eligible proxy must fail closed, not bypass direct:\\n%s", got)
+		t.Fatalf("global mode without an eligible proxy must fail closed, not bypass direct:\n%s", got)
 	}
 }
 
@@ -2604,7 +2688,7 @@ func TestGameModeWithoutEligibleProxyRejectsGameDestinations(t *testing.T) {
 		"DOMAIN-SUFFIX,valorant.com,REJECT",
 		"MATCH,DIRECT",
 	} {
-		if !strings.Contains(got, want) { t.Errorf("game mode without proxy missing %q:\\n%s", want, got) }
+		if !strings.Contains(got, want) { t.Errorf("game mode without proxy missing %q:\n%s", want, got) }
 	}
 	if strings.Contains(got, "DOMAIN-SUFFIX,steampowered.com,DIRECT") {
 		t.Fatal("game traffic must never fall back to DIRECT when no proxy exists")
@@ -2647,10 +2731,10 @@ func TestRouteAgentDNSFallbackIfSmartDNSSupportsScalarNameserver(t *testing.T) {
 	got, err := routeAgentDNSFallbackIfSmartDNS(input)
 	if err != nil { t.Fatalf("routeAgentDNSFallbackIfSmartDNS: %v", err) }
 	for _, stale := range []string{"127.0.0.1:6053", "127.0.0.1:6054"} {
-		if strings.Contains(got, stale) { t.Fatalf("scalar DNS fallback retained %q:\\n%s", stale, got) }
+		if strings.Contains(got, stale) { t.Fatalf("scalar DNS fallback retained %q:\n%s", stale, got) }
 	}
 	for _, want := range []string{"https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query", "https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"} {
-		if !strings.Contains(got, want) { t.Fatalf("scalar DNS fallback missing %q:\\n%s", want, got) }
+		if !strings.Contains(got, want) { t.Fatalf("scalar DNS fallback missing %q:\n%s", want, got) }
 	}
 }
 
@@ -2669,7 +2753,7 @@ func TestBuildConfigForMachineSmartDNSStateOverride(t *testing.T) {
 	got, err := app.buildConfigForMachineWithSmartDNSOverride("node-a", &enabled)
 	if err != nil { t.Fatalf("build enabled target config: %v", err) }
 	if !strings.Contains(got, "PROCESS-NAME,smartdns,"+SmartDNSGroupName) || !strings.Contains(got, "name: "+SmartDNSGroupName) {
-		t.Fatalf("enable target config must include the managed SmartDNS proxy group and process route:\\n%s", got)
+		t.Fatalf("enable target config must include the managed SmartDNS proxy group and process route:\n%s", got)
 	}
 	persisted, err := store.GetSetting("smartdns_enabled_node-a")
 	if err != nil || persisted != "false" {
@@ -2680,7 +2764,7 @@ func TestBuildConfigForMachineSmartDNSStateOverride(t *testing.T) {
 	got, err = app.buildConfigForMachineWithSmartDNSOverride("node-a", &disabled)
 	if err != nil { t.Fatalf("build disabled target config: %v", err) }
 	if strings.Contains(got, "PROCESS-NAME,smartdns,"+SmartDNSGroupName) {
-		t.Fatalf("disable target config must not route SmartDNS process through proxy group:\\n%s", got)
+		t.Fatalf("disable target config must not route SmartDNS process through proxy group:\n%s", got)
 	}
 }
 

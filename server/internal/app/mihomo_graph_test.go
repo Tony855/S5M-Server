@@ -57,19 +57,96 @@ rules:
 }
 
 
-func TestValidateMihomoProxyGraphAcceptsTypedDNSRoutingModifiers(t *testing.T) {
+func TestValidateMihomoProxyGraphAcceptsExplicitProxyDNSRoutingModifiers(t *testing.T) {
 	input := `dns:
   respect-rules: false
   nameserver:
-    - https://dns.example.net/dns-query#RULES
+    - https://dns.example.net/dns-query#PROXY
+    - https://h3.example.net/dns-query#PROXY&h3=true
+proxies:
+  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("explicit proxy DNS routing modifiers should pass typed validation: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDirectDNSUpstream(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
     - https://direct.example.net/dns-query#DIRECT
 proxies: []
 proxy-groups: []
 rules:
   - MATCH,REJECT
 `
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("DNS direct-upstream must remain rejected until separately authorized")
+	}
+}
+
+func TestValidateMihomoProxyGraphAcceptsDNSRejectWhenNoProxyExists(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
+    - https://resolver.example.net/dns-query#REJECT
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,DIRECT
+`
 	if err := validateMihomoProxyGraph(input, false); err != nil {
-		t.Fatalf("explicit DNS routing modifiers should pass typed validation: %v", err)
+		t.Fatalf("DNS REJECT must remain a valid fail-closed route without a proxy: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDNSProxyGroupThatCanBypassProxy(t *testing.T) {
+	for _, unsafe := range []string{"DIRECT","GLOBAL","PASS","COMPATIBLE"} {
+		t.Run(unsafe,func(t *testing.T) {
+			input := "dns:\n  respect-rules: true\n  nameserver: [https://resolver.example.net/dns-query#PROXY]\n" +
+				"proxies:\n  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}\n" +
+				"proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [edge-node, "+unsafe+"]\n" +
+				"rules:\n  - MATCH,REJECT\n"
+			if err := validateMihomoProxyGraph(input, false); err == nil {
+				t.Fatalf("DNS proxy group must not reach unsafe policy %s",unsafe)
+			}
+		})
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDirectNameserver(t *testing.T) {
+	input := `dns:
+  direct-nameserver:
+    - https://resolver.example.net/dns-query
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("direct-nameserver must remain unauthorized")
+	}
+}
+
+func TestValidateMihomoProxyGraphAcceptsRuleBasedDNSForGenericFailClosedTemplate(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
+    - https://resolver.example.net/dns-query#RULES
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("generic fail-closed template may keep #RULES: %v", err)
 	}
 }
 
