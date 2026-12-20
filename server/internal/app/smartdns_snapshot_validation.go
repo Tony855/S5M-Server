@@ -236,8 +236,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 			if err := validateAgentSmartDNSPort(port, lineNo+1); err != nil {
 				return err
 			}
-			hostName, err := validateAgentSmartDNSTLSOptions(fields[2:], lineNo+1)
-			if err != nil {
+			if _, err := validateAgentSmartDNSTLSOptions(fields[2:], lineNo+1); err != nil {
 				return err
 			}
 			if (directive == "server-tls" || directive == "server-quic") && hasAgentSmartDNSOption(fields[2:], "-group", "china-dot") {
