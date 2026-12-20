@@ -119,6 +119,7 @@ createApp({
     const configDnsProxyServerNameservers = ref('');
     const selectedConfigNode = ref('');
     const savingConfig = ref(false);
+    const applyingConfig = ref(false);
     const smartdnsYaml = ref('');
     const smartdnsUpstreamInput = ref('');
     const smartdnsDomesticUpstreamInput = ref('');
@@ -1921,6 +1922,31 @@ createApp({
       } finally { savingConfig.value = false; }
     };
 
+    const applyNodeConfig = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      const yaml = String(configYaml.value || '');
+      if (!code) return showMsg('Apply 失败：请先选择节点机器码', 'warning');
+      if (!yaml.trim()) return showMsg('Apply 失败：YAML 配置不能为空', 'warning');
+      if (savingConfig.value || applyingConfig.value) return;
+      if (!confirm('确认将当前节点 Mihomo 配置保存并授权 Agent Apply？只有这次明确确认才允许创建新的配置 generation。')) return;
+      applyingConfig.value = true;
+      try {
+        const result = await sendBrowserWSControl({ type: 'node.config.apply', machine_code: code, config_yaml: yaml });
+        const data = result.data || result;
+        if (result.ok === false || data.ok === false || data.error) throw new Error(result.error || data.error || data.message || '服务器拒绝显式 Apply');
+        if (String(selectedConfigNode.value || '').trim() !== code) return;
+        if (String(configYaml.value || '') !== yaml) {
+          showMsg('已授权提交时的配置；编辑器内容已变化，请再次执行显式 Apply', 'warning');
+          return;
+        }
+        showMsg(data.message || '显式 Apply 已授权；等待 Agent 回传应用结果', 'info');
+      } catch (e) {
+        if (String(selectedConfigNode.value || '').trim() === code) showMsg('Apply 失败：' + (e.message || String(e)), 'error');
+      } finally {
+        applyingConfig.value = false;
+      }
+    };
+
     const loadSmartDNSSavedSnapshot = async (code, generation) => {
       const [agents, saved] = await Promise.all([
         sendBrowserWSControl({ type: 'agents.list.get' }),
@@ -2319,7 +2345,7 @@ createApp({
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, selectedMachineProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
-      configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
+      configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings, applyNodeConfig, applyingConfig,
       selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, smartdnsDomesticUpstreamInput, applySmartDNSDomesticUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
       smartdnsRoutingMode, smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsPerClientRoutesInput, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,

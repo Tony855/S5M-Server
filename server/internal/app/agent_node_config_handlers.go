@@ -217,7 +217,7 @@ func (a *App) handleSaveNodeConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "原子保存节点配置失败")
 		return
 	}
-	writeJSON(w, 200, map[string]string{"message": "完整节点配置已保存为独立配置；Agent 将在下一次拉取时应用"})
+	writeJSON(w, 200, map[string]string{"message": "完整节点配置已保存；尚未授权 Agent 创建新配置 generation"})
 }
 
 

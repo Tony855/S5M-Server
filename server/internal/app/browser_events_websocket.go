@@ -356,13 +356,31 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 			var payload map[string]any
 			_ = json.Unmarshal(rec.Body.Bytes(), &payload)
 			reply := map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": rec.Code >= 200 && rec.Code < 300}
-			for key, value := range payload {
-				reply[key] = value
-			}
+			for key, value := range payload { reply[key] = value }
 			if rec.Code < 200 || rec.Code >= 300 {
-				if errText, ok := payload["error"].(string); ok {
-					reply["error"] = errText
+				if errText, ok := payload["error"].(string); ok { reply["error"] = errText }
+			}
+			_ = client.writeJSON(reply)
+		case "node.config.apply":
+			body, _ := json.Marshal(map[string]string{"config_yaml": message.ConfigYAML})
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+message.MachineCode+"/config", strings.NewReader(string(body)))
+			req.Header.Set("Content-Type", "application/json")
+			req.SetPathValue("code", message.MachineCode)
+			rec := httptest.NewRecorder()
+			a.handleSaveNodeConfig(rec, req)
+			var payload map[string]any
+			_ = json.Unmarshal(rec.Body.Bytes(), &payload)
+			if rec.Code >= 200 && rec.Code < 300 {
+				if err := a.authorizeAgentConfigApply(message.MachineCode, message.ConfigYAML); err != nil {
+					_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":false,"error":"配置已保存，但显式 Apply 授权失败："+err.Error()})
+					continue
 				}
+				payload["message"] = "节点配置已保存并获得一次性 Apply 授权；Agent 下次请求配置时才会创建新 generation"
+			}
+			reply := map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": rec.Code >= 200 && rec.Code < 300}
+			for key, value := range payload { reply[key] = value }
+			if rec.Code < 200 || rec.Code >= 300 {
+				if errText, ok := payload["error"].(string); ok { reply["error"] = errText }
 			}
 			_ = client.writeJSON(reply)
 		case "smartdns.config.get":
