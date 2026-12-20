@@ -140,28 +140,59 @@ func validateMihomoTemplateSecurity(cfg map[string]any) error {
 	if !ok || strings.TrimSpace(last) != "MATCH,REJECT" {
 		return fmt.Errorf("安全模板最后一条规则必须是 MATCH,REJECT，禁止隐式直连兜底")
 	}
+	subRules := map[string]any{}
+	if rawSubRules, exists := cfg["sub-rules"]; exists {
+		var ok bool
+		subRules, ok = rawSubRules.(map[string]any)
+		if !ok {
+			return fmt.Errorf("sub-rules 必须是对象")
+		}
+	}
+	if err := validateMihomoTemplateRuleTargets(rules, "rules", subRules, true); err != nil {
+		return err
+	}
+	for name, rawSubRules := range subRules {
+		subRuleList, ok := rawSubRules.([]any)
+		if !ok || len(subRuleList) == 0 {
+			return fmt.Errorf("sub-rules[%s] 必须是非空规则数组", name)
+		}
+		if err := validateMihomoTemplateRuleTargets(subRuleList, "sub-rules["+name+"]", subRules, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateMihomoTemplateRuleTargets(rules []any, path string, subRules map[string]any, allowBootstrapDirect bool) error {
 	for i, raw := range rules {
 		rule, ok := raw.(string)
-		if !ok {
-			return fmt.Errorf("rules[%d] 必须是字符串", i)
+		if !ok || strings.TrimSpace(rule) == "" {
+			return fmt.Errorf("%s[%d] 必须是非空字符串", path, i)
 		}
-		if strings.EqualFold(strings.TrimSpace(rule), "MATCH,REJECT") {
+		parts := strings.Split(strings.TrimSpace(rule), ",")
+		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
+		targetIndex := mihomoRuleTargetIndex(parts)
+		if targetIndex < 0 || targetIndex >= len(parts) {
+			return fmt.Errorf("%s[%d] 缺少有效策略目标", path, i)
+		}
+		target := strings.TrimSpace(parts[targetIndex])
+		if kind == "SUB-RULE" {
+			if _, exists := subRules[target]; !exists {
+				return fmt.Errorf("%s[%d] 引用了不存在的 sub-rule %q", path, i, target)
+			}
+		}
+		if !strings.EqualFold(target, "DIRECT") {
 			continue
 		}
-		parts := strings.Split(rule, ",")
-		if len(parts) < 3 {
-			return fmt.Errorf("rules[%d] 格式无效", i)
-		}
-		target := strings.TrimSpace(parts[2])
-		if strings.EqualFold(target, "DIRECT") {
-			allowedBootstrap := len(parts) == 4 && strings.EqualFold(strings.TrimSpace(parts[0]), "IP-CIDR") &&
-				(strings.TrimSpace(parts[1]) == "223.5.5.5/32" || strings.TrimSpace(parts[1]) == "223.6.6.6/32") &&
-				strings.EqualFold(strings.TrimSpace(parts[3]), "no-resolve")
-			allowedController := len(parts) == 3 && strings.EqualFold(strings.TrimSpace(parts[0]), "DOMAIN") &&
-				strings.EqualFold(strings.TrimSpace(parts[1]), "bind.v2net.cc")
-			if !allowedBootstrap && !allowedController {
-				return fmt.Errorf("rules[%d] 存在未授权 DIRECT；仅允许精确控制端域名和指定 DoT bootstrap IP 例外", i)
-			}
+		allowedBootstrap := allowBootstrapDirect && len(parts) == 4 &&
+			strings.EqualFold(kind, "IP-CIDR") &&
+			(strings.TrimSpace(parts[1]) == "223.5.5.5/32" || strings.TrimSpace(parts[1]) == "223.6.6.6/32") &&
+			strings.EqualFold(strings.TrimSpace(parts[3]), "no-resolve")
+		allowedController := allowBootstrapDirect && len(parts) == 3 &&
+			strings.EqualFold(kind, "DOMAIN") &&
+			strings.EqualFold(strings.TrimSpace(parts[1]), "bind.v2net.cc")
+		if !allowedBootstrap && !allowedController {
+			return fmt.Errorf("%s[%d] 存在未授权 DIRECT；仅允许精确控制端域名和指定 DoT bootstrap IP 例外", path, i)
 		}
 	}
 	return nil

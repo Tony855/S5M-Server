@@ -174,6 +174,11 @@ func validateAgentWSStatus(status map[string]any) error {
 	if !ok || len(lastError) > agentWSMaxErrorBytes {
 		return fmt.Errorf("last_error 必须是长度不超过 %d 字节的字符串", agentWSMaxErrorBytes)
 	}
+	if value, exists := status["mihomo_runtime_rules_readback"]; exists {
+		if _, ok := value.(bool); !ok {
+			return fmt.Errorf("mihomo_runtime_rules_readback 必须是布尔值")
+		}
+	}
 	rulesVerified := false
 	if value, exists := status["mihomo_runtime_rules_verified"]; exists {
 		var ok bool

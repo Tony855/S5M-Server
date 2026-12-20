@@ -432,6 +432,7 @@ createApp({
         healthy,
         mihomo_api_online: apiHealthy,
         mihomo_runtime_rules_verified: runtimeRulesVerified,
+        mihomo_runtime_rules_readback: typeof status.mihomo_runtime_rules_readback === 'boolean' ? status.mihomo_runtime_rules_readback : null,
         mihomo_version: status.mihomo_version || previous.mihomo_version || '',
         // Heartbeat/status events must not refresh or overwrite telemetry. Only
         // an explicit server receive timestamp can advance the telemetry sample.

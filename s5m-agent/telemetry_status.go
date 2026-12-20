@@ -137,17 +137,21 @@ func collectMihomoStatus() map[string]any {
 	// Mihomo rule table with the current runtime YAML before reporting this
 	// narrower runtime-policy verification signal.
 	if err := verifyMihomoRuntimeRules(client, "http://127.0.0.1:8088", secret, data); err != nil {
+		status["mihomo_runtime_rules_readback"] = false
 		status["last_error"] = "Mihomo 运行规则回读校验失败: " + err.Error()
 		return status
 	}
+	status["mihomo_runtime_rules_readback"] = true
 	// The rules API read is asynchronous. Re-read the on-disk file afterwards
 	// and refuse to attest a snapshot that changed during the verification window.
 	latestConfig, readErr := os.ReadFile(configPath)
 	if readErr != nil {
+		delete(status, "mihomo_runtime_rules_readback")
 		status["last_error"] = "规则回读后重新读取配置失败: " + readErr.Error()
 		return status
 	}
 	if string(latestConfig) != string(data) {
+		delete(status, "mihomo_runtime_rules_readback")
 		status["last_error"] = "规则回读期间 Mihomo 配置文件发生变化，拒绝确认运行规则"
 		return status
 	}

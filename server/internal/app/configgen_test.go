@@ -2829,3 +2829,18 @@ func TestBaseTemplateRoutesEncryptedDNSByRules(t *testing.T) {
 		}
 	}
 }
+
+
+func TestPruneDanglingProxyReferencesPreservesSubRuleTargets(t *testing.T) {
+	rules := []any{
+		"SUB-RULE,(NETWORK,tcp),tcp-rules",
+		"MATCH,REJECT",
+	}
+	_, cleaned, err := pruneDanglingProxyReferences([]any{}, []any{}, rules)
+	if err != nil {
+		t.Fatalf("sub-rule references should be handled separately from proxy targets: %v", err)
+	}
+	if got := cleaned[0].(string); got != "SUB-RULE,(NETWORK,tcp),tcp-rules" {
+		t.Fatalf("SUB-RULE target was rewritten as a proxy target: %q", got)
+	}
+}

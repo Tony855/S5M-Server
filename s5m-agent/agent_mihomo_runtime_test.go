@@ -81,6 +81,41 @@ func TestMihomoLogicalPayloadNormalization(t *testing.T) {
 			expected: "((PROCESS-NAME,smartdns),(NETWORK,udp))",
 			actual: "((ProcessName,smartdns) && (Network,udp)",
 		},
+		{
+			name: "regex parentheses remain part of leaf value",
+			ruleType: "AND",
+			expected: "((PROCESS-PATH-REGEX,(?i)^(chrome|chromium)$),(NETWORK,tcp))",
+			actual: "((ProcessPathRegex,(?i)^(chrome|chromium)$) && (Network,tcp))",
+			wantEqual: true,
+		},
+		{
+			name: "regex character-class parentheses remain part of leaf value",
+			ruleType: "AND",
+			expected: "((PROCESS-PATH-REGEX,[(]),(NETWORK,tcp))",
+			actual: "((ProcessPathRegex,[(]) && (Network,tcp))",
+			wantEqual: true,
+		},
+		{
+			name: "NOT rule normalizes field aliases",
+			ruleType: "NOT",
+			expected: "((DOMAIN,baidu.com))",
+			actual: "((Domain,baidu.com))",
+			wantEqual: true,
+		},
+		{
+			name: "nested AND and NOT normalize recursively",
+			ruleType: "AND",
+			expected: "((AND,((NETWORK,tcp),(DST-PORT,443))),(NOT,((DOMAIN,baidu.com))))",
+			actual: "((And,((Network,tcp) && (DstPort,443))) && (Not,((Domain,baidu.com))))",
+			wantEqual: true,
+		},
+		{
+			name: "SUB-RULE condition aliases normalize",
+			ruleType: "SUB-RULE",
+			expected: "(NETWORK,tcp)",
+			actual: "(Network,tcp)",
+			wantEqual: true,
+		},
 	}
 
 	for _, tt := range tests {
