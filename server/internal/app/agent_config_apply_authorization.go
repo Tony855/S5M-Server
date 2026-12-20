@@ -29,7 +29,7 @@ func agentConfigSourceHash(value string) string {
 // authorizeAgentConfigApply records a one-shot authorization for the exact
 // saved node/SmartDNS source documents and current generation. It is called
 // only by an authenticated administrator's explicit Apply operation.
-func (a *App) authorizeAgentConfigApply(machineCode string) error {
+func (a *App) authorizeAgentConfigApply(machineCode string, expectedYAML ...string) error {
 	machineCode = strings.TrimSpace(machineCode)
 	if machineCode == "" {
 		return fmt.Errorf("机器码不能为空")
@@ -51,6 +51,18 @@ func (a *App) authorizeAgentConfigApply(machineCode string) error {
 	}
 	if nodeConfig == nil || strings.TrimSpace(nodeConfig.YAML) == "" {
 		return fmt.Errorf("节点配置尚未保存，不能授权 Apply")
+	}
+	if len(expectedYAML) > 1 {
+		return fmt.Errorf("Apply 请求包含多个配置快照")
+	}
+	if len(expectedYAML) == 1 {
+		normalizedExpected, normalizeErr := normalizeAgentProxyConfig(expectedYAML[0])
+		if normalizeErr != nil {
+			return fmt.Errorf("校验 Apply 请求配置失败: %w", normalizeErr)
+		}
+		if normalizedExpected != nodeConfig.YAML {
+			return fmt.Errorf("节点配置在保存与授权之间发生变化；请重新读取并再次显式 Apply")
+		}
 	}
 	if review, reviewErr := a.store.AgentPolicyReview(machineCode); reviewErr != nil {
 		return fmt.Errorf("读取节点策略复核状态失败: %w", reviewErr)
