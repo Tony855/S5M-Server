@@ -24,7 +24,7 @@ fi
 # Existing non-empty configurations are preserved. Automatic edits are limited
 # to signature-gated migrations of known stock upstream lines: the legacy IPv4
 # stock profile can gain domestic IPv6 peers, and known overseas DoT entries are
-# replaced by literal-IP DoH while operator settings and domestic DoT remain.
+# replaced by literal-IP DoH while operator settings and domestic DoT are migrated separately.
 if [ -s "$CONFIG_PATH" ]; then
   OLD_CF='server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE='server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google'
@@ -121,8 +121,42 @@ if [ -s "$CONFIG_PATH" ]; then
     echo "Migrated stock overseas SmartDNS DoT upstreams to DoH/443"
   fi
 
+  # Migrate the known domestic DoT/853 endpoints to their hostname DoH/443
+  # equivalents. Only exact managed upstream lines are rewritten; custom lines
+  # and listener/group settings remain untouched.
+  OLD_DOMESTIC_LINES=1
+  if grep -Eq '^server-tls (223\\.5\\.5\\.5:853|223\\.6\\.6\\.6:853|\\[2400:3200::1\\]:853|\\[2400:3200:baba::1\\]:853|1\\.12\\.12\\.12:853|120\\.53\\.53\\.53:853) -host-name (dns\\.alidns\\.com|dot\\.pub) ' "$CONFIG_PATH"; then
+    umask 077
+    TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
+    if ! awk '
+      $0 == "server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls 223.6.6.6:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 223.6.6.6 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 2400:3200::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls [2400:3200:baba::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 2400:3200:baba::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls 1.12.12.12:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group" { print "server-https https://doh.pub/dns-query -host-ip 1.12.12.12 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls 120.53.53.53:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group" { print "server-https https://doh.pub/dns-query -host-ip 120.53.53.53 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group"; next }
+      { print }
+    ' "$CONFIG_PATH" > "$TEMP_CONFIG"; then
+      echo "Failed to stage the domestic SmartDNS DoT-to-DoH migration" >&2
+      exit 1
+    fi
+    for expected in 'server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' 'server-https https://doh.pub/dns-query -host-ip 1.12.12.12 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group'; do
+      if grep -Fq 'server-tls 223.5.5.5:853' "$TEMP_CONFIG" || grep -Fq 'server-tls 1.12.12.12:853' "$TEMP_CONFIG"; then
+        echo "Domestic DoH migration left a managed DoT endpoint behind" >&2
+        exit 1
+      fi
+    done
+    chmod 0600 "$TEMP_CONFIG"
+    if ! mv -f "$TEMP_CONFIG" "$CONFIG_PATH"; then
+      echo "Failed to atomically install the domestic SmartDNS DoH migration" >&2
+      exit 1
+    fi
+    TEMP_CONFIG=""
+    echo "Migrated domestic SmartDNS upstreams to hostname DoH/443"
+  fi
+
   # Migrate the known stock literal-IP DoH profile to hostname-based DoH.
-  # Keep all domestic china-dot DoT lines and unrelated operator settings intact.
+  # Keep unrelated operator settings intact; domestic DoT has a separate migration above.
   OLD_CF_DOH='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE_DOH='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
   NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
