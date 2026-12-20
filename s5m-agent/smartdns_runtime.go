@@ -821,22 +821,28 @@ func validateSmartDNSConfig(data []byte) error {
 			}
 			encryptedUpstream = true
 			if directive == "server-tls" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
-				endpoint := fields[1]
-				hostName, verifyName := "", ""
+				return fmt.Errorf("第 %d 行 china-dot 已停用 DoT/853，必须使用固定白名单 hostname DoH/443", lineNo+1)
+			}
+			if directive == "server-https" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
+				endpoint, parseErr := url.Parse(fields[1])
+				hostIP, hostName, verifyName := "", "", ""
 				for i := 2; i+1 < len(fields); i++ {
-					if fields[i] == "-host-name" { hostName = fields[i+1] }
-					if fields[i] == "-tls-host-verify" { verifyName = fields[i+1] }
+					switch fields[i] {
+					case "-host-ip": hostIP = fields[i+1]
+					case "-host-name": hostName = fields[i+1]
+					case "-tls-host-verify": verifyName = fields[i+1]
+					}
 				}
 				allowed := map[string]string{
-					"223.5.5.5:853": "dns.alidns.com",
-					"223.6.6.6:853": "dns.alidns.com",
-					"[2400:3200::1]:853": "dns.alidns.com",
-					"[2400:3200:baba::1]:853": "dns.alidns.com",
-					"1.12.12.12:853": "dot.pub",
-					"120.53.53.53:853": "dot.pub",
+					"https://dns.alidns.com/dns-query|223.5.5.5": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|223.6.6.6": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200::1": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200:baba::1": "dns.alidns.com",
+					"https://doh.pub/dns-query|1.12.12.12": "doh.pub",
+					"https://doh.pub/dns-query|120.53.53.53": "doh.pub",
 				}
-				if allowed[endpoint] != hostName || allowed[endpoint] != verifyName || !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -exclude-default-group ") {
-					return fmt.Errorf("第 %d 行 china-dot 上游不在阿里云/腾讯 DoT 固定白名单中", lineNo+1)
+				if parseErr != nil || endpoint.Scheme != "https" || endpoint.Hostname() != hostName || allowed[fields[1]+"|"+hostIP] != hostName || hostName != verifyName || !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -exclude-default-group ") || strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -proxy ") {
+					return fmt.Errorf("第 %d 行 china-dot 上游不在阿里云/腾讯 hostname DoH/443 固定白名单中", lineNo+1)
 				}
 				domesticDoTUpstreams++
 			}
