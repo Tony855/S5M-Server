@@ -274,7 +274,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 					return fmt.Errorf("hostname DoH TLS identity must match URL host at line %d", lineNo+1)
 				}
 				hostnameDoH = true
-				if !hasAgentSmartDNSOption(fields[2:], "-host-ip", "") {
+				if !containsAgentSmartDNSFlag(fields[2:], "-host-ip") {
 					hostnameDoHNeedsBootstrap = true
 				}
 			}
