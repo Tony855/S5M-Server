@@ -98,6 +98,34 @@ func TestSetAgentDNSRespectRulesUsesRejectWhenProxyGroupUnavailable(t *testing.T
 	}
 }
 
+func TestNormalizeAgentProxyConfigPinsDNSUpstreamsInheritedThroughYAMLMerge(t *testing.T) {
+	input := `dns_defaults: &dns_defaults
+  nameserver:
+    - https://resolver.example.net/dns-query#RULES
+  fallback:
+    - tls://1.1.1.1
+proxies:
+  - {name: edge-node, type: socks5, server: 1.2.3.4, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+dns:
+  <<: *dns_defaults
+rules:
+  - MATCH,DIRECT
+`
+	got, err := normalizeAgentProxyConfig(input)
+	if err != nil { t.Fatal(err) }
+	if !strings.Contains(got,"https://resolver.example.net/dns-query#PROXY") ||
+		!strings.Contains(got,"tls://1.1.1.1#PROXY") {
+		t.Fatalf("merged DNS upstreams were not pinned to the managed proxy group:\n%s",got)
+	}
+	if err := validateMihomoProxyGraph(got,false); err != nil {
+		t.Fatalf("normalized merged DNS config must validate despite MATCH,DIRECT business routing: %v",err)
+	}
+}
+
 func TestSetAgentDNSRespectRulesCreatesDNSMappingWhenMissing(t *testing.T) {
 	got, err := setAgentDNSRespectRules("mode: rule\n")
 	if err != nil {
