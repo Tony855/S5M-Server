@@ -225,7 +225,9 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 			default:
 				return fmt.Errorf("unapproved SmartDNS nameserver mapping at line %d", lineNo+1)
 			}
-		case "server-tls", "server-quic":
+		case "server-tls":
+			return fmt.Errorf("DoT/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443 at line %d", lineNo+1)
+		case "server-quic":
 			if len(fields) < 3 {
 				return fmt.Errorf("encrypted upstream missing TLS host options at line %d", lineNo+1)
 			}
