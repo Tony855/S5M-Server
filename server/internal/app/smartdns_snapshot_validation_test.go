@@ -176,3 +176,18 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsUnsafeListenersPlaintextAndIn
 		t.Fatal("invalid UTF-8 snapshot was accepted")
 	}
 }
+
+
+func TestValidateAgentSmartDNSConfigSnapshotAcceptsPinnedHostnameDoHWithoutBootstrap(t *testing.T) {
+	config := validAgentSmartDNSConfigSnapshotForTest()
+	old := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	pinned := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	config = strings.Replace(config, old, pinned, 1)
+	if err := validateAgentSmartDNSConfigSnapshot(config); err != nil {
+		t.Fatalf("pinned hostname DoH without bootstrap was rejected: %v", err)
+	}
+	invalid := strings.Replace(config, "-host-ip 1.1.1.1", "-host-ip invalid", 1)
+	if err := validateAgentSmartDNSConfigSnapshot(invalid); err == nil {
+		t.Fatal("invalid pinned DoH host IP was accepted")
+	}
+}
