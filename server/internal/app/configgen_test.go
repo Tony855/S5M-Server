@@ -89,9 +89,6 @@ func TestSetAgentDNSRespectRulesUsesRejectWhenProxyGroupUnavailable(t *testing.T
 	got, err := setAgentDNSRespectRules(input)
 	if err != nil { t.Fatal(err) }
 	if !strings.Contains(got,"https://resolver.example.net/dns-query#REJECT") {
-		t.Fatalf("DNS must use the managed proxy selector when no proxy is available: %s",got)
-	}
-	if !strings.Contains(got,"https://resolver.example.net/dns-query#REJECT") {
 		t.Fatalf("DNS must fail closed when no proxy group exists: %s",got)
 	}
 }
