@@ -683,7 +683,7 @@ rules:
 }
 
 func TestApplySmartDNSSharedSelectRejectsMissingManualProxyGroup(t *testing.T) {
-	input := "proxy-groups: []\\nrules:\\n  - MATCH,REJECT\\n"
+	input := "proxy-groups: []\nrules:\n  - MATCH,REJECT\n"
 	plan := SmartDNSRoutingPlan{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSStrategySelect, GroupName: "PROXY", ProxyNames: []string{"node-a"}, IPv4ProxyName: "node-a", IPv6ProxyName: "node-a"}
 	if _, err := applySmartDNSSharedFallback(input, plan); err == nil { t.Fatal("manual selection must fail if the managed PROXY group is absent") }
 }
