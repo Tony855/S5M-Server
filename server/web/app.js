@@ -524,8 +524,8 @@ createApp({
           // Resync the full snapshot after every connect/reconnect; WebSocket events are deltas.
           loadAgentsData();
           loadOverview();
-          // The settings request uses this authenticated socket. Re-fetch the
-          // device-scoped subscription URL after every initial connect/reconnect.
+          // Preserve any already-issued device subscription URL across reconnects;
+          // never rotate or reissue a bearer credential as a side effect of reconnect.
           if (String(selectedConfigNode.value || '').trim()) loadSettings();
         };
         socket.onmessage = (event) => {
