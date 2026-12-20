@@ -4,10 +4,19 @@ import ("testing"; "strings")
 
 func withSmartDNSBootstrapRules(input string) string {
 	bootstrap := "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n"
-	if strings.Contains(input, "  - PROCESS-NAME,smartdns,") {
-		return strings.Replace(input, "  - PROCESS-NAME,smartdns,", bootstrap+"  - PROCESS-NAME,smartdns,", 1)
+	// Bootstrap UDP/TCP 53 rules must precede the family-specific encrypted
+	// upstream routes; placing them only before the process fallback violates
+	// the same first-match ordering enforced for generated production configs.
+	for _, marker := range []string{
+		"  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853)",
+		"  - PROCESS-NAME,smartdns,",
+		"  - MATCH,",
+	} {
+		if index := strings.Index(input, marker); index >= 0 {
+			return input[:index] + bootstrap + input[index:]
+		}
 	}
-	return strings.Replace(input, "  - MATCH,", bootstrap+"  - MATCH,", 1)
+	return input
 }
 
 func TestValidateMihomoProxyGraphAcceptsValidFailClosedSmartDNS(t *testing.T) {
