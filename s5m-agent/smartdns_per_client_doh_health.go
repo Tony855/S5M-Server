@@ -20,9 +20,9 @@ import (
 	"time"
 )
 
-const smartDNSPerClientDoTProbeTimeout = 3 * time.Second
+const smartDNSPerClientDoHProbeTimeout = 3 * time.Second
 
-type smartDNSPerClientDoTUpstream struct {
+type smartDNSPerClientDoHUpstream struct {
 	Group    string
 	Family   string
 	Listener string
@@ -33,7 +33,7 @@ type smartDNSPerClientDoTUpstream struct {
 	Path string
 }
 
-type smartDNSPerClientDoTHealth struct {
+type smartDNSPerClientDoHHealth struct {
 	ClientGroup string `json:"client_group"`
 	Family string `json:"family"`
 	Listener string `json:"listener"`
@@ -42,9 +42,9 @@ type smartDNSPerClientDoTHealth struct {
 	Error string `json:"error,omitempty"`
 }
 
-func parseSmartDNSPerClientDoTUpstreams(data []byte) ([]smartDNSPerClientDoTUpstream, error) {
+func parseSmartDNSPerClientDoHUpstreams(data []byte) ([]smartDNSPerClientDoHUpstream, error) {
 	listeners := make(map[string]string)
-	upstreams := make([]smartDNSPerClientDoTUpstream, 0)
+	upstreams := make([]smartDNSPerClientDoHUpstream, 0)
 	for lineNo, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
 		fields := strings.Fields(strings.TrimSpace(raw))
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") || strings.HasPrefix(fields[0], ";") { continue }
@@ -91,7 +91,7 @@ func parseSmartDNSPerClientDoTUpstreams(data []byte) ([]smartDNSPerClientDoTUpst
 			if ip.To4() == nil { family = "ipv6" }
 			path := endpointURL.EscapedPath()
 			if path == "" { path = "/" }
-			upstreams = append(upstreams, smartDNSPerClientDoTUpstream{
+			upstreams = append(upstreams, smartDNSPerClientDoHUpstream{
 				Group: group, Family: family, Listener: proxy, Proxy: proxy,
 				Endpoint: net.JoinHostPort(ip.String(), "443"), ServerName: serverName,
 				URLHost: endpointURL.Host, Path: path,
@@ -113,16 +113,16 @@ func parseSmartDNSPerClientDoTUpstreams(data []byte) ([]smartDNSPerClientDoTUpst
 	return upstreams, nil
 }
 
-func probeSmartDNSPerClientDoTUpstream(ctx context.Context, listenerAddress string, upstream smartDNSPerClientDoTUpstream) error {
-	return probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx, listenerAddress, upstream, nil)
+func probeSmartDNSPerClientDoHUpstream(ctx context.Context, listenerAddress string, upstream smartDNSPerClientDoHUpstream) error {
+	return probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx, listenerAddress, upstream, nil)
 }
 
-func probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx context.Context, listenerAddress string, upstream smartDNSPerClientDoTUpstream, roots *x509.CertPool) error {
-	dialer := &net.Dialer{Timeout: smartDNSPerClientDoTProbeTimeout}
+func probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx context.Context, listenerAddress string, upstream smartDNSPerClientDoHUpstream, roots *x509.CertPool) error {
+	dialer := &net.Dialer{Timeout: smartDNSPerClientDoHProbeTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", listenerAddress)
 	if err != nil { return fmt.Errorf("connect SOCKS listener: %w", err) }
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(smartDNSPerClientDoTProbeTimeout))
+	_ = conn.SetDeadline(time.Now().Add(smartDNSPerClientDoHProbeTimeout))
 	if _, err = conn.Write([]byte{5, 1, 0}); err != nil { return fmt.Errorf("SOCKS greeting: %w", err) }
 	var greeting [2]byte
 	if _, err = io.ReadFull(conn, greeting[:]); err != nil || greeting != [2]byte{5, 0} { return fmt.Errorf("SOCKS listener rejected no-auth negotiation") }
@@ -175,21 +175,21 @@ func probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx context.Context, listenerA
 	return nil
 }
 
-func smartDNSPerClientDoTHealthSnapshot(data []byte) []smartDNSPerClientDoTHealth {
-	return smartDNSPerClientDoTHealthSnapshotWithProbe(data, probeSmartDNSPerClientDoTUpstream)
+func smartDNSPerClientDoHHealthSnapshot(data []byte) []smartDNSPerClientDoHHealth {
+	return smartDNSPerClientDoHHealthSnapshotWithProbe(data, probeSmartDNSPerClientDoHUpstream)
 }
 
-// smartDNSPerClientDoTHealthSnapshotWithProbe refreshes every configured
+// smartDNSPerClientDoHHealthSnapshotWithProbe refreshes every configured
 // client/family tuple on each collection. Keeping the probe injectable makes
 // tuple isolation and recovery observable in deterministic tests without
 // replacing the production SOCKS5/TLS/DNS probe.
-func smartDNSPerClientDoTHealthSnapshotWithProbe(
+func smartDNSPerClientDoHHealthSnapshotWithProbe(
 	data []byte,
-	probe func(context.Context, string, smartDNSPerClientDoTUpstream) error,
-) []smartDNSPerClientDoTHealth {
-	upstreams, err := parseSmartDNSPerClientDoTUpstreams(data)
+	probe func(context.Context, string, smartDNSPerClientDoHUpstream) error,
+) []smartDNSPerClientDoHHealth {
+	upstreams, err := parseSmartDNSPerClientDoHUpstreams(data)
 	if err != nil {
-		return []smartDNSPerClientDoTHealth{{Error: err.Error()}}
+		return []smartDNSPerClientDoHHealth{{Error: err.Error()}}
 	}
 	listeners := make(map[string]string)
 	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
@@ -201,15 +201,15 @@ func smartDNSPerClientDoTHealthSnapshotWithProbe(
 			}
 		}
 	}
-	results := make([]smartDNSPerClientDoTHealth, len(upstreams))
+	results := make([]smartDNSPerClientDoHHealth, len(upstreams))
 	var wg sync.WaitGroup
 	for i, upstream := range upstreams {
 		wg.Add(1)
-		go func(i int, u smartDNSPerClientDoTUpstream) {
+		go func(i int, u smartDNSPerClientDoHUpstream) {
 			defer wg.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), smartDNSPerClientDoTProbeTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), smartDNSPerClientDoHProbeTimeout)
 			defer cancel()
-			results[i] = smartDNSPerClientDoTHealth{
+			results[i] = smartDNSPerClientDoHHealth{
 				ClientGroup: u.Group,
 				Family:      u.Family,
 				Listener:    u.Listener,
@@ -230,17 +230,17 @@ func smartDNSPerClientDoTHealthSnapshotWithProbe(
 	return results
 }
 
-func smartDNSPerClientDoTFamilyHealthy(health []smartDNSPerClientDoTHealth, group, family string) bool {
+func smartDNSPerClientDoHFamilyHealthy(health []smartDNSPerClientDoHHealth, group, family string) bool {
 	for _,item:=range health{if item.ClientGroup==group&&item.Family==family&&item.Healthy{return true}}
 	return false
 }
 
-func smartDNSPerClientDoTGroupHealthy(health []smartDNSPerClientDoTHealth, group string) bool {
+func smartDNSPerClientDoHGroupHealthy(health []smartDNSPerClientDoHHealth, group string) bool {
 	for _,item:=range health{if item.ClientGroup==group&&item.Healthy{return true}}
 	return false
 }
 
-func smartDNSPerClientDoTHealthDegraded(health []smartDNSPerClientDoTHealth) bool {
+func smartDNSPerClientDoHHealthDegraded(health []smartDNSPerClientDoHHealth) bool {
 	for _, item := range health {
 		if !item.Healthy {
 			return true
@@ -249,8 +249,8 @@ func smartDNSPerClientDoTHealthDegraded(health []smartDNSPerClientDoTHealth) boo
 	return false
 }
 
-func smartDNSPerClientDoTHealthReady(data []byte, health []smartDNSPerClientDoTHealth) bool {
-	if _,err:=parseSmartDNSPerClientDoTUpstreams(data);err!=nil{return false}
+func smartDNSPerClientDoHHealthReady(data []byte, health []smartDNSPerClientDoHHealth) bool {
+	if _,err:=parseSmartDNSPerClientDoHUpstreams(data);err!=nil{return false}
 	// Do not convert a single client/family outage into a global SmartDNS
 	// restart. Keep the resolver service available while any pinned client
 	// upstream remains healthy; the tuple snapshot reports degraded paths
@@ -259,6 +259,6 @@ func smartDNSPerClientDoTHealthReady(data []byte, health []smartDNSPerClientDoTH
 	return false
 }
 
-func smartDNSPerClientDoTHealthy(data []byte) bool {
-	return smartDNSPerClientDoTHealthReady(data, smartDNSPerClientDoTHealthSnapshot(data))
+func smartDNSPerClientDoHHealthy(data []byte) bool {
+	return smartDNSPerClientDoHHealthReady(data, smartDNSPerClientDoHHealthSnapshot(data))
 }

@@ -134,7 +134,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			return fmt.Errorf("per-client ingress mapping has an invalid address family")
 		}
 		// DNS egress family is independent of the client's ingress CIDR family:
-		// every client receives both IPv4 and IPv6 DoT routes.
+		// every client receives both IPv4 and IPv6 DoH routes.
 		expectedPrefix := "s5m-smartdns-" + mapping.Family + "-"
 		if mapping.ProxyName == "" || mapping.ProxyName != strings.TrimSpace(mapping.ProxyName) || mapping.GroupName == "" ||
 			mapping.ListenerAddress != "127.0.0.1" || mapping.ListenerPort < 1024 || mapping.ListenerPort > 65535 || mapping.ListenerPort == 6053 || mapping.ListenerPort == 6054 ||

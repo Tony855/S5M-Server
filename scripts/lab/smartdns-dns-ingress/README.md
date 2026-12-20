@@ -22,7 +22,7 @@ unsupported Docker prerequisites are reported as a skip. The latest observed
 GitHub-hosted Docker run reported `PROBE_RESULT=SAFE_LOOPBACK_ONLY` and the
 dual-stack lifecycle integration passed. This proves only that runner's Docker
 publication/lifecycle behavior, not a physical router, LAN packet path,
-SmartDNS group selection, proxy CONNECT, DoT, or public egress.
+SmartDNS group selection, proxy CONNECT, DoH/443, or public egress.
 
 Use IPv6 opt-in only for a controlled field-acceptance run. Before production
 enablement, capture real IPv6 client packets on the trusted LAN interface and
@@ -80,7 +80,7 @@ before enabling SmartDNS per-client mode.
    unique, uncached A and AAAA DNS names over UDP and TCP from every physical
    client. Use `physical-client-probe.py <ingress-ip> <unique-test-name> --transport udp|tcp --qtype A|AAAA`.
    Confirm SmartDNS receives the actual client source IP, selects only the
-   mapped group/listener, completes the configured DoT upstream query, and
+   mapped group/listener, completes the configured DoH/443 upstream query, and
    makes unmapped clients fail closed.
 
 5. Run the real proxy egress verifier against every configured Mihomo listener
@@ -89,7 +89,7 @@ before enabling SmartDNS per-client mode.
    Correlate the successful SOCKS CONNECT/public egress result with the
    uncached SmartDNS A/AAAA query and the corresponding SmartDNS/Mihomo logs.
    The direct CONNECT probe alone does not prove SmartDNS used that listener
-   for DoT; the end-to-end client query and DoT verification must also pass.
+   for DoH/443; the end-to-end client query and DoH/443 verification must also pass.
 
 ## Field acceptance that remains mandatory
 
@@ -97,7 +97,7 @@ before enabling SmartDNS per-client mode.
   Docker host's trusted LAN address.
 - Physical IPv4 and IPv6 UDP/TCP source preservation for every configured client CIDR.
 - SmartDNS A/AAAA UDP/TCP group selection from real clients.
-- Real proxy CONNECT, DoT upstream and externally observed egress IP per proxy.
+- Real proxy CONNECT, DoH/443 upstream and externally observed egress IP per proxy.
 - Host reboot, Agent reconnect, Master restart, SmartDNS enable/disable and
   interrupted-transaction rollback.
 - Physical IPv6 router static-route and UDP/TCP source-preservation acceptance

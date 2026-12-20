@@ -920,8 +920,8 @@ type smartDNSStatusDependencies struct {
 	ingressObservation func() (smartDNSIngressObservation, error)
 	ingressSocketBound func(string) (bool, error)
 	perClientProbe func([]byte, smartDNSHostIngressAttestation) bool
-	perClientDoTHealthSnapshot func([]byte) []smartDNSPerClientDoTHealth
-	sharedDoTHealthSnapshot func(string) smartDNSSharedDoTSnapshot
+	perClientDoHHealthSnapshot func([]byte) []smartDNSPerClientDoHHealth
+	sharedDoHHealthSnapshot func(string) smartDNSSharedDoHSnapshot
 	waitPerClientHealthy func([]byte, smartDNSHostIngressAttestation, time.Duration) bool
 }
 
@@ -943,8 +943,8 @@ func defaultSmartDNSStatusDependencies() smartDNSStatusDependencies {
 		ingressObservation: func() (smartDNSIngressObservation, error) { return collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies()) },
 		ingressSocketBound: smartDNSIngressAddressSocketsBound,
 		perClientProbe: nil,
-		perClientDoTHealthSnapshot: smartDNSPerClientDoTHealthSnapshot,
-		sharedDoTHealthSnapshot: smartDNSSharedDoTHealthSnapshot,
+		perClientDoHHealthSnapshot: smartDNSPerClientDoHHealthSnapshot,
+		sharedDoHHealthSnapshot: smartDNSSharedDoHHealthSnapshot,
 		waitPerClientHealthy: waitForSmartDNSPerClientHealthy,
 	}
 }
@@ -1136,37 +1136,39 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		return
 	}
 	dnsHealthy := false
-	var perClientDoTHealth []smartDNSPerClientDoTHealth
-	var sharedDoTSnapshot smartDNSSharedDoTSnapshot
+	var perClientDoHHealth []smartDNSPerClientDoHHealth
+	var sharedDoHSnapshot smartDNSSharedDoHSnapshot
 	if processHealthy {
 		if perClientConfig {
-			snapshot := deps.perClientDoTHealthSnapshot
-			if snapshot == nil { snapshot = smartDNSPerClientDoTHealthSnapshot }
-			perClientDoTHealth = snapshot(smartDNSConfigData)
-			status["smartdns_per_client_dot_health"] = perClientDoTHealth
-			status["smartdns_per_client_dot_degraded"] = smartDNSPerClientDoTHealthDegraded(perClientDoTHealth)
+			snapshot := deps.perClientDoHHealthSnapshot
+			if snapshot == nil { snapshot = smartDNSPerClientDoHHealthSnapshot }
+			perClientDoHHealth = snapshot(smartDNSConfigData)
+			// Historical *_dot_* status keys are retained for Agent/Master wire compatibility; results are DoH/443 probes.
+			status["smartdns_per_client_dot_health"] = perClientDoHHealth
+			status["smartdns_per_client_dot_degraded"] = smartDNSPerClientDoHHealthDegraded(perClientDoHHealth)
 			perClientProbe := deps.perClientProbe
 			if perClientProbe != nil {
 				dnsHealthy = perClientProbe(smartDNSConfigData, hostIngressAttestation)
 			} else {
-				dnsHealthy = smartDNSPerClientRuntimeHealthyWithDoTHealth(smartDNSConfigData, hostIngressAttestation, perClientDoTHealth)
+				dnsHealthy = smartDNSPerClientRuntimeHealthyWithDoHHealth(smartDNSConfigData, hostIngressAttestation, perClientDoHHealth)
 			}
 		} else {
-			snapshot := deps.sharedDoTHealthSnapshot
-			if snapshot == nil { snapshot = smartDNSSharedDoTHealthSnapshot }
-			sharedDoTSnapshot = snapshot(smartDNSConfigPath)
-			if sharedDoTSnapshot.Pending {
+			snapshot := deps.sharedDoHHealthSnapshot
+			if snapshot == nil { snapshot = smartDNSSharedDoHHealthSnapshot }
+			sharedDoHSnapshot = snapshot(smartDNSConfigPath)
+			if sharedDoHSnapshot.Pending {
 				status["smartdns_shared_dot_probe_pending"] = true
 			}
-			if sharedDoTSnapshot.Available {
-				status["smartdns_shared_dot_health"] = sharedDoTSnapshot.Upstreams
-				status["smartdns_shared_dot_group_health"] = sharedDoTSnapshot.Groups
-				status["smartdns_shared_dot_family_health"] = sharedDoTSnapshot.Families
-				status["smartdns_shared_dot_ready"] = sharedDoTSnapshot.ready()
-				status["smartdns_shared_dot_degraded"] = sharedDoTSnapshot.degraded()
+			if sharedDoHSnapshot.Available {
+				// Historical *_dot_* status keys are retained for Agent/Master wire compatibility; results are DoH/443 probes.
+				status["smartdns_shared_dot_health"] = sharedDoHSnapshot.Upstreams
+				status["smartdns_shared_dot_group_health"] = sharedDoHSnapshot.Groups
+				status["smartdns_shared_dot_family_health"] = sharedDoHSnapshot.Families
+				status["smartdns_shared_dot_ready"] = sharedDoHSnapshot.ready()
+				status["smartdns_shared_dot_degraded"] = sharedDoHSnapshot.degraded()
 			}
-			if sharedDoTSnapshot.Error != "" {
-				status["smartdns_shared_dot_diagnostic_error"] = sharedDoTSnapshot.Error
+			if sharedDoHSnapshot.Error != "" {
+				status["smartdns_shared_dot_diagnostic_error"] = sharedDoHSnapshot.Error
 			}
 			if deps.probe != nil {
 				dnsHealthy = deps.probe()
@@ -1175,7 +1177,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	}
 	if dnsHealthy {
 		status["smartdns_dns_healthy"] = true
-		if sharedDoTSnapshot.degraded() {
+		if sharedDoHSnapshot.degraded() {
 			status["smartdns_dns_degraded"] = true
 			appendSmartDNSStatusError(status, "SmartDNS 本地 DNS 可用，但存在 DoH 上游端点故障；保留健康地址族并等待故障路径恢复")
 		}
@@ -1185,12 +1187,12 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	// supervised process in place and let the next fresh per-family probe
 	// observe recovery; restarting the shared daemon would interrupt healthy
 	// sibling families and clients without repairing an upstream outage.
-	if perClientConfig && len(perClientDoTHealth) > 0 {
+	if perClientConfig && len(perClientDoHHealth) > 0 {
 		status["smartdns_dns_degraded"] = true
 		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但一个或多个客户端 DoH 上游不可用；保留健康客户端并等待故障路径恢复")
 		return
 	}
-	if sharedDoTSnapshot.degraded() || sharedDoTSnapshot.Pending {
+	if sharedDoHSnapshot.degraded() || sharedDoHSnapshot.Pending {
 		status["smartdns_dns_degraded"] = true
 		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但 DoH 上游检测失败或正在刷新；不重启整个 DNS 服务，等待独立探测结果")
 		return
@@ -1649,10 +1651,10 @@ func smartDNSLocalListenerSocketsBound(address string, port int) bool {
 // localhost DNS query there is expected to fail closed. Health instead checks
 // the dedicated domestic 6054 resolver plus every exact 6055 ingress socket.
 func smartDNSPerClientRuntimeHealthy(data []byte, attestation smartDNSHostIngressAttestation) bool {
-	return smartDNSPerClientRuntimeHealthyWithDoTHealth(data, attestation, smartDNSPerClientDoTHealthSnapshot(data))
+	return smartDNSPerClientRuntimeHealthyWithDoHHealth(data, attestation, smartDNSPerClientDoHHealthSnapshot(data))
 }
 
-func smartDNSPerClientRuntimeHealthyWithDoTHealth(data []byte, attestation smartDNSHostIngressAttestation, dotHealth []smartDNSPerClientDoTHealth) bool {
+func smartDNSPerClientRuntimeHealthyWithDoHHealth(data []byte, attestation smartDNSHostIngressAttestation, dohHealth []smartDNSPerClientDoHHealth) bool {
 	observation, err := collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies())
 	if err != nil || validateSmartDNSPerClientRuntimeConfig(data, attestation, observation) != nil ||
 		!smartDNSConfigHasDomesticListener(data) {
@@ -1671,10 +1673,10 @@ func smartDNSPerClientRuntimeHealthyWithDoTHealth(data []byte, attestation smart
 			if err != nil || !bound { return false }
 		}
 	}
-	// Per-client readiness requires a real DNS-over-TLS transaction through
+	// Per-client readiness requires a real DNS-over-HTTPS transaction through
 	// each configured client/family SOCKS listener. Mihomo node delay alone
 	// cannot prove that SmartDNS can complete TLS verification and DNS queries.
-	return smartDNSPerClientDoTHealthReady(data, dotHealth)
+	return smartDNSPerClientDoHHealthReady(data, dohHealth)
 }
 
 func waitForSmartDNSPerClientHealthy(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) bool {
