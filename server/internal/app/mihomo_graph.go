@@ -449,8 +449,38 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 	// Validate the endpoint inventory alongside the proxy graph. This keeps
 	// malformed or insecure remote downloads out of every generated candidate.
 	// Inventory is not authorization: providers and data sources remain routed-only.
-	if _, err := ExtractMihomoDNSUpstreams(document); err != nil {
+	dnsUpstreams, err := ExtractMihomoDNSUpstreams(document)
+	if err != nil {
 		return fmt.Errorf("Mihomo DNS 上游语义校验失败: %w", err)
+	}
+	for _, endpoint := range dnsUpstreams {
+		if endpoint.EndpointRole == "direct-upstream" {
+			return fmt.Errorf("DNS 上游 %s 使用未授权直连出口；DNS 上游必须绑定代理或拒绝策略", endpoint.SourcePath)
+		}
+		// Application-query resolvers must not inherit business-mode MATCH,DIRECT
+		// through #RULES. The managed normalizer pins nameserver/fallback/policy
+		// endpoints to PROXY (or REJECT when no proxy is configured).
+		if !strings.HasPrefix(endpoint.SourcePath, "dns.nameserver[") &&
+			!strings.HasPrefix(endpoint.SourcePath, "dns.fallback[") &&
+			!strings.HasPrefix(endpoint.SourcePath, "dns.nameserver-policy[") {
+			continue
+		}
+		if endpoint.RoutingIntent != "proxy" || endpoint.ProxyGroup == nil {
+			return fmt.Errorf("DNS 上游 %s 未绑定明确的代理出口或 REJECT 策略", endpoint.SourcePath)
+		}
+		target := strings.TrimSpace(*endpoint.ProxyGroup)
+		if strings.EqualFold(target, "REJECT") || strings.EqualFold(target, "REJECT-DROP") {
+			continue
+		}
+		if mihomoBuiltinPolicies[strings.ToUpper(target)] {
+			return fmt.Errorf("DNS 上游 %s 使用不安全内置策略 %q", endpoint.SourcePath, target)
+		}
+		if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
+			return fmt.Errorf("DNS 上游 %s 的代理组 %q 可直接或间接到达 DIRECT", endpoint.SourcePath, target)
+		}
+		if !proxyNames[target] && groups[target] == nil {
+			return fmt.Errorf("DNS 上游 %s 引用了不存在的代理出口 %q", endpoint.SourcePath, target)
+		}
 	}
 	if _, err := ExtractMihomoEgressCandidates(document); err != nil {
 		return fmt.Errorf("Mihomo 出口端点盘点失败: %w", err)
