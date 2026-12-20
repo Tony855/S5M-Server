@@ -85,7 +85,7 @@ type mihomoLogicalPayloadParser struct {
 }
 
 func (p *mihomoLogicalPayloadParser) skipSpace() {
-	for p.pos < len(p.input) && (p.input[p.pos] == ' ' || p.input[p.pos] == '\\t' || p.input[p.pos] == '\\n' || p.input[p.pos] == '\\r') {
+	for p.pos < len(p.input) && (p.input[p.pos] == ' ' || p.input[p.pos] == '\t' || p.input[p.pos] == '\n' || p.input[p.pos] == '\r') {
 		p.pos++
 	}
 }
