@@ -105,7 +105,6 @@ proxies:
 		"DOMAIN-SUFFIX,v2net.cc,DIRECT",
 		"DOMAIN,controller.example.com,DIRECT",
 		"IN-PORT,7891,SMARTDNS-PROXY",
-		"IN-PORT,7891,SMARTDNS-PROXY",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY",
 		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY",
 		"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
@@ -991,18 +990,19 @@ func TestApplySmartDNSSharedFallbackInsertsFamilyRoutesWhenDefaultRuleIsMissing(
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
 	rules := doc["rules"].([]any)
 	if len(rules) < 10 { t.Fatalf("DNS bootstrap and family-specific rules were not inserted: %#v", rules) }
-	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY" ||
-		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY" ||
-		rules[2] != "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" ||
-		rules[3] != "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" ||
-		rules[4] != "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve" ||
-		rules[5] != "IP-CIDR,120.53.53.53/32,DIRECT,no-resolve" ||
-		rules[6] != "IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve" ||
-		rules[7] != "IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve" ||
-		rules[8] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4" ||
-		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6" ||
-		rules[10] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" ||
-		rules[11] != "DOMAIN,bind.v2net.cc,DIRECT" {
+	if rules[0] != "IN-PORT,7891,SMARTDNS-PROXY" ||
+		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY" ||
+		rules[2] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY" ||
+		rules[3] != "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" ||
+		rules[4] != "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" ||
+		rules[5] != "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve" ||
+		rules[6] != "IP-CIDR,120.53.53.53/32,DIRECT,no-resolve" ||
+		rules[7] != "IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve" ||
+		rules[8] != "IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve" ||
+		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4" ||
+		rules[10] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6" ||
+		rules[11] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" ||
+		rules[12] != "DOMAIN,bind.v2net.cc,DIRECT" {
 		t.Fatalf("unexpected inserted family route order: %#v", rules)
 	}
 }
