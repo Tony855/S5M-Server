@@ -147,7 +147,7 @@ proxy-groups: []
 rules:
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("expected missing SmartDNS route to be rejected")
 	}
 }
@@ -227,7 +227,7 @@ rules:
   - PROCESS-NAME,smartdns,dns-egress
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("expected SmartDNS route to a DIRECT-reachable group to be rejected")
 	}
 }
@@ -258,7 +258,7 @@ func TestValidateMihomoProxyGraphRejectsSmartDNSPassAndGlobalTargets(t *testing.
 	for _, target := range []string{"PASS", "GLOBAL", "COMPATIBLE"} {
 		t.Run(target, func(t *testing.T) {
 			input := "proxies: []\nproxy-groups: []\nrules:\n  - PROCESS-NAME,smartdns," + target + "\n  - MATCH,REJECT\n"
-			if err := validateMihomoProxyGraph(input, true); err == nil {
+			if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 				t.Fatalf("expected unsafe SmartDNS built-in target %q to be rejected", target)
 			}
 		})
@@ -275,7 +275,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,DIRECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("expected business DIRECT rule before SmartDNS route to be rejected")
 	}
 }
@@ -289,7 +289,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("exact controller IP bypass should be accepted: %v", err)
 	}
 }
@@ -311,7 +311,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("exact DNS DIRECT rules before family routes and SmartDNS should be accepted: %v", err)
 	}
 }
@@ -331,7 +331,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatalf("DNS DIRECT exceptions must follow family-specific DoT routes: %v", err)
 	}
 }
@@ -346,7 +346,7 @@ rules:
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("DNS bootstrap DIRECT rules after the process fallback must be rejected")
 	}
 }
@@ -361,7 +361,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("duplicate DNS bootstrap DIRECT rule must be rejected")
 	}
 }
@@ -375,7 +375,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("broad v2net.cc suffix DIRECT bypass must be rejected before SmartDNS egress")
 	}
 }
@@ -389,7 +389,7 @@ rules:
   - PROCESS-NAME,smartdns,node-a
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err == nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 		t.Fatal("broad direct CIDR before SmartDNS route must be rejected")
 	}
 }
@@ -407,7 +407,7 @@ rules:
   - PROCESS-NAME,smartdns,node-v4
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("valid family-specific DoT policy rejected: %v", err)
 	}
 }
@@ -425,7 +425,7 @@ func TestValidateMihomoProxyGraphRejectsUnsafeFamilySpecificSmartDNSRoutes(t *te
 			input := "proxies: [{name: node-a, type: socks5, server: 192.0.2.10, port: 1080}]\nproxy-groups: []\nrules:\n"
 			for _, route := range tc.routes { input += "  - "+route+"\n" }
 			input += "  - PROCESS-NAME,smartdns,node-a\n  - MATCH,REJECT\n"
-			if err := validateMihomoProxyGraph(input, true); err == nil {
+			if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 				t.Fatal("unsafe or incomplete family-specific rule accepted")
 			}
 		})
@@ -442,7 +442,7 @@ rules:
   - PROCESS-NAME,smartdns,REJECT
   - MATCH,REJECT
 `
-	if err := validateMihomoProxyGraph(input, true); err != nil {
+	if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err != nil {
 		t.Fatalf("explicit family fail-closed rules should pass: %v", err)
 	}
 }
@@ -454,7 +454,7 @@ func TestValidateMihomoProxyGraphRejectsUnsafeFamilyBuiltinTargets(t *testing.T)
 				"  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0))," + target + "\\n" +
 				"  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT\\n" +
 				"  - PROCESS-NAME,smartdns,REJECT\\n  - MATCH,REJECT\\n"
-			if err := validateMihomoProxyGraph(input, true); err == nil {
+			if err := validateMihomoProxyGraph(withSmartDNSBootstrapRules(input), true); err == nil {
 				t.Fatalf("unsafe family target %q must be rejected", target)
 			}
 		})
