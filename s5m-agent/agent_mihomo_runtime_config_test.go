@@ -120,7 +120,7 @@ func TestVerifyMihomoRuntimeConfigRejectsUnavailableReadback(t *testing.T) {
 	}
 }
 
-func TestVerifyMihomoRuntimeConfigDoesNotRequireUnconfiguredSections(t *testing.T) {
+func TestVerifyMihomoRuntimeConfigRejectsMissingCriticalSections(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"mode":"rule"}`))
 	}))
