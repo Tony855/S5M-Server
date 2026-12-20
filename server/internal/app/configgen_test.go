@@ -1344,7 +1344,7 @@ tun:
 	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "127.0.0.1:6053" {
 		t.Fatalf("nameserver = %#v, want only local SmartDNS", got)
 	}
-	if got := dns["default-nameserver"].([]any); len(got) != 1 || got[0] != "223.5.5.5" {
+	if got := dns["default-nameserver"].([]any); len(got) != 1 || got[0] != "udp://223.5.5.5#REJECT" {
 		t.Fatalf("default-nameserver unexpectedly changed: %#v", got)
 	}
 	if got := dns["proxy-server-nameserver"].([]any); len(got) != 1 || got[0] != "119.29.29.29" {
@@ -1475,8 +1475,8 @@ func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndFallsBack(t *testing.T) {
 		t.Fatalf("fallback dns.nameserver missing or invalid:\n%s", safeFallback)
 	}
 	wantFallback := map[string]bool{
-		"https://dns.cloudflare.com/dns-query": false,
-		"https://dns.google/dns-query": false,
+		"https://dns.cloudflare.com/dns-query#REJECT": false,
+		"https://dns.google/dns-query#REJECT": false,
 	}
 	for _, raw := range fallbackServers {
 		server, ok := raw.(string)
@@ -2470,8 +2470,8 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
 	cnFallback, ok := policy["geosite:cn"].([]any)
 	if !ok { t.Fatalf("China policy was not converted to fallback list: %#v", policy["geosite:cn"]) }
 	wantCN := map[string]bool{
-		"https://dns.alidns.com/dns-query": false,
-		"https://doh.pub/dns-query": false,
+		"https://dns.alidns.com/dns-query#REJECT": false,
+		"https://doh.pub/dns-query#REJECT": false,
 	}
 	for _, raw := range cnFallback {
 		server := raw.(string)
@@ -2504,7 +2504,7 @@ func TestApplyAgentRuntimeDNSFallbackFiltersOnlySmartDNSFromMixedLists(t *testin
 	var root map[string]any
 	if err := yaml.Unmarshal([]byte(got), &root); err != nil { t.Fatal(err) }
 	dns := root["dns"].(map[string]any)
-	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "1.1.1.1" {
+	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "udp://1.1.1.1#REJECT" {
 		t.Fatalf("mixed nameserver list not safely filtered: %#v", got)
 	}
 	policy := dns["nameserver-policy"].(map[string]any)
