@@ -394,7 +394,7 @@ dns:
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("geosite:cn policy = %#v, want domestic SmartDNS listener; YAML:\n%s", policy["geosite:cn"], got)
 	}
-	if policy["+.internal"] != "10.0.0.1" {
+	if policy["+.internal"] != "udp://10.0.0.1#REJECT" {
 		t.Fatalf("custom nameserver policy was not preserved: %#v", policy)
 	}
 }
