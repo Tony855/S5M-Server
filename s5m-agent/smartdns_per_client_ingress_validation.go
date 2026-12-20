@@ -385,7 +385,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			if activeGroup != "" {
 				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
 			}
-			group, proxy, excluded := "", "", false
+			group, excluded := "", false
 			groupCount, proxyCount, excludedCount := 0, 0, 0
 			for i := 2; i < len(fields); i++ {
 				switch fields[i] {
@@ -400,7 +400,6 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				case "-proxy":
 					proxyCount++
 					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing upstream proxy", lineNo+1) }
-					proxy = fields[i+1]
 					i++
 				case "-exclude-default-group":
 					excludedCount++
