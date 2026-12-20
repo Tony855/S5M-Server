@@ -624,7 +624,7 @@
               <small>按节点独立设置 · 不允许回落 DIRECT</small>
             </summary>
             <div class="smartdns-section-body">
-              <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。IPv4 DoT 与 IPv6 DoT 必须分别指定代理节点，按 TCP/853 目标地址族严格匹配；未指定的地址族将被拒绝，不会回落到共享代理组或 DIRECT。</p>
+              <p class="import-note">控制当前节点 SmartDNS 加密上游的代理出口。自动优选会定期检测延迟；跟随已选代理使用该节点 Mihomo 的 PROXY 分组；顺序故障切换按可用代理顺序选择。IPv4 DoH 与 IPv6 DoH 必须分别指定代理节点，按 TCP/443 目标地址族严格匹配；未指定的地址族将被拒绝，不会回落到共享代理组或 DIRECT。</p>
               <div class="smartdns-inline-controls" role="group" aria-label="SmartDNS DNS 出口模式">
                 <el-select v-model="smartdnsRoutingMode" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="SmartDNS DNS 出口模式">
                   <el-option label="共享出口模式" value="shared"></el-option>
@@ -636,16 +636,16 @@
                     <el-option label="自动优选（最低延迟）" value="url-test"></el-option>
                     <el-option label="跟随 Mihomo PROXY 已选出口" value="select"></el-option>
                   </el-select>
-                  <el-select v-model="smartdnsIPv4ProxyName" placeholder="选择 IPv4 DoT 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv4 DoT 出口节点">
+                  <el-select v-model="smartdnsIPv4ProxyName" placeholder="选择 IPv4 DoH 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv4 DoH 出口节点">
                     <el-option v-for="proxy in smartdnsProxyOptions" :key="proxy.id" :label="proxy.name" :value="proxy.name"></el-option>
                   </el-select>
-                  <el-select v-model="smartdnsIPv6ProxyName" placeholder="选择 IPv6 DoT 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv6 DoT 出口节点">
+                  <el-select v-model="smartdnsIPv6ProxyName" placeholder="选择 IPv6 DoH 专用节点（必填）" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="IPv6 DoH 出口节点">
                     <el-option v-for="proxy in smartdnsProxyOptions" :key="proxy.id" :label="proxy.name" :value="proxy.name"></el-option>
                   </el-select>
                 </template>
               </div>
               <div v-if="smartdnsRoutingMode === 'per_client'" style="margin-top:10px;">
-                <p class="section-hint">每个客户端 CIDR 分别配置 IPv4/IPv6 DoT 代理节点。代理名称必须属于当前节点；监听端口可省略自动分配，也可分别指定。保存策略不代表运行时已就绪，Agent 仍要求主机 ingress 证明、mapping contract v2 和双地址族上游校验全部通过。</p>
+                <p class="section-hint">每个客户端 CIDR 分别配置 IPv4/IPv6 DoH 代理节点。代理名称必须属于当前节点；监听端口可省略自动分配，也可分别指定。保存策略不代表运行时已就绪，Agent 仍要求主机 ingress 证明、mapping contract v2 和双地址族上游校验全部通过。</p>
                 <el-input v-model="smartdnsPerClientRoutesInput" type="textarea" :rows="8" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || savingSmartDNSRouting" aria-label="客户端级 DNS 出口映射 JSON" placeholder='[{"client_cidr":"192.168.50.10/32","ipv4_proxy_name":"proxy-v4","ipv6_proxy_name":"proxy-v6"}]'></el-input>
               </div>
               <div style="display:flex;justify-content:flex-end;margin-top:10px;">
@@ -660,8 +660,8 @@
               <small>每行一条加密 DNS 上游 · 不允许明文 DNS</small>
             </summary>
             <div class="smartdns-section-body">
-              <p class="import-note">配置当前节点 SmartDNS 默认组使用的加密上游。每行填写一条 SmartDNS 指令（server-tls、server-https 或 server-quic），必须使用 IP 地址并同时设置 -host-name 与 -tls-host-verify。不能关闭证书校验，也不能在这里设置代理出口；代理出口由上方“上游代理出口”单独管理。国内 china-dot 固定上游会保留，不受此入口覆盖。</p>
-              <el-input v-model="smartdnsUpstreamInput" type="textarea" :rows="5" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" aria-label="SmartDNS 加密上游 DNS，每行一条指令" placeholder="每行一条，例如 server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"></el-input>
+              <p class="import-note">配置当前节点 SmartDNS 默认组使用的加密上游。每行填写一条 SmartDNS server-https 指令，使用 hostname DoH/HTTPS/443，并同时设置 -host-name 与 -tls-host-verify；固定 IP 通过 -host-ip 指定。不能关闭证书校验，也不能在这里设置代理出口；代理出口由上方“上游代理出口”单独管理。国内 china-dot 固定上游会保留，不受此入口覆盖。</p>
+              <el-input v-model="smartdnsUpstreamInput" type="textarea" :rows="5" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" aria-label="SmartDNS 加密上游 DNS，每行一条指令" placeholder="每行一条，例如 server-https https://cloudflare-dns.com/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com"></el-input>
               <div style="display:flex;justify-content:flex-end;margin-top:8px;">
                 <el-button type="primary" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" @click="applySmartDNSUpstreamDraft">更新 SmartDNS 配置草稿</el-button>
               </div>

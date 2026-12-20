@@ -1,6 +1,8 @@
-# CI-only fixture. SmartDNS DoT uses an explicit SOCKS5 proxy route.
-# The test proxy runs on the Docker host and permits TCP/443 startup probes plus TCP/853 DoT tunnels.
+# CI-only fixture. SmartDNS DoH uses a dedicated loopback SOCKS5 ingress and route.
+# The test proxy runs on the Docker host and permits TCP/443 startup probes plus DoH tunnels.
 allow-lan: true
+bind-address: 127.0.0.1
+socks-port: 7891
 mode: rule
 log-level: debug
 find-process-mode: strict
@@ -41,6 +43,7 @@ proxy-groups:
 rules:
   # Mihomo's DNS client must reach only the local SmartDNS listener.
   - IP-CIDR,127.0.0.1/32,DIRECT,no-resolve
+  - IN-PORT,7891,dns-egress
   - DOMAIN-SUFFIX,v2net.cc,DIRECT
   - PROCESS-NAME,smartdns,dns-egress
   - MATCH,REJECT

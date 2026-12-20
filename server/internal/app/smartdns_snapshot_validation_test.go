@@ -13,8 +13,8 @@ func validAgentSmartDNSConfigSnapshotForTest() string {
 		"bind-tcp [::1]:6053",
 		"bind 127.0.0.1:6054 -group china-dot",
 		"bind-tcp 127.0.0.1:6054 -group china-dot",
-		"server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
-		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group",
+		"server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group",
 		"cache-persist yes",
 		"cache-file /data/smartdns.cache",
 		"cache-checkpoint-time 3600",
@@ -32,7 +32,7 @@ func TestValidateAgentSmartDNSConfigSnapshotAcceptsManagedConfig(t *testing.T) {
 
 func TestValidateAgentSmartDNSConfigSnapshotAcceptsHostnameDoHWithPinnedBootstrap(t *testing.T) {
 	base := validAgentSmartDNSConfigSnapshotForTest()
-	bootstrap := "server 223.5.5.5 -group bootstrap-dns -exclude-default-group\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
+	bootstrap := "proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap\nnameserver /cloudflare-dns.com/bootstrap-dns\nnameserver /dns.google/bootstrap-dns\n"
 	doh := "server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	if err := validateAgentSmartDNSConfigSnapshot(base + bootstrap + doh); err != nil {
 		t.Fatalf("hostname DoH with pinned bootstrap was rejected: %v", err)
@@ -62,7 +62,7 @@ func TestValidateAgentSmartDNSConfigSnapshotNormalizesCRLFButRejectsBareCR(t *te
 
 func TestValidateAgentSmartDNSConfigSnapshotRequiresTLSHostVerification(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
-	original := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	original := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	cases := []struct {
 		name string
 		line string
@@ -92,7 +92,7 @@ func TestValidateAgentSmartDNSConfigSnapshotRequiresTLSHostVerification(t *testi
 
 func TestValidateAgentSmartDNSConfigSnapshotRejectsTLSCertificateVerificationBypass(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
-	original := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	original := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	for _, flag := range []string{"-no-check-certificate", "-k"} {
 		t.Run(flag, func(t *testing.T) {
 			line := original + " " + flag
@@ -106,7 +106,7 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsTLSCertificateVerificationByp
 
 func TestValidateAgentSmartDNSConfigSnapshotRejectsMismatchedOrDuplicateTLSNames(t *testing.T) {
 	valid := validAgentSmartDNSConfigSnapshotForTest()
-	original := "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	original := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
 	cases := []struct {
 		name string
 		line string
@@ -159,6 +159,7 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsUnsafeListenersPlaintextAndIn
 		"bind [2001:db8::2]:6055\n",
 		"server 8.8.8.8\n",
 		"server 223.5.5.5\n",
+		"proxy-server socks5://8.8.8.8:1080 -name mihomo-bootstrap\n",
 		"server 223.6.6.6 -group bootstrap-dns -exclude-default-group\n",
 		"server 223.5.5.5 -group bootstrap-dns\n",
 		"nameserver /example.com/bootstrap-dns\n",
@@ -173,5 +174,29 @@ func TestValidateAgentSmartDNSConfigSnapshotRejectsUnsafeListenersPlaintextAndIn
 	}
 	if err := validateAgentSmartDNSConfigSnapshot(valid + string([]byte{0xff})); err == nil {
 		t.Fatal("invalid UTF-8 snapshot was accepted")
+	}
+}
+
+
+func TestValidateAgentSmartDNSConfigSnapshotAcceptsPinnedHostnameDoHWithoutBootstrap(t *testing.T) {
+	config := validAgentSmartDNSConfigSnapshotForTest()
+	old := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	pinned := "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group"
+	config = strings.Replace(config, old, pinned, 1)
+	if err := validateAgentSmartDNSConfigSnapshot(config); err != nil {
+		t.Fatalf("pinned hostname DoH without bootstrap was rejected: %v", err)
+	}
+	invalid := strings.Replace(config, "-host-ip 1.1.1.1", "-host-ip invalid", 1)
+	if err := validateAgentSmartDNSConfigSnapshot(invalid); err == nil {
+		t.Fatal("invalid pinned DoH host IP was accepted")
+	}
+}
+
+
+func TestValidateAgentSmartDNSConfigSnapshotRejectsVerifiedDoQUpstream(t *testing.T) {
+	config := validAgentSmartDNSConfigSnapshotForTest()
+	config += "server-quic 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group\n"
+	if err := validateAgentSmartDNSConfigSnapshot(config); err == nil {
+		t.Fatal("fully verified DoQ/853 upstream must still be rejected")
 	}
 }

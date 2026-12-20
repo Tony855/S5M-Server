@@ -278,14 +278,14 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
   for index, raw := range values {
    rule, ok := raw.(string)
    if !ok { continue }
-   family, _, familyOK := parseSmartDNSFamilyDoTRoute(rule)
+   family, _, familyOK := parseSmartDNSFamilyDoHRoute(rule)
    if familyOK {
     if _, exists := familyRouteIndexes[family]; exists {
-     return fmt.Errorf("%w: duplicate SmartDNS %s DoT family route", errSmartDNSUpstreamRouteNotReady, family)
+     return fmt.Errorf("%w: duplicate SmartDNS %s DoH family route", errSmartDNSUpstreamRouteNotReady, family)
     }
     familyRouteIndexes[family] = index
-   } else if isSmartDNSFamilyDoTRouteCandidate(rule) {
-    return fmt.Errorf("%w: malformed SmartDNS DoT family route", errSmartDNSUpstreamRouteNotReady)
+   } else if isSmartDNSFamilyDoHRouteCandidate(rule) {
+    return fmt.Errorf("%w: malformed SmartDNS DoH family route", errSmartDNSUpstreamRouteNotReady)
    }
    parts := strings.Split(rule, ",")
    if len(parts) >= 2 && strings.EqualFold(strings.TrimSpace(parts[0]), "MATCH") && firstMatchIndex < 0 {
@@ -302,17 +302,17 @@ func validateSmartDNSUpstreamRoute(data []byte) error {
     return fmt.Errorf("%w: SmartDNS family routes require exactly one process-level fail-closed fallback", errSmartDNSUpstreamRouteNotReady)
    }
    if _, ok := familyRouteIndexes["ipv4"]; !ok {
-    return fmt.Errorf("%w: missing SmartDNS IPv4 DoT family route", errSmartDNSUpstreamRouteNotReady)
+    return fmt.Errorf("%w: missing SmartDNS IPv4 DoH family route", errSmartDNSUpstreamRouteNotReady)
    }
    if _, ok := familyRouteIndexes["ipv6"]; !ok {
-    return fmt.Errorf("%w: missing SmartDNS IPv6 DoT family route", errSmartDNSUpstreamRouteNotReady)
+    return fmt.Errorf("%w: missing SmartDNS IPv6 DoH family route", errSmartDNSUpstreamRouteNotReady)
    }
    for family, index := range familyRouteIndexes {
     if smartDNSProcessIndex >= 0 && index >= smartDNSProcessIndex {
-     return fmt.Errorf("%w: SmartDNS %s DoT family route must precede process fallback", errSmartDNSUpstreamRouteNotReady, family)
+     return fmt.Errorf("%w: SmartDNS %s DoH family route must precede process fallback", errSmartDNSUpstreamRouteNotReady, family)
     }
     if firstMatchIndex >= 0 && index >= firstMatchIndex {
-     return fmt.Errorf("%w: SmartDNS %s DoT family route must precede terminal MATCH", errSmartDNSUpstreamRouteNotReady, family)
+     return fmt.Errorf("%w: SmartDNS %s DoH family route must precede terminal MATCH", errSmartDNSUpstreamRouteNotReady, family)
     }
    }
   }
@@ -598,7 +598,7 @@ var smartDNSDirectorySync = syncSmartDNSDirectory
 
 var smartDNSDirectiveAllowlist = map[string]bool{
 	"bind": true, "bind-tcp": true,
-	"server": true, "nameserver": true, "server-tcp": true, "server-tls": true,
+	"server": true, "proxy-server": true, "nameserver": true, "server-tcp": true, "server-tls": true,
 	"server-https": true, "server-quic": true,
 	"cache-size": true, "cache-persist": true, "cache-file": true, "cache-checkpoint-time": true, "prefetch-domain": true, "serve-expired": true,
 	"log-level": true, "log-console": true, "log-syslog": true,
@@ -644,9 +644,14 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 		return fmt.Errorf("DoT/DoQ 上游地址必须使用字面 IP")
 	}
 	hostName, verifyName := "", ""
-	hostNameCount, verifyNameCount := 0, 0
+	hostNameCount, verifyNameCount, hostIPCount := 0, 0, 0
 	for i := 0; i < len(options); i++ {
 		switch options[i] {
+		case "-host-ip":
+			hostIPCount++
+			if i+1 >= len(options) || net.ParseIP(strings.Trim(options[i+1], "[]")) == nil {
+				return fmt.Errorf("-host-ip 必须是有效的字面 IP 地址")
+			}
 		case "-no-check-certificate", "-k":
 			return fmt.Errorf("禁止关闭上游 TLS 证书校验（%s）", options[i])
 		case "-host-name":
@@ -671,6 +676,9 @@ func validateSmartDNSUpstreamEndpoint(directive, endpoint string, options []stri
 	}
 	if hostName != verifyName {
 		return fmt.Errorf("-host-name 与 -tls-host-verify 必须匹配，防止 TLS SNI 与证书校验名称不一致")
+	}
+	if hostIPCount > 1 {
+		return fmt.Errorf("-host-ip 只能配置一次")
 	}
 	if directive == "server-https" && net.ParseIP(strings.Trim(host, "[]")) == nil && hostName != host {
 		return fmt.Errorf("域名 DoH 的 -host-name 与 -tls-host-verify 必须同时匹配 URL 主机名")
@@ -711,10 +719,12 @@ func validateSmartDNSConfig(data []byte) error {
 	domesticBindUDP, domesticBindTCP := false, false
 	encryptedUpstream := false
 	hostnameDoH := false
+	hostnameDoHNeedsBootstrap := false
 	bootstrapResolver := false
+	bootstrapProxy := false
 	bootstrapCloudflareMapping := false
 	bootstrapGoogleMapping := false
-	domesticDoTUpstreams := 0
+	domesticDoHUpstreams := 0
 	for lineNo, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
@@ -762,12 +772,17 @@ func validateSmartDNSConfig(data []byte) error {
 				if validPrimary { bindTCP = true } else if validIPv6Loopback { ipv6BindTCP = true } else { domesticBindTCP = true }
 			}
 		}
+		if directive == "proxy-server" {
+			if len(fields) != 4 || fields[1] != "socks5://127.0.0.1:7891" || fields[2] != "-name" || fields[3] != "mihomo-bootstrap" || bootstrapProxy {
+				return fmt.Errorf("第 %d 行仅允许配置本地 Mihomo SOCKS bootstrap 代理", lineNo+1)
+			}
+			bootstrapProxy = true
+		}
 		if directive == "server" {
-			// Permit exactly one explicitly marked bootstrap resolver. It is used
-			// only to resolve hostname-based encrypted upstreams, never as a
-			// normal plaintext DNS upstream.
-			if len(fields) != 5 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || bootstrapResolver {
-				return fmt.Errorf("第 %d 行仅允许配置一次隔离于默认组的 223.5.5.5 bootstrap-dns 上游", lineNo+1)
+			// The bootstrap resolver must use the local Mihomo SOCKS listener.
+			// Raw port-53 packets would be captured by TUN dns-hijack and recurse.
+			if len(fields) != 7 || fields[1] != "223.5.5.5" || fields[2] != "-group" || fields[3] != "bootstrap-dns" || fields[4] != "-exclude-default-group" || fields[5] != "-proxy" || fields[6] != "mihomo-bootstrap" || bootstrapResolver {
+				return fmt.Errorf("第 %d 行仅允许配置经 Mihomo SOCKS 代理的 223.5.5.5 bootstrap-dns 上游", lineNo+1)
 			}
 			bootstrapResolver = true
 		}
@@ -787,9 +802,15 @@ func validateSmartDNSConfig(data []byte) error {
 			}
 		}
 		if directive == "server-tcp" {
-			return fmt.Errorf("第 %d 行必须使用加密 DNS 上游（server-tls/server-https/server-quic），禁止明文 DNS", lineNo+1)
+			return fmt.Errorf("第 %d 行必须使用 hostname DoH/HTTPS/443 上游，禁止明文 DNS、DoT 和 DoQ", lineNo+1)
 		}
-		if directive == "server-tls" || directive == "server-https" || directive == "server-quic" {
+		if directive == "server-tls" {
+			return fmt.Errorf("第 %d 行不再允许 DoT/853 上游，必须使用 hostname DoH/443", lineNo+1)
+		}
+		if directive == "server-quic" {
+			return fmt.Errorf("第 %d 行不再允许 DoQ/853 上游，必须使用 hostname DoH/443", lineNo+1)
+		}
+		if directive == "server-https" {
 			if len(fields) < 3 {
 				return fmt.Errorf("第 %d 行加密上游缺少地址或 TLS 主机名", lineNo+1)
 			}
@@ -799,28 +820,37 @@ func validateSmartDNSConfig(data []byte) error {
 			if directive == "server-https" {
 				if u, err := url.Parse(fields[1]); err == nil && net.ParseIP(u.Hostname()) == nil {
 					hostnameDoH = true
+					if !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -host-ip ") {
+						hostnameDoHNeedsBootstrap = true
+					}
 				}
 			}
 			encryptedUpstream = true
-			if directive == "server-tls" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
-				endpoint := fields[1]
-				hostName, verifyName := "", ""
+			if (directive == "server-tls" || directive == "server-quic") && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
+				return fmt.Errorf("第 %d 行 china-dot 已停用 DoT/853，必须使用固定白名单 hostname DoH/443", lineNo+1)
+			}
+			if directive == "server-https" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
+				endpoint, parseErr := url.Parse(fields[1])
+				hostIP, hostName, verifyName := "", "", ""
 				for i := 2; i+1 < len(fields); i++ {
-					if fields[i] == "-host-name" { hostName = fields[i+1] }
-					if fields[i] == "-tls-host-verify" { verifyName = fields[i+1] }
+					switch fields[i] {
+					case "-host-ip": hostIP = fields[i+1]
+					case "-host-name": hostName = fields[i+1]
+					case "-tls-host-verify": verifyName = fields[i+1]
+					}
 				}
 				allowed := map[string]string{
-					"223.5.5.5:853": "dns.alidns.com",
-					"223.6.6.6:853": "dns.alidns.com",
-					"[2400:3200::1]:853": "dns.alidns.com",
-					"[2400:3200:baba::1]:853": "dns.alidns.com",
-					"1.12.12.12:853": "dot.pub",
-					"120.53.53.53:853": "dot.pub",
+					"https://dns.alidns.com/dns-query|223.5.5.5": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|223.6.6.6": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200::1": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200:baba::1": "dns.alidns.com",
+					"https://doh.pub/dns-query|1.12.12.12": "doh.pub",
+					"https://doh.pub/dns-query|120.53.53.53": "doh.pub",
 				}
-				if allowed[endpoint] != hostName || allowed[endpoint] != verifyName || !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -exclude-default-group ") {
-					return fmt.Errorf("第 %d 行 china-dot 上游不在阿里云/腾讯 DoT 固定白名单中", lineNo+1)
+				if parseErr != nil || endpoint.Scheme != "https" || endpoint.Hostname() != hostName || allowed[fields[1]+"|"+hostIP] != hostName || hostName != verifyName || !strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -exclude-default-group ") || strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -proxy ") {
+					return fmt.Errorf("第 %d 行 china-dot 上游不在阿里云/腾讯 hostname DoH/443 固定白名单中", lineNo+1)
 				}
-				domesticDoTUpstreams++
+				domesticDoHUpstreams++
 			}
 		}
 		if strings.HasPrefix(directive, "server") && len(fields) < 2 {
@@ -838,19 +868,19 @@ func validateSmartDNSConfig(data []byte) error {
 		return fmt.Errorf("IPv6 loopback 监听必须同时配置 bind 和 bind-tcp [::1]:6053")
 	}
 	if !encryptedUpstream {
-		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
+		return fmt.Errorf("SmartDNS 至少需要一个 hostname DoH/HTTPS/443 上游")
 	}
-	if hostnameDoH && (!bootstrapResolver || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+	if hostnameDoHNeedsBootstrap && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
 		return fmt.Errorf("域名形式的 DoH 上游必须配置隔离的 223.5.5.5 bootstrap-dns 及 Cloudflare/Google nameserver 映射")
 	}
-	if (bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
+	if (bootstrapResolver || bootstrapProxy || bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
 		return fmt.Errorf("DoH bootstrap nameserver 映射不能脱离域名形式的 DoH 上游")
 	}
 	if domesticBindUDP != domesticBindTCP {
-		return fmt.Errorf("国内 DoT 监听必须同时配置 UDP/TCP 127.0.0.1:6054")
+		return fmt.Errorf("国内 DoH 监听必须同时配置 UDP/TCP 127.0.0.1:6054")
 	}
-	if domesticBindUDP && domesticDoTUpstreams == 0 {
-		return fmt.Errorf("启用 127.0.0.1:6054 时必须配置固定白名单 china-dot DoT 上游")
+	if domesticBindUDP && domesticDoHUpstreams == 0 {
+		return fmt.Errorf("启用 127.0.0.1:6054 时必须配置固定白名单 china-dot DoH 上游")
 	}
 	return nil
 }
@@ -1147,7 +1177,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		status["smartdns_dns_healthy"] = true
 		if sharedDoTSnapshot.degraded() {
 			status["smartdns_dns_degraded"] = true
-			appendSmartDNSStatusError(status, "SmartDNS 本地 DNS 可用，但存在 DoT 上游端点故障；保留健康地址族并等待故障路径恢复")
+			appendSmartDNSStatusError(status, "SmartDNS 本地 DNS 可用，但存在 DoH 上游端点故障；保留健康地址族并等待故障路径恢复")
 		}
 		return
 	}
@@ -1157,12 +1187,12 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	// sibling families and clients without repairing an upstream outage.
 	if perClientConfig && len(perClientDoTHealth) > 0 {
 		status["smartdns_dns_degraded"] = true
-		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但一个或多个客户端 DoT 上游不可用；保留健康客户端并等待故障路径恢复")
+		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但一个或多个客户端 DoH 上游不可用；保留健康客户端并等待故障路径恢复")
 		return
 	}
 	if sharedDoTSnapshot.degraded() || sharedDoTSnapshot.Pending {
 		status["smartdns_dns_degraded"] = true
-		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但 DoT 上游检测失败或正在刷新；不重启整个 DNS 服务，等待独立探测结果")
+		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但 DoH 上游检测失败或正在刷新；不重启整个 DNS 服务，等待独立探测结果")
 		return
 	}
 

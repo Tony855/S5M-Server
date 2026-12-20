@@ -1,5 +1,5 @@
 #!/bin/sh
-# Diagnose every configured DoT upstream through the same Mihomo policy used
+# Diagnose every configured hostname-based DoH upstream through the same Mihomo policy used
 # by SmartDNS. Each temporary resolver runs as the smartdns process, so
 # PROCESS-NAME,smartdns routing and explicit SmartDNS SOCKS proxies still apply.
 set -eu
@@ -11,7 +11,7 @@ DIG_BIN="${DIG_BIN:-dig}"
 CR="$(printf '\r')"
 
 fail() {
-  printf 'DoT diagnostic: %s\n' "$*" >&2
+  printf 'DoH/443 diagnostic: %s\n' "$*" >&2
   exit 1
 }
 
@@ -29,7 +29,7 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-awk '$1 == "proxy-server" { print }' "$CONFIG_PATH" > "$TMP_DIR/proxies.conf"
+awk '$1 == "proxy-server" || $1 == "server" || $1 == "nameserver" { print }' "$CONFIG_PATH" > "$TMP_DIR/proxies.conf"
 
 ipv4_total=0
 ipv4_ok=0
@@ -53,7 +53,7 @@ while IFS= read -r line; do
   # SmartDNS config validation accepts CRLF; normalize each line before token parsing.
   line=${line%"$CR"}
   case "$line" in
-    "server-tls "*) ;;
+    "server-https "*) ;;
     *) continue ;;
   esac
 
@@ -62,27 +62,13 @@ while IFS= read -r line; do
   set -- $line
   [ "$#" -ge 2 ] || continue
   endpoint="$2"
-  case "$endpoint" in
-    \[*\]:*)
-      family=IPv6
-      ipv6_total=$((ipv6_total + 1))
-      ;;
-    *.*:*)
-      family=IPv4
-      ipv4_total=$((ipv4_total + 1))
-      ;;
-    *)
-      printf 'DoT diagnostic: skip unsupported endpoint %s\n' "$endpoint" >&2
-      continue
-      ;;
-  esac
-
+  family=Hostname
   host_name=""
   verify_name=""
   upstream_group="default"
   exclude_default_group=0
   verification_disabled=0
-  server_line="server-tls $endpoint"
+  server_line="server-https $endpoint"
   shift 2
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -97,6 +83,16 @@ while IFS= read -r line; do
         server_line="$server_line -exclude-default-group"
         shift
         ;;
+      -host-ip)
+        [ "$#" -ge 2 ] || break
+        host_ip="$2"
+        case "$host_ip" in
+          *:*) family=IPv6; ipv6_total=$((ipv6_total + 1)) ;;
+          *.*) family=IPv4; ipv4_total=$((ipv4_total + 1)) ;;
+        esac
+        server_line="$server_line -host-ip $2"
+        shift 2
+        ;;
       -host-name)
         [ "$#" -ge 2 ] || break
         host_name="$2"
@@ -107,6 +103,11 @@ while IFS= read -r line; do
         [ "$#" -ge 2 ] || break
         verify_name="$2"
         server_line="$server_line -tls-host-verify $2"
+        shift 2
+        ;;
+      -http-host)
+        [ "$#" -ge 2 ] || break
+        server_line="$server_line -http-host $2"
         shift 2
         ;;
       -proxy)
@@ -120,7 +121,7 @@ while IFS= read -r line; do
         shift
         ;;
       *)
-        # Preserve any additional server-tls options supported by the pinned
+        # Preserve any additional server-https options supported by the pinned
         # SmartDNS build. Values are already tokenized and never evaluated.
         server_line="$server_line $1"
         shift
@@ -207,18 +208,18 @@ while IFS= read -r line; do
     # unhelpful NO_VALID_DNS_RESPONSE with their only evidence discarded.
     failure_detail="$(cat "$probe_log" "$dig_log" 2>/dev/null | tail -n 6 | tr '\r\n' '  ' | sed -E 's#([[:alpha:]][[:alnum:]+.-]*://)[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|api[_-]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig' | cut -c1-480)"
     if [ -n "$failure_detail" ]; then
-      printf 'DoT detail %s: %s\n' "$endpoint" "$failure_detail"
+      printf 'DoH/443 detail %s: %s\n' "$endpoint" "$failure_detail"
     fi
     record_group_result failed
   fi
 done < "$CONFIG_PATH"
 
-[ "$total" -gt 0 ] || fail "no server-tls upstreams were found"
-printf 'DoT summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4_total" "$ipv6_ok" "$ipv6_total"
+[ "$total" -gt 0 ] || fail "no server-https upstreams were found"
+printf 'DoH/443 summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4_total" "$ipv6_ok" "$ipv6_total"
 
 # A healthy endpoint in another SmartDNS group must not mask a listener outage.
 group_status=0
-if awk -F '\t' 'BEGIN { total["default"] = 0 } { total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoT group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
+if awk -F '\t' 'BEGIN { total["default"] = 0 } { total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoH/443 group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
   :
 else
   group_status=1
@@ -229,15 +230,15 @@ if [ "$group_status" -ne 0 ]; then
 fi
 
 if [ "$ipv4_total" -gt 0 ] && [ "$ipv4_ok" -eq 0 ]; then
-  printf 'WARNING: all IPv4 DoT upstream probes failed\n' >&2
+  printf 'WARNING: all IPv4 DoH upstream probes failed\n' >&2
 fi
 if [ "$ipv6_total" -gt 0 ] && [ "$ipv6_ok" -eq 0 ]; then
-  printf 'WARNING: all IPv6 DoT upstream probes failed; healthy IPv4 upstreams remain usable\n' >&2
+  printf 'WARNING: all IPv6 DoH upstream probes failed; healthy IPv4 upstreams remain usable\n' >&2
 fi
 
 # A single-family outage is diagnostic, not a reason to disable that family.
 # Each configured group backs a distinct listener/policy and must retain at
 # least one verified endpoint; the default group is required by listener 6053.
-[ $((ipv4_ok + ipv6_ok)) -gt 0 ] || fail "no DoT upstream completed a verified DNS query"
+[ $((ipv4_ok + ipv6_ok)) -gt 0 ] || fail "no DoH upstream completed a verified DNS query"
 [ "$group_status" -eq 0 ] || fail "one or more SmartDNS upstream groups have no verified DNS endpoint"
 exit 0

@@ -55,6 +55,7 @@ func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T)
 			for _, forbidden := range []string{
 				"127.0.0.1:6053", "127.0.0.1:6054",
 				"SMARTDNS-PROXY", "PROCESS-NAME,smartdns,",
+				"AND,((PROCESS-NAME,smartdns),", "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 			} {
 				if strings.Contains(got, forbidden) {
 					t.Fatalf("no-SmartDNS %s config contains %q:\n%s", mode, forbidden, got)

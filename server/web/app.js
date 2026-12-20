@@ -1909,7 +1909,7 @@ createApp({
       smartdnsYaml.value = config;
       smartdnsUpstreamInput.value = config.split(/\r?\n/)
         .map(line => line.trim())
-        .filter(line => /^(server-tls|server-https|server-quic)\s/.test(line) && !/\s-group\s/.test(line))
+        .filter(line => /^server-https\s/.test(line) && !/\s-group\s/.test(line))
         .join('\n');
       smartdnsResult.value = config
         ? '已显示该节点最近一次从 Agent 确认保存的 SmartDNS 配置'
@@ -1990,15 +1990,15 @@ createApp({
       }
       const entries = String(smartdnsUpstreamInput.value || '').split(/\r?\n/)
         .map(line => line.trim()).filter(Boolean);
-      if (!entries.length) return showMsg('至少填写一条加密上游 DNS', 'warning');
+      if (!entries.length) return showMsg('至少填写一条 DoH/HTTPS/443 上游', 'warning');
       for (const [index, line] of entries.entries()) {
         const fields = line.split(/\s+/);
-        if (!/^(server-tls|server-https|server-quic)$/.test(fields[0] || '') || fields.length < 3
+        if (fields[0] !== 'server-https' || fields.length < 3
             || /[\x00-\x1f\x7f$\x60]/.test(line)
             || fields.includes('-group') || fields.includes('-proxy')
             || fields.includes('-exclude-default-group')
             || fields.includes('-no-check-certificate') || fields.includes('-k')) {
-          return showMsg('第 ' + (index + 1) + ' 条上游格式无效：仅允许默认组加密上游指令，不能设置明文、代理或跳过证书校验', 'error');
+          return showMsg('第 ' + (index + 1) + ' 条上游格式无效：仅允许默认组 server-https hostname DoH/443 上游指令，不能设置明文、代理或跳过证书校验', 'error');
         }
         const hostNameIndex = fields.indexOf('-host-name');
         const verifyIndex = fields.indexOf('-tls-host-verify');
@@ -2138,8 +2138,8 @@ createApp({
       } else {
         const ipv4ProxyName = String(smartdnsIPv4ProxyName.value || '').trim();
         const ipv6ProxyName = String(smartdnsIPv6ProxyName.value || '').trim();
-        if (!ipv4ProxyName) return showMsg('必须指定 IPv4 DoT 专用代理节点', 'warning');
-        if (!ipv6ProxyName) return showMsg('必须指定 IPv6 DoT 专用代理节点', 'warning');
+        if (!ipv4ProxyName) return showMsg('必须指定 IPv4 DoH 专用代理节点', 'warning');
+        if (!ipv6ProxyName) return showMsg('必须指定 IPv6 DoH 专用代理节点', 'warning');
         routing = JSON.stringify({ mode, strategy, ipv4_proxy_name: ipv4ProxyName, ipv6_proxy_name: ipv6ProxyName });
       }
       savingSmartDNSRouting.value = true;

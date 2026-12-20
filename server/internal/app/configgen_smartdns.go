@@ -147,8 +147,9 @@ func setAgentDNSRespectRules(yml string) (string, error) {
 	return out.String(), nil
 }
 
-// removeGeneratedSmartDNSProcessRules removes SmartDNS-only process routing
-// from controller configs and Agent nodes where SmartDNS is unavailable/disabled.
+// removeGeneratedSmartDNSProcessRules removes the complete SmartDNS-only
+// routing chain when SmartDNS is unavailable/disabled: bootstrap DNS, family
+// upstream routes, literal bootstrap exceptions, and the process fallback.
 func removeGeneratedSmartDNSProcessRules(yml string) (string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(yml), &doc); err != nil {
@@ -168,10 +169,16 @@ func removeGeneratedSmartDNSProcessRules(yml string) (string, error) {
 		for _, rule := range rules.Content {
 			if rule == nil { continue }
 			if rule.Kind == yaml.ScalarNode {
-				parts := strings.Split(rule.Value, ",")
+				value := strings.TrimSpace(rule.Value)
+				parts := strings.Split(value, ",")
 				if len(parts) >= 2 &&
 					strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
 					strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
+					continue
+				}
+				if isSmartDNSBootstrapRouteRule(value) ||
+					isSmartDNSFamilyRouteRule(value) ||
+					isSmartDNSBootstrapDirectRule(value) {
 					continue
 				}
 			}

@@ -286,65 +286,81 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				return fmt.Errorf("line %d: invalid group-end", lineNo+1)
 			}
 			activeGroup = ""
-		case "server-https", "server-quic":
-			return fmt.Errorf("line %d: per-client mode currently permits only pinned DoT upstreams", lineNo+1)
-		case "server-tls":
+		case "server-quic":
+			return fmt.Errorf("line %d: per-client mode does not permit DoQ upstreams", lineNo+1)
+		case "server-https":
 			if activeGroup != "" {
 				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
 			}
-			group, proxy, excluded := "", "", false
-			groupCount, proxyCount, excludedCount := 0, 0, 0
+			group, proxy, hostIP := "", "", ""
+			groupCount, proxyCount, excludedCount, hostIPCount := 0, 0, 0, 0
+			excluded := false
 			for i := 2; i < len(fields); i++ {
 				switch fields[i] {
-				case "-host-name", "-tls-host-verify":
-					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing TLS hostname option value", lineNo+1) }
-					i++
-				case "-group":
-					groupCount++
-					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing upstream group", lineNo+1) }
-					group = fields[i+1]
-					i++
-				case "-proxy":
-					proxyCount++
-					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing upstream proxy", lineNo+1) }
-					proxy = fields[i+1]
+				case "-host-name", "-tls-host-verify", "-host-ip", "-group", "-proxy":
+					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing DoH option value", lineNo+1) }
+					value := fields[i+1]
+					switch fields[i] {
+					case "-host-name", "-tls-host-verify":
+					case "-host-ip":
+						hostIPCount++
+						hostIP = value
+					case "-group":
+						groupCount++
+						group = value
+					case "-proxy":
+						proxyCount++
+						proxy = value
+					}
 					i++
 				case "-exclude-default-group":
 					excludedCount++
 					excluded = true
 				default:
-					return fmt.Errorf("line %d: unsupported per-client DoT option %q", lineNo+1, fields[i])
+					return fmt.Errorf("line %d: unsupported per-client DoH option %q", lineNo+1, fields[i])
 				}
 			}
-			// The option scan above has already counted all security-sensitive
-			// flags; do not accept unknown SmartDNS upstream options here.
-
+			if groupCount != 1 || excludedCount != 1 || !excluded || hostIPCount != 1 {
+				return fmt.Errorf("line %d: every DoH upstream must pin one group, host IP and exclude the default group", lineNo+1)
+			}
+			endpointIP, ipErr := netip.ParseAddr(strings.Trim(hostIP, "[]"))
+			if ipErr != nil {
+				return fmt.Errorf("line %d: DoH host IP must be a literal IP address", lineNo+1)
+			}
+			if endpointErr := validateSmartDNSUpstreamEndpoint("server-https", fields[1], fields[2:]); endpointErr != nil {
+				return fmt.Errorf("line %d: invalid DoH upstream: %w", lineNo+1, endpointErr)
+			}
 			if group == "china-dot" {
-				if groupCount != 1 || proxyCount != 0 || excludedCount != 1 || !excluded {
-					return fmt.Errorf("line %d: china-dot upstream must use its fixed group, no proxy, and exclude the default group", lineNo+1)
+				if proxyCount != 0 {
+					return fmt.Errorf("line %d: domestic china-dot DoH must not use a proxy", lineNo+1)
 				}
-				if endpointErr := validateSmartDNSUpstreamEndpoint("server-tls", fields[1], fields[2:]); endpointErr != nil {
-					return fmt.Errorf("line %d: invalid china-dot encrypted upstream: %w", lineNo+1, endpointErr)
+				hostName, verifyName := "", ""
+				for i := 2; i+1 < len(fields); i++ {
+					if fields[i] == "-host-name" { hostName = fields[i+1] }
+					if fields[i] == "-tls-host-verify" { verifyName = fields[i+1] }
+				}
+				allowed := map[string]string{
+					"https://dns.alidns.com/dns-query|223.5.5.5": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|223.6.6.6": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200::1": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200:baba::1": "dns.alidns.com",
+					"https://doh.pub/dns-query|1.12.12.12": "doh.pub",
+					"https://doh.pub/dns-query|120.53.53.53": "doh.pub",
+				}
+				if allowed[fields[1]+"|"+hostIP] != hostName || hostName != verifyName {
+					return fmt.Errorf("line %d: domestic DoH endpoint is outside the fixed hostname/IP allowlist", lineNo+1)
 				}
 				sharedConfig.WriteString(line + "\n")
 				continue
 			}
-			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded {
-				return fmt.Errorf("line %d: every per-client DoT upstream must be pinned to one group/proxy and exclude the default group", lineNo+1)
+			if proxyCount != 1 {
+				return fmt.Errorf("line %d: overseas per-client DoH must bind exactly one SOCKS proxy", lineNo+1)
 			}
-			host, _, splitErr := net.SplitHostPort(fields[1])
-			endpointIP, ipErr := netip.ParseAddr(strings.Trim(host, "[]"))
-			if splitErr != nil || ipErr != nil {
-				return fmt.Errorf("line %d: per-client DoT endpoint must use a literal IP address", lineNo+1)
+			if _, ok := proxies[proxy]; !ok {
+				return fmt.Errorf("line %d: DoH upstream references an undeclared proxy", lineNo+1)
 			}
 			family := "ipv6"
 			if endpointIP.Is4() { family = "ipv4" }
-			if _, ok := proxies[proxy]; !ok {
-				return fmt.Errorf("line %d: upstream references an undeclared proxy", lineNo+1)
-			}
-			if endpointErr := validateSmartDNSUpstreamEndpoint("server-tls", fields[1], fields[2:]); endpointErr != nil {
-				return fmt.Errorf("line %d: invalid encrypted upstream: %w", lineNo+1, endpointErr)
-			}
 			if mappingRequired {
 				var expected *smartDNSPerClientIngressMapping
 				for _, pair := range mappingsByCIDR {
@@ -353,7 +369,7 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 					}
 				}
 				if expected == nil || expected.ListenerName != proxy {
-					return fmt.Errorf("line %d: DoT endpoint family is not pinned to its contract-assigned listener", lineNo+1)
+					return fmt.Errorf("line %d: DoH endpoint family is not pinned to its contract-assigned listener", lineNo+1)
 				}
 			}
 			serverGroups[group] = true
@@ -365,6 +381,8 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			upstreamCounts[group]++
 			upstreamCountsByGroupFamily[group+"|"+family]++
 			sharedConfig.WriteString(line + "\n")
+		case "server-tls":
+			return fmt.Errorf("line %d: DoT/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443", lineNo+1)
 		default:
 			sharedConfig.WriteString(line + "\n")
 		}
@@ -657,7 +675,16 @@ func hasPerClientSmartDNSDirectives(data []byte) bool {
 			continue
 		}
 		switch fields[0] {
-		case "proxy-server", "group-begin", "group-match":
+		case "proxy-server":
+			// Shared mode may declare an isolated Bootstrap SOCKS proxy. Only
+			// the Agent-managed per-client listener namespace requires host
+			// ingress attestation.
+			for i := 1; i+1 < len(fields); i++ {
+				if fields[i] == "-name" && strings.HasPrefix(fields[i+1], "s5m-smartdns-") {
+					return true
+				}
+			}
+		case "group-begin", "group-match":
 			return true
 		case "server-tls", "server-https", "server-quic":
 			for i := 1; i+1 < len(fields); i++ {

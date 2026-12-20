@@ -142,11 +142,11 @@ run_dns_response_probe "primary TCP AAAA" dig +tcp +time=2 +tries=1 +noall +comm
 # A configured domestic group or either 6054 listener enables this path.
 # Once enabled, require the complete UDP/TCP listener pair and at least one
 # china-dot upstream; never silently skip a partially missing domestic path.
-if grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH" ||
+if grep -Eq '^[[:space:]]*server-https[[:space:]].*-group[[:space:]]+china-dot([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH" ||
    grep -Eq '^[[:space:]]*bind(-tcp)?[[:space:]]+127\.0\.0\.1:6054([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH"; then
   grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic UDP listener is missing or misconfigured"
   grep -Fqx 'bind-tcp 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic TCP listener is missing or misconfigured"
-  grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH" || fail "domestic china-dot upstream group is missing"
+  grep -Eq '^[[:space:]]*server-https[[:space:]].*-group[[:space:]]+china-dot([[:space:]]|$)' "$SMARTDNS_CONFIG_PATH" || fail "domestic china-dot upstream group is missing"
   run_dns_probe "domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
   run_dns_response_probe "domestic UDP AAAA" dig +time=2 +tries=1 +noall +comments @127.0.0.1 -p 6054 www.qq.com AAAA
   run_dns_probe "domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
@@ -154,8 +154,8 @@ if grep -Eq '^[[:space:]]*server-tls[[:space:]].*-group[[:space:]]+china-dot([[:
 fi
 
 # This healthcheck validates local listeners and the client DNS path only.
-# It does not attest fresh external DoT reachability. diagnose-dot-upstreams.sh
-# is DoT-only (the domestic china-dot pool) and does not validate default DoH/443.
+# It does not attest fresh external DoH/443 reachability. The manual
+# diagnose-dot-upstreams.sh probe is separate from this local listener healthcheck.
 # A healthy daemon alone does not prove upstream reachability or DNS-hijack behavior.
 dns_listener="$(awk '
   /^dns:[[:space:]]*$/ { in_dns=1; next }

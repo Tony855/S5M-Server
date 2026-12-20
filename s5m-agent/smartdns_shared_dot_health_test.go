@@ -7,12 +7,12 @@ import (
 )
 
 func TestParseSmartDNSSharedDoTDiagnosticOutputSeparatesFamiliesAndGroups(t *testing.T) {
-	output := []byte(`IPv4 OK 1.1.1.1:853 (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com)
-IPv6 FAIL [2606:4700:4700::1111]:853 (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com, reason=TLS_HANDSHAKE)
-IPv4 OK 223.5.5.5:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
-DoT summary: IPv4 2/2 healthy; IPv6 0/1 healthy
-DoT group summary: default 1/2 healthy
-DoT group summary: china-dot 1/1 healthy
+	output := []byte(`IPv4 OK https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com)
+IPv6 FAIL https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com, reason=TLS_HANDSHAKE)
+IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
+DoH/443 summary: IPv4 2/2 healthy; IPv6 0/1 healthy
+DoH/443 group summary: default 1/2 healthy
+DoH/443 group summary: china-dot 1/1 healthy
 `)
 	snapshot := parseSmartDNSSharedDoTDiagnosticOutput(output)
 	if len(snapshot.Upstreams) != 3 {
@@ -37,11 +37,11 @@ DoT group summary: china-dot 1/1 healthy
 }
 
 func TestSmartDNSSharedDoTSnapshotRequiresEveryListenerGroupToHaveHealthyEndpoint(t *testing.T) {
-	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 FAIL 1.1.1.1:853 (group=default, reason=TIMEOUT)
-IPv6 FAIL [2606:4700:4700::1111]:853 (group=default, reason=TLS_HANDSHAKE)
-IPv4 OK 223.5.5.5:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
-DoT group summary: default 0/2 healthy
-DoT group summary: china-dot 1/1 healthy
+	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TIMEOUT)
+IPv6 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TLS_HANDSHAKE)
+IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
+DoH/443 group summary: default 0/2 healthy
+DoH/443 group summary: china-dot 1/1 healthy
 `))
 	snapshot.Available = true
 	if snapshot.ready() {
@@ -55,8 +55,8 @@ DoT group summary: china-dot 1/1 healthy
 func TestSmartDNSSharedDoTSnapshotRetainsPartialResultsOnExpectedDiagnosticFailure(t *testing.T) {
 	commandErr := errors.New("diagnostic exits non-zero when a group is down")
 	snapshot := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", func(context.Context, string) ([]byte, error) {
-		return []byte(`IPv4 FAIL 1.1.1.1:853 (group=default, reason=TIMEOUT)
-DoT group summary: default 0/1 healthy
+		return []byte(`IPv4 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TIMEOUT)
+DoH/443 group summary: default 0/1 healthy
 `), commandErr
 	})
 	if !snapshot.Available || snapshot.ready() || len(snapshot.Upstreams) != 1 {
@@ -69,7 +69,7 @@ DoT group summary: default 0/1 healthy
 
 func TestSmartDNSSharedDoTSnapshotReportsUnavailableWhenNoEndpointResults(t *testing.T) {
 	snapshot := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", func(context.Context, string) ([]byte, error) {
-		return []byte("DoT diagnostic: SmartDNS binary is unavailable\n"), errors.New("exit status 1")
+		return []byte("DoH/443 diagnostic: SmartDNS binary is unavailable\n"), errors.New("exit status 1")
 	})
 	if snapshot.Available || snapshot.Error == "" {
 		t.Fatalf("missing diagnostic must be explicit: %#v", snapshot)
@@ -80,12 +80,12 @@ func TestSmartDNSSharedDoTSnapshotRecoveryUsesFreshDiagnosticOutput(t *testing.T
 	healthy := false
 	run := func(context.Context, string) ([]byte, error) {
 		if healthy {
-			return []byte(`IPv4 OK 1.1.1.1:853 (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com)
-DoT group summary: default 1/1 healthy
+			return []byte(`IPv4 OK https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com)
+DoH/443 group summary: default 1/1 healthy
 `), nil
 		}
-		return []byte(`IPv4 FAIL 1.1.1.1:853 (group=default, reason=TIMEOUT)
-DoT group summary: default 0/1 healthy
+		return []byte(`IPv4 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TIMEOUT)
+DoH/443 group summary: default 0/1 healthy
 `), errors.New("upstream unavailable")
 	}
 	first := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", run)

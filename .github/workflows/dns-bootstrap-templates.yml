@@ -58,6 +58,14 @@ jobs:
           grep -Fqx '  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve' "$config"
           grep -Fqx '  - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve' "$config"
           grep -Fqx '  - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve' "$config"
+          grep -Fqx '  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT' "$config"
+          grep -Fqx '  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT' "$config"
+          awk '
+            $0 == "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT" { udp=NR }
+            $0 == "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT" { tcp=NR }
+            $0 == "  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" { direct=NR }
+            END { if (!udp || !tcp || !direct || udp >= direct || tcp >= direct) exit 1 }
+          ' "$config"
           grep -Fqx '    - "any:53"' "$config"
           grep -Fqx '    - "tcp://any:53"' "$config"
 
@@ -99,8 +107,9 @@ jobs:
           grep -Fqx 'server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' "$config"
           grep -Fqx 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' "$config"
           ! grep -Eq '^[[:space:]]*server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' "$config"
-          grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' "$config"
+          grep -Fqx 'proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap' "$config"
+          grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap' "$config"
           grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' "$config"
           grep -Fqx 'nameserver /dns.google/bootstrap-dns' "$config"
-          awk '$1 == "server" { if ($0 != "server 223.5.5.5 -group bootstrap-dns -exclude-default-group") exit 1 } $1 == "server-tcp" { exit 1 }' "$config"
+          awk '$1 == "server" { if ($0 != "server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap") exit 1 } $1 == "server-tcp" { exit 1 }' "$config"
           ! grep -E '^[[:space:]]*server-tls[[:space:]]' "$config" | grep -Ev -- '-host-name [^[:space:]]+.*-tls-host-verify [^[:space:]]+'

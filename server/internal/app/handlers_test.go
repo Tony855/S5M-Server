@@ -1498,7 +1498,10 @@ func TestGetNodeConfigRemovesExplicitProxyListeners(t *testing.T) {
 	if normalized["mixed-port"] != 7890 {
 		t.Errorf("Agent mixed-port = %#v, want 7890: %s", normalized["mixed-port"], response.YAML)
 	}
-	for _, key := range []string{"port", "socks-port", "redir-port", "tproxy-port", "listeners"} {
+	if normalized["socks-port"] != 7891 {
+		t.Errorf("Agent dedicated socks-port = %#v, want 7891: %s", normalized["socks-port"], response.YAML)
+	}
+	for _, key := range []string{"port", "redir-port", "tproxy-port", "listeners"} {
 		if _, exists := normalized[key]; exists {
 			t.Errorf("Agent config must not expose additional listener %q: %s", key, response.YAML)
 		}

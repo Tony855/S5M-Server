@@ -24,7 +24,7 @@ fi
 # Existing non-empty configurations are preserved. Automatic edits are limited
 # to signature-gated migrations of known stock upstream lines: the legacy IPv4
 # stock profile can gain domestic IPv6 peers, and known overseas DoT entries are
-# replaced by literal-IP DoH while operator settings and domestic DoT remain.
+# replaced by literal-IP DoH while operator settings and domestic DoT are migrated separately.
 if [ -s "$CONFIG_PATH" ]; then
   OLD_CF='server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE='server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google'
@@ -121,14 +121,50 @@ if [ -s "$CONFIG_PATH" ]; then
     echo "Migrated stock overseas SmartDNS DoT upstreams to DoH/443"
   fi
 
+  # Migrate the known domestic DoT/853 endpoints to their hostname DoH/443
+  # equivalents. Only exact managed upstream lines are rewritten; custom lines
+  # and listener/group settings remain untouched.
+  OLD_DOMESTIC_LINES=1
+  if grep -Eq '^server-tls (223\.5\.5\.5:853|223\.6\.6\.6:853|\[2400:3200::1\]:853|\[2400:3200:baba::1\]:853|1\.12\.12\.12:853|120\.53\.53\.53:853) -host-name (dns\.alidns\.com|dot\.pub) ' "$CONFIG_PATH"; then
+    umask 077
+    TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
+    if ! awk '
+      $0 == "server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls 223.6.6.6:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 223.6.6.6 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 2400:3200::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls [2400:3200:baba::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group" { print "server-https https://dns.alidns.com/dns-query -host-ip 2400:3200:baba::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls 1.12.12.12:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group" { print "server-https https://doh.pub/dns-query -host-ip 1.12.12.12 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group"; next }
+      $0 == "server-tls 120.53.53.53:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group" { print "server-https https://doh.pub/dns-query -host-ip 120.53.53.53 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group"; next }
+      { print }
+    ' "$CONFIG_PATH" > "$TEMP_CONFIG"; then
+      echo "Failed to stage the domestic SmartDNS DoT-to-DoH migration" >&2
+      exit 1
+    fi
+    for expected in 'server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' 'server-https https://doh.pub/dns-query -host-ip 1.12.12.12 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group'; do
+      if grep -Fq 'server-tls 223.5.5.5:853' "$TEMP_CONFIG" || grep -Fq 'server-tls 1.12.12.12:853' "$TEMP_CONFIG"; then
+        echo "Domestic DoH migration left a managed DoT endpoint behind" >&2
+        exit 1
+      fi
+    done
+    chmod 0600 "$TEMP_CONFIG"
+    if ! mv -f "$TEMP_CONFIG" "$CONFIG_PATH"; then
+      echo "Failed to atomically install the domestic SmartDNS DoH migration" >&2
+      exit 1
+    fi
+    TEMP_CONFIG=""
+    echo "Migrated domestic SmartDNS upstreams to hostname DoH/443"
+  fi
+
   # Migrate the known stock literal-IP DoH profile to hostname-based DoH.
-  # Keep all domestic china-dot DoT lines and unrelated operator settings intact.
+  # Keep unrelated operator settings intact; domestic DoT is migrated above.
   OLD_CF_DOH='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE_DOH='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
   NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   NEW_GOOGLE_DOH='server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google'
-  BOOTSTRAP_DNS='server 223.5.5.5 -group bootstrap-dns -exclude-default-group'
+  BOOTSTRAP_PROXY='proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap'
+  BOOTSTRAP_DNS='server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap'
   OLD_BOOTSTRAP_DNS='server 223.5.5.5 -bootstrap-dns'
+  OLD_BOOTSTRAP_DNS_GROUP='server 223.5.5.5 -group bootstrap-dns -exclude-default-group'
   BOOTSTRAP_CF='nameserver /cloudflare-dns.com/bootstrap-dns'
   BOOTSTRAP_GOOGLE='nameserver /dns.google/bootstrap-dns'
 
@@ -140,16 +176,19 @@ if [ -s "$CONFIG_PATH" ]; then
       -v old_cf="$OLD_CF_DOH" -v old_google="$OLD_GOOGLE_DOH" \
       -v new_cf="$NEW_CF_DOH" -v new_google="$NEW_GOOGLE_DOH" \
       -v bootstrap="$BOOTSTRAP_DNS" -v old_bootstrap="$OLD_BOOTSTRAP_DNS" \
+      -v old_bootstrap_group="$OLD_BOOTSTRAP_DNS_GROUP" -v bootstrap_proxy="$BOOTSTRAP_PROXY" \
       -v bootstrap_cf="$BOOTSTRAP_CF" -v bootstrap_google="$BOOTSTRAP_GOOGLE" '
-      BEGIN { seen_cf=0; seen_google=0; seen_bootstrap=0; seen_cf_ns=0; seen_google_ns=0 }
-      $0 == old_cf || $0 == old_google || $0 == old_bootstrap { next }
+      BEGIN { seen_cf=0; seen_google=0; seen_bootstrap=0; seen_bootstrap_proxy=0; seen_cf_ns=0; seen_google_ns=0 }
+      $0 == old_cf || $0 == old_google || $0 == old_bootstrap || $0 == old_bootstrap_group { next }
       $0 == new_cf { if (!seen_cf) print; seen_cf=1; next }
       $0 == new_google { if (!seen_google) print; seen_google=1; next }
-      $0 == bootstrap { if (!seen_bootstrap) print; seen_bootstrap=1; next }
+      $0 == bootstrap_proxy { if (!seen_bootstrap_proxy) print; seen_bootstrap_proxy=1; next }
+      $0 == bootstrap { if (!seen_bootstrap_proxy) { print bootstrap_proxy; seen_bootstrap_proxy=1 }; if (!seen_bootstrap) print; seen_bootstrap=1; next }
       $0 == bootstrap_cf { if (!seen_cf_ns) print; seen_cf_ns=1; next }
       $0 == bootstrap_google { if (!seen_google_ns) print; seen_google_ns=1; next }
       { print }
       END {
+        if (!seen_bootstrap_proxy) print bootstrap_proxy
         if (!seen_bootstrap) print bootstrap
         if (!seen_cf_ns) print bootstrap_cf
         if (!seen_google_ns) print bootstrap_google
@@ -160,6 +199,7 @@ if [ -s "$CONFIG_PATH" ]; then
       echo "Failed to stage the hostname-based SmartDNS DoH migration" >&2
       exit 1
     fi
+    grep -Fqx "$BOOTSTRAP_PROXY" "$TEMP_CONFIG" || { echo "SmartDNS Mihomo SOCKS bootstrap proxy is incomplete" >&2; exit 1; }
     grep -Fqx "$BOOTSTRAP_DNS" "$TEMP_CONFIG" || {
       echo "SmartDNS bootstrap resolver migration is incomplete" >&2
       exit 1
@@ -185,6 +225,40 @@ if [ -s "$CONFIG_PATH" ]; then
     fi
     TEMP_CONFIG=""
     echo "Migrated stock overseas SmartDNS DoH upstreams to hostname-based DoH"
+  fi
+  # Upgrade already-migrated hostname DoH profiles so bootstrap DNS uses
+  # Mihomo's local SOCKS listener instead of raw UDP/TCP 53 (which TUN DNS
+  # hijacking would otherwise capture and feed back into Mihomo DNS).
+  BOOTSTRAP_PROXY='proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap'
+  BOOTSTRAP_DNS='server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap'
+  OLD_BOOTSTRAP_DNS_GROUP='server 223.5.5.5 -group bootstrap-dns -exclude-default-group'
+  OLD_BOOTSTRAP_DNS='server 223.5.5.5 -bootstrap-dns'
+  if grep -Fqx "$NEW_CF_DOH" "$CONFIG_PATH" && grep -Fqx "$NEW_GOOGLE_DOH" "$CONFIG_PATH"; then
+    umask 077
+    TEMP_CONFIG="$(mktemp "${CONFIG_PATH}.tmp.XXXXXX")"
+    if ! awk -v proxy="$BOOTSTRAP_PROXY" -v bootstrap="$BOOTSTRAP_DNS" -v old="$OLD_BOOTSTRAP_DNS_GROUP" -v old_legacy="$OLD_BOOTSTRAP_DNS" '
+      BEGIN { seen_proxy=0; seen_bootstrap=0 }
+      $0 == old || $0 == old_legacy { next }
+      $0 == proxy { if (!seen_proxy) print; seen_proxy=1; next }
+      $0 == bootstrap { if (!seen_proxy) { print proxy; seen_proxy=1 }; if (!seen_bootstrap) print; seen_bootstrap=1; next }
+      { print }
+      END {
+        if (!seen_proxy) print proxy
+        if (!seen_bootstrap) print bootstrap
+      }
+    ' "$CONFIG_PATH" > "$TEMP_CONFIG"; then
+      echo "Failed to stage SmartDNS SOCKS bootstrap migration" >&2
+      exit 1
+    fi
+    grep -Fqx "$BOOTSTRAP_PROXY" "$TEMP_CONFIG" || { echo "SmartDNS SOCKS bootstrap proxy migration incomplete" >&2; exit 1; }
+    grep -Fqx "$BOOTSTRAP_DNS" "$TEMP_CONFIG" || { echo "SmartDNS proxied bootstrap resolver migration incomplete" >&2; exit 1; }
+    chmod 0600 "$TEMP_CONFIG"
+    if ! mv -f "$TEMP_CONFIG" "$CONFIG_PATH"; then
+      echo "Failed to atomically install SmartDNS SOCKS bootstrap migration" >&2
+      exit 1
+    fi
+    TEMP_CONFIG=""
+    echo "Migrated hostname DoH bootstrap DNS to local Mihomo SOCKS"
   fi
   chmod 0600 "$CONFIG_PATH"
   exit 0

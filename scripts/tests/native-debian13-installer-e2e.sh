@@ -67,6 +67,26 @@ done
   exit 1
 }
 
+# Ubuntu 26.04's SysV compatibility helpers use the system D-Bus even after
+# PID 1's private systemd manager is responsive. Start and verify that bus
+# explicitly in the isolated test container before apt triggers or the installer
+# invoke systemctl enable/disable through systemd-sysv-install.
+docker exec "$name" systemctl start dbus.socket dbus.service
+bus_ready=0
+for _ in $(seq 1 20); do
+  if docker exec "$name" dbus-send --system --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetId >/dev/null 2>&1; then
+    bus_ready=1
+    break
+  fi
+  sleep 1
+done
+[[ "$bus_ready" == 1 ]] || {
+  echo "Linux distro system D-Bus did not become ready" >&2
+  docker exec "$name" systemctl status dbus.service dbus.socket --no-pager >&2 || true
+  docker exec "$name" ls -la /run/dbus >&2 || true
+  exit 1
+}
+
 echo "[Native E2E] Copy the actual repository into the isolated $base_image container."
 docker exec "$name" install -d -o root -g root -m 0755 /usr/local/src
 docker cp "$ROOT" "$name:/usr/local/src/"

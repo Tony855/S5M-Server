@@ -90,12 +90,12 @@ func buildSmartDNSPerClientConfigInternal(mappings []SmartDNSClientRuntimeMappin
 	b.WriteString("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nbind [::1]:6053\nbind-tcp [::1]:6053\n")
 	// Keep the independent domestic resolver contract required by Mihomo's 6054 policy.
 	b.WriteString("bind 127.0.0.1:6054 -group china-dot\nbind-tcp 127.0.0.1:6054 -group china-dot\n")
-	b.WriteString("server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
-	b.WriteString("server-tls 223.6.6.6:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
-	b.WriteString("server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
-	b.WriteString("server-tls [2400:3200:baba::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
-	b.WriteString("server-tls 1.12.12.12:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group\n")
-	b.WriteString("server-tls 120.53.53.53:853 -host-name dot.pub -tls-host-verify dot.pub -group china-dot -exclude-default-group\n")
+	b.WriteString("server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
+	b.WriteString("server-https https://dns.alidns.com/dns-query -host-ip 223.6.6.6 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
+	b.WriteString("server-https https://dns.alidns.com/dns-query -host-ip 2400:3200::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
+	b.WriteString("server-https https://dns.alidns.com/dns-query -host-ip 2400:3200:baba::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group\n")
+	b.WriteString("server-https https://doh.pub/dns-query -host-ip 1.12.12.12 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group\n")
+	b.WriteString("server-https https://doh.pub/dns-query -host-ip 120.53.53.53 -host-name doh.pub -tls-host-verify doh.pub -group china-dot -exclude-default-group\n")
 	if ipv4.IsValid() {
 		address := net.JoinHostPort(ipv4.String(), "6055")
 		fmt.Fprintf(&b, "bind %s\nbind-tcp %s\n", address, address)
@@ -153,10 +153,10 @@ func buildSmartDNSPerClientConfigInternal(mappings []SmartDNSClientRuntimeMappin
 			fmt.Fprintf(&b, "proxy-server socks5://127.0.0.1:%d -name %s\n", m.ListenerPort, m.ListenerName)
 		}
 		groupName := pair.v4.GroupName
-		fmt.Fprintf(&b, "server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
-		fmt.Fprintf(&b, "server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
-		fmt.Fprintf(&b, "server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
-		fmt.Fprintf(&b, "server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
+		fmt.Fprintf(&b, "server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
+		fmt.Fprintf(&b, "server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v4.ListenerName)
+		fmt.Fprintf(&b, "server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
+		fmt.Fprintf(&b, "server-https https://dns.google/dns-query -host-ip 2001:4860:4860::8888 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group\n", groupName, pair.v6.ListenerName)
 		fmt.Fprintf(&b, "group-begin %s\ngroup-match -client-ip %s\ngroup-end\n\n", groupName, cidr)
 	}
 	b.WriteString("# Preserve A and AAAA answers; allow IPv6-only domains on dual-stack resolvers.\n")

@@ -91,10 +91,10 @@ rules: [MATCH, REJECT]
 			t.Fatalf("SmartDNS group does not bind exact client CIDR %s:\n%s", client.cidr, smartdns)
 		}
 		for _, upstream := range []string{
-			fmt.Sprintf("server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group", v4.GroupName, v4.ListenerName),
-			fmt.Sprintf("server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group", v4.GroupName, v4.ListenerName),
-			fmt.Sprintf("server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group", v6.GroupName, v6.ListenerName),
-			fmt.Sprintf("server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group", v6.GroupName, v6.ListenerName),
+			fmt.Sprintf("server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group", v4.GroupName, v4.ListenerName),
+			fmt.Sprintf("server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group", v4.GroupName, v4.ListenerName),
+			fmt.Sprintf("server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group %s -proxy %s -exclude-default-group", v6.GroupName, v6.ListenerName),
+			fmt.Sprintf("server-https https://dns.google/dns-query -host-ip 2001:4860:4860::8888 -host-name dns.google -tls-host-verify dns.google -group %s -proxy %s -exclude-default-group", v6.GroupName, v6.ListenerName),
 		} {
 			if !strings.Contains(smartdns, upstream) {
 				t.Fatalf("SmartDNS upstream is not bound to the matching family listener %q for %s:\n%s", upstream, client.cidr, smartdns)

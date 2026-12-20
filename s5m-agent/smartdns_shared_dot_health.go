@@ -46,7 +46,7 @@ type smartDNSSharedDoTSnapshot struct {
 
 var (
 	smartDNSSharedDoTEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
-	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoT group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
+	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
 )
 
 var smartDNSSharedDoTCache = struct {
@@ -113,7 +113,7 @@ func smartDNSSharedDoTHealthSnapshotWithRunner(
 	run func(context.Context, string) ([]byte, error),
 ) smartDNSSharedDoTSnapshot {
 	if run == nil {
-		return smartDNSSharedDoTSnapshot{Error: "shared DoT diagnostic runner is unavailable"}
+		return smartDNSSharedDoTSnapshot{Error: "shared DoH diagnostic runner is unavailable"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -123,7 +123,7 @@ func smartDNSSharedDoTHealthSnapshotWithRunner(
 		if runErr != nil {
 			snapshot.Error = safeSmartDNSDiagnostic(strings.TrimSpace(string(output) + " " + runErr.Error()))
 		} else {
-			snapshot.Error = "shared DoT diagnostic returned no upstream results"
+			snapshot.Error = "shared DoH diagnostic returned no upstream results"
 		}
 		return snapshot
 	}

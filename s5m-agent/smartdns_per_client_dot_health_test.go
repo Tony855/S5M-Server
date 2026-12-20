@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"context"
+	"bufio"
+	"net/http"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -16,27 +18,26 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"strconv"
 	"time"
 )
 
 func TestParseSmartDNSPerClientDoTUpstreamsKeepsClientAndFamilyBindings(t *testing.T) {
 	config := []byte(`proxy-server socks5://127.0.0.1:19081 -name s5m-smartdns-ipv4-19081
 proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-19081-26000 -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
-server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-19081-26000 -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-19081-26000 -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-19081-26000 -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
 `)
 	got, err := parseSmartDNSPerClientDoTUpstreams(config)
 	if err != nil { t.Fatal(err) }
 	if len(got) != 2 { t.Fatalf("upstream count = %d, want 2", len(got)) }
-	if got[0].Family != "ipv4" || got[0].Listener != "s5m-smartdns-ipv4-19081" || got[0].Endpoint != "1.1.1.1:853" { t.Fatalf("unexpected IPv4 binding: %#v", got[0]) }
-	if got[1].Family != "ipv6" || got[1].Listener != "s5m-smartdns-ipv6-26000" || got[1].Endpoint != "[2606:4700:4700::1111]:853" { t.Fatalf("unexpected IPv6 binding: %#v", got[1]) }
+	if got[0].Family != "ipv4" || got[0].Listener != "s5m-smartdns-ipv4-19081" || got[0].Endpoint != "1.1.1.1:443" { t.Fatalf("unexpected IPv4 binding: %#v", got[0]) }
+	if got[1].Family != "ipv6" || got[1].Listener != "s5m-smartdns-ipv6-26000" || got[1].Endpoint != "[2606:4700:4700::1111]:443" { t.Fatalf("unexpected IPv6 binding: %#v", got[1]) }
 }
 
 func TestParseSmartDNSPerClientDoTUpstreamsRejectsCrossFamilyAndUnknownListener(t *testing.T) {
 	base := `proxy-server socks5://127.0.0.1:19081 -name s5m-smartdns-ipv4-19081
 proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy %s -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy %s -exclude-default-group
 `
 	for _, proxy := range []string{"s5m-smartdns-ipv6-26000", "unknown-listener"} {
 		_, err := parseSmartDNSPerClientDoTUpstreams([]byte(strings.ReplaceAll(base, "%s", proxy)))
@@ -45,18 +46,18 @@ server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare
 }
 
 func TestParseSmartDNSPerClientDoTUpstreamsIgnoresSharedModeUpstreams(t *testing.T) {
-	config := []byte("server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group china-dot -exclude-default-group\n")
+	config := []byte("server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group china-dot -exclude-default-group\n")
 	if _, err := parseSmartDNSPerClientDoTUpstreams(config); err == nil { t.Fatal("shared-only config must not be interpreted as per-client") }
 }
 
 func TestPerClientDoTHealthKeepsHealthyFamilyAvailableDuringSiblingFailure(t *testing.T) {
 	config := []byte(`proxy-server socks5://127.0.0.1:19081 -name s5m-smartdns-ipv4-19081
 proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
-server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
 `)
-	v4 := smartDNSPerClientDoTHealth{ClientGroup:"group-a",Family:"ipv4",Listener:"s5m-smartdns-ipv4-19081",Endpoint:"1.1.1.1:853",Healthy:true}
-	v6 := smartDNSPerClientDoTHealth{ClientGroup:"group-a",Family:"ipv6",Listener:"s5m-smartdns-ipv6-26000",Endpoint:"[2606:4700:4700::1111]:853",Healthy:false}
+	v4 := smartDNSPerClientDoTHealth{ClientGroup:"group-a",Family:"ipv4",Listener:"s5m-smartdns-ipv4-19081",Endpoint:"1.1.1.1:443",Healthy:true}
+	v6 := smartDNSPerClientDoTHealth{ClientGroup:"group-a",Family:"ipv6",Listener:"s5m-smartdns-ipv6-26000",Endpoint:"[2606:4700:4700::1111]:443",Healthy:false}
 	if !smartDNSPerClientDoTHealthReady(config, []smartDNSPerClientDoTHealth{v4,v6}) { t.Fatal("IPv6 outage must not globally disable the healthy IPv4 path") }
 	if !smartDNSPerClientDoTFamilyHealthy([]smartDNSPerClientDoTHealth{v4,v6},"group-a","ipv4") { t.Fatal("IPv4 family should remain healthy") }
 	if smartDNSPerClientDoTFamilyHealthy([]smartDNSPerClientDoTHealth{v4,v6},"group-a","ipv6") { t.Fatal("IPv6 failure must remain visible") }
@@ -69,10 +70,10 @@ func TestPerClientDoTHealthIsReportedPerClientWithoutGlobalRestart(t *testing.T)
 proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000
 proxy-server socks5://127.0.0.1:19082 -name s5m-smartdns-ipv4-19082
 proxy-server socks5://127.0.0.1:26001 -name s5m-smartdns-ipv6-26001
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
-server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
-server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv4-19082 -exclude-default-group
-server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv6-26001 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
+server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv4-19082 -exclude-default-group
+server-https https://dns.google/dns-query -host-ip 2001:4860:4860::8888 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv6-26001 -exclude-default-group
 `)
 	health := []smartDNSPerClientDoTHealth{
 		{ClientGroup:"group-a",Family:"ipv4",Healthy:true},
@@ -108,15 +109,17 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 		defer raw.Close()
 		conn := tls.Server(raw, tlsConfig)
 		if err := conn.Handshake(); err != nil { serverErr <- err; return }
-		var size [2]byte
-		if _, err := io.ReadFull(conn, size[:]); err != nil { serverErr <- err; return }
-		query := make([]byte, int(binary.BigEndian.Uint16(size[:])))
-		if _, err := io.ReadFull(conn, query); err != nil { serverErr <- err; return }
+		req, err := http.ReadRequest(bufio.NewReader(conn))
+		if err != nil { serverErr <- err; return }
+		if req.Method != http.MethodPost || req.URL.Path != "/dns-query" || req.Header.Get("Content-Type") != "application/dns-message" || req.Header.Get("Accept") != "application/dns-message" {
+			serverErr <- fmt.Errorf("unexpected DoH request: %s %s headers=%v", req.Method, req.URL.Path, req.Header); return
+		}
+		query, err := io.ReadAll(req.Body)
+		if err != nil { serverErr <- err; return }
 		response := makeSmartDNSProbeAResponse(query)
-		var frame [2]byte
-		binary.BigEndian.PutUint16(frame[:], uint16(len(response)))
-		if _, err := conn.Write(append(frame[:], response...)); err != nil { serverErr <- err; return }
-		serverErr <- nil
+		_, err = fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", len(response))
+		if err == nil { _, err = conn.Write(response) }
+		serverErr <- err
 	}()
 
 	socksListener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -147,7 +150,7 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 		}
 		var portBytes [2]byte
 		if _, err := io.ReadFull(client, portBytes[:]); err != nil { socksErr <- err; return }
-		target, err := net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(portBytes[:])))))
+		target, err := net.Dial("tcp", net.JoinHostPort(host, strings.Split(tlsListener.Addr().String(), ":")[1]))
 		if err != nil { _, _ = client.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0}); socksErr <- err; return }
 		defer target.Close()
 		if _, err := client.Write([]byte{5, 0, 0, 1, 127, 0, 0, 1, 0, 0}); err != nil { socksErr <- err; return }
@@ -158,11 +161,11 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 		socksErr <- nil
 	}()
 
-	_, port, err := net.SplitHostPort(tlsListener.Addr().String())
+	_, _, err = net.SplitHostPort(tlsListener.Addr().String())
 	if err != nil { t.Fatal(err) }
 	upstream := smartDNSPerClientDoTUpstream{
 		Group: "client-a", Family: "ipv4", Listener: "client-a-ipv4",
-		Endpoint: net.JoinHostPort("127.0.0.1", port), ServerName: "dot.test",
+		Endpoint: net.JoinHostPort("127.0.0.1", "443"), ServerName: "doh.test", URLHost: "doh.test", Path: "/dns-query",
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -174,15 +177,15 @@ func runSmartDNSPerClientDoTProbeFixture(t *testing.T, trustCertificate bool) {
 	}
 	probeErr := probeSmartDNSPerClientDoTUpstreamWithRootCAs(ctx, socksListener.Addr().String(), upstream, roots)
 	if trustCertificate && probeErr != nil {
-		t.Fatalf("expected SOCKS5 + verified TLS + DNS A response to pass: %v", probeErr)
+		t.Fatalf("expected SOCKS5 + verified TLS + HTTP DoH DNS A response to pass: %v", probeErr)
 	}
 	if !trustCertificate {
 		if probeErr == nil {
-			t.Fatal("untrusted DoT certificate must be rejected")
+			t.Fatal("untrusted DoH certificate must be rejected")
 		}
 		return
 	}
-	if err := <-serverErr; err != nil { t.Fatalf("fake DoT server: %v", err) }
+	if err := <-serverErr; err != nil { t.Fatalf("fake DoH server: %v", err) }
 	if err := <-socksErr; err != nil { t.Fatalf("fake SOCKS5 server: %v", err) }
 }
 
@@ -204,7 +207,7 @@ func TestProbeSmartDNSPerClientDoTUpstreamRejectsUnavailableSOCKSListener(t *tes
 		ServerName: "wrong.test",
 	}
 	// The SOCKS endpoint below is deliberately absent: connection failure must
-	// be fail-closed and must never fall back to a direct DoT connection.
+	// be fail-closed and must never fall back to a direct DoH connection.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := probeSmartDNSPerClientDoTUpstream(ctx, "127.0.0.1:1", upstream); err == nil {
@@ -217,8 +220,8 @@ func makeSmartDNSProbeCertificate(t *testing.T) tls.Certificate {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil { t.Fatal(err) }
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "dot.test"},
-		DNSNames: []string{"dot.test"}, NotBefore: time.Now().Add(-time.Minute),
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "doh.test"},
+		DNSNames: []string{"doh.test"}, NotBefore: time.Now().Add(-time.Minute),
 		NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -248,10 +251,10 @@ func TestPerClientDoTHealthSnapshotIsolatesClientAndFamilyFailures(t *testing.T)
 proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000
 proxy-server socks5://127.0.0.1:19082 -name s5m-smartdns-ipv4-19082
 proxy-server socks5://127.0.0.1:26001 -name s5m-smartdns-ipv6-26001
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
-server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
-server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv4-19082 -exclude-default-group
-server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv6-26001 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv6-26000 -exclude-default-group
+server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv4-19082 -exclude-default-group
+server-https https://dns.google/dns-query -host-ip 2001:4860:4860::8888 -host-name dns.google -tls-host-verify dns.google -group group-b -proxy s5m-smartdns-ipv6-26001 -exclude-default-group
 `)
 	probe := func(_ context.Context, _ string, upstream smartDNSPerClientDoTUpstream) error {
 		if upstream.Group == "group-a" && upstream.Family == "ipv6" {
@@ -285,7 +288,7 @@ server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns
 
 func TestPerClientDoTHealthSnapshotAutomaticallyRecoversOnNextProbe(t *testing.T) {
 	config := []byte(`proxy-server socks5://127.0.0.1:19081 -name s5m-smartdns-ipv4-19081
-server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
+server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group group-a -proxy s5m-smartdns-ipv4-19081 -exclude-default-group
 `)
 	probeCalls := 0
 	probe := func(_ context.Context, _ string, _ smartDNSPerClientDoTUpstream) error {

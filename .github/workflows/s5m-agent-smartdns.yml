@@ -276,7 +276,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Test per-upstream DoT diagnostic behavior
+      - name: Test per-upstream DoH diagnostic behavior
         run: sh s5m-agent/smartdns/tests/diagnose-dot-upstreams-contract.sh
       - name: Test SmartDNS local DNS healthcheck contract
         run: sh s5m-agent/smartdns/tests/healthcheck-contract.sh
@@ -331,18 +331,19 @@ jobs:
           grep -q '^cache-file /data/smartdns.cache$' s5m-agent/smartdns/smartdns.conf
           grep -q '^cache-checkpoint-time 3600$' s5m-agent/smartdns/smartdns.conf
           grep -q 'bind-tcp 127.0.0.1:6054 -group china-dot' s5m-agent/smartdns/smartdns.conf
-          grep -Fq 'server-tls [2400:3200::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' s5m-agent/smartdns/smartdns.conf
-          grep -Fq 'server-tls [2400:3200:baba::1]:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' s5m-agent/smartdns/smartdns.conf
+          grep -Fq 'server-https https://dns.alidns.com/dns-query -host-ip 2400:3200::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' s5m-agent/smartdns/smartdns.conf
+          grep -Fq 'server-https https://dns.alidns.com/dns-query -host-ip 2400:3200:baba::1 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com' s5m-agent/smartdns/smartdns.conf
           grep -Fq 'server-https https://dns.google/dns-query -group default -host-name dns.google -tls-host-verify dns.google' s5m-agent/smartdns/smartdns.conf
           ! grep -Eq '^server-tls (1\\.1\\.1\\.1|8\\.8\\.8\\.8|\\[2606:4700:4700::1111\\]|\\[2001:4860:4860::8888\\]):853' s5m-agent/smartdns/smartdns.conf
-          grep -Fq 'server-tls 223.5.5.5:853' s5m-agent/smartdns/smartdns.conf
-          grep -Fq 'server-tls 223.6.6.6:853' s5m-agent/smartdns/smartdns.conf
-          grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group' s5m-agent/smartdns/smartdns.conf
+          grep -Fq 'server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5' s5m-agent/smartdns/smartdns.conf
+          grep -Fq 'server-https https://dns.alidns.com/dns-query -host-ip 223.6.6.6' s5m-agent/smartdns/smartdns.conf
+          grep -Fqx 'proxy-server socks5://127.0.0.1:7891 -name mihomo-bootstrap' s5m-agent/smartdns/smartdns.conf
+          grep -Fqx 'server 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap' s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'nameserver /cloudflare-dns.com/bootstrap-dns' s5m-agent/smartdns/smartdns.conf
           grep -Fqx 'nameserver /dns.google/bootstrap-dns' s5m-agent/smartdns/smartdns.conf
-          grep -Fq 'server-tls 1.12.12.12:853' s5m-agent/smartdns/smartdns.conf
-          grep -Fq 'server-tls 120.53.53.53:853' s5m-agent/smartdns/smartdns.conf
+          grep -Fq 'server-https https://doh.pub/dns-query -host-ip 1.12.12.12' s5m-agent/smartdns/smartdns.conf
+          grep -Fq 'server-https https://doh.pub/dns-query -host-ip 120.53.53.53' s5m-agent/smartdns/smartdns.conf
           grep -q 'GEOIP,CN,PROXY' server/internal/app/configgen*.go
           grep -q 'GEOIP,CN,REJECT' server/internal/app/configgen*.go
           grep -q 'rules = append(rules, "MATCH,DIRECT")' server/internal/app/configgen*.go
@@ -478,6 +479,9 @@ jobs:
           grep -Fq 'image: ${S5M_AGENT_IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}' s5m-agent/docker-compose.yml
           ! grep -q "6053:6053" s5m-agent/docker-compose.yml
           ! grep -q '7890:7890' s5m-agent/docker-compose.yml
+          ! grep -q '7891:7891' s5m-agent/docker-compose.yml
+          ! grep -q 'EXPOSE.*7891' s5m-agent/Dockerfile
+          ! grep -q 'EXPOSE.*7891' s5m-agent/Dockerfile.smartdns
           ! grep -q 'EXPOSE.*7890' s5m-agent/Dockerfile
           ! grep -q 'EXPOSE.*7890' s5m-agent/Dockerfile.smartdns
           ! grep -q 'PORT_PROXY.*7890' scripts/s5m-deploy.sh
@@ -606,7 +610,7 @@ jobs:
           docker exec "$container" pidof smartdns >/dev/null
           docker exec "$container" sh -ec 'ip -6 addr show dev Meta | grep -q "fd42:6b7c:8d9e:1:"; ip -6 route get fd42:6b7c:8d9e::1234 | grep -q "dev Meta"'
           # The Agent system resolver must resolve the controller through TUN DNS hijack,
-          # and the Mihomo listener must answer the same v2net.cc-specific DoT policy.
+          # and the Mihomo listener must answer the same v2net.cc-specific DoH policy.
           if ! docker exec "$container" sh -ec '
             set -x
             system_soa="$(dig +short +time=6 +tries=1 v2net.cc SOA)"
@@ -718,6 +722,10 @@ jobs:
           [[ -n "$agent_port" ]]
           if docker port "$container" 7890/tcp 2>/dev/null | grep -q .; then
             echo "Explicit proxy port 7890 must not be published" >&2
+            exit 1
+          fi
+          if docker port "$container" 7891/tcp 2>/dev/null | grep -q .; then
+            echo "Dedicated SmartDNS SOCKS port 7891 must not be published" >&2
             exit 1
           fi
 

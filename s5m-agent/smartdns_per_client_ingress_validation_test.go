@@ -16,15 +16,15 @@ func validPerClientIngressFixture() ([]byte, smartDNSPerClientIngressContract) {
 		"bind-tcp 127.0.0.1:6053",
 		"bind 127.0.0.1:6054 -group china-dot",
 		"bind-tcp 127.0.0.1:6054 -group china-dot",
-		"server-tls 223.5.5.5:853 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
+		"server-https https://dns.alidns.com/dns-query -host-ip 223.5.5.5 -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group",
 		"bind 172.31.0.10:6055",
 		"bind-tcp 172.31.0.10:6055",
 		"proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-ipv4-16000",
 		"proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000",
-		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group "+group+" -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
-		"server-tls 8.8.8.8:853 -host-name dns.google -tls-host-verify dns.google -group "+group+" -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
-		"server-tls [2606:4700:4700::1111]:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group "+group+" -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
-		"server-tls [2001:4860:4860::8888]:853 -host-name dns.google -tls-host-verify dns.google -group "+group+" -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group "+group+" -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
+		"server-https https://dns.google/dns-query -host-ip 8.8.8.8 -host-name dns.google -tls-host-verify dns.google -group "+group+" -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group "+group+" -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
+		"server-https https://dns.google/dns-query -host-ip 2001:4860:4860::8888 -host-name dns.google -tls-host-verify dns.google -group "+group+" -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
 		"group-begin "+group,
 		"group-match -client-ip 192.168.50.10/32",
 		"group-end",
@@ -183,6 +183,7 @@ func TestHasPerClientSmartDNSDirectives(t *testing.T) {
 		want bool
 	}{
 		{name: "shared loopback", config: "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853", want: false},
+		{name: "shared bootstrap proxy", config: "proxy-server socks5://127.0.0.1:7890 -name mihomo-bootstrap\nserver 223.5.5.5 -group bootstrap-dns -exclude-default-group -proxy mihomo-bootstrap", want: false},
 		{name: "dedicated ingress listener", config: "bind 172.31.0.10:6055", want: true},
 		{name: "proxy declaration", config: "proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-ipv4-16000", want: true},
 		{name: "client match group", config: "group-match -client-ip 192.168.50.0/24", want: true},
@@ -307,17 +308,23 @@ func TestSmartDNSIngressContractJSONSchema(t *testing.T) {
 	}
 }
 
-func TestValidateSmartDNSConfigWithIngressRejectsDefaultDoHAndUnknownDoTOptions(t *testing.T) {
+func TestValidateSmartDNSConfigWithIngressRejectsUnscopedDoHAndLegacyPerClientDoT(t *testing.T) {
 	config, contract := validPerClientIngressFixture()
-	withDoH := string(config) + "\nserver-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
-	if err := validateSmartDNSConfigWithIngress([]byte(withDoH), contract); err == nil {
+	withUnscopedDoH := string(config) + "\nserver-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	if err := validateSmartDNSConfigWithIngress([]byte(withUnscopedDoH), contract); err == nil {
 		t.Fatal("ungrouped DoH upstream accepted in per-client mode")
+	}
+	legacyDoT := strings.Replace(string(config),
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1",
+		"server-tls 1.1.1.1:853", 1)
+	if err := validateSmartDNSConfigWithIngress([]byte(legacyDoT), contract); err == nil {
+		t.Fatal("legacy per-client DoT upstream must be rejected")
 	}
 	withUnknownOption := strings.Replace(string(config),
 		"-proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
 		"-proxy s5m-smartdns-ipv4-16000 -exclude-default-group -bootstrap-dns 1.1.1.1", 1)
 	if err := validateSmartDNSConfigWithIngress([]byte(withUnknownOption), contract); err == nil {
-		t.Fatal("unknown per-client DoT option accepted")
+		t.Fatal("unknown per-client DoH option accepted")
 	}
 }
 
