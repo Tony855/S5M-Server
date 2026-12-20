@@ -82,7 +82,7 @@ failure_output="$(
 printf '%s\n' "$failure_output" | grep -Fq 'reason=TLS_CERTIFICATE'
 
 # A refused connection from dig is the temporary local probe listener, not
-# proof that the remote DoH/443 endpoint refused TCP/853.
+# proof that the remote HTTPS/443 endpoint refused the DNS query.
 listener_failure_output="$(
   CAPTURE_DIR="$TMP/captured" SMARTDNS_BIN="$TMP/bin/smartdns" DIG_BIN="$TMP/bin/dig" \
   FAKE_DOH_FAIL_ALL=1 FAKE_DIG_ERROR='communications error to 127.0.0.1#30001: connection refused' \
