@@ -229,9 +229,9 @@ func isMihomoSmartDNSBootstrapRoute(rule string) bool {
 		strings.HasPrefix(upper, "AND,((PROCESS-NAME,SMARTDNS),(NETWORK,TCP),(DST-PORT,53)),")
 }
 
-func isMihomoSmartDNSFamilyDoTRoute(rule string) bool {
+func isMihomoSmartDNSFamilyDoHRoute(rule string) bool {
 	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rule)),
-		"AND,((PROCESS-NAME,SMARTDNS),(NETWORK,TCP),(DST-PORT,853),")
+		"AND,((PROCESS-NAME,SMARTDNS),(NETWORK,TCP),(DST-PORT,443),")
 }
 
 func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...string) (bool, error) {
@@ -252,7 +252,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		policy = map[string]interface{}{}; dns["nameserver-policy"] = policy; changed = true
 	}
 	if _, exists := policy["+.v2net.cc"]; exists { delete(policy, "+.v2net.cc"); changed = true }
-	// Mihomo's own DoH/DoT requests must obey the same proxy routing
+	// Mihomo's own DoH/DoH requests must obey the same proxy routing
 	// policy as application traffic. Never allow a controller payload to
 	// disable this and bypass the SmartDNS/proxy egress rules.
 	if value, ok := dns["respect-rules"].(bool); !ok || !value {
@@ -261,7 +261,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 	}
 	// Mihomo requires proxy-server-nameserver when respect-rules is enabled.
 	// Keep proxy-hostname bootstrap independent from the proxy being built by
-	// using the same literal-IP encrypted DoT endpoints as the controller bootstrap.
+	// using the same literal-IP encrypted DoH endpoints as the controller bootstrap.
 	proxyBootstrap, ok := dns["proxy-server-nameserver"].([]interface{})
 	if !ok {
 		if raw, exists := dns["proxy-server-nameserver"]; exists && raw != nil {
@@ -331,7 +331,7 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		}
 		next = append(next, raw)
 		if isString {
-			if smartDNSFamilyRouteIndex < 0 && isMihomoSmartDNSFamilyDoTRoute(value) {
+			if smartDNSFamilyRouteIndex < 0 && isMihomoSmartDNSFamilyDoHRoute(value) {
 				smartDNSFamilyRouteIndex = len(next)-1
 			}
 			if smartDNSProcessRouteIndex < 0 {
@@ -342,8 +342,8 @@ func ensureV2NetDNSBootstrap(cfg map[string]interface{}, controllerHosts ...stri
 		}
 	}
 	// Global literal-IP DIRECT exceptions are for Mihomo's own resolver and
-	// domestic DoT. Keep them after SmartDNS's explicit 53/853 bootstrap route
-	// but before the family-specific DoT rules so domestic DoT stays DIRECT.
+	// domestic DoH. Keep them after SmartDNS's explicit 53/853 bootstrap route
+	// but before the family-specific DoH rules so domestic DoH stays DIRECT.
 	insertAt := smartDNSFamilyRouteIndex
 	if insertAt < 0 { insertAt = smartDNSProcessRouteIndex }
 	if insertAt < 0 {

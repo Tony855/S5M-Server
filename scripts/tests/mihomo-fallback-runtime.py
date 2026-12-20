@@ -198,7 +198,7 @@ rules:
         Path(temp, "config.yaml").write_text(config, encoding="utf-8")
 
         # Validate the exact logical-rule syntax used by the SmartDNS IPv4/IPv6
-        # DoT egress policy with the pinned Mihomo binary, without network access.
+        # DoH egress policy with the pinned Mihomo binary, without network access.
         family_config = """
 mode: rule
 log-level: info
@@ -212,8 +212,8 @@ proxy-groups:
     url: http://mihomo-health-check.invalid/generate_204
     interval: 30
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 """
@@ -227,7 +227,7 @@ rules:
             ],
             check=True,
         )
-        print("PASS: pinned Mihomo accepts family-specific SmartDNS DoT AND rules")
+        print("PASS: pinned Mihomo accepts family-specific SmartDNS DoH AND rules")
         command = [
             "docker", "run", "-d", "--rm", "--name", NAME, "--network", "host",
             "-v", f"{temp}:/tmp/mihomo:ro",
@@ -458,7 +458,7 @@ rules:
                 if read_exact(client, 2) != b"\x05\x00":
                     raise RuntimeError("Mihomo SOCKS listener rejected no-auth method")
                 target = socket.inet_pton(socket.AF_INET6, "2606:4700:4700::1111")
-                client.sendall(b"\x05\x01\x00\x04" + target + (853).to_bytes(2, "big"))
+                client.sendall(b"\x05\x01\x00\x04" + target + (443).to_bytes(2, "big"))
                 reply = read_exact(client, 4)
                 if reply[:2] != b"\x05\x00":
                     raise RuntimeError(f"Mihomo CONNECT failed: {reply!r}")
@@ -501,7 +501,7 @@ rules:
                         f"within 45 seconds: {observed!r}; Mihomo logs: {diagnostic}"
                     )
             server_thread.join(timeout=0.5)
-            expected = {"atyp": 4, "address": "2606:4700:4700::1111", "port": 853, "payload": b"S5M-IPv6-ATYP-PROBE"}
+            expected = {"atyp": 4, "address": "2606:4700:4700::1111", "port": 443, "payload": b"S5M-IPv6-ATYP-PROBE"}
             if observed != expected:
                 raise RuntimeError(f"IPv6 destination was not preserved as SOCKS5 ATYP=4: {observed!r}")
             print("PASS: IPv4 SOCKS5 ingress carries IPv6 CONNECT destination as ATYP=4 to TCP/853")

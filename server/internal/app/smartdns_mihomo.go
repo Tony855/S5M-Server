@@ -10,10 +10,10 @@ import (
 
 // smartDNSFamilyRouteRules creates optional, explicit TCP/853 routes before the
 // shared process fallback. The destination address family, not the proxy
-// server's own address family, determines which selected node receives a DoT
+// server's own address family, determines which selected node receives a DoH
 // connection.
 func smartDNSFamilyRouteRules(plan SmartDNSRoutingPlan) []string {
-	// Every DoT address family gets an explicit rule. An unset family is
+	// Every DoH address family gets an explicit rule. An unset family is
 	// deliberately rejected instead of falling through to the shared group,
 	// whose members may not support that address family.
 	ipv4Target := strings.TrimSpace(plan.IPv4ProxyName)
@@ -25,15 +25,15 @@ func smartDNSFamilyRouteRules(plan SmartDNSRoutingPlan) []string {
 		ipv6Target = "REJECT"
 	}
 	return []string{
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0))," + ipv4Target,
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0))," + ipv6Target,
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0))," + ipv4Target,
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0))," + ipv6Target,
 	}
 }
 
 func isSmartDNSFamilyRouteRule(rule string) bool {
 	rule = strings.TrimSpace(rule)
-	return strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),") ||
-		strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),")
+	return strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),") ||
+		strings.HasPrefix(rule, "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),")
 }
 
 // smartDNSBootstrapRouteRules forces SmartDNS's plain-DNS bootstrap lookups
@@ -92,8 +92,8 @@ func isSmartDNSBootstrapDirectRule(rule string) bool {
 func parseSmartDNSFamilyRouteRule(rule string) (family, target string, ok bool) {
 	rule = strings.TrimSpace(rule)
 	for _, item := range []struct{ family, prefix string }{
-		{"ipv4", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),"},
-		{"ipv6", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),"},
+		{"ipv4", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),"},
+		{"ipv6", "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),"},
 	} {
 		if strings.HasPrefix(rule, item.prefix) {
 			target = strings.TrimSpace(strings.TrimPrefix(rule, item.prefix))
@@ -495,10 +495,10 @@ func applySmartDNSPerClientListeners(document string, plan SmartDNSRoutingPlan) 
 		v6Proxy := strings.TrimSpace(client.IPv6ProxyName)
 		if v6Proxy == "" { v6Proxy = strings.TrimSpace(client.ProxyName) }
 		if !allowed[v4Proxy] || !existingProxies[v4Proxy] {
-			return "", fmt.Errorf("客户端 %s IPv4 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v4Proxy)
+			return "", fmt.Errorf("客户端 %s IPv4 DoH 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v4Proxy)
 		}
 		if !allowed[v6Proxy] || !existingProxies[v6Proxy] {
-			return "", fmt.Errorf("客户端 %s IPv6 DoT 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v6Proxy)
+			return "", fmt.Errorf("客户端 %s IPv6 DoH 代理 %q 未出现在当前 Mihomo 配置中", client.ClientCIDR, v6Proxy)
 		}
 	}
 	mappings, err := buildSmartDNSClientRuntimeMappings(plan, usedPorts, usedNames)

@@ -111,8 +111,8 @@ proxies:
 		"IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-a",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-a",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
 		"DOMAIN,private.example.com,DIRECT",
 		"IP-CIDR,192.0.2.0/24,DIRECT,no-resolve",
@@ -142,8 +142,8 @@ proxies:
 	rules := doc["rules"].([]any)
 	if rules[0] != "AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY" ||
 		rules[1] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY" ||
-		rules[8] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a" ||
-		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a" ||
+		rules[8] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-a" ||
+		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-a" ||
 		rules[10] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" || rules[11] != "DOMAIN,custom.example.com,DIRECT" {
 		t.Fatalf("custom domain rule incorrectly precedes SmartDNS routing: %#v", rules)
 	}
@@ -929,7 +929,7 @@ func TestPerClientSmartDNSEgressIndependentOfBusinessRoutingModes(t *testing.T) 
 }
 
 
-func TestApplySmartDNSSharedFallbackAddsFamilySpecificDoTRoutesBeforeDefault(t *testing.T) {
+func TestApplySmartDNSSharedFallbackAddsFamilySpecificDoHRoutesBeforeDefault(t *testing.T) {
 	input := `proxies:
   - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
   - {name: node-v6, type: socks5, server: 192.0.2.11, port: 1080}
@@ -958,8 +958,8 @@ rules:
 		"IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
 		"MATCH,REJECT",
 	}
@@ -994,8 +994,8 @@ func TestApplySmartDNSSharedFallbackInsertsFamilyRoutesWhenDefaultRuleIsMissing(
 		rules[5] != "IP-CIDR,120.53.53.53/32,DIRECT,no-resolve" ||
 		rules[6] != "IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve" ||
 		rules[7] != "IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve" ||
-		rules[8] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4" ||
-		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6" ||
+		rules[8] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4" ||
+		rules[9] != "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6" ||
 		rules[10] != "PROCESS-NAME,smartdns,SMARTDNS-PROXY" ||
 		rules[11] != "DOMAIN,bind.v2net.cc,DIRECT" {
 		t.Fatalf("unexpected inserted family route order: %#v", rules)
@@ -1010,8 +1010,8 @@ func TestApplySmartDNSSharedFallbackRegeneratesFamilyRoutesWithoutStaleTargets(t
   - {name: new-v4, type: socks5, server: 192.0.2.12, port: 1080}
   - {name: new-v6, type: socks5, server: 192.0.2.13, port: 1080}
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),old-v4
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),old-v6
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),old-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),old-v6
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - PROCESS-NAME,smartdns,old-v4
   - MATCH,REJECT
@@ -1028,23 +1028,23 @@ rules:
 			ipv4: "new-v4",
 			ipv6: "new-v6",
 			want: []string{
-				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),new-v4",
-				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),new-v6",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),new-v4",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),new-v6",
 			},
 		},
 		{
 			name: "IPv6 route removed",
 			ipv4: "new-v4",
 			want: []string{
-				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),new-v4",
-				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),new-v4",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),REJECT",
 			},
 		},
 		{
 			name: "both family overrides removed",
 			want: []string{
-				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
-				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),REJECT",
+				"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),REJECT",
 			},
 		},
 	}
@@ -1106,7 +1106,7 @@ rules:
 }
 
 
-func TestApplySmartDNSSharedFallbackRejectsUnassignedDoTFamilies(t *testing.T) {
+func TestApplySmartDNSSharedFallbackRejectsUnassignedDoHFamilies(t *testing.T) {
 	input := `rules:
   - PROCESS-NAME,smartdns,DIRECT
   - MATCH,DIRECT
@@ -1134,8 +1134,8 @@ func TestApplySmartDNSSharedFallbackRejectsUnassignedDoTFamilies(t *testing.T) {
 		"IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),REJECT",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
 	}
 	if len(rules) < len(want) {

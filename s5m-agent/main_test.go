@@ -2333,7 +2333,7 @@ func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.
 	}
 	resolvers, ok := policy["bind.v2net.cc"].([]interface{})
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoT resolvers: %#v", policy["bind.v2net.cc"])
+		t.Fatalf("controller domain must use independent DoH resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	mode, ok := dns["fake-ip-filter-mode"].(string)
 	if !ok || mode != "blacklist" {
@@ -2419,7 +2419,7 @@ func TestEnsureV2NetDNSBootstrapMigratesLegacyBroadPolicyToExactController(t *te
 	}
 }
 
-func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
+func TestEnsureV2NetDNSBootstrapUsesDedicatedDoHAndIsIdempotent(t *testing.T) {
 	cfg := map[string]interface{}{
 		"dns": map[string]interface{}{
 			"respect-rules": false,
@@ -2434,8 +2434,8 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 			"DOMAIN,bind.v2net.cc,DIRECT",
 			"AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),SMARTDNS-PROXY",
 			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),SMARTDNS-PROXY",
-			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a",
-			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a",
+			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-a",
+			"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-a",
 			"PROCESS-NAME,smartdns,PROXY",
 			"IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
 			"IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
@@ -2458,7 +2458,7 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 	policy := dns["nameserver-policy"].(map[string]interface{})
 	resolvers, ok := policy["bind.v2net.cc"].([]interface{})
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("v2net.cc must use independent DoT resolvers: %#v", policy["bind.v2net.cc"])
+		t.Fatalf("v2net.cc must use independent DoH resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("existing DNS policy was not preserved: %#v", policy)
@@ -2495,8 +2495,8 @@ func TestEnsureV2NetDNSBootstrapUsesDedicatedDoTAndIsIdempotent(t *testing.T) {
 		"IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
 		"IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-a",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-a",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-a",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-a",
 		"PROCESS-NAME,smartdns,PROXY",
 		"MATCH,REJECT",
 	}

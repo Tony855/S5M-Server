@@ -244,8 +244,8 @@ proxy-groups:
     type: fallback
     proxies: [node-v4, node-v6]
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `, server.URL)
@@ -264,14 +264,14 @@ rules:
 	}
 }
 
-func TestParseSmartDNSFamilyDoTRouteRequiresExactGeneratedRule(t *testing.T) {
+func TestParseSmartDNSFamilyDoHRouteRequiresExactGeneratedRule(t *testing.T) {
 	for _, tc := range []struct{ rule, family, target string; ok bool }{
-		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4", "ipv4", "node-v4", true},
-		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6", "ipv6", "node-v6", true},
-		{"AND,((PROCESS-NAME,other),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6", "", "", false},
+		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4", "ipv4", "node-v4", true},
+		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6", "ipv6", "node-v6", true},
+		{"AND,((PROCESS-NAME,other),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6", "", "", false},
 		{"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53),(IP-CIDR6,::/0)),node-v6", "", "", false},
 	} {
-		family, target, ok := parseSmartDNSFamilyDoTRoute(tc.rule)
+		family, target, ok := parseSmartDNSFamilyDoHRoute(tc.rule)
 		if family != tc.family || target != tc.target || ok != tc.ok {
 			t.Fatalf("parse(%q) = %q, %q, %v", tc.rule, family, target, ok)
 		}
@@ -303,8 +303,8 @@ proxy-groups:
     type: fallback
     proxies: [node-v4, node-v6]
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `, server.URL)
@@ -340,14 +340,14 @@ rules:
 
 
 func TestProbeSmartDNSUpstreamRouteFailsClosedOnMalformedOrDuplicateFamilyRules(t *testing.T) {
-	validV4 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4"
-	validV6 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6"
+	validV4 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4"
+	validV6 := "AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6"
 	cases := []struct {
 		name string
 		rules string
 	}{
-		{name: "malformed family matcher", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/1)),node-v4"},
-		{name: "missing family target", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0))"},
+		{name: "malformed family matcher", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/1)),node-v4"},
+		{name: "missing family target", rules: "  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0))"},
 		{name: "duplicate IPv4 routes", rules: "  - " + validV4 + "\n  - " + validV4 + "\n  - " + validV6},
 	}
 	for _, tc := range cases {
@@ -410,8 +410,8 @@ proxy-groups:
     type: fallback
     proxies: [node-v4]
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),REJECT
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,REJECT
 `, server.URL)
@@ -433,8 +433,8 @@ proxy-groups:
     type: fallback
     proxies: []
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),REJECT
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),REJECT
   - PROCESS-NAME,smartdns,REJECT
   - MATCH,REJECT
 `
@@ -449,7 +449,7 @@ func TestProbeSmartDNSUpstreamRouteRejectsMissingAddressFamilyRule(t *testing.T)
 proxies:
   - {name: node-v4, type: socks5, server: 192.0.2.10, port: 1080}
 rules:
-  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4
+  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4
   - PROCESS-NAME,smartdns,node-v4
   - MATCH,REJECT
 `

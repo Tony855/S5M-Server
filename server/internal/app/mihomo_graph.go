@@ -224,20 +224,20 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		parts := strings.Split(trimmedRule, ",")
 		if family, target, ok := parseSmartDNSFamilyRouteRule(rule); ok {
 			if _, exists := familyRouteIndexes[family]; exists {
-				return fmt.Errorf("SmartDNS %s DoT 出口规则重复", family)
+				return fmt.Errorf("SmartDNS %s DoH 出口规则重复", family)
 			}
 			familyRouteIndexes[family] = i
 			if strings.EqualFold(target, "DIRECT") ||
 				(mihomoBuiltinPolicies[strings.ToUpper(target)] &&
 					!strings.EqualFold(target, "REJECT") &&
 					!strings.EqualFold(target, "REJECT-DROP")) {
-				return fmt.Errorf("SmartDNS %s DoT 出口不能使用不安全的内置策略 %q", family, target)
+				return fmt.Errorf("SmartDNS %s DoH 出口不能使用不安全的内置策略 %q", family, target)
 			}
 			if !validTarget(target) {
-				return fmt.Errorf("SmartDNS %s DoT 出口引用了不存在的代理 %q", family, target)
+				return fmt.Errorf("SmartDNS %s DoH 出口引用了不存在的代理 %q", family, target)
 			}
 			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
-				return fmt.Errorf("SmartDNS %s DoT 出口 %q 可直接或间接到达 DIRECT", family, target)
+				return fmt.Errorf("SmartDNS %s DoH 出口 %q 可直接或间接到达 DIRECT", family, target)
 			}
 		}
 		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
@@ -284,15 +284,15 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		return fmt.Errorf("rules 必须且只能在末尾包含一条 MATCH 终止规则")
 	}
 	if len(familyRouteIndexes) > 0 && smartDNSCount == 0 {
-		return fmt.Errorf("SmartDNS IPv4/IPv6 DoT 出口规则必须配有进程级 fail-closed fallback")
+		return fmt.Errorf("SmartDNS IPv4/IPv6 DoH 出口规则必须配有进程级 fail-closed fallback")
 	}
 	for family, index := range familyRouteIndexes {
 		if index >= smartDNSIndex {
-			return fmt.Errorf("SmartDNS %s DoT 出口规则必须位于进程级 fallback 之前", family)
+			return fmt.Errorf("SmartDNS %s DoH 出口规则必须位于进程级 fallback 之前", family)
 		}
 	}
 	if smartDNSCount > 0 {
-		// Only the exact controller bypasses and validated family-specific DoT
+		// Only the exact controller bypasses and validated family-specific DoH
 		// rules may precede the SmartDNS process fallback. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
 		// ahead of it could shadow DNS egress and inherit a DIRECT policy.
 		seenControllerHost := false
@@ -336,7 +336,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 			if !exists { return fmt.Errorf("SmartDNS 启用时必须包含 %s/53 Bootstrap 强制出口规则", strings.ToUpper(network)) }
 			if index >= smartDNSIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于进程兜底之前", strings.ToUpper(network)) }
 			for family, familyIndex := range familyRouteIndexes {
-				if index >= familyIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于 %s DoT 专用路由之前", strings.ToUpper(network), family) }
+				if index >= familyIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于 %s DoH 专用路由之前", strings.ToUpper(network), family) }
 			}
 			for required, directIndex := range bootstrapDirectIndexes {
 				if index >= directIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于全局 DNS 直连例外之前: %q", strings.ToUpper(network), required) }
@@ -344,7 +344,7 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		}
 		for family, familyIndex := range familyRouteIndexes {
 			for required, directIndex := range bootstrapDirectIndexes {
-				if directIndex >= familyIndex { return fmt.Errorf("SmartDNS 全局 DNS 直连例外必须位于 %s DoT 专用路由之前: %q", family, required) }
+				if directIndex >= familyIndex { return fmt.Errorf("SmartDNS 全局 DNS 直连例外必须位于 %s DoH 专用路由之前: %q", family, required) }
 			}
 		}
 		for _, required := range smartDNSBootstrapDirectRules() {

@@ -291,7 +291,7 @@ tun:
 	}
 }
 
-func TestNormalizeAgentProxyConfigRoutesChinaDomainsToDomesticDoT(t *testing.T) {
+func TestNormalizeAgentProxyConfigRoutesChinaDomainsToDomesticDoH(t *testing.T) {
 	input := `secret: test-secret
 dns:
   nameserver-policy:
@@ -1594,7 +1594,7 @@ func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	}
 	resolvers, ok := policy["bind.v2net.cc"].([]any)
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoT bootstrap resolvers: %#v", policy["bind.v2net.cc"])
+		t.Fatalf("controller domain must use independent DoH bootstrap resolvers: %#v", policy["bind.v2net.cc"])
 	}
 	if policy["geosite:cn"] != "127.0.0.1:6054" {
 		t.Fatalf("controller bootstrap must preserve the domestic SmartDNS policy: %#v", policy["geosite:cn"])
@@ -2759,8 +2759,8 @@ func TestPruneDanglingProxyReferencesPreservesNestedSmartDNSFamilyRoutes(t *test
 		map[string]any{"name": "node-v6"},
 	}
 	rules := []any{
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),node-v4",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),node-v6",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),node-v4",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),node-v6",
 		"PROCESS-NAME,smartdns,SMARTDNS-PROXY",
 		"MATCH,REJECT",
 	}
@@ -2775,8 +2775,8 @@ func TestPruneDanglingProxyReferencesPreservesNestedSmartDNSFamilyRoutes(t *test
 	_, got, err = pruneDanglingProxyReferences([]any{}, []any{}, rules)
 	if err != nil { t.Fatalf("prune missing family proxies: %v", err) }
 	want := []any{
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR,0.0.0.0/0)),REJECT",
-		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853),(IP-CIDR6,::/0)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR,0.0.0.0/0)),REJECT",
+		"AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,443),(IP-CIDR6,::/0)),REJECT",
 		"PROCESS-NAME,smartdns,REJECT",
 		"MATCH,REJECT",
 	}
