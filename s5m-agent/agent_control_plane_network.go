@@ -51,6 +51,34 @@ func newAgentControlPlaneDialer() *net.Dialer {
 	}
 }
 
+func dialAgentControlPlaneContext(ctx context.Context, network, address string) (net.Conn, error) {
+	started := time.Now()
+	conn, err := newAgentControlPlaneDialer().DialContext(ctx, network, address)
+	elapsed := time.Since(started)
+	if err != nil || elapsed >= 500*time.Millisecond {
+		if err != nil {
+			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s，失败: %v\\n", elapsed, err)
+		} else {
+			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s\\n", elapsed)
+		}
+	}
+	return conn, err
+}
+
+func dialAgentWebSocket(dialer *websocket.Dialer, rawURL string, header http.Header) (*websocket.Conn, *http.Response, error) {
+	started := time.Now()
+	conn, response, err := dialer.Dial(rawURL, header)
+	elapsed := time.Since(started)
+	if err != nil || elapsed >= 500*time.Millisecond {
+		if err != nil {
+			fmt.Printf("Agent 控制面 WebSocket/TLS 握手总耗时 %s，失败: %v\\n", elapsed, err)
+		} else {
+			fmt.Printf("Agent 控制面 WebSocket/TLS 握手总耗时 %s\\n", elapsed)
+		}
+	}
+	return conn, response, err
+}
+
 // newAgentHTTPClient uses the independent platform/bootstrap resolver for
 // HTTPS control-plane and release downloads. It never depends on Mihomo DNS.
 func newAgentHTTPClient(timeout time.Duration) *http.Client {
@@ -58,7 +86,7 @@ func newAgentHTTPClient(timeout time.Duration) *http.Client {
 		Timeout: timeout,
 		Transport: &http.Transport{
 			Proxy:             http.ProxyFromEnvironment,
-			DialContext:       newAgentControlPlaneDialer().DialContext,
+			DialContext:       dialAgentControlPlaneContext,
 			ForceAttemptHTTP2: true,
 		},
 	}
@@ -68,7 +96,7 @@ func newAgentWebSocketDialer() *websocket.Dialer {
 	dialer := newAgentControlPlaneDialer()
 	return &websocket.Dialer{
 		HandshakeTimeout: 8 * time.Second,
-		NetDialContext:   dialer.DialContext,
+		NetDialContext:   dialAgentControlPlaneContext,
 	}
 }
 
@@ -83,7 +111,17 @@ func lookupAgentControlPlaneHostIPs(ctx context.Context, host string) ([]net.IP,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return agentControlPlaneResolver().LookupIP(ctx, "ip", host)
+	started := time.Now()
+	ips, err := agentControlPlaneResolver().LookupIP(ctx, "ip", host)
+	elapsed := time.Since(started)
+	if err != nil || elapsed >= 500*time.Millisecond {
+		if err != nil {
+			fmt.Printf("Agent 控制面 Bootstrap DNS 查询 %s 耗时 %s，失败: %v\\n", host, elapsed, err)
+		} else {
+			fmt.Printf("Agent 控制面 Bootstrap DNS 查询 %s 耗时 %s，返回 %d 个地址\\n", host, elapsed, len(ips))
+		}
+	}
+	return ips, err
 }
 
 func checkAgentControlPlaneDNS(host string) error {
