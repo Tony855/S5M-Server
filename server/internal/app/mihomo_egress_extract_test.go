@@ -165,6 +165,54 @@ func TestExtractMihomoEgressRejectsMalformedProxy(t *testing.T) {
 	}
 }
 
+func TestExtractMihomoProxyProtocolTransportMatrix(t *testing.T) {
+	tests := []struct {
+		name      string
+		proxyType string
+		transport string
+	}{
+		{name: "shadowsocks-short", proxyType: "ss", transport: "tcp"},
+		{name: "shadowsocks", proxyType: "shadowsocks", transport: "tcp"},
+		{name: "shadowsocksr", proxyType: "shadowsocksr", transport: "tcp"},
+		{name: "vmess", proxyType: "vmess", transport: "tcp"},
+		{name: "vless", proxyType: "vless", transport: "tcp"},
+		{name: "trojan", proxyType: "trojan", transport: "tcp"},
+		{name: "snell", proxyType: "snell", transport: "tcp"},
+		{name: "http", proxyType: "http", transport: "tcp"},
+		{name: "socks", proxyType: "socks", transport: "tcp"},
+		{name: "socks5", proxyType: "socks5", transport: "tcp"},
+		{name: "ssh", proxyType: "ssh", transport: "tcp"},
+		{name: "anytls", proxyType: "anytls", transport: "tcp"},
+		{name: "hysteria", proxyType: "hysteria", transport: "udp"},
+		{name: "hysteria2", proxyType: "hysteria2", transport: "udp"},
+		{name: "tuic", proxyType: "tuic", transport: "udp"},
+		{name: "wireguard", proxyType: "wireguard", transport: "udp"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := "proxies:\n" +
+				"  - name: protocol-test\n" +
+				"    type: " + tt.proxyType + "\n" +
+				"    server: edge.example.net\n" +
+				"    port: 443\n"
+			got, err := ExtractMihomoEgressCandidates(config)
+			if err != nil {
+				t.Fatalf("extract %s proxy endpoint: %v", tt.proxyType, err)
+			}
+			if len(got) != 1 {
+				t.Fatalf("expected exactly one proxy candidate, got %+v", got)
+			}
+			candidate := got[0]
+			if candidate.Host != "edge.example.net" || candidate.Port != 443 ||
+				candidate.Transport != tt.transport || candidate.Purpose != "proxy-node" ||
+				candidate.Source != "proxies[0].server" || !candidate.DirectAllowlist {
+				t.Fatalf("unexpected %s egress candidate: %+v", tt.proxyType, candidate)
+			}
+		})
+	}
+}
+
 func TestExtractMihomoEgressRejectsUnknownProxyTransport(t *testing.T) {
 	for _, config := range []string{
 		"proxies:\n  - name: missing-type\n    server: edge.example.net\n    port: 443\n",
