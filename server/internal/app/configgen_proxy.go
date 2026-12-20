@@ -59,9 +59,7 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 		case "PROXY", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL":
 			return "", fmt.Errorf("代理名称 %q 与 Mihomo 内置策略或托管分组名称冲突", p.Name)
 		}
-		switch p.Type {
-		case "socks5", "http", "ss", "vmess", "vless", "trojan":
-		default:
+		if !isSupportedProxyType(p.Type) {
 			return "", fmt.Errorf("代理 %q 的类型无效：%q", p.Name, p.Type)
 		}
 		if p.Server == "" || strings.ContainsAny(p.Server, " \t\r\n") {
