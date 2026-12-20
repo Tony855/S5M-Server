@@ -114,6 +114,9 @@ func ExtractMihomoDNSUpstreams(document string) ([]MihomoDNSUpstream, error) {
 
 func mihomoOutboundNames(root map[string]any) (map[string]bool, error) {
 	names := make(map[string]bool)
+	// Mihomo built-in reject policies are valid fail-closed DNS transport targets.
+	names["REJECT"] = true
+	names["REJECT-DROP"] = true
 	for _, key := range []string{"proxies", "proxy-groups"} {
 		raw, exists := root[key]
 		if !exists || raw == nil {
