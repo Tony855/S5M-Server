@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-const smartDNSSharedDoTDiagnosticPath = "/usr/local/bin/s5m-smartdns-dot-diagnose"
+const smartDNSSharedDoHDiagnosticPath = "/usr/local/bin/s5m-smartdns-dot-diagnose"
 
-type smartDNSSharedDoTUpstreamHealth struct {
+type smartDNSSharedDoHUpstreamHealth struct {
 	Family   string `json:"family"`
 	Group    string `json:"group"`
 	Endpoint string `json:"endpoint"`
@@ -23,36 +23,36 @@ type smartDNSSharedDoTUpstreamHealth struct {
 	Error    string `json:"error,omitempty"`
 }
 
-type smartDNSSharedDoTGroupHealth struct {
+type smartDNSSharedDoHGroupHealth struct {
 	Group   string `json:"group"`
 	Healthy int    `json:"healthy"`
 	Total   int    `json:"total"`
 }
 
-type smartDNSSharedDoTFamilyHealth struct {
+type smartDNSSharedDoHFamilyHealth struct {
 	Family  string `json:"family"`
 	Healthy int    `json:"healthy"`
 	Total   int    `json:"total"`
 }
 
-type smartDNSSharedDoTSnapshot struct {
-	Upstreams []smartDNSSharedDoTUpstreamHealth `json:"upstreams,omitempty"`
-	Groups    []smartDNSSharedDoTGroupHealth    `json:"groups,omitempty"`
-	Families  []smartDNSSharedDoTFamilyHealth   `json:"families,omitempty"`
+type smartDNSSharedDoHSnapshot struct {
+	Upstreams []smartDNSSharedDoHUpstreamHealth `json:"upstreams,omitempty"`
+	Groups    []smartDNSSharedDoHGroupHealth    `json:"groups,omitempty"`
+	Families  []smartDNSSharedDoHFamilyHealth   `json:"families,omitempty"`
 	Error     string                            `json:"error,omitempty"`
 	Available bool                              `json:"available"`
 	Pending   bool                              `json:"pending"`
 }
 
 var (
-	smartDNSSharedDoTEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
-	smartDNSSharedDoTGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
+	smartDNSSharedDoHEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
+	smartDNSSharedDoHGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
 )
 
-var smartDNSSharedDoTCache = struct {
+var smartDNSSharedDoHCache = struct {
 	sync.Mutex
 	key       string
-	snapshot  smartDNSSharedDoTSnapshot
+	snapshot  smartDNSSharedDoHSnapshot
 	updatedAt time.Time
 	running   bool
 }{}
@@ -60,47 +60,47 @@ var smartDNSSharedDoTCache = struct {
 // Status collection must not block a Master heartbeat for the duration of
 // several sequential TLS probes. Refresh in the background and reuse a
 // config-hash-scoped snapshot for at most 30 seconds.
-func smartDNSSharedDoTHealthSnapshot(configPath string) smartDNSSharedDoTSnapshot {
+func smartDNSSharedDoHHealthSnapshot(configPath string) smartDNSSharedDoHSnapshot {
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return smartDNSSharedDoTSnapshot{Error: safeSmartDNSDiagnostic(err.Error())}
+		return smartDNSSharedDoHSnapshot{Error: safeSmartDNSDiagnostic(err.Error())}
 	}
 	sum := sha256.Sum256(data)
 	key := configPath + ":" + hex.EncodeToString(sum[:])
-	smartDNSSharedDoTCache.Lock()
-	if smartDNSSharedDoTCache.key != key {
-		smartDNSSharedDoTCache.key = key
-		smartDNSSharedDoTCache.snapshot = smartDNSSharedDoTSnapshot{Pending: true}
-		smartDNSSharedDoTCache.updatedAt = time.Time{}
+	smartDNSSharedDoHCache.Lock()
+	if smartDNSSharedDoHCache.key != key {
+		smartDNSSharedDoHCache.key = key
+		smartDNSSharedDoHCache.snapshot = smartDNSSharedDoHSnapshot{Pending: true}
+		smartDNSSharedDoHCache.updatedAt = time.Time{}
 	}
-	if smartDNSSharedDoTCache.running {
-		snapshot := smartDNSSharedDoTCache.snapshot
+	if smartDNSSharedDoHCache.running {
+		snapshot := smartDNSSharedDoHCache.snapshot
 		snapshot.Pending = true
-		smartDNSSharedDoTCache.Unlock()
+		smartDNSSharedDoHCache.Unlock()
 		return snapshot
 	}
-	if !smartDNSSharedDoTCache.updatedAt.IsZero() && time.Since(smartDNSSharedDoTCache.updatedAt) < 30*time.Second {
-		snapshot := smartDNSSharedDoTCache.snapshot
-		smartDNSSharedDoTCache.Unlock()
+	if !smartDNSSharedDoHCache.updatedAt.IsZero() && time.Since(smartDNSSharedDoHCache.updatedAt) < 30*time.Second {
+		snapshot := smartDNSSharedDoHCache.snapshot
+		smartDNSSharedDoHCache.Unlock()
 		return snapshot
 	}
-	smartDNSSharedDoTCache.running = true
-	smartDNSSharedDoTCache.snapshot.Pending = true
-	snapshot := smartDNSSharedDoTCache.snapshot
-	smartDNSSharedDoTCache.Unlock()
+	smartDNSSharedDoHCache.running = true
+	smartDNSSharedDoHCache.snapshot.Pending = true
+	snapshot := smartDNSSharedDoHCache.snapshot
+	smartDNSSharedDoHCache.Unlock()
 
 	go func() {
-		result := smartDNSSharedDoTHealthSnapshotWithRunner(configPath, func(ctx context.Context, path string) ([]byte, error) {
-			return exec.CommandContext(ctx, smartDNSSharedDoTDiagnosticPath, path).CombinedOutput()
+		result := smartDNSSharedDoHHealthSnapshotWithRunner(configPath, func(ctx context.Context, path string) ([]byte, error) {
+			return exec.CommandContext(ctx, smartDNSSharedDoHDiagnosticPath, path).CombinedOutput()
 		})
-		smartDNSSharedDoTCache.Lock()
-		if smartDNSSharedDoTCache.key == key {
+		smartDNSSharedDoHCache.Lock()
+		if smartDNSSharedDoHCache.key == key {
 			result.Pending = false
-			smartDNSSharedDoTCache.snapshot = result
-			smartDNSSharedDoTCache.updatedAt = time.Now()
+			smartDNSSharedDoHCache.snapshot = result
+			smartDNSSharedDoHCache.updatedAt = time.Now()
 		}
-		smartDNSSharedDoTCache.running = false
-		smartDNSSharedDoTCache.Unlock()
+		smartDNSSharedDoHCache.running = false
+		smartDNSSharedDoHCache.Unlock()
 	}()
 	return snapshot
 }
@@ -108,17 +108,17 @@ func smartDNSSharedDoTHealthSnapshot(configPath string) smartDNSSharedDoTSnapsho
 // The diagnostic runs a temporary SmartDNS process so Mihomo's existing
 // PROCESS-NAME,smartdns rules and upstream TLS policy remain authoritative.
 // It never edits the active config or changes SmartDNS's live upstream policy.
-func smartDNSSharedDoTHealthSnapshotWithRunner(
+func smartDNSSharedDoHHealthSnapshotWithRunner(
 	configPath string,
 	run func(context.Context, string) ([]byte, error),
-) smartDNSSharedDoTSnapshot {
+) smartDNSSharedDoHSnapshot {
 	if run == nil {
-		return smartDNSSharedDoTSnapshot{Error: "shared DoH diagnostic runner is unavailable"}
+		return smartDNSSharedDoHSnapshot{Error: "shared DoH diagnostic runner is unavailable"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	output, runErr := run(ctx, configPath)
-	snapshot := parseSmartDNSSharedDoTDiagnosticOutput(output)
+	snapshot := parseSmartDNSSharedDoHDiagnosticOutput(output)
 	if len(snapshot.Upstreams) == 0 {
 		if runErr != nil {
 			snapshot.Error = safeSmartDNSDiagnostic(strings.TrimSpace(string(output) + " " + runErr.Error()))
@@ -137,14 +137,14 @@ func smartDNSSharedDoTHealthSnapshotWithRunner(
 	return snapshot
 }
 
-func parseSmartDNSSharedDoTDiagnosticOutput(output []byte) smartDNSSharedDoTSnapshot {
-	snapshot := smartDNSSharedDoTSnapshot{}
-	families := map[string]*smartDNSSharedDoTFamilyHealth{}
+func parseSmartDNSSharedDoHDiagnosticOutput(output []byte) smartDNSSharedDoHSnapshot {
+	snapshot := smartDNSSharedDoHSnapshot{}
+	families := map[string]*smartDNSSharedDoHFamilyHealth{}
 	for _, raw := range strings.Split(string(output), "\n") {
 		line := strings.TrimSpace(raw)
-		if match := smartDNSSharedDoTEndpointLine.FindStringSubmatch(line); match != nil {
+		if match := smartDNSSharedDoHEndpointLine.FindStringSubmatch(line); match != nil {
 			family := strings.ToLower(match[1])
-			item := smartDNSSharedDoTUpstreamHealth{
+			item := smartDNSSharedDoHUpstreamHealth{
 				Family: family, Group: match[4], Endpoint: match[3], Healthy: match[2] == "OK",
 			}
 			if !item.Healthy {
@@ -159,7 +159,7 @@ func parseSmartDNSSharedDoTDiagnosticOutput(output []byte) smartDNSSharedDoTSnap
 			snapshot.Upstreams = append(snapshot.Upstreams, item)
 			stats := families[family]
 			if stats == nil {
-				stats = &smartDNSSharedDoTFamilyHealth{Family: family}
+				stats = &smartDNSSharedDoHFamilyHealth{Family: family}
 				families[family] = stats
 			}
 			stats.Total++
@@ -168,10 +168,10 @@ func parseSmartDNSSharedDoTDiagnosticOutput(output []byte) smartDNSSharedDoTSnap
 			}
 			continue
 		}
-		if match := smartDNSSharedDoTGroupLine.FindStringSubmatch(line); match != nil {
+		if match := smartDNSSharedDoHGroupLine.FindStringSubmatch(line); match != nil {
 			healthy, _ := strconv.Atoi(match[2])
 			total, _ := strconv.Atoi(match[3])
-			snapshot.Groups = append(snapshot.Groups, smartDNSSharedDoTGroupHealth{
+			snapshot.Groups = append(snapshot.Groups, smartDNSSharedDoHGroupHealth{
 				Group: match[1], Healthy: healthy, Total: total,
 			})
 		}
@@ -184,7 +184,7 @@ func parseSmartDNSSharedDoTDiagnosticOutput(output []byte) smartDNSSharedDoTSnap
 	return snapshot
 }
 
-func (snapshot smartDNSSharedDoTSnapshot) ready() bool {
+func (snapshot smartDNSSharedDoHSnapshot) ready() bool {
 	if !snapshot.Available || len(snapshot.Upstreams) == 0 {
 		return false
 	}
@@ -204,7 +204,7 @@ func (snapshot smartDNSSharedDoTSnapshot) ready() bool {
 	return false
 }
 
-func (snapshot smartDNSSharedDoTSnapshot) degraded() bool {
+func (snapshot smartDNSSharedDoHSnapshot) degraded() bool {
 	if !snapshot.Available {
 		return false
 	}

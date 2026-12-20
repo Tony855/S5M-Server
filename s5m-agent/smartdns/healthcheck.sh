@@ -155,7 +155,7 @@ fi
 
 # This healthcheck validates local listeners and the client DNS path only.
 # It does not attest fresh external DoH/443 reachability. The manual
-# diagnose-dot-upstreams.sh probe is separate from this local listener healthcheck.
+# diagnose-doh-upstreams.sh probe is separate from this local listener healthcheck.
 # A healthy daemon alone does not prove upstream reachability or DNS-hijack behavior.
 dns_listener="$(awk '
   /^dns:[[:space:]]*$/ { in_dns=1; next }

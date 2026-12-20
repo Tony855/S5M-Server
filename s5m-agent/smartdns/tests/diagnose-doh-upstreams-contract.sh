@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/../../.." && pwd)"
-DIAGNOSTIC="$ROOT/s5m-agent/smartdns/diagnose-dot-upstreams.sh"
+DIAGNOSTIC="$ROOT/s5m-agent/smartdns/diagnose-doh-upstreams.sh"
 TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT HUP INT TERM
@@ -68,6 +68,8 @@ captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
 grep -Fq 'server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
 grep -Fq 'log-level debug' "$captured"
+grep -Fq "pid-file $TMP/probe-1.pid" "$captured"
+grep -Fq "cache-file $TMP/probe-1.cache" "$captured"
 ! grep -q -- '-group' "$captured"
 ! grep -q -- '-exclude-default-group' "$captured"
 

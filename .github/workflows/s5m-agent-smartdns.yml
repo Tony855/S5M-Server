@@ -277,7 +277,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Test per-upstream DoH diagnostic behavior
-        run: sh s5m-agent/smartdns/tests/diagnose-dot-upstreams-contract.sh
+        run: sh s5m-agent/smartdns/tests/diagnose-doh-upstreams-contract.sh
       - name: Test SmartDNS local DNS healthcheck contract
         run: sh s5m-agent/smartdns/tests/healthcheck-contract.sh
       - name: Test SmartDNS upstream outage policy

@@ -145,6 +145,9 @@ while IFS= read -r line; do
   probe_log="$TMP_DIR/probe-$index.log"
   dig_log="$TMP_DIR/dig-$index.log"
   {
+    # Keep this short-lived probe independent from the live SmartDNS daemon.
+    printf 'pid-file %s\n' "$TMP_DIR/probe-$index.pid"
+    printf 'cache-file %s\n' "$TMP_DIR/probe-$index.cache"
     if [ "$upstream_group" = "default" ]; then
       printf 'bind 127.0.0.1:%s\n' "$port"
       printf 'bind-tcp 127.0.0.1:%s\n' "$port"

@@ -153,7 +153,7 @@ COPY --from=smartdns-builder /out/usr/sbin/smartdns /usr/sbin/smartdns
 COPY --from=smartdns-builder /out/usr/share/licenses/smartdns /usr/share/licenses/smartdns
 COPY s5m-agent/index.html /app/index.html
 COPY s5m-agent/smartdns/healthcheck.sh /healthcheck.sh
-COPY s5m-agent/smartdns/diagnose-dot-upstreams.sh /usr/local/bin/s5m-smartdns-dot-diagnose
+COPY s5m-agent/smartdns/diagnose-doh-upstreams.sh /usr/local/bin/s5m-smartdns-doh-diagnose
 COPY s5m-agent/smartdns/default-config-smartdns.yaml /app/default-config.yaml
 COPY s5m-agent/smartdns/smartdns.conf /etc/smartdns/smartdns.conf
 COPY s5m-agent/smartdns/cont-init.d/20-smartdns-config /etc/cont-init.d/20-smartdns-config
@@ -162,14 +162,14 @@ COPY s5m-agent/services/ /etc/s6-overlay/s6-rc.d/
 COPY s5m-agent/smartdns/services/smartdns/ /etc/s6-overlay/s6-rc.d/smartdns/
 COPY s5m-agent/smartdns/services/smartdns/dependencies.d/mihomo /etc/s6-overlay/s6-rc.d/smartdns/dependencies.d/mihomo
 COPY s5m-agent/smartdns/services/user/contents.d/smartdns /etc/s6-overlay/s6-rc.d/user/contents.d/smartdns
-RUN chmod 0755 /healthcheck.sh /usr/local/bin/s5m-smartdns-dot-diagnose /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/20-smartdns-config \
+RUN chmod 0755 /healthcheck.sh /usr/local/bin/s5m-smartdns-doh-diagnose /etc/cont-init.d/10-mihomo-config /etc/cont-init.d/15-no-smartdns-migrate /etc/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/17-geosite-bootstrap /etc/cont-init.d/20-smartdns-config \
     /etc/s6-overlay/s6-rc.d/mihomo/run \
     /etc/s6-overlay/s6-rc.d/agent/run \
     /etc/s6-overlay/s6-rc.d/smartdns/run \
     && chmod 0644 /etc/s6-overlay/s6-rc.d/mihomo/type \
     /etc/s6-overlay/s6-rc.d/agent/type \
     /etc/s6-overlay/s6-rc.d/smartdns/type \
-    && sh -n /usr/local/bin/s5m-smartdns-dot-diagnose
+    && sh -n /usr/local/bin/s5m-smartdns-doh-diagnose
 ENV S6_KEEP_ENV=1 \
     S6_CMD_WAIT_FOR_SERVICES=1 \
     S6_SERVICES_GRACETIME=15000 \

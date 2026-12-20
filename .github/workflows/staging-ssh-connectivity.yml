@@ -207,7 +207,7 @@ jobs:
             run_probe "SmartDNS upstream route guard" docker exec s5m-agent /app/s5m-agent --validate-smartdns-upstream-before-service
             run_probe "manual Agent healthcheck" docker exec s5m-agent /healthcheck.sh
             run_probe "Bootstrap controller DNS" docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc
-            run_probe "IPv4/IPv6 DoT diagnosis" docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose
+            run_probe "IPv4/IPv6 DoH/443 diagnosis" docker exec s5m-agent /usr/local/bin/s5m-smartdns-doh-diagnose
           else
             echo "s5m-agent=not_found"
           fi
@@ -234,7 +234,7 @@ jobs:
             if timeout 5s docker inspect s5m-agent >/dev/null 2>&1; then
               timeout 5s docker inspect --format 'container_state={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not_configured{{end}}' s5m-agent || true
               run_probe "cycle ${cycle}: Bootstrap DNS" docker exec s5m-agent /app/s5m-agent --check-controller-dns bind.v2net.cc
-              run_probe "cycle ${cycle}: DoT family diagnosis" docker exec s5m-agent /usr/local/bin/s5m-smartdns-dot-diagnose
+              run_probe "cycle ${cycle}: DoH/443 family diagnosis" docker exec s5m-agent /usr/local/bin/s5m-smartdns-doh-diagnose
               run_probe "cycle ${cycle}: healthcheck" docker exec s5m-agent /healthcheck.sh
             else
               echo "agent_container=missing"

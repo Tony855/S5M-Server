@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestParseSmartDNSSharedDoTDiagnosticOutputSeparatesFamiliesAndGroups(t *testing.T) {
+func TestParseSmartDNSSharedDoHDiagnosticOutputSeparatesFamiliesAndGroups(t *testing.T) {
 	output := []byte(`IPv4 OK https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com)
 IPv6 FAIL https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com, reason=TLS_HANDSHAKE)
 IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
@@ -14,7 +14,7 @@ DoH/443 summary: IPv4 2/2 healthy; IPv6 0/1 healthy
 DoH/443 group summary: default 1/2 healthy
 DoH/443 group summary: china-dot 1/1 healthy
 `)
-	snapshot := parseSmartDNSSharedDoTDiagnosticOutput(output)
+	snapshot := parseSmartDNSSharedDoHDiagnosticOutput(output)
 	if len(snapshot.Upstreams) != 3 {
 		t.Fatalf("upstreams = %d, want 3: %#v", len(snapshot.Upstreams), snapshot.Upstreams)
 	}
@@ -36,8 +36,8 @@ DoH/443 group summary: china-dot 1/1 healthy
 	}
 }
 
-func TestSmartDNSSharedDoTSnapshotRequiresEveryListenerGroupToHaveHealthyEndpoint(t *testing.T) {
-	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TIMEOUT)
+func TestSmartDNSSharedDoHSnapshotRequiresEveryListenerGroupToHaveHealthyEndpoint(t *testing.T) {
+	snapshot := parseSmartDNSSharedDoHDiagnosticOutput([]byte(`IPv4 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TIMEOUT)
 IPv6 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TLS_HANDSHAKE)
 IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
 DoH/443 group summary: default 0/2 healthy
@@ -52,9 +52,9 @@ DoH/443 group summary: china-dot 1/1 healthy
 	}
 }
 
-func TestSmartDNSSharedDoTSnapshotRetainsPartialResultsOnExpectedDiagnosticFailure(t *testing.T) {
+func TestSmartDNSSharedDoHSnapshotRetainsPartialResultsOnExpectedDiagnosticFailure(t *testing.T) {
 	commandErr := errors.New("diagnostic exits non-zero when a group is down")
-	snapshot := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", func(context.Context, string) ([]byte, error) {
+	snapshot := smartDNSSharedDoHHealthSnapshotWithRunner("/tmp/smartdns.conf", func(context.Context, string) ([]byte, error) {
 		return []byte(`IPv4 FAIL https://cloudflare-dns.com/dns-query (group=default, reason=TIMEOUT)
 DoH/443 group summary: default 0/1 healthy
 `), commandErr
@@ -67,8 +67,8 @@ DoH/443 group summary: default 0/1 healthy
 	}
 }
 
-func TestSmartDNSSharedDoTSnapshotReportsUnavailableWhenNoEndpointResults(t *testing.T) {
-	snapshot := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", func(context.Context, string) ([]byte, error) {
+func TestSmartDNSSharedDoHSnapshotReportsUnavailableWhenNoEndpointResults(t *testing.T) {
+	snapshot := smartDNSSharedDoHHealthSnapshotWithRunner("/tmp/smartdns.conf", func(context.Context, string) ([]byte, error) {
 		return []byte("DoH/443 diagnostic: SmartDNS binary is unavailable\n"), errors.New("exit status 1")
 	})
 	if snapshot.Available || snapshot.Error == "" {
@@ -76,7 +76,7 @@ func TestSmartDNSSharedDoTSnapshotReportsUnavailableWhenNoEndpointResults(t *tes
 	}
 }
 
-func TestSmartDNSSharedDoTSnapshotRecoveryUsesFreshDiagnosticOutput(t *testing.T) {
+func TestSmartDNSSharedDoHSnapshotRecoveryUsesFreshDiagnosticOutput(t *testing.T) {
 	healthy := false
 	run := func(context.Context, string) ([]byte, error) {
 		if healthy {
@@ -88,12 +88,12 @@ DoH/443 group summary: default 1/1 healthy
 DoH/443 group summary: default 0/1 healthy
 `), errors.New("upstream unavailable")
 	}
-	first := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", run)
+	first := smartDNSSharedDoHHealthSnapshotWithRunner("/tmp/smartdns.conf", run)
 	if first.ready() {
 		t.Fatal("first failed probe must remain unhealthy")
 	}
 	healthy = true
-	second := smartDNSSharedDoTHealthSnapshotWithRunner("/tmp/smartdns.conf", run)
+	second := smartDNSSharedDoHHealthSnapshotWithRunner("/tmp/smartdns.conf", run)
 	if !second.ready() || second.degraded() || !second.Upstreams[0].Healthy {
 		t.Fatalf("fresh successful probe did not clear stale failure: %#v", second)
 	}

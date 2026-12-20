@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *testing.T) {
+func TestCollectSmartDNSStatusUsesFreshPerClientDoHSnapshotForRestartGate(t *testing.T) {
 	config, _ := validPerClientIngressFixture()
 	info, err := os.Stat(os.Args[0])
 	if err != nil { t.Fatal(err) }
 	attestation := validSmartDNSHostIngressAttestationFixture()
-	var snapshots [][]smartDNSPerClientDoTHealth
+	var snapshots [][]smartDNSPerClientDoHHealth
 	var restartCalls, waitCalls int
 
-	collect := func(health []smartDNSPerClientDoTHealth) map[string]any {
+	collect := func(health []smartDNSPerClientDoHHealth) map[string]any {
 		t.Helper()
 		status := map[string]any{}
 		snapshots = append(snapshots, health)
@@ -34,9 +34,9 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 				}, nil
 			},
 			ingressSocketBound: func(string) (bool, error) { return true, nil },
-			perClientDoTHealthSnapshot: func([]byte) []smartDNSPerClientDoTHealth { return health },
+			perClientDoHHealthSnapshot: func([]byte) []smartDNSPerClientDoHHealth { return health },
 			perClientProbe: func(data []byte, _ smartDNSHostIngressAttestation) bool {
-				return smartDNSPerClientDoTHealthReady(data, health)
+				return smartDNSPerClientDoHHealthReady(data, health)
 			},
 			waitPerClientHealthy: func([]byte, smartDNSHostIngressAttestation, time.Duration) bool {
 				waitCalls++
@@ -46,7 +46,7 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 		return status
 	}
 
-	partial := []smartDNSPerClientDoTHealth{
+	partial := []smartDNSPerClientDoHHealth{
 		{ClientGroup: "group-a", Family: "ipv4", Healthy: true},
 		{ClientGroup: "group-a", Family: "ipv6", Healthy: false, Error: "IPv6 route unavailable"},
 	}
@@ -60,12 +60,12 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	if status["smartdns_per_client_dot_degraded"] != true {
 		t.Fatalf("partial tuple failure must be visible as degraded: %#v", status)
 	}
-	reported, ok := status["smartdns_per_client_dot_health"].([]smartDNSPerClientDoTHealth)
+	reported, ok := status["smartdns_per_client_dot_health"].([]smartDNSPerClientDoHHealth)
 	if !ok || len(reported) != 2 || !reported[0].Healthy || reported[1].Healthy {
 		t.Fatalf("status did not expose the fresh per-tuple snapshot: %#v", status["smartdns_per_client_dot_health"])
 	}
 
-	allFailed := []smartDNSPerClientDoTHealth{
+	allFailed := []smartDNSPerClientDoHHealth{
 		{ClientGroup: "group-a", Family: "ipv4", Healthy: false, Error: "IPv4 route unavailable"},
 		{ClientGroup: "group-a", Family: "ipv6", Healthy: false, Error: "IPv6 route unavailable"},
 	}
@@ -82,7 +82,7 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 
 	// A new collection obtains a fresh healthy snapshot. It must clear the
 	// prior tuple errors and avoid another daemon restart.
-	recovered := []smartDNSPerClientDoTHealth{
+	recovered := []smartDNSPerClientDoHHealth{
 		{ClientGroup: "group-a", Family: "ipv4", Healthy: true},
 		{ClientGroup: "group-a", Family: "ipv6", Healthy: true},
 	}
@@ -96,7 +96,7 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 	if len(snapshots) != 3 {
 		t.Fatalf("snapshot calls = %d, want one fresh snapshot per collection", len(snapshots))
 	}
-	got, ok := status["smartdns_per_client_dot_health"].([]smartDNSPerClientDoTHealth)
+	got, ok := status["smartdns_per_client_dot_health"].([]smartDNSPerClientDoHHealth)
 	if !ok || len(got) != 2 || !got[0].Healthy || !got[1].Healthy || got[0].Error != "" || got[1].Error != "" {
 		t.Fatalf("recovered status retained stale tuple errors: %#v", status["smartdns_per_client_dot_health"])
 	}
@@ -104,16 +104,16 @@ func TestCollectSmartDNSStatusUsesFreshPerClientDoTSnapshotForRestartGate(t *tes
 
 
 
-func TestCollectSmartDNSStatusKeepsSharedDaemonRunningForIsolatedDoTFailure(t *testing.T) {
+func TestCollectSmartDNSStatusKeepsSharedDaemonRunningForIsolatedDoHFailure(t *testing.T) {
 	config, err := os.ReadFile("smartdns/smartdns.conf")
 	if err != nil { t.Fatal(err) }
 	info, err := os.Stat(os.Args[0])
 	if err != nil { t.Fatal(err) }
 	var restartCalls int
-	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 OK 223.5.5.5:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
+	snapshot := parseSmartDNSSharedDoHDiagnosticOutput([]byte(`IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
 IPv6 FAIL [2400:3200::1]:853 (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com, reason=TLS_HANDSHAKE)
-DoT group summary: default 0/0 healthy
-DoT group summary: china-dot 1/2 healthy
+DoH/443 group summary: default 0/0 healthy
+DoH/443 group summary: china-dot 1/2 healthy
 `))
 	snapshot.Available = true
 	status := map[string]any{}
@@ -126,29 +126,29 @@ DoT group summary: china-dot 1/2 healthy
 		probe: func() bool { return false },
 		restart: func() error { restartCalls++; return nil },
 		waitHealthy: func(time.Duration) bool { return false },
-		sharedDoTHealthSnapshot: func(string) smartDNSSharedDoTSnapshot { return snapshot },
+		sharedDoHHealthSnapshot: func(string) smartDNSSharedDoHSnapshot { return snapshot },
 	})
 	if restartCalls != 0 {
-		t.Fatalf("isolated DoT endpoint failure restarted shared SmartDNS %d times", restartCalls)
+		t.Fatalf("isolated DoH endpoint failure restarted shared SmartDNS %d times", restartCalls)
 	}
 	if status["smartdns_dns_degraded"] != true || status["smartdns_shared_dot_degraded"] != true {
-		t.Fatalf("isolated DoT failure was not exposed as degraded: %#v", status)
+		t.Fatalf("isolated DoH failure was not exposed as degraded: %#v", status)
 	}
 	if status["smartdns_shared_dot_ready"] != true {
-		t.Fatalf("healthy sibling endpoint should keep the DoT listener group ready: %#v", status)
+		t.Fatalf("healthy sibling endpoint should keep the DoH listener group ready: %#v", status)
 	}
 }
 
-func TestCollectSmartDNSStatusDoesNotRestartDaemonWhenSharedDoTGroupIsDown(t *testing.T) {
+func TestCollectSmartDNSStatusDoesNotRestartDaemonWhenSharedDoHGroupIsDown(t *testing.T) {
 	config, err := os.ReadFile("smartdns/smartdns.conf")
 	if err != nil { t.Fatal(err) }
 	info, err := os.Stat(os.Args[0])
 	if err != nil { t.Fatal(err) }
 	var restartCalls int
-	snapshot := parseSmartDNSSharedDoTDiagnosticOutput([]byte(`IPv4 FAIL 223.5.5.5:853 (group=china-dot, reason=TIMEOUT)
+	snapshot := parseSmartDNSSharedDoHDiagnosticOutput([]byte(`IPv4 FAIL https://dns.alidns.com/dns-query (group=china-dot, reason=TIMEOUT)
 IPv6 FAIL [2400:3200::1]:853 (group=china-dot, reason=TLS_HANDSHAKE)
-DoT group summary: default 0/0 healthy
-DoT group summary: china-dot 0/2 healthy
+DoH/443 group summary: default 0/0 healthy
+DoH/443 group summary: china-dot 0/2 healthy
 `))
 	snapshot.Available = true
 	status := map[string]any{}
@@ -161,7 +161,7 @@ DoT group summary: china-dot 0/2 healthy
 		probe: func() bool { return false },
 		restart: func() error { restartCalls++; return nil },
 		waitHealthy: func(time.Duration) bool { return false },
-		sharedDoTHealthSnapshot: func(string) smartDNSSharedDoTSnapshot { return snapshot },
+		sharedDoHHealthSnapshot: func(string) smartDNSSharedDoHSnapshot { return snapshot },
 	})
 	if restartCalls != 0 {
 		t.Fatalf("upstream-only outage restarted SmartDNS %d times", restartCalls)
