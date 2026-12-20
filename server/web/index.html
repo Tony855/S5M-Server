@@ -687,7 +687,7 @@
               <p class="section-hint">此操作只更新下方 YAML 草稿，不会直接修改 Agent。检查后仍需点击上方“校验并应用配置”；Agent 会再次执行完整配置校验。</p>
               <div style="margin-top:14px;">
                 <div style="font-weight:600;margin-bottom:8px;">国内 DNS 上游（china-dot）</div>
-                <p class="import-note">每行填写一条 SmartDNS server-https 指令，必须使用 -group china-dot、-exclude-default-group、-host-name 与 -tls-host-verify。这里仅修改国内组；不允许配置代理参数或关闭证书校验。出口仍由上方按 IPv4/IPv6 分别指定的代理策略管理。</p>
+                <p class="import-note">每行填写一条 SmartDNS server-https 指令，必须使用 -group china-dot、-exclude-default-group、-host-name 与 -tls-host-verify。这里仅修改国内组；不允许配置代理参数或关闭证书校验。国内上游连接沿用主控生成的现有 Mihomo 规则，不在 SmartDNS 指令中另设出口；普通海外 DoH 的 IPv4/IPv6 代理出口仍由上方策略单独管理。</p>
                 <el-input v-model="smartdnsDomesticUpstreamInput" type="textarea" :rows="5" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" aria-label="SmartDNS 国内 china-dot 加密上游" placeholder="每行一条，例如 server-https https://dns.alidns.com/dns-query -host-name dns.alidns.com -tls-host-verify dns.alidns.com -group china-dot -exclude-default-group"></el-input>
                 <div style="display:flex;justify-content:flex-end;margin-top:8px;">
                   <el-button type="primary" :disabled="!selectedConfigNode || !selectedSmartDNSNode || !selectedSmartDNSNode.smartdnsAvailable || smartdnsPerClientLocked" @click="applySmartDNSDomesticUpstreamDraft">更新国内上游草稿</el-button>
