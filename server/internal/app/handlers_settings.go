@@ -182,6 +182,9 @@ func (a *App) handleSetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Req
 		writeErr(w, http.StatusBadRequest, "机器码格式无效")
 		return
 	}
+	// Fence policy edits against Apply authorization and Agent config delivery for this device.
+	unlockNode := a.lockAgentWSCommand(code)
+	defer unlockNode()
 	settings, err := a.store.GetSettings()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "读取节点授权失败")
