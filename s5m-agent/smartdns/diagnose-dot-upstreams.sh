@@ -208,18 +208,18 @@ while IFS= read -r line; do
     # unhelpful NO_VALID_DNS_RESPONSE with their only evidence discarded.
     failure_detail="$(cat "$probe_log" "$dig_log" 2>/dev/null | tail -n 6 | tr '\r\n' '  ' | sed -E 's#([[:alpha:]][[:alnum:]+.-]*://)[^/@[:space:]]+@#\1[REDACTED]@#g; s/((password|passwd|token|secret|authorization|api[_-]?key)[[:space:]]*[:=][[:space:]]*)[^,;[:space:]]+/\1[REDACTED]/Ig' | cut -c1-480)"
     if [ -n "$failure_detail" ]; then
-      printf 'DoH detail %s: %s\n' "$endpoint" "$failure_detail"
+      printf 'DoH/443 detail %s: %s\n' "$endpoint" "$failure_detail"
     fi
     record_group_result failed
   fi
 done < "$CONFIG_PATH"
 
 [ "$total" -gt 0 ] || fail "no server-https upstreams were found"
-printf 'DoH summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4_total" "$ipv6_ok" "$ipv6_total"
+printf 'DoH/443 summary: IPv4 %s/%s healthy; IPv6 %s/%s healthy\n' "$ipv4_ok" "$ipv4_total" "$ipv6_ok" "$ipv6_total"
 
 # A healthy endpoint in another SmartDNS group must not mask a listener outage.
 group_status=0
-if awk -F '\t' 'BEGIN { total["default"] = 0 } { total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoH group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
+if awk -F '\t' 'BEGIN { total["default"] = 0 } { total[$1]++; if ($3 == "ok") healthy[$1]++ } END { for (group in total) { count = healthy[group] + 0; printf "DoH/443 group summary: %s %d/%d healthy\n", group, count, total[group]; if (count == 0) failed = 1 } exit failed }' "$GROUP_RESULTS" > "$TMP_DIR/group-summary"; then
   :
 else
   group_status=1
