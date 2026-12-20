@@ -125,7 +125,7 @@ func TestVerifyMihomoRuntimeConfigDoesNotRequireUnconfiguredSections(t *testing.
 		_, _ = w.Write([]byte(`{"mode":"rule"}`))
 	}))
 	defer server.Close()
-	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte("mode: rule\n")); err == nil || !strings.Contains(err.Error(), "no") {
+	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte("mode: rule\n")); err == nil || !strings.Contains(err.Error(), "关键字段") {
 		t.Fatalf("configuration without DNS/TUN keys should be rejected as unverifiable, got %v", err)
 	}
 }
