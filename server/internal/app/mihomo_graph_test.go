@@ -92,6 +92,54 @@ rules:
 	}
 }
 
+func TestValidateMihomoProxyGraphAcceptsDNSRejectWhenNoProxyExists(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
+    - https://resolver.example.net/dns-query#REJECT
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,DIRECT
+`
+	if err := validateMihomoProxyGraph(input, false); err != nil {
+		t.Fatalf("DNS REJECT must remain a valid fail-closed route without a proxy: %v", err)
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDNSProxyGroupThatContainsDirect(t *testing.T) {
+	input := `dns:
+  respect-rules: true
+  nameserver:
+    - https://resolver.example.net/dns-query#PROXY
+proxies:
+  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node, DIRECT]
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("DNS proxy group must not contain a direct path")
+	}
+}
+
+func TestValidateMihomoProxyGraphRejectsDirectNameserver(t *testing.T) {
+	input := `dns:
+  direct-nameserver:
+    - https://resolver.example.net/dns-query
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,REJECT
+`
+	if err := validateMihomoProxyGraph(input, false); err == nil {
+		t.Fatal("direct-nameserver must remain unauthorized")
+	}
+}
+
 func TestValidateMihomoProxyGraphRejectsDNSUpstreamInheritingBusinessRules(t *testing.T) {
 	input := `dns:
   respect-rules: true
