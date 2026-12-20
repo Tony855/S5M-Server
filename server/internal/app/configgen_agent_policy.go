@@ -101,6 +101,7 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 			if base == "" { return fmt.Errorf("%s DNS endpoint 无效",source) }
 			options := make([]string,0,1)
 			routeSeen := false
+			pinnedTarget := target
 			if hasFragment {
 				if fragment == "" { return fmt.Errorf("%s DNS endpoint modifier 不能为空",source) }
 				for _, token := range strings.Split(fragment,"&") {
@@ -113,6 +114,7 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 					case strings.EqualFold(token,"RULES"), strings.EqualFold(token,"PROXY"), strings.EqualFold(token,"REJECT"), strings.EqualFold(token,"REJECT-DROP"), outboundNames[token]:
 						if routeSeen { return fmt.Errorf("%s DNS endpoint 包含多个路由目标",source) }
 						routeSeen = true
+						if strings.EqualFold(token,"REJECT") || strings.EqualFold(token,"REJECT-DROP") { pinnedTarget = strings.ToUpper(token) }
 					case strings.Contains(token,"="):
 						if !strings.EqualFold(token,"h3=true") || len(options)>0 {
 							return fmt.Errorf("%s DNS endpoint 包含不支持或重复的 modifier %q",source,token)
@@ -123,7 +125,7 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 					}
 				}
 			}
-			node.Value = base + "#" + target
+			node.Value = base + "#" + pinnedTarget
 			if len(options)>0 { node.Value += "&" + strings.Join(options,"&") }
 			return nil
 		case yaml.SequenceNode:
