@@ -320,18 +320,44 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 					return fmt.Errorf("line %d: unsupported per-client DoH option %q", lineNo+1, fields[i])
 				}
 			}
-			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded || hostIPCount != 1 {
-				return fmt.Errorf("line %d: every per-client DoH upstream must pin one group, proxy, host IP and exclude the default group", lineNo+1)
+			if groupCount != 1 || excludedCount != 1 || !excluded || hostIPCount != 1 {
+				return fmt.Errorf("line %d: every DoH upstream must pin one group, host IP and exclude the default group", lineNo+1)
 			}
 			endpointIP, ipErr := netip.ParseAddr(strings.Trim(hostIP, "[]"))
 			if ipErr != nil {
-				return fmt.Errorf("line %d: per-client DoH host IP must be a literal IP address", lineNo+1)
-			}
-			if _, ok := proxies[proxy]; !ok {
-				return fmt.Errorf("line %d: DoH upstream references an undeclared proxy", lineNo+1)
+				return fmt.Errorf("line %d: DoH host IP must be a literal IP address", lineNo+1)
 			}
 			if endpointErr := validateSmartDNSUpstreamEndpoint("server-https", fields[1], fields[2:]); endpointErr != nil {
 				return fmt.Errorf("line %d: invalid DoH upstream: %w", lineNo+1, endpointErr)
+			}
+			if group == "china-dot" {
+				if proxyCount != 0 {
+					return fmt.Errorf("line %d: domestic china-dot DoH must not use a proxy", lineNo+1)
+				}
+				hostName, verifyName := "", ""
+				for i := 2; i+1 < len(fields); i++ {
+					if fields[i] == "-host-name" { hostName = fields[i+1] }
+					if fields[i] == "-tls-host-verify" { verifyName = fields[i+1] }
+				}
+				allowed := map[string]string{
+					"https://dns.alidns.com/dns-query|223.5.5.5": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|223.6.6.6": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200::1": "dns.alidns.com",
+					"https://dns.alidns.com/dns-query|2400:3200:baba::1": "dns.alidns.com",
+					"https://doh.pub/dns-query|1.12.12.12": "doh.pub",
+					"https://doh.pub/dns-query|120.53.53.53": "doh.pub",
+				}
+				if allowed[fields[1]+"|"+hostIP] != hostName || hostName != verifyName {
+					return fmt.Errorf("line %d: domestic DoH endpoint is outside the fixed hostname/IP allowlist", lineNo+1)
+				}
+				sharedConfig.WriteString(line + "\n")
+				continue
+			}
+			if proxyCount != 1 {
+				return fmt.Errorf("line %d: overseas per-client DoH must bind exactly one SOCKS proxy", lineNo+1)
+			}
+			if _, ok := proxies[proxy]; !ok {
+				return fmt.Errorf("line %d: DoH upstream references an undeclared proxy", lineNo+1)
 			}
 			family := "ipv6"
 			if endpointIP.Is4() { family = "ipv4" }
