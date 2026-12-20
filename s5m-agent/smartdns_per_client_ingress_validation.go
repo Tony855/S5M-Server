@@ -657,7 +657,16 @@ func hasPerClientSmartDNSDirectives(data []byte) bool {
 			continue
 		}
 		switch fields[0] {
-		case "proxy-server", "group-begin", "group-match":
+		case "proxy-server":
+			// Shared mode may declare an isolated Bootstrap SOCKS proxy. Only
+			// the Agent-managed per-client listener namespace requires host
+			// ingress attestation.
+			for i := 1; i+1 < len(fields); i++ {
+				if fields[i] == "-name" && strings.HasPrefix(fields[i+1], "s5m-smartdns-") {
+					return true
+				}
+			}
+		case "group-begin", "group-match":
 			return true
 		case "server-tls", "server-https", "server-quic":
 			for i := 1; i+1 < len(fields); i++ {
