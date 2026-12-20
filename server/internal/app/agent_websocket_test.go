@@ -2034,7 +2034,7 @@ func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDN
 	var fallback map[string]any
 	if err := conn.ReadJSON(&fallback); err != nil { t.Fatalf("read fallback config: %v", err) }
 	fallbackYAML, _ := fallback["yaml"].(string)
-	if fallback["type"] != "config.sync" || !strings.Contains(fallbackYAML, "https://dns.cloudflare.com/dns-query") || !strings.Contains(fallbackYAML, "https://dns.google/dns-query") || strings.Contains(fallbackYAML, "127.0.0.1:6053") {
+	if fallback["type"] != "config.sync" || !strings.Contains(fallbackYAML, "https://dns.cloudflare.com/dns-query#REJECT") || !strings.Contains(fallbackYAML, "https://dns.google/dns-query#REJECT") || strings.Contains(fallbackYAML, "127.0.0.1:6053") {
 		t.Fatalf("SmartDNS health loss did not trigger independent upstream fallback: %#v", fallback)
 	}
 	if fallback["sha256"] == healthyHash { t.Fatal("SmartDNS health transition did not change config hash") }
