@@ -57,9 +57,9 @@ func dialAgentControlPlaneContext(ctx context.Context, network, address string) 
 	elapsed := time.Since(started)
 	if err != nil || elapsed >= 500*time.Millisecond {
 		if err != nil {
-			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s，失败: %v\\n", elapsed, err)
+			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s，失败: %v\n", elapsed, err)
 		} else {
-			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s\\n", elapsed)
+			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s\n", elapsed)
 		}
 	}
 	return conn, err
@@ -71,9 +71,9 @@ func dialAgentWebSocket(dialer *websocket.Dialer, rawURL string, header http.Hea
 	elapsed := time.Since(started)
 	if err != nil || elapsed >= 500*time.Millisecond {
 		if err != nil {
-			fmt.Printf("Agent 控制面 WebSocket/TLS 握手总耗时 %s，失败: %v\\n", elapsed, err)
+			fmt.Printf("Agent 控制面 WebSocket/TLS 握手总耗时 %s，失败: %v\n", elapsed, err)
 		} else {
-			fmt.Printf("Agent 控制面 WebSocket/TLS 握手总耗时 %s\\n", elapsed)
+			fmt.Printf("Agent 控制面 WebSocket/TLS 握手总耗时 %s\n", elapsed)
 		}
 	}
 	return conn, response, err
@@ -116,9 +116,9 @@ func lookupAgentControlPlaneHostIPs(ctx context.Context, host string) ([]net.IP,
 	elapsed := time.Since(started)
 	if err != nil || elapsed >= 500*time.Millisecond {
 		if err != nil {
-			fmt.Printf("Agent 控制面 Bootstrap DNS 查询 %s 耗时 %s，失败: %v\\n", host, elapsed, err)
+			fmt.Printf("Agent 控制面 Bootstrap DNS 查询 %s 耗时 %s，失败: %v\n", host, elapsed, err)
 		} else {
-			fmt.Printf("Agent 控制面 Bootstrap DNS 查询 %s 耗时 %s，返回 %d 个地址\\n", host, elapsed, len(ips))
+			fmt.Printf("Agent 控制面 Bootstrap DNS 查询 %s 耗时 %s，返回 %d 个地址\n", host, elapsed, len(ips))
 		}
 	}
 	return ips, err
