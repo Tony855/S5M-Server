@@ -228,23 +228,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 		case "server-tls":
 			return fmt.Errorf("DoT/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443 at line %d", lineNo+1)
 		case "server-quic":
-			if len(fields) < 3 {
-				return fmt.Errorf("encrypted upstream missing TLS host options at line %d", lineNo+1)
-			}
-			host, port, err := net.SplitHostPort(fields[1])
-			if err != nil || net.ParseIP(strings.Trim(host, "[]")) == nil {
-				return fmt.Errorf("encrypted upstream must use an IP:port at line %d", lineNo+1)
-			}
-			if err := validateAgentSmartDNSPort(port, lineNo+1); err != nil {
-				return err
-			}
-			if _, err := validateAgentSmartDNSTLSOptions(fields[2:], lineNo+1); err != nil {
-				return err
-			}
-			if (directive == "server-tls" || directive == "server-quic") && hasAgentSmartDNSOption(fields[2:], "-group", "china-dot") {
-				return fmt.Errorf("china-dot no longer permits DoT/853 at line %d", lineNo+1)
-			}
-			hasEncryptedUpstream = true
+			return fmt.Errorf("DoQ/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443 at line %d", lineNo+1)
 		case "server-https":
 			if len(fields) < 3 {
 				return fmt.Errorf("DoH upstream missing TLS host options at line %d", lineNo+1)

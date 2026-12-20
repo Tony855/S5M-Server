@@ -191,3 +191,12 @@ func TestValidateAgentSmartDNSConfigSnapshotAcceptsPinnedHostnameDoHWithoutBoots
 		t.Fatal("invalid pinned DoH host IP was accepted")
 	}
 }
+
+
+func TestValidateAgentSmartDNSConfigSnapshotRejectsVerifiedDoQUpstream(t *testing.T) {
+	config := validAgentSmartDNSConfigSnapshotForTest()
+	config += "server-quic 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-10001 -proxy s5m-smartdns-10001 -exclude-default-group\n"
+	if err := validateAgentSmartDNSConfigSnapshot(config); err == nil {
+		t.Fatal("fully verified DoQ/853 upstream must still be rejected")
+	}
+}

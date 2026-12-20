@@ -154,8 +154,8 @@ if grep -Eq '^[[:space:]]*server-https[[:space:]].*-group[[:space:]]+china-dot([
 fi
 
 # This healthcheck validates local listeners and the client DNS path only.
-# It does not attest fresh external DoH/443 reachability. The legacy
-# diagnose-dot-upstreams.sh still probes TCP/853 and is not a DoH health check.
+# It does not attest fresh external DoH/443 reachability. The manual
+# diagnose-dot-upstreams.sh probe is separate from this local listener healthcheck.
 # A healthy daemon alone does not prove upstream reachability or DNS-hijack behavior.
 dns_listener="$(awk '
   /^dns:[[:space:]]*$/ { in_dns=1; next }

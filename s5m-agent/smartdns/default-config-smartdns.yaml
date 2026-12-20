@@ -67,7 +67,7 @@ rules:
   # SmartDNS Bootstrap must fail closed until the Master supplies a proxy route.
   - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT
   - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT
-  # Exact DIRECT exceptions are for Mihomo's own bootstrap and domestic DoT only.
+  # Exact DIRECT exceptions are for Mihomo's own bootstrap and pinned domestic DoH only.
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve

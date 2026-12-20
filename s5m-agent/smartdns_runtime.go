@@ -802,7 +802,7 @@ func validateSmartDNSConfig(data []byte) error {
 			}
 		}
 		if directive == "server-tcp" {
-			return fmt.Errorf("第 %d 行必须使用加密 DNS 上游（server-tls/server-https/server-quic），禁止明文 DNS", lineNo+1)
+			return fmt.Errorf("第 %d 行必须使用 hostname DoH/HTTPS/443 上游，禁止明文 DNS、DoT 和 DoQ", lineNo+1)
 		}
 		if directive == "server-tls" {
 			return fmt.Errorf("第 %d 行不再允许 DoT/853 上游，必须使用 hostname DoH/443", lineNo+1)
@@ -865,7 +865,7 @@ func validateSmartDNSConfig(data []byte) error {
 		return fmt.Errorf("IPv6 loopback 监听必须同时配置 bind 和 bind-tcp [::1]:6053")
 	}
 	if !encryptedUpstream {
-		return fmt.Errorf("SmartDNS 至少需要一个加密上游（server-tls/server-https/server-quic）")
+		return fmt.Errorf("SmartDNS 至少需要一个 hostname DoH/HTTPS/443 上游")
 	}
 	if hostnameDoHNeedsBootstrap && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
 		return fmt.Errorf("域名形式的 DoH 上游必须配置隔离的 223.5.5.5 bootstrap-dns 及 Cloudflare/Google nameserver 映射")
