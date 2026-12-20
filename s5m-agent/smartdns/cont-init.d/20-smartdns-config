@@ -156,7 +156,7 @@ if [ -s "$CONFIG_PATH" ]; then
   fi
 
   # Migrate the known stock literal-IP DoH profile to hostname-based DoH.
-  # Keep unrelated operator settings intact; domestic DoT has a separate migration above.
+  # Keep unrelated operator settings intact; domestic DoT is migrated above.
   OLD_CF_DOH='server-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -http-host cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
   OLD_GOOGLE_DOH='server-https https://8.8.8.8/dns-query -host-name dns.google -http-host dns.google -tls-host-verify dns.google'
   NEW_CF_DOH='server-https https://cloudflare-dns.com/dns-query -group default -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com'
