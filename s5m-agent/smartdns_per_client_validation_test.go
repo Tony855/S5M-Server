@@ -7,7 +7,7 @@ import (
 )
 
 func TestValidateSmartDNSConfigRejectsUnimplementedPerClientDirectives(t *testing.T) {
-	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	tests := []struct {
 		name string
 		line string
@@ -33,14 +33,14 @@ func TestValidateSmartDNSConfigRejectsUnimplementedPerClientDirectives(t *testin
 }
 
 func TestValidateSmartDNSConfigAcceptsExistingEncryptedSharedMode(t *testing.T) {
-	config := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	config := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	if err := validateSmartDNSConfig([]byte(config)); err != nil {
 		t.Fatalf("existing encrypted shared-mode config rejected: %v", err)
 	}
 }
 
 func TestValidateSmartDNSConfigRejectsProxyServerInjectionVariants(t *testing.T) {
-	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	for _, directive := range []string{
 		"proxy-server http://127.0.0.1:19081",
 		"proxy-server socks5://0.0.0.0:19081",
@@ -124,7 +124,7 @@ func TestValidateSmartDNSConfigAcceptsIPv6LoopbackPerClientConfig(t *testing.T) 
 		"bind-tcp 127.0.0.1:6053",
 		"bind [::1]:6053",
 		"bind-tcp [::1]:6053",
-		"server-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000 -proxy s5m-smartdns-16000",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000 -proxy s5m-smartdns-16000",
 		"dualstack-ip-selection no",
 		"dualstack-ip-selection-threshold 10",
 		"dualstack-ip-allow-force-AAAA yes",
@@ -136,7 +136,7 @@ func TestValidateSmartDNSConfigAcceptsIPv6LoopbackPerClientConfig(t *testing.T) 
 }
 
 func TestValidateSmartDNSConfigRejectsIncompleteOrExposedIPv6Listeners(t *testing.T) {
-	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	tests := []struct {
 		name string
 		config string
@@ -155,7 +155,7 @@ func TestValidateSmartDNSConfigRejectsIncompleteOrExposedIPv6Listeners(t *testin
 }
 
 func TestValidateSmartDNSConfigRestrictsDualStackDirectives(t *testing.T) {
-	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-tls 1.1.1.1:853 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	base := "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
 	for _, line := range []string{
 		"dualstack-ip-selection yes",
 		"dualstack-ip-selection-threshold 999",

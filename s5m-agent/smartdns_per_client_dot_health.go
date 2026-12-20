@@ -69,6 +69,10 @@ func parseSmartDNSPerClientDoTUpstreams(data []byte) ([]smartDNSPerClientDoTUpst
 			}
 			hostIP, group, proxy, serverName, verifyName := "", "", "", "", ""
 			for i := 2; i < len(fields); i++ {
+				// SmartDNS boolean flags do not take a following value.
+				if fields[i] == "-exclude-default-group" {
+					continue
+				}
 				if i+1 >= len(fields) { return nil, fmt.Errorf("line %d: option %s has no value", lineNo+1, fields[i]) }
 				switch fields[i] {
 				case "-host-ip": hostIP = fields[i+1]; i++
