@@ -26,7 +26,7 @@ func TestBuildSmartDNSPerClientConfigUsesExactFamilyListenerPairs(t *testing.T) 
 		"proxy-server socks5://127.0.0.1:16000 -name s5m-smartdns-ipv4-16000",
 		"proxy-server socks5://127.0.0.1:26000 -name s5m-smartdns-ipv6-26000",
 		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000-26000 -proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
-		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000-26000 -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 2606:4700:4700::1111 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -group s5m-smartdns-group-16000-26000 -proxy s5m-smartdns-ipv6-26000 -exclude-default-group",
 		"group-begin s5m-smartdns-group-16000-26000\ngroup-match -client-ip 192.168.10.0/24\ngroup-end",
 		"group-begin s5m-smartdns-group-16001-26001\ngroup-match -client-ip 192.168.20.0/24\ngroup-end",
 		"No default upstream", "cache-size 16384", "prefetch-domain yes", "serve-expired yes",
