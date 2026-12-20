@@ -397,42 +397,6 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 				continue
 			}
 			return fmt.Errorf("line %d: per-client overseas upstreams must use hostname-based DoH over HTTPS/443", lineNo+1)
-			if groupCount != 1 || proxyCount != 1 || excludedCount != 1 || !excluded {
-				return fmt.Errorf("line %d: every per-client DoT upstream must be pinned to one group/proxy and exclude the default group", lineNo+1)
-			}
-			host, _, splitErr := net.SplitHostPort(fields[1])
-			endpointIP, ipErr := netip.ParseAddr(strings.Trim(host, "[]"))
-			if splitErr != nil || ipErr != nil {
-				return fmt.Errorf("line %d: per-client DoT endpoint must use a literal IP address", lineNo+1)
-			}
-			family := "ipv6"
-			if endpointIP.Is4() { family = "ipv4" }
-			if _, ok := proxies[proxy]; !ok {
-				return fmt.Errorf("line %d: upstream references an undeclared proxy", lineNo+1)
-			}
-			if endpointErr := validateSmartDNSUpstreamEndpoint("server-tls", fields[1], fields[2:]); endpointErr != nil {
-				return fmt.Errorf("line %d: invalid encrypted upstream: %w", lineNo+1, endpointErr)
-			}
-			if mappingRequired {
-				var expected *smartDNSPerClientIngressMapping
-				for _, pair := range mappingsByCIDR {
-					for _, candidate := range pair {
-						if candidate.GroupName == group && candidate.Family == family { copy := candidate; expected = &copy; break }
-					}
-				}
-				if expected == nil || expected.ListenerName != proxy {
-					return fmt.Errorf("line %d: DoT endpoint family is not pinned to its contract-assigned listener", lineNo+1)
-				}
-			}
-			serverGroups[group] = true
-			if serverProxyByGroupFamily[group] == nil { serverProxyByGroupFamily[group] = make(map[string]string) }
-			if existingProxy, ok := serverProxyByGroupFamily[group][family]; ok && existingProxy != proxy {
-				return fmt.Errorf("line %d: one client group family references multiple proxy listeners", lineNo+1)
-			}
-			serverProxyByGroupFamily[group][family] = proxy
-			upstreamCounts[group]++
-			upstreamCountsByGroupFamily[group+"|"+family]++
-			sharedConfig.WriteString(line + "\n")
 		default:
 			sharedConfig.WriteString(line + "\n")
 		}
