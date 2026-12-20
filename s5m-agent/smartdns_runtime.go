@@ -820,7 +820,7 @@ func validateSmartDNSConfig(data []byte) error {
 				}
 			}
 			encryptedUpstream = true
-			if directive == "server-tls" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
+			if (directive == "server-tls" || directive == "server-quic") && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
 				return fmt.Errorf("第 %d 行 china-dot 已停用 DoT/853，必须使用固定白名单 hostname DoH/443", lineNo+1)
 			}
 			if directive == "server-https" && strings.Contains(" "+strings.Join(fields[2:], " ")+" ", " -group china-dot ") {
