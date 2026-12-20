@@ -308,17 +308,23 @@ func TestSmartDNSIngressContractJSONSchema(t *testing.T) {
 	}
 }
 
-func TestValidateSmartDNSConfigWithIngressRejectsDefaultDoHAndUnknownDoTOptions(t *testing.T) {
+func TestValidateSmartDNSConfigWithIngressRejectsUnscopedDoHAndLegacyPerClientDoT(t *testing.T) {
 	config, contract := validPerClientIngressFixture()
-	withDoH := string(config) + "\nserver-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
-	if err := validateSmartDNSConfigWithIngress([]byte(withDoH), contract); err == nil {
+	withUnscopedDoH := string(config) + "\nserver-https https://1.1.1.1/dns-query -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com\n"
+	if err := validateSmartDNSConfigWithIngress([]byte(withUnscopedDoH), contract); err == nil {
 		t.Fatal("ungrouped DoH upstream accepted in per-client mode")
+	}
+	legacyDoT := strings.Replace(string(config),
+		"server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1",
+		"server-tls 1.1.1.1:853", 1)
+	if err := validateSmartDNSConfigWithIngress([]byte(legacyDoT), contract); err == nil {
+		t.Fatal("legacy per-client DoT upstream must be rejected")
 	}
 	withUnknownOption := strings.Replace(string(config),
 		"-proxy s5m-smartdns-ipv4-16000 -exclude-default-group",
 		"-proxy s5m-smartdns-ipv4-16000 -exclude-default-group -bootstrap-dns 1.1.1.1", 1)
 	if err := validateSmartDNSConfigWithIngress([]byte(withUnknownOption), contract); err == nil {
-		t.Fatal("unknown per-client DoT option accepted")
+		t.Fatal("unknown per-client DoH option accepted")
 	}
 }
 
