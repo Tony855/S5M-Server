@@ -4,10 +4,16 @@ import ("testing"; "strings")
 
 func withSmartDNSBootstrapRules(input string) string {
 	bootstrap := "  - AND,((PROCESS-NAME,smartdns),(NETWORK,udp),(DST-PORT,53)),REJECT\n  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,53)),REJECT\n"
-	// Bootstrap UDP/TCP 53 rules must precede the family-specific encrypted
-	// upstream routes; placing them only before the process fallback violates
-	// the same first-match ordering enforced for generated production configs.
+	// Bootstrap must precede every SmartDNS-specific route, including the
+	// global DNS DIRECT exceptions. Otherwise first-match routing can bypass
+	// the mandatory proxy/reject policy before the process fallback is reached.
 	for _, marker := range []string{
+		"  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
+		"  - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve",
+		"  - IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
+		"  - IP-CIDR,120.53.53.53/32,DIRECT,no-resolve",
+		"  - IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve",
+		"  - IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve",
 		"  - AND,((PROCESS-NAME,smartdns),(NETWORK,tcp),(DST-PORT,853)",
 		"  - PROCESS-NAME,smartdns,",
 		"  - MATCH,",
