@@ -724,6 +724,10 @@ jobs:
             echo "Explicit proxy port 7890 must not be published" >&2
             exit 1
           fi
+          if docker port "$container" 7891/tcp 2>/dev/null | grep -q .; then
+            echo "Dedicated SmartDNS SOCKS port 7891 must not be published" >&2
+            exit 1
+          fi
 
           curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${agent_port}/api/config" >/dev/null
 
