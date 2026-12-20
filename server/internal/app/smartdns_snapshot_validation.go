@@ -56,9 +56,14 @@ func validAgentSmartDNSTLSName(value string) bool {
 
 func validateAgentSmartDNSTLSOptions(options []string, lineNo int) (string, error) {
 	hostName, verifyName := "", ""
-	hostNameCount, verifyNameCount := 0, 0
+	hostNameCount, verifyNameCount, hostIPCount := 0, 0, 0
 	for i := 0; i < len(options); i++ {
 		switch options[i] {
+		case "-host-ip":
+			hostIPCount++
+			if i+1 >= len(options) || net.ParseIP(strings.Trim(options[i+1], "[]")) == nil {
+				return "", fmt.Errorf("invalid -host-ip at line %d", lineNo)
+			}
 		case "-no-check-certificate", "-k":
 			return "", fmt.Errorf("TLS certificate verification bypass is forbidden at line %d", lineNo)
 		case "-host-name":
@@ -80,6 +85,9 @@ func validateAgentSmartDNSTLSOptions(options []string, lineNo int) (string, erro
 	}
 	if hostName != verifyName {
 		return "", fmt.Errorf("TLS SNI and certificate verification names must match at line %d", lineNo)
+	}
+	if hostIPCount > 1 {
+		return "", fmt.Errorf("duplicate -host-ip at line %d", lineNo)
 	}
 	return hostName, nil
 }
@@ -134,6 +142,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	hasDomesticUDP, hasDomesticTCP := false, false
 	domesticDoTUpstreams := 0
 	hostnameDoH := false
+	hostnameDoHNeedsBootstrap := false
 	bootstrapResolver := false
 	bootstrapProxy := false
 	bootstrapCloudflareMapping := false
@@ -265,6 +274,9 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 					return fmt.Errorf("hostname DoH TLS identity must match URL host at line %d", lineNo+1)
 				}
 				hostnameDoH = true
+				if !hasAgentSmartDNSOption(fields[2:], "-host-ip", "") {
+					hostnameDoHNeedsBootstrap = true
+				}
 			}
 			hasEncryptedUpstream = true
 		}
@@ -272,7 +284,7 @@ func validateAgentSmartDNSConfigSnapshot(config string) error {
 	if !hasPrimaryUDP || !hasPrimaryTCP || !hasEncryptedUpstream {
 		return fmt.Errorf("SmartDNS snapshot must contain loopback UDP/TCP listeners and an encrypted upstream")
 	}
-	if hostnameDoH && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
+	if hostnameDoHNeedsBootstrap && (!bootstrapResolver || !bootstrapProxy || !bootstrapCloudflareMapping || !bootstrapGoogleMapping) {
 		return fmt.Errorf("hostname DoH upstream requires isolated 223.5.5.5 bootstrap DNS and both scoped nameserver mappings")
 	}
 	if (bootstrapResolver || bootstrapProxy || bootstrapCloudflareMapping || bootstrapGoogleMapping) && !hostnameDoH {
