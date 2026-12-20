@@ -69,6 +69,10 @@ func TestDeviceSubscriptionCredentialsAreBoundAndIsolated(t *testing.T) {
 	for _,tc:=range []struct{name,token,code string}{{"A token with B identity",tokenA,"device_b"},{"B token with A identity",tokenB,"device_a"}}{
 		if got:=read(tc.token,tc.code);got.Code!=http.StatusForbidden{t.Errorf("%s status=%d body=%s",tc.name,got.Code,got.Body.String())}
 	}
+	rotatedA:=generate("device_a")
+	if read(tokenA,"device_a").Code!=http.StatusForbidden{t.Fatal("old A credential remained valid after rotation")}
+	if read(rotatedA,"device_a").Code!=http.StatusOK{t.Fatal("rotated A credential was not accepted")}
+	if read(tokenB,"device_b").Code!=http.StatusOK{t.Fatal("rotating A credential unexpectedly affected B")}
 	missing:=httptest.NewRecorder();app.handleSubscribe(missing,httptest.NewRequest(http.MethodGet,"/api/v1/subscribe?token="+tokenA,nil))
 	if missing.Code!=http.StatusBadRequest{t.Fatalf("missing machine_code status=%d",missing.Code)}
 	if err:=app.store.UpdateSettings(map[string]string{"sub_token":"legacy-global-token"});err!=nil{t.Fatal(err)}
