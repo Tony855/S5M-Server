@@ -382,29 +382,8 @@ func validateSmartDNSConfigWithIngressInternal(data []byte, contract smartDNSPer
 			upstreamCountsByGroupFamily[group+"|"+family]++
 			sharedConfig.WriteString(line + "\n")
 		case "server-tls":
-			if activeGroup != "" {
-				return fmt.Errorf("line %d: server upstream cannot be nested inside a client match block", lineNo+1)
-			}
-			group, excluded := "", false
-			groupCount, proxyCount, excludedCount := 0, 0, 0
-			for i := 2; i < len(fields); i++ {
-				switch fields[i] {
-				case "-host-name", "-tls-host-verify":
-					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing TLS hostname option value", lineNo+1) }
-					i++
-				case "-group":
-					groupCount++
-					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing upstream group", lineNo+1) }
-					group = fields[i+1]
-					i++
-				case "-proxy":
-					proxyCount++
-					if i+1 >= len(fields) { return fmt.Errorf("line %d: missing upstream proxy", lineNo+1) }
-					i++
-				case "-exclude-default-group":
-					excludedCount++
-					excluded = true
-				default:
+			return fmt.Errorf("line %d: DoT/853 upstreams are no longer accepted; use hostname DoH over HTTPS/443", lineNo+1)
+		default:
 					return fmt.Errorf("line %d: unsupported per-client DoT option %q", lineNo+1, fields[i])
 				}
 			}
