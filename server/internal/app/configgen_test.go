@@ -36,8 +36,8 @@ func TestSetAgentDNSRespectRulesForcesBooleanTrueAndRejectsNoProxyEgress(t *test
 		t.Fatalf("respect-rules must be boolean true, got %#v", dns["respect-rules"])
 	}
 	servers, ok := dns["nameserver"].([]any)
-	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query#REJECT" {
-		t.Fatalf("forcing rule-aware routing must pin configured resolvers to REJECT without a proxy: %#v", dns["nameserver"])
+	if !ok || len(servers) != 1 || servers[0] != "https://dns.example.net/dns-query#PROXY" {
+		t.Fatalf("forcing rule-aware routing must pin configured resolvers to the fail-closed PROXY group: %#v", dns["nameserver"])
 	}
 }
 
@@ -84,13 +84,25 @@ func TestSetAgentDNSRespectRulesRejectsExplicitDirectDNSUpstream(t *testing.T) {
 	}
 }
 
-func TestSetAgentDNSRespectRulesUsesRejectWhenProxyGroupIsUnavailable(t *testing.T) {
+func TestSetAgentDNSRespectRulesCreatesRejectOnlyProxyGroupWhenUnavailable(t *testing.T) {
 	input := "dns:\n  nameserver: [https://resolver.example.net/dns-query#RULES]\n"
 	got, err := setAgentDNSRespectRules(input)
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(got,"https://resolver.example.net/dns-query#REJECT") {
-		t.Fatalf("DNS must fail closed when no proxy group exists: %s",got)
+	if !strings.Contains(got,"https://resolver.example.net/dns-query#PROXY") {
+		t.Fatalf("DNS must use the managed proxy selector when no proxy is available: %s",got)
 	}
+	var document map[string]any
+	if err := yaml.Unmarshal([]byte(got),&document); err != nil { t.Fatal(err) }
+	groups := document["proxy-groups"].([]any)
+	foundRejectOnly := false
+	for _, raw := range groups {
+		group := raw.(map[string]any)
+		if group["name"] == "PROXY" {
+			members := group["proxies"].([]any)
+			foundRejectOnly = len(members)==1 && members[0]=="REJECT"
+		}
+	}
+	if !foundRejectOnly { t.Fatalf("missing fail-closed PROXY group containing only REJECT: %#v",groups) }
 }
 
 func TestSetAgentDNSRespectRulesCreatesDNSMappingWhenMissing(t *testing.T) {
