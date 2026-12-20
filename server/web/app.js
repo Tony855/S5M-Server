@@ -114,6 +114,9 @@ createApp({
     const configTunEnabled = ref(false);
     const configDnsEnabled = ref(false);
     const configDnsNameservers = ref('');
+    const configDnsFallback = ref('');
+    const configDnsDefaultNameservers = ref('');
+    const configDnsProxyServerNameservers = ref('');
     const selectedConfigNode = ref('');
     const savingConfig = ref(false);
     const smartdnsYaml = ref('');
@@ -1780,14 +1783,16 @@ createApp({
         ? lines[child.index].trim().slice(key.length + 1).split('#')[0].trim().replace(/^['"]|['"]$/g, '')
         : '';
     };
-    const syncConfigQuickSettingsFromYaml = () => {
-      const isYamlEnabled = value => /^(?:true|yes|on)$/i.test(String(value || '').trim().replace(/^['"]|['"]$/g, ''));
-      configTunEnabled.value = isYamlEnabled(readYamlScalar(configYaml.value, 'tun', 'enable'));
-      configDnsEnabled.value = isYamlEnabled(readYamlScalar(configYaml.value, 'dns', 'enable'));
-      const lines = String(configYaml.value || '').split(/\r?\n/), bounds = yamlSectionBounds(lines, 'dns');
-      if (!bounds) { configDnsNameservers.value = ''; return; }
-      const child = findYamlChild(lines, bounds, 'nameserver');
-      if (child.index < 0) { configDnsNameservers.value = ''; return; }
+    const readYamlList = (yaml, section, key) => {
+      const lines = String(yaml || '').split(/\r?\n/), bounds = yamlSectionBounds(lines, section);
+      if (!bounds) return '';
+      const child = findYamlChild(lines, bounds, key);
+      if (child.index < 0) return '';
+      const raw = lines[child.index].trim().slice(key.length + 1).trim();
+      if (raw === '[]' || raw === '') return '';
+      if (raw.startsWith('[') && raw.endsWith(']')) {
+        return raw.slice(1, -1).split(',').map(value => value.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean).join('\n');
+      }
       const values = [];
       for (let i = child.index + 1; i < bounds.end; i++) {
         const line = lines[i];
@@ -1796,7 +1801,47 @@ createApp({
         const match = line.trim().match(/^-[ \t]*(.*)$/);
         if (match) values.push(match[1].replace(/^['"]|['"]$/g, '').trim());
       }
-      configDnsNameservers.value = values.join('\n');
+      if (values.length) return values.join('\n');
+      return raw.replace(/^['"]|['"]$/g, '');
+    };
+    const setYamlList = (yaml, section, key, input) => {
+      let lines = String(yaml || '').split(/\r?\n/);
+      let bounds = yamlSectionBounds(lines, section);
+      if (!bounds) {
+        if (lines.length && lines[lines.length - 1].trim()) lines.push('');
+        lines.push(section + ':');
+        bounds = yamlSectionBounds(lines, section);
+      }
+      const values = String(input || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+      const child = findYamlChild(lines, bounds, key);
+      let index = child.index;
+      if (index < 0) {
+        lines.splice(bounds.end, 0, ' '.repeat(child.indent) + key + ':');
+        index = bounds.end;
+      }
+      const keyIndent = yamlIndent(lines[index]);
+      let end = index + 1;
+      while (end < lines.length) {
+        const line = lines[end];
+        if (line.trim() && yamlIndent(line) <= keyIndent) break;
+        end++;
+      }
+      if (!values.length) {
+        lines.splice(index, end - index, ' '.repeat(keyIndent) + key + ': []');
+      } else {
+        lines.splice(index, end - index, ' '.repeat(keyIndent) + key + ':',
+          ...values.map(value => ' '.repeat(keyIndent + 2) + '- ' + JSON.stringify(value)));
+      }
+      return lines.join('\n');
+    };
+    const syncConfigQuickSettingsFromYaml = () => {
+      const isYamlEnabled = value => /^(?:true|yes|on)$/i.test(String(value || '').trim().replace(/^['"]|['"]$/g, ''));
+      configTunEnabled.value = isYamlEnabled(readYamlScalar(configYaml.value, 'tun', 'enable'));
+      configDnsEnabled.value = isYamlEnabled(readYamlScalar(configYaml.value, 'dns', 'enable'));
+      configDnsNameservers.value = readYamlList(configYaml.value, 'dns', 'nameserver');
+      configDnsFallback.value = readYamlList(configYaml.value, 'dns', 'fallback');
+      configDnsDefaultNameservers.value = readYamlList(configYaml.value, 'dns', 'default-nameserver');
+      configDnsProxyServerNameservers.value = readYamlList(configYaml.value, 'dns', 'proxy-server-nameserver');
     };
     const applyConfigQuickSettings = () => {
       if (!selectedConfigNode.value) return showMsg('请先选择节点', 'warning');
@@ -1805,32 +1850,17 @@ createApp({
         assertUniqueYamlSections(lines, ['tun', 'dns']);
         let yaml = setYamlScalar(lines.join('\n'), 'tun', 'enable', configTunEnabled.value ? 'true' : 'false');
         yaml = setYamlScalar(yaml, 'dns', 'enable', configDnsEnabled.value ? 'true' : 'false');
-        lines = yaml.split(/\r?\n/);
-        const bounds = yamlSectionBounds(lines, 'dns');
-        const values = String(configDnsNameservers.value || '').split(/\r?\n/).map(v => v.trim()).filter(Boolean);
-        if (bounds) {
-          const child = findYamlChild(lines, bounds, 'nameserver');
-          let index = child.index;
-          if (index < 0) {
-            lines.splice(bounds.end, 0, ' '.repeat(child.indent) + 'nameserver:');
-            index = bounds.end;
-          }
-          const keyIndent = yamlIndent(lines[index]);
-          let end = index + 1;
-          while (end < lines.length) {
-            const line = lines[end];
-            if (line.trim() && yamlIndent(line) <= keyIndent) break;
-            end++;
-          }
-          const listIndent = keyIndent + 2;
-          lines.splice(index + 1, end - index - 1, ...values.map(value => ' '.repeat(listIndent) + '- ' + JSON.stringify(value)));
-        } else {
-          lines.push('dns:', '  enable: ' + (configDnsEnabled.value ? 'true' : 'false'), '  nameserver:',
-            ...values.map(value => '    - ' + JSON.stringify(value)));
+        for (const [key, value] of [
+          ['nameserver', configDnsNameservers.value],
+          ['fallback', configDnsFallback.value],
+          ['default-nameserver', configDnsDefaultNameservers.value],
+          ['proxy-server-nameserver', configDnsProxyServerNameservers.value]
+        ]) {
+          yaml = setYamlList(yaml, 'dns', key, value);
         }
-        configYaml.value = lines.join('\n').replace(/\n*$/, '\n');
+        configYaml.value = yaml.replace(/\n*$/, '\n');
         syncConfigQuickSettingsFromYaml();
-        showMsg('快捷设置已更新 YAML（尚未保存），请检查后保存', 'success');
+        showMsg('DNS 快捷设置已更新当前设备 YAML 草稿（尚未保存）；请检查后保存', 'success');
       } catch (error) {
         showMsg('快捷设置未写入：' + (error.message || String(error)), 'error');
       }
@@ -2221,7 +2251,7 @@ createApp({
       overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, selectedMachineProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
-      configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
+      configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings,
       selectedConfigNode, savingConfig, publishing, subUrl, subUrlError,
       smartdnsYaml, smartdnsUpstreamInput, applySmartDNSUpstreamDraft, loadingSmartDNS, applyingSmartDNS, smartdnsResult, smartdnsStatus, loadSmartDNSConfig, applySmartDNSConfig,
       smartdnsRoutingMode, smartdnsRoutingStrategy, smartdnsIPv4ProxyName, smartdnsIPv6ProxyName, smartdnsPerClientRoutesInput, smartdnsProxyOptions, smartdnsPerClientLocked, savingSmartDNSRouting, loadSmartDNSRoutingStrategy, saveSmartDNSRoutingStrategy, selectedSmartDNSNode, smartdnsRuntimeView,
