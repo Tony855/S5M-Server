@@ -103,11 +103,30 @@ func (p *mihomoLogicalPayloadParser) parseNode() (string, error) {
 	field := strings.TrimSpace(p.input[fieldStart:p.pos])
 	p.pos++
 	valueStart, depth := p.pos, 0
+	isRegex := strings.HasSuffix(strings.ToLower(field), "regex")
+	inCharClass, classFirst := false, false
 	escaped := false
 	for p.pos < len(p.input) {
 		ch := p.input[p.pos]
 		if escaped { escaped = false; p.pos++; continue }
 		if ch == 92 { escaped = true; p.pos++; continue }
+		if isRegex {
+			if ch == '[' && !inCharClass {
+				inCharClass, classFirst = true, true
+				p.pos++
+				continue
+			}
+			if inCharClass {
+				if ch == ']' && !classFirst {
+					inCharClass = false
+					p.pos++
+					continue
+				}
+				if ch != '^' || !classFirst { classFirst = false }
+				p.pos++
+				continue
+			}
+		}
 		if ch == '(' { depth++; p.pos++; continue }
 		if ch == ')' {
 			if depth == 0 { break }

@@ -89,6 +89,13 @@ func TestMihomoLogicalPayloadNormalization(t *testing.T) {
 			wantEqual: true,
 		},
 		{
+			name: "regex character-class parentheses remain part of leaf value",
+			ruleType: "AND",
+			expected: "((PROCESS-PATH-REGEX,[(]),(NETWORK,tcp))",
+			actual: "((ProcessPathRegex,[(]) && (Network,tcp))",
+			wantEqual: true,
+		},
+		{
 			name: "NOT rule normalizes field aliases",
 			ruleType: "NOT",
 			expected: "((DOMAIN,baidu.com))",
