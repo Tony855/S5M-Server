@@ -170,6 +170,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"mihomo_api_online": online && apiOnline,
 				"mihomo_runtime_rules_verified": status["mihomo_runtime_rules_verified"],
 				"mihomo_runtime_rules_readback": status["mihomo_runtime_rules_readback"],
+				"mihomo_runtime_config_readback": status["mihomo_runtime_config_readback"],
 				"runtime_config_sha256": status["runtime_config_sha256"],
 				"runtime_config_generation": status["runtime_config_generation"],
 				"mihomo_version":    status["mihomo_version"],
