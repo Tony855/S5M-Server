@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -397,50 +398,45 @@ func (a *App) handleGetLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleSubscribe(w http.ResponseWriter, r *http.Request) {
-	s, err := a.store.GetSettings()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取订阅设置失败")
-		return
-	}
-	if s["sub_token"] == "" || r.URL.Query().Get("token") != s["sub_token"] {
-		writeErr(w, 403, "无效 token")
-		return
-	}
 	machineCode := strings.TrimSpace(r.URL.Query().Get("machine_code"))
-	if machineCode == "__GLOBAL__" || len(machineCode) > 64 || (machineCode != "" && !regexp.MustCompile("^[A-Za-z0-9_-]+$").MatchString(machineCode)) {
-		writeErr(w, http.StatusBadRequest, "设备机器码无效")
-		return
+	if !validSubscriptionMachineCode(machineCode) {
+		writeErr(w, http.StatusBadRequest, "必须提供有效的设备机器码"); return
 	}
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
+	if token == "" || len(token) > 256 { writeErr(w, http.StatusForbidden, "无效订阅凭据"); return }
+	storedHash, err := a.store.GetSetting(subscriptionTokenHashPrefix + machineCode)
+	if err == sql.ErrNoRows || strings.TrimSpace(storedHash) == "" {
+		writeErr(w, http.StatusForbidden, "该设备没有有效的订阅凭据"); return
+	}
+	if err != nil { writeErr(w, http.StatusInternalServerError, "验证设备订阅凭据失败"); return }
+	providedHash := subscriptionTokenHash(token)
+	if subtle.ConstantTimeCompare([]byte(storedHash), []byte(providedHash)) != 1 {
+		writeErr(w, http.StatusForbidden, "订阅凭据与设备身份不匹配"); return
+	}
+	machineToken, err := a.store.GetSetting("agent_machine_" + machineCode)
+	if err == sql.ErrNoRows || strings.TrimSpace(machineToken) == "" {
+		writeErr(w, http.StatusForbidden, "设备不存在或未授权"); return
+	}
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取设备授权失败"); return }
 	proxies, err := a.store.ListProxies()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取订阅代理失败")
-		return
-	}
+	if err != nil { writeErr(w, http.StatusInternalServerError, "读取订阅代理失败"); return }
 	var outs []proxyOut
 	for _, p := range proxies {
-		// A device-scoped subscription includes only resources explicitly bound to
-		// that device. Unbound staging resources and other devices never leak into it.
-		if machineCode != "" && strings.TrimSpace(p.MachineCode) != machineCode {
-			continue
-		}
-		if !p.Enabled || p.Mode == "direct" || p.Mode == "reject" {
-			continue
-		}
+		if strings.TrimSpace(p.MachineCode) != machineCode { continue }
+		if !p.Enabled || p.Mode == "direct" || p.Mode == "reject" { continue }
 		ex := map[string]any{}
 		for k, v := range p.Extra {
-			switch k {
-			case "name", "type", "server", "port":
-				continue
-			}
+			switch k { case "name", "type", "server", "port": continue }
 			ex[k] = v
 		}
-		outs = append(outs, proxyOut{Name: p.Name, Type: p.Type, Server: p.Server, Port: p.Port, Extra: ex})
+		outs = append(outs, proxyOut{Name:p.Name, Type:p.Type, Server:p.Server, Port:p.Port, Extra:ex})
 	}
-	b, _ := yaml.Marshal(map[string]any{"proxies": outs, "rules": []string{"MATCH,DIRECT"}})
+	b, err := yaml.Marshal(map[string]any{"proxies":outs, "rules":[]string{"MATCH,DIRECT"}})
+	if err != nil { writeErr(w, http.StatusInternalServerError, "生成订阅配置失败"); return }
 	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
-	w.Write(b)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
 }
-
 
 func (a *App) agentMachineFromRequest(r *http.Request) (string, error) {
 	header := r.Header.Get("Authorization")
