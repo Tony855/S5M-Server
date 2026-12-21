@@ -40,6 +40,13 @@ func newConfiguredControlPlaneResolver(dnsAddress string) *net.Resolver {
 	}
 }
 
+// agentControlPlaneResolver remains available for legacy tests and explicit
+// S5M_CONTROL_DNS overrides. Production control-plane dialing uses the
+// Bootstrap DoH-aware lookup path below when an activated LKG is present.
+func agentControlPlaneResolver() *net.Resolver {
+	return newConfiguredControlPlaneResolver(agentControlPlaneDNSAddress())
+}
+
 func newAgentControlPlaneDialer() *net.Dialer {
 	return &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 }
