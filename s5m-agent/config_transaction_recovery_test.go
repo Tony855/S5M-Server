@@ -931,7 +931,7 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSHealthFail
 
 
 func TestRecoverInterruptedConfigTransactionRestoresBootstrapDNSLKG(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
+	_, _ = setupConfigTransactionFixture(t)
 	oldBootstrap := []byte("{\"schema_version\":1,\"generation\":4,\"endpoint_ip\":\"1.1.1.1\",\"tls_server_name\":\"cloudflare-dns.com\",\"port\":443,\"path\":\"/dns-query\",\"sha256\":\"old\"}")
 	candidateBootstrap := []byte("{\"schema_version\":1,\"generation\":5,\"endpoint_ip\":\"8.8.8.8\",\"tls_server_name\":\"dns.google\",\"port\":443,\"path\":\"/dns-query\",\"sha256\":\"candidate\"}")
 	if err := os.WriteFile(bootstrapDNSConfigPath(), candidateBootstrap, 0600); err != nil {
