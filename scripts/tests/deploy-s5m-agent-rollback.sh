@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # The no-SmartDNS image runs sequential bounded DNS probes; Docker must not
 # kill the complete healthcheck at 5s while an individual probe may take 4s.
-grep -Fq 'HEALTHCHECK --interval=30s --timeout=30s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]' "$ROOT/s5m-agent/Dockerfile" || {
+grep -Fq 'HEALTHCHECK --interval=30s --timeout=45s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]' "$ROOT/s5m-agent/Dockerfile" || {
   echo "No-SmartDNS Docker healthcheck timeout must cover the full DNS probe sequence" >&2
   exit 1
 }
