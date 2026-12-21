@@ -17,5 +17,5 @@ ENV S5M_ADDR=:8080 \
 USER s5m
 EXPOSE 8080
 VOLUME ["/data"]
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/api/v1/health || exit 1
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget -T 2 -O /dev/null http://127.0.0.1:8080/api/v1/health || exit 1
 ENTRYPOINT ["/app/S5M-Server"]
