@@ -17,6 +17,7 @@ config=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -c) config="$2"; shift 2 ;;
+    -p) printf '%s\n' "$2" > "$CAPTURE_DIR/pid-arg-$(basename "$config")"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -68,11 +69,11 @@ captured="$(find "$TMP/captured" -type f -name 'probe-1.conf' -print -quit)"
 grep -Fq 'proxy-server socks5://127.0.0.1:16000 -name test-proxy' "$captured"
 grep -Fq 'server-https https://cloudflare-dns.com/dns-query -host-ip 1.1.1.1 -host-name cloudflare-dns.com -tls-host-verify cloudflare-dns.com -proxy test-proxy' "$captured"
 grep -Fq 'log-level debug' "$captured"
-grep -Eq '^pid-file /.+/probe-1[.]pid$' "$captured"
 grep -Eq '^cache-file /.+/probe-1[.]cache$' "$captured"
-pid_path="$(sed -n 's/^pid-file //p' "$captured")"
+pid_path="$(cat "$TMP/captured/pid-arg-probe-1.conf")"
 cache_path="$(sed -n 's/^cache-file //p' "$captured")"
 [ -n "$pid_path" ] && [ "${pid_path%/*}" = "${cache_path%/*}" ]
+! grep -Eq '^pid-file([[:space:]]|$)' "$captured"
 ! grep -q -- '-group' "$captured"
 ! grep -q -- '-exclude-default-group' "$captured"
 
