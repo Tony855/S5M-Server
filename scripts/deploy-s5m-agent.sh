@@ -711,6 +711,7 @@ verify_container() {
             warn "Agent 已进入注册等待模式：注册页面可用，DNS 尚未就绪；保留容器，不触发回滚"
             break
             ;;
+          'Registration pending: no usable Mihomo proxy egress; DNS is NOT ready'|\
           'S5M Agent healthcheck failed: UDP A '*|'S5M Agent healthcheck failed: TCP A '*|'S5M Agent healthcheck failed: domestic UDP A '*|'S5M Agent healthcheck failed: domestic TCP A '*|'S5M Agent healthcheck failed: UDP AAAA '*|'S5M Agent healthcheck failed: TCP AAAA '*)
             DEPLOYMENT_READINESS_DEGRADED=1
             DEPLOYMENT_DEGRADED_REASON="Mihomo DNS readiness failed"
