@@ -76,7 +76,7 @@ func TestVerifyMihomoRuntimeConfigAcceptsRouteExcludeAddressOrderDifference(t *t
 	}))
 	defer server.Close()
 
-	config := []byte("tun:\\n  route-exclude-address:\\n    - 192.0.2.20/32\\n    - 192.0.2.10/32\\n")
+	config := []byte("tun:\n  route-exclude-address:\n    - 192.0.2.20/32\n    - 192.0.2.10/32\n")
 	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config); err != nil {
 		t.Fatalf("same route exclusion set in a different order should match: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestVerifyMihomoRuntimeConfigRejectsRouteExcludeAddressSetMismatch(t *testi
 				_, _ = w.Write([]byte(`{"tun":{"route-exclude-address":`+tt.actual+`}}`))
 			}))
 			defer server.Close()
-			config := []byte("tun:\\n  route-exclude-address: " + tt.expected + "\\n")
+			config := []byte("tun:\n  route-exclude-address: " + tt.expected + "\n")
 			err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config)
 			if err == nil || !strings.Contains(err.Error(), "tun.route-exclude-address") {
 				t.Fatalf("route exclusion set mismatch should be rejected, got %v", err)
@@ -152,7 +152,7 @@ func TestVerifyMihomoRuntimeConfigRejectsTUNMismatch(t *testing.T) {
 				_, _ = w.Write([]byte(tt.response))
 			}))
 			defer server.Close()
-			err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte(strings.ReplaceAll(tt.config, "\\n", "\n")))
+			err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte(strings.ReplaceAll(tt.config, "\n", "\n")))
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 				t.Fatalf("verifyMihomoRuntimeConfig() error = %v, want substring %q", err, tt.wantError)
 			}
