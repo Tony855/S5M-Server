@@ -146,7 +146,6 @@ while IFS= read -r line; do
   dig_log="$TMP_DIR/dig-$index.log"
   {
     # Keep this short-lived probe independent from the live SmartDNS daemon.
-    printf 'pid-file %s\n' "$TMP_DIR/probe-$index.pid"
     printf 'cache-file %s\n' "$TMP_DIR/probe-$index.cache"
     if [ "$upstream_group" = "default" ]; then
       printf 'bind 127.0.0.1:%s\n' "$port"
@@ -162,7 +161,7 @@ while IFS= read -r line; do
 
   result=failed
   PROBE_PID=""
-  "$SMARTDNS_BIN" -f -x -c "$probe_config" > "$probe_log" 2>&1 &
+  "$SMARTDNS_BIN" -f -x -p "$TMP_DIR/probe-$index.pid" -c "$probe_config" > "$probe_log" 2>&1 &
   PROBE_PID=$!
   # A real DNS request validates TCP connect, TLS/SNI/certificate verification,
   # and a complete DNS response through the SmartDNS process routing policy.
@@ -186,17 +185,20 @@ while IFS= read -r line; do
     if [ "$family" = IPv4 ]; then ipv4_ok=$((ipv4_ok + 1)); else ipv6_ok=$((ipv6_ok + 1)); fi
   else
     failure_reason=NO_VALID_DNS_RESPONSE
-    if grep -Eiq 'certificate verify failed|certificate.*(invalid|expired)|x509|verify error|unknown ca' "$probe_log"; then
+    if grep -Eiq 'Server is already running|already running, pid' "$probe_log"; then
+      failure_reason=LOCAL_PROBE_START_FAILED
+    fi
+    if [ "$failure_reason" != LOCAL_PROBE_START_FAILED ] && grep -Eiq 'certificate verify failed|certificate.*(invalid|expired)|x509|verify error|unknown ca' "$probe_log"; then
       failure_reason=TLS_CERTIFICATE
-    elif grep -Eiq 'handshake|tls.*(alert|error|fail)|unexpected eof' "$probe_log"; then
+    elif [ "$failure_reason" != LOCAL_PROBE_START_FAILED ] && grep -Eiq 'handshake|tls.*(alert|error|fail)|unexpected eof' "$probe_log"; then
       failure_reason=TLS_HANDSHAKE
-    elif grep -Eiq 'network is unreachable|no route to host|address not available' "$probe_log"; then
+    elif [ "$failure_reason" != LOCAL_PROBE_START_FAILED ] && grep -Eiq 'network is unreachable|no route to host|address not available' "$probe_log"; then
       failure_reason=NETWORK_UNREACHABLE
-    elif grep -Eiq 'connection refused' "$probe_log"; then
+    elif [ "$failure_reason" != LOCAL_PROBE_START_FAILED ] && grep -Eiq 'connection refused' "$probe_log"; then
       failure_reason=CONNECTION_REFUSED
-    elif grep -Eiq 'connection reset|broken pipe' "$probe_log"; then
+    elif [ "$failure_reason" != LOCAL_PROBE_START_FAILED ] && grep -Eiq 'connection reset|broken pipe' "$probe_log"; then
       failure_reason=CONNECTION_RESET
-    elif grep -Eiq 'timed out|i/o timeout|timeout' "$probe_log"; then
+    elif [ "$failure_reason" != LOCAL_PROBE_START_FAILED ] && grep -Eiq 'timed out|i/o timeout|timeout' "$probe_log"; then
       failure_reason=TIMEOUT
     elif grep -Eiq 'connection refused|connection reset|connection timed out' "$dig_log"; then
       failure_reason=LOCAL_PROBE_LISTENER_FAILED
