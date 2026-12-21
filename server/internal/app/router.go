@@ -75,6 +75,7 @@ func (a *App) ensureAdmin() error {
 
 func (a *App) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if err := a.store.db.Ping(); err != nil {
+		slog.Error("readiness check failed", "check", "database-ping", "target", "configured database", "protocol", "postgresql", "error", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "error", "database": "unavailable"})
 		return
 	}
