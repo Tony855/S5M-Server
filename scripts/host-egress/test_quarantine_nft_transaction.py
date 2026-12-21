@@ -70,17 +70,17 @@ class FakeNft:
 class QuarantineNftTransactionTests(unittest.TestCase):
     def test_readback_rejects_changed_chain_hook_or_policy(self):
         expected = (
-            "table inet s5m_agent_quarantine {\\n"
-            f"  {OWNER};\\n"
-            "  chain input_quarantine {\\n"
-            "    type filter hook input priority -5; policy accept;\\n"
-            "    ip saddr 172.20.0.2 drop\\n"
-            "  }\\n"
-            "  chain forward_quarantine {\\n"
-            "    type filter hook forward priority -5; policy accept;\\n"
-            "    ip saddr 172.20.0.2 drop\\n"
-            "  }\\n"
-            "}\\n"
+            "table inet s5m_agent_quarantine {\n"
+            f"  {OWNER};\n"
+            "  chain input_quarantine {\n"
+            "    type filter hook input priority -5; policy accept;\n"
+            "    ip saddr 172.20.0.2 drop\n"
+            "  }\n"
+            "  chain forward_quarantine {\n"
+            "    type filter hook forward priority -5; policy accept;\n"
+            "    ip saddr 172.20.0.2 drop\n"
+            "  }\n"
+            "}\n"
         )
         changed_hook = expected.replace(
             "type filter hook input priority -5; policy accept;",
@@ -100,27 +100,27 @@ class QuarantineNftTransactionTests(unittest.TestCase):
 
     def test_readback_rejects_missing_or_extra_chain_structure(self):
         expected = (
-            "table inet s5m_agent_quarantine {\\n"
-            f"  {OWNER};\\n"
-            "  chain input_quarantine {\\n"
-            "    type filter hook input priority -5; policy accept;\\n"
-            "    ip saddr 172.20.0.2 drop\\n"
-            "  }\\n"
-            "  chain forward_quarantine {\\n"
-            "    type filter hook forward priority -5; policy accept;\\n"
-            "    ip saddr 172.20.0.2 drop\\n"
-            "  }\\n"
-            "}\\n"
+            "table inet s5m_agent_quarantine {\n"
+            f"  {OWNER};\n"
+            "  chain input_quarantine {\n"
+            "    type filter hook input priority -5; policy accept;\n"
+            "    ip saddr 172.20.0.2 drop\n"
+            "  }\n"
+            "  chain forward_quarantine {\n"
+            "    type filter hook forward priority -5; policy accept;\n"
+            "    ip saddr 172.20.0.2 drop\n"
+            "  }\n"
+            "}\n"
         )
-        missing_chain = expected.replace("  chain forward_quarantine {\\n", "")
+        missing_chain = expected.replace("  chain forward_quarantine {\n", "")
         with self.assertRaisesRegex(QuarantineTransactionError, "chain hooks or policies"):
             _verify_readback("s5m_agent_quarantine", expected, missing_chain)
         extra_chain = expected.replace(
-            "  chain forward_quarantine {\\n",
-            "  chain unexpected_quarantine {\\n"
-            "    type filter hook output priority -5; policy accept;\\n"
-            "  }\\n"
-            "  chain forward_quarantine {\\n",
+            "  chain forward_quarantine {\n",
+            "  chain unexpected_quarantine {\n"
+            "    type filter hook output priority -5; policy accept;\n"
+            "  }\n"
+            "  chain forward_quarantine {\n",
         )
         with self.assertRaisesRegex(QuarantineTransactionError, "chain hooks or policies"):
             _verify_readback("s5m_agent_quarantine", expected, extra_chain)
