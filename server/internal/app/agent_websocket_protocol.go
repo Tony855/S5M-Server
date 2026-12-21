@@ -219,7 +219,7 @@ func validateAgentWSStatus(status map[string]any) error {
 			return fmt.Errorf("mihomo_runtime_config_readback 必须是布尔值")
 		}
 		if rulesVerified && !verified {
-			return fmt.Errorf("mihomo_runtime_rules_verified=true 时 DNS/TUN 运行配置回读也必须通过")
+			return fmt.Errorf("mihomo_runtime_rules_verified=true 时 TUN 运行配置回读也必须通过")
 		}
 	}
 	if rulesVerified && !runtimeHashValid {
