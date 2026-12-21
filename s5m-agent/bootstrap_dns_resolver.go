@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
@@ -74,8 +75,8 @@ func validateAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
 	if !validBootstrapDNSTLSName(config.TLSServerName) {
 		return fmt.Errorf("Bootstrap DNS TLS server name is invalid")
 	}
-	if config.Port < 1 || config.Port > 65535 {
-		return fmt.Errorf("Bootstrap DNS port is invalid")
+	if config.Port != 443 {
+		return fmt.Errorf("Bootstrap DNS must use HTTPS/443")
 	}
 	if config.Path == "" || !strings.HasPrefix(config.Path, "/") ||
 		strings.ContainsAny(config.Path, "?#\r\n") || len(config.Path) > 256 {
@@ -297,13 +298,10 @@ func lookupAgentBootstrapDoHIP(ctx context.Context, host string) ([]net.IP, erro
 	}
 	if len(all) == 0 {
 		if len(errs) > 0 {
-			return nil, fmt.Errorf("Bootstrap DoH A/AAAA lookup failed: %w", errorsJoinBootstrap(errs))
+			return nil, fmt.Errorf("Bootstrap DoH A/AAAA lookup failed: %w", errors.Join(errs...))
 		}
 		return nil, fmt.Errorf("Bootstrap DoH returned no A/AAAA records")
 	}
 	return all, nil
 }
 
-func errorsJoinBootstrap(errs []error) error {
-	return fmt.Errorf("%v", errs)
-}
