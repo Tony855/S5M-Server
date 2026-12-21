@@ -1,0 +1,295 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const bootstrapDNSConfigMaxBytes = 4096
+
+// agentBootstrapDNSConfig is the Master-issued, immutable DoH bootstrap
+// endpoint. The endpoint IP is dialed directly; TLS still authenticates the
+// configured DNS hostname. This avoids a DNS lookup dependency on itself.
+type agentBootstrapDNSConfig struct {
+	SchemaVersion int    `json:"schema_version"`
+	Generation    uint64 `json:"generation"`
+	EndpointIP    string `json:"endpoint_ip"`
+	TLSServerName string `json:"tls_server_name"`
+	Port          int    `json:"port"`
+	Path          string `json:"path"`
+	SHA256        string `json:"sha256"`
+}
+
+func bootstrapDNSConfigPath() string {
+	return filepath.Join(mihomoHome(), ".s5m-bootstrap-dns.json")
+}
+
+func bootstrapDNSConfigDigest(config agentBootstrapDNSConfig) string {
+	config.SHA256 = ""
+	data, _ := json.Marshal(config)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func validBootstrapDNSTLSName(name string) bool {
+	if len(name) == 0 || len(name) > 253 || strings.HasSuffix(name, ".") {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validateAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
+	if config.SchemaVersion != 1 || config.Generation == 0 {
+		return fmt.Errorf("Bootstrap DNS schema version or generation is invalid")
+	}
+	if net.ParseIP(config.EndpointIP) == nil {
+		return fmt.Errorf("Bootstrap DNS endpoint_ip must be a literal IP address")
+	}
+	if !validBootstrapDNSTLSName(config.TLSServerName) {
+		return fmt.Errorf("Bootstrap DNS TLS server name is invalid")
+	}
+	if config.Port < 1 || config.Port > 65535 {
+		return fmt.Errorf("Bootstrap DNS port is invalid")
+	}
+	if config.Path == "" || !strings.HasPrefix(config.Path, "/") ||
+		strings.ContainsAny(config.Path, "?#\r\n") || len(config.Path) > 256 {
+		return fmt.Errorf("Bootstrap DNS DoH path is invalid")
+	}
+	if !validAgentRuntimeSHA256(config.SHA256, false) || config.SHA256 != bootstrapDNSConfigDigest(config) {
+		return fmt.Errorf("Bootstrap DNS configuration digest mismatch")
+	}
+	return nil
+}
+
+func readAgentBootstrapDNSConfig() (agentBootstrapDNSConfig, error) {
+	var config agentBootstrapDNSConfig
+	data, err := readTransactionFileNoFollow(bootstrapDNSConfigPath(), bootstrapDNSConfigMaxBytes)
+	if err != nil {
+		return config, err
+	}
+	if err := rejectDuplicateJSONKeys(data); err != nil {
+		return config, fmt.Errorf("Bootstrap DNS config JSON invalid: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		return config, fmt.Errorf("Bootstrap DNS config decode failed: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return config, fmt.Errorf("Bootstrap DNS config has trailing data")
+	}
+	if err := validateAgentBootstrapDNSConfig(config); err != nil {
+		return config, err
+	}
+	return config, nil
+}
+
+// writeAgentBootstrapDNSConfig writes only a validated, digest-bound candidate.
+// Transactional callers must snapshot this path before invoking the writer.
+func writeAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
+	if err := validateAgentBootstrapDNSConfig(config); err != nil {
+		return err
+	}
+	data, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	if len(data) > bootstrapDNSConfigMaxBytes {
+		return fmt.Errorf("Bootstrap DNS config exceeds size limit")
+	}
+	return atomicWriteFile(bootstrapDNSConfigPath(), data, 0600)
+}
+
+func encodeBootstrapDNSQuery(id uint16, host string, qtype uint16) ([]byte, error) {
+	host = strings.TrimSuffix(strings.TrimSpace(host), ".")
+	if host == "" || len(host) > 253 || (qtype != 1 && qtype != 28) {
+		return nil, fmt.Errorf("invalid Bootstrap DNS query")
+	}
+	packet := make([]byte, 12)
+	binary.BigEndian.PutUint16(packet[0:2], id)
+	binary.BigEndian.PutUint16(packet[2:4], 0x0100)
+	binary.BigEndian.PutUint16(packet[4:6], 1)
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return nil, fmt.Errorf("invalid DNS label")
+		}
+		packet = append(packet, byte(len(label)))
+		packet = append(packet, label...)
+	}
+	packet = append(packet, 0, byte(qtype>>8), byte(qtype), 0, 1)
+	if len(packet) > 512 {
+		return nil, fmt.Errorf("DNS query exceeds classic UDP size")
+	}
+	return packet, nil
+}
+
+func skipBootstrapDNSName(packet []byte, offset int) (int, error) {
+	for steps := 0; steps < 128; steps++ {
+		if offset >= len(packet) {
+			return 0, fmt.Errorf("truncated DNS name")
+		}
+		length := int(packet[offset])
+		if length&0xc0 == 0xc0 {
+			if offset+1 >= len(packet) {
+				return 0, fmt.Errorf("truncated DNS compression pointer")
+			}
+			return offset + 2, nil
+		}
+		if length&0xc0 != 0 || length > 63 {
+			return 0, fmt.Errorf("invalid DNS label length")
+		}
+		offset++
+		if length == 0 {
+			return offset, nil
+		}
+		if offset+length > len(packet) {
+			return 0, fmt.Errorf("truncated DNS label")
+		}
+		offset += length
+	}
+	return 0, fmt.Errorf("DNS name exceeds label limit")
+}
+
+func parseBootstrapDNSAnswers(packet []byte, expectedID, expectedType uint16) ([]net.IP, error) {
+	if len(packet) < 12 || binary.BigEndian.Uint16(packet[:2]) != expectedID {
+		return nil, fmt.Errorf("Bootstrap DNS response ID mismatch")
+	}
+	flags := binary.BigEndian.Uint16(packet[2:4])
+	if flags&0x8000 == 0 || flags&0x0200 != 0 || flags&0x000f != 0 {
+		return nil, fmt.Errorf("Bootstrap DNS response flags or rcode invalid")
+	}
+	qd := int(binary.BigEndian.Uint16(packet[4:6]))
+	an := int(binary.BigEndian.Uint16(packet[6:8]))
+	if qd != 1 || an > 128 {
+		return nil, fmt.Errorf("Bootstrap DNS response section counts invalid")
+	}
+	offset := 12
+	for i := 0; i < qd; i++ {
+		var err error
+		offset, err = skipBootstrapDNSName(packet, offset)
+		if err != nil || offset+4 > len(packet) {
+			return nil, fmt.Errorf("Bootstrap DNS question is malformed")
+		}
+		offset += 4
+	}
+	ips := make([]net.IP, 0, an)
+	for i := 0; i < an; i++ {
+		var err error
+		offset, err = skipBootstrapDNSName(packet, offset)
+		if err != nil || offset+10 > len(packet) {
+			return nil, fmt.Errorf("Bootstrap DNS answer is malformed")
+		}
+		rrType := binary.BigEndian.Uint16(packet[offset : offset+2])
+		class := binary.BigEndian.Uint16(packet[offset+2 : offset+4])
+		rdLength := int(binary.BigEndian.Uint16(packet[offset+8 : offset+10]))
+		offset += 10
+		if offset+rdLength > len(packet) {
+			return nil, fmt.Errorf("Bootstrap DNS answer data is truncated")
+		}
+		if class == 1 && rrType == expectedType {
+			if expectedType == 1 && rdLength == net.IPv4len {
+				ips = append(ips, net.IPv4(packet[offset], packet[offset+1], packet[offset+2], packet[offset+3]))
+			} else if expectedType == 28 && rdLength == net.IPv6len {
+				ips = append(ips, append(net.IP(nil), packet[offset:offset+rdLength]...))
+			}
+		}
+		offset += rdLength
+	}
+	return ips, nil
+}
+
+func lookupAgentBootstrapDoHIP(ctx context.Context, host string) ([]net.IP, error) {
+	config, err := readAgentBootstrapDNSConfig()
+	if err != nil {
+		return nil, fmt.Errorf("读取 Agent Bootstrap DNS LKG 失败: %w", err)
+	}
+	endpoint := (&url.URL{
+		Scheme: "https",
+		Host: net.JoinHostPort(config.EndpointIP, fmt.Sprint(config.Port)),
+		Path: config.Path,
+	})
+	transport := &http.Transport{
+		Proxy: nil,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: config.TLSServerName},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, net.JoinHostPort(config.EndpointIP, fmt.Sprint(config.Port)))
+		},
+	}
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	defer transport.CloseIdleConnections()
+
+	var all []net.IP
+	var errs []error
+	for _, qtype := range []uint16{1, 28} {
+		var idBytes [2]byte
+		if _, err := rand.Read(idBytes[:]); err != nil {
+			return nil, err
+		}
+		id := binary.BigEndian.Uint16(idBytes[:])
+		query, err := encodeBootstrapDNSQuery(id, host, qtype)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(query))
+		if err != nil {
+			return nil, err
+		}
+		req.Host = config.TLSServerName
+		req.Header.Set("Content-Type", "application/dns-message")
+		req.Header.Set("Accept", "application/dns-message")
+		resp, err := client.Do(req)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 65537))
+		_ = resp.Body.Close()
+		if readErr != nil || resp.StatusCode != http.StatusOK || len(body) == 0 || len(body) > 65536 {
+			errs = append(errs, fmt.Errorf("Bootstrap DoH returned HTTP %d or invalid body", resp.StatusCode))
+			continue
+		}
+		ips, parseErr := parseBootstrapDNSAnswers(body, id, qtype)
+		if parseErr != nil {
+			errs = append(errs, parseErr)
+			continue
+		}
+		all = append(all, ips...)
+	}
+	if len(all) == 0 {
+		if len(errs) > 0 {
+			return nil, fmt.Errorf("Bootstrap DoH A/AAAA lookup failed: %w", errorsJoinBootstrap(errs))
+		}
+		return nil, fmt.Errorf("Bootstrap DoH returned no A/AAAA records")
+	}
+	return all, nil
+}
+
+func errorsJoinBootstrap(errs []error) error {
+	return fmt.Errorf("%v", errs)
+}
