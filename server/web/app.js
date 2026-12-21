@@ -46,6 +46,20 @@ createApp({
         telemetryUpdatedAt: Number(receivedAt) || 0
       };
     };
+    // Keep the live dashboard health decision identical to the backend helper.
+    // Legacy Agents may omit TUN readback, but rule verification, digest and
+    // activated generation are always required before counting Mihomo healthy.
+    const remoteAgentMihomoHealthy = (online, apiHealthy, status) => {
+      if (!online || !apiHealthy || !status || typeof status !== 'object') return false;
+      if (status.mihomo_runtime_rules_verified !== true) return false;
+      if (Object.prototype.hasOwnProperty.call(status, 'mihomo_runtime_config_readback')
+          && status.mihomo_runtime_config_readback !== true) return false;
+      if (typeof status.runtime_config_sha256 !== 'string'
+          || !/^[a-f0-9]{64}$/i.test(status.runtime_config_sha256)) return false;
+      const generation = status.runtime_config_generation;
+      return typeof generation === 'number' && Number.isFinite(generation)
+        && Number.isInteger(generation) && generation > 0;
+    };
     const withRemoteNodeCounts = (current, nodes) => {
       const online = nodes.filter(node => node.online === true).length;
       const mihomoHealthy = nodes.filter(node => node.online === true && node.healthy === true).length;
@@ -280,10 +294,25 @@ createApp({
     const machineCodeStatus = (code) => {
       const item = agentEntryByCode.value[code];
       if (!item) return '设备未注册或状态未知';
-      const mihomo = !item.online ? 'Mihomo 状态未知'
-        : (item.mihomoRunning && item.mihomoApiHealthy ? 'Mihomo 正常'
-          : (item.mihomoRunning ? 'Mihomo API 异常' : (item.runtimeReported ? 'Mihomo 未运行/异常' : 'Mihomo 状态未上报')));
-      return (item.online ? 'Agent 在线' : 'Agent 离线') + ' · ' + mihomo + (item.hostname ? ' · ' + item.hostname : '');
+      if (!item.online) return 'Agent 离线 · Mihomo 状态未知';
+      const runtimeStatus = {
+        mihomo_runtime_rules_verified: item.mihomoRuntimeRulesVerified,
+        runtime_config_sha256: item.runtimeConfigSHA256,
+        runtime_config_generation: item.runtimeConfigGeneration
+      };
+      if (typeof item.mihomoRuntimeConfigReadback === 'boolean') {
+        runtimeStatus.mihomo_runtime_config_readback = item.mihomoRuntimeConfigReadback;
+      }
+      let mihomo = '';
+      if (!item.mihomoRunning) mihomo = item.runtimeReported ? 'Mihomo 未运行' : 'Mihomo 状态未上报';
+      else if (!item.mihomoApiHealthy) mihomo = 'Mihomo API 异常';
+      else if (remoteAgentMihomoHealthy(true, item.mihomoApiHealthy, runtimeStatus)) mihomo = 'Mihomo 正常';
+      else if (item.mihomoRuntimeRulesReadback === false || item.mihomoRuntimeRulesVerified === false) mihomo = '规则回读异常';
+      else if (item.mihomoRuntimeRulesVerified !== true) mihomo = '规则回读待确认';
+      else if (item.mihomoRuntimeConfigReadback === false) mihomo = 'TUN 回读异常';
+      else if (!/^[a-f0-9]{64}$/i.test(String(item.runtimeConfigSHA256 || ''))) mihomo = '运行配置摘要未确认';
+      else mihomo = '配置代次未确认';
+      return 'Agent 在线 · ' + mihomo + (item.hostname ? ' · ' + item.hostname : '');
     };
     const selectedMachineProxies = computed(() => {
       const machineCode = String(selectedConfigNode.value || '').trim();
@@ -427,10 +456,11 @@ createApp({
       const index = nodes.findIndex(node => String(node.machine_code || '') === String(code));
       if (index < 0) return;
       const previous = nodes[index] || {};
-      const apiHealthy = status.mihomo_api_healthy === true || status.mihomo_healthy === true;
-      const rulesVerificationReported = typeof status.mihomo_runtime_rules_verified === 'boolean';
-      const runtimeRulesVerified = rulesVerificationReported ? status.mihomo_runtime_rules_verified : null;
-      const healthy = apiHealthy && (!rulesVerificationReported || runtimeRulesVerified);
+      const apiHealthy = Object.prototype.hasOwnProperty.call(status, 'mihomo_api_healthy')
+        ? status.mihomo_api_healthy === true : status.mihomo_healthy === true;
+      const runtimeRulesVerified = typeof status.mihomo_runtime_rules_verified === 'boolean'
+        ? status.mihomo_runtime_rules_verified : null;
+      const healthy = remoteAgentMihomoHealthy(true, apiHealthy, status);
       nodes.splice(index, 1, {
         ...previous,
         hostname: String(status.hostname || previous.hostname || ''),
@@ -440,6 +470,8 @@ createApp({
         mihomo_runtime_rules_verified: runtimeRulesVerified,
         mihomo_runtime_rules_readback: typeof status.mihomo_runtime_rules_readback === 'boolean' ? status.mihomo_runtime_rules_readback : null,
         mihomo_runtime_config_readback: typeof status.mihomo_runtime_config_readback === 'boolean' ? status.mihomo_runtime_config_readback : null,
+        runtime_config_sha256: typeof status.runtime_config_sha256 === 'string' ? status.runtime_config_sha256 : '',
+        runtime_config_generation: Number.isSafeInteger(status.runtime_config_generation) && status.runtime_config_generation > 0 ? status.runtime_config_generation : 0,
         mihomo_version: status.mihomo_version || previous.mihomo_version || '',
         // Heartbeat/status events must not refresh or overwrite telemetry. Only
         // an explicit server receive timestamp can advance the telemetry sample.
@@ -608,7 +640,13 @@ createApp({
                 tunSupportedReported: typeof status.tun_supported === 'boolean',
                 tunSupported: typeof status.tun_supported === 'boolean' ? status.tun_supported : previous.tunSupported,
                 mihomoRunning: status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true),
-                mihomoApiHealthy: status.mihomo_api_healthy === true || status.mihomo_healthy === true,
+                mihomoApiHealthy: Object.prototype.hasOwnProperty.call(status, 'mihomo_api_healthy')
+                  ? status.mihomo_api_healthy === true : status.mihomo_healthy === true,
+                mihomoRuntimeRulesVerified: typeof status.mihomo_runtime_rules_verified === 'boolean' ? status.mihomo_runtime_rules_verified : null,
+                mihomoRuntimeRulesReadback: typeof status.mihomo_runtime_rules_readback === 'boolean' ? status.mihomo_runtime_rules_readback : null,
+                mihomoRuntimeConfigReadback: typeof status.mihomo_runtime_config_readback === 'boolean' ? status.mihomo_runtime_config_readback : null,
+                runtimeConfigSHA256: typeof status.runtime_config_sha256 === 'string' ? status.runtime_config_sha256 : '',
+                runtimeConfigGeneration: Number.isSafeInteger(status.runtime_config_generation) && status.runtime_config_generation > 0 ? status.runtime_config_generation : 0,
                 mihomoVersion: normalizeMihomoVersion(status.mihomo_version || previous.mihomoVersion),
                 smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
                 smartdnsImageIncluded: status.smartdns_image_included === true,
@@ -1515,7 +1553,13 @@ createApp({
             tunSupportedReported: typeof status.tun_supported === 'boolean',
             tunSupported: typeof status.tun_supported === 'boolean' ? status.tun_supported : null,
             mihomoRunning: online && (status.mihomo_process_running === true || (status.mihomo_process_running === undefined && status.mihomo_healthy === true)),
-            mihomoApiHealthy: online && (status.mihomo_api_healthy === true || status.mihomo_healthy === true),
+            mihomoApiHealthy: online && (Object.prototype.hasOwnProperty.call(status, 'mihomo_api_healthy')
+              ? status.mihomo_api_healthy === true : status.mihomo_healthy === true),
+            mihomoRuntimeRulesVerified: typeof status.mihomo_runtime_rules_verified === 'boolean' ? status.mihomo_runtime_rules_verified : null,
+            mihomoRuntimeRulesReadback: typeof status.mihomo_runtime_rules_readback === 'boolean' ? status.mihomo_runtime_rules_readback : null,
+            mihomoRuntimeConfigReadback: typeof status.mihomo_runtime_config_readback === 'boolean' ? status.mihomo_runtime_config_readback : null,
+            runtimeConfigSHA256: typeof status.runtime_config_sha256 === 'string' ? status.runtime_config_sha256 : '',
+            runtimeConfigGeneration: Number.isSafeInteger(status.runtime_config_generation) && status.runtime_config_generation > 0 ? status.runtime_config_generation : 0,
             mihomoVersion,
             smartdnsImageIncludedReported: typeof status.smartdns_image_included === 'boolean',
             smartdnsImageIncluded: status.smartdns_image_included === true,
