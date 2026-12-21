@@ -152,7 +152,7 @@ createApp({
         enabledLabel: !hasImage ? '不适用' : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (node.smartdnsStatePending ? `Agent ${node.smartdnsEnabled ? '已启用' : '已禁用'} · 主控目标 ${node.smartdnsDesiredEnabled ? '启用' : '禁用'}（待同步）` : (node.smartdnsEnabled ? '已启用' : '已禁用'))),
         processLabel: !capable ? (!hasImage && knownImage ? '不适用' : (node.online ? '未确认' : '离线')) : value(node.smartdnsRunningReported, node.smartdnsRunning, '运行中', '未运行'),
         listenerLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : value(node.smartdnsDomesticReported, node.smartdnsDomesticListener, '已配置', '未配置'),
-        healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (!node.smartdnsEnabled ? '未启用' : (!node.smartdnsRunningReported ? '未上报' : (!node.smartdnsRunning ? '未运行' : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, '检查通过', '检查失败')))))
+        healthLabel: !capable ? (!hasImage && knownImage ? '不适用' : '未确认') : (!node.smartdnsEnabledReported ? (node.online ? '未上报' : '离线') : (!node.smartdnsEnabled ? '未启用' : (!node.smartdnsRunningReported ? '未上报' : (!node.smartdnsRunning ? '未运行' : value(node.smartdnsDNSHealthReported, node.smartdnsDNSHealthy, node.smartdnsDNSDegraded ? '查询可用 · 上游降级' : '检查通过', node.smartdnsDNSDegraded ? '检查失败 · 上游异常' : '检查失败')))))
       };
       if (!node.online) return { ...base, label:'Agent 离线', type:'danger', detail:'当前状态不可确认；历史上报仅供参考，恢复连接后会自动刷新。' };
       if (!node.runtimeReported) return { ...base, label:'等待状态上报', type:'warning', detail:'Agent 已连接，等待第一份有效运行状态。' };
@@ -166,8 +166,9 @@ createApp({
       if (!node.smartdnsRunningReported) return { ...base, label:'进程状态未上报', type:'warning', detail:'已启用 SmartDNS，等待进程状态上报。' };
       if (!node.smartdnsRunning) return { ...base, label:'已启用但服务未运行', type:'danger', detail:'节点配置要求启用 SmartDNS，但未检测到运行进程。' };
       if (!node.smartdnsDNSHealthReported) return { ...base, label:'DNS 健康状态未上报', type:'warning', detail:'进程运行中，等待 DNS 健康检查结果。' };
-      if (!node.smartdnsDNSHealthy) return { ...base, label:'DNS 健康检查失败', type:'danger', detail:'SmartDNS 进程运行中，但 DNS 健康检查未通过。' };
-      return { ...base, label:'运行正常', type:'success', detail:'SmartDNS 已启用，进程运行中，DNS 健康检查通过。' };
+      if (!node.smartdnsDNSHealthy) return { ...base, label:node.smartdnsDNSDegraded ? 'DNS 健康检查失败（上游异常）' : 'DNS 健康检查失败', type:'danger', detail:node.smartdnsDNSDegraded ? 'SmartDNS 进程仍在运行，但本地 DNS 检查未通过，且至少一个 DoH 上游或客户端路径异常；不会把上游故障误判为进程故障。' : 'SmartDNS 进程运行中，但 DNS 健康检查未通过。' };
+      if (node.smartdnsDNSDegraded) return { ...base, label:'DNS 查询可用，但上游降级', type:'warning', detail:'本地 DNS 查询仍可用，但一个或多个 DoH 上游端点、地址族或客户端路径异常；请查看 Agent 诊断信息。' };
+      return { ...base, label:'运行正常', type:'success', detail:'SmartDNS 已启用，进程运行中，本地 DNS 与已探测上游均未报告异常。' };
     });
     const smartdnsRoutingMode = ref('shared');
     const smartdnsRoutingStrategy = ref('fallback');
@@ -626,6 +627,7 @@ createApp({
                 smartdnsDomesticReported: typeof status.smartdns_domestic_listener === 'boolean',
                 smartdnsDNSHealthy: status.smartdns_dns_healthy === true,
                 smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
+                smartdnsDNSDegraded: status.smartdns_dns_degraded === true,
                 smartdnsLastError: String(status.smartdns_last_error || ''),
                 smartdnsVersion: String(status.smartdns_version || ''),
                 smartdnsConfigHash: String(status.smartdns_config_sha256 || ''),
@@ -1533,6 +1535,7 @@ createApp({
               && typeof status.smartdns_enabled === 'boolean' && desiredSmartDNSState !== status.smartdns_enabled,
             smartdnsRunning: online && status.smartdns_running === true,
             smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
+            smartdnsDNSDegraded: online && status.smartdns_dns_degraded === true,
             smartdnsDomesticListener: online && status.smartdns_domestic_listener === true,
             smartdnsDomesticReported: online && typeof status.smartdns_domestic_listener === 'boolean',
             smartdnsDNSHealthy: online && status.smartdns_dns_healthy === true,
