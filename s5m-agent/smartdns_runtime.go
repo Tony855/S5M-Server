@@ -1249,15 +1249,15 @@ func smartDNSConfigAlreadyApplied(path string, candidate []byte) (bool, error) {
 // after its Mihomo route has been applied by the caller. Disabled SmartDNS is
 // handled before this helper; the normal service-start gate still enforces
 // fail-closed proxy egress before the daemon can serve queries.
-func recoverUnhealthySmartDNSReplay(restart func() error, waitHealthy func(time.Duration) bool) error {
+func recoverUnhealthySmartDNSReplay(restart func() error, waitHealthy func(time.Duration) error) error {
 	if restart == nil || waitHealthy == nil {
 		return fmt.Errorf("SmartDNS replay recovery dependencies are unavailable")
 	}
 	if err := restart(); err != nil {
 		return fmt.Errorf("重启 SmartDNS 服务失败: %w", err)
 	}
-	if !waitHealthy(5 * time.Second) {
-		return fmt.Errorf("SmartDNS 重启后未通过 UDP/TCP DNS 健康检查")
+	if err := waitHealthy(5 * time.Second); err != nil {
+		return fmt.Errorf("SmartDNS 重启后健康检查失败: %w", err)
 	}
 	return nil
 }
@@ -1374,7 +1374,7 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		// failing before the service has a chance to recover.
 		if err := recoverUnhealthySmartDNSReplay(
 			func() error { return exec.Command("/command/s6-svc", "-r", "/run/service/smartdns").Run() },
-			waitForSmartDNSHealthy,
+			waitForSmartDNSHealthyWithError,
 		); err != nil {
 			return "", fmt.Errorf("SmartDNS 配置已是目标版本，但服务重启/UDP/TCP 健康检查失败: %w", err)
 		}
@@ -1768,7 +1768,28 @@ func probeSmartDNSDNSWithError() error {
 }
 
 func probeSmartDNSDNSWithConfigError(data []byte) error {
-	return probeSmartDNSDNSWithConfigAndTypeProbesError(data, probeSmartDNSDNSAtType, probeSmartDNSDNSTCPAtType)
+	return probeSmartDNSDNSWithConfigAndTypeErrorProbes(data, probeSmartDNSDNSAtTypeError, probeSmartDNSDNSTCPAtTypeError)
+}
+
+func probeSmartDNSDNSWithConfigAndTypeErrorProbes(data []byte, udpProbe, tcpProbe func(string, uint16) error) error {
+	if udpProbe == nil || tcpProbe == nil {
+		return fmt.Errorf("SmartDNS UDP/TCP 探测器不可用")
+	}
+	endpoints := []string{"127.0.0.1:6053"}
+	if smartDNSConfigHasDomesticListener(data) {
+		endpoints = append(endpoints, "127.0.0.1:6054")
+	}
+	for _, endpoint := range endpoints {
+		for _, query := range []struct { qtype uint16; name string }{{1, "A"}, {28, "AAAA"}} {
+			if err := udpProbe(endpoint, query.qtype); err != nil {
+				return fmt.Errorf("SmartDNS target=%s protocol=UDP record_type=%s: %w", endpoint, query.name, err)
+			}
+			if err := tcpProbe(endpoint, query.qtype); err != nil {
+				return fmt.Errorf("SmartDNS target=%s protocol=TCP record_type=%s: %w", endpoint, query.name, err)
+			}
+		}
+	}
+	return nil
 }
 
 func probeSmartDNSDNSWithConfigAndTypeProbesError(data []byte, udpProbe, tcpProbe func(string, uint16) bool) error {
@@ -1865,35 +1886,44 @@ func probeSmartDNSDNSAt(address string) bool {
 }
 
 func probeSmartDNSDNSAtType(address string, qtype uint16) bool {
+	return probeSmartDNSDNSAtTypeError(address, qtype) == nil
+}
+
+func probeSmartDNSDNSAtTypeError(address string, qtype uint16) error {
 	conn, err := net.DialTimeout("udp", address, 800*time.Millisecond)
-	if err != nil {
-		return false
-	}
+	if err != nil { return fmt.Errorf("UDP dial %s: %w", address, err) }
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(800 * time.Millisecond))
+	if err := conn.SetDeadline(time.Now().Add(800*time.Millisecond)); err != nil { return fmt.Errorf("set UDP deadline: %w", err) }
 	query := make([]byte, 12)
 	binary.BigEndian.PutUint16(query[0:2], 0x534d)
 	binary.BigEndian.PutUint16(query[2:4], 0x0100)
 	binary.BigEndian.PutUint16(query[4:6], 1)
-	for _, label := range []string{"example", "com"} {
-		query = append(query, byte(len(label)))
-		query = append(query, label...)
-	}
+	for _, label := range []string{"example", "com"} { query = append(query, byte(len(label))); query = append(query, label...) }
 	query = append(query, 0, byte(qtype>>8), byte(qtype), 0, 1)
-	if _, err := conn.Write(query); err != nil {
-		return false
-	}
+	if _, err := conn.Write(query); err != nil { return fmt.Errorf("write DNS query: %w", err) }
 	response := make([]byte, 1500)
 	n, err := conn.Read(response)
-	if err != nil || n < 12 {
-		return false
-	}
-	return smartDNSResponseHasAnswer(response[:n], binary.BigEndian.Uint16(query[:2]), qtype)
+	if err != nil { return fmt.Errorf("read DNS response: %w", err) }
+	if n < 12 { return fmt.Errorf("DNS response too short: received %d bytes", n) }
+	if err := smartDNSResponseValidationError(response[:n], binary.BigEndian.Uint16(query[:2]), qtype); err != nil { return err }
+	return nil
 }
 
 // smartDNSResponseHasAnswer validates the DNS envelope and requires an actual
 // IN answer RR of the requested type. A CNAME-only response must not make an
 // AAAA health probe pass when the target has no AAAA record.
+func smartDNSResponseValidationError(message []byte, transactionID, qtype uint16) error {
+	if len(message) < 12 { return fmt.Errorf("DNS response too short: %d bytes", len(message)) }
+	if got := binary.BigEndian.Uint16(message[:2]); got != transactionID { return fmt.Errorf("DNS transaction ID mismatch: got=%04x want=%04x", got, transactionID) }
+	flags := binary.BigEndian.Uint16(message[2:4])
+	if flags&0x8000 == 0 { return fmt.Errorf("DNS response QR bit is not set") }
+	if flags&0x0200 != 0 { return fmt.Errorf("DNS response is truncated (TC=1)") }
+	if flags&0x7800 != 0 { return fmt.Errorf("DNS response opcode is invalid: %d", (flags>>11)&0xf) }
+	if rcode := flags&0x000f; rcode != 0 { return fmt.Errorf("DNS response RCODE=%d", rcode) }
+	if !smartDNSResponseHasAnswer(message, transactionID, qtype) { return fmt.Errorf("DNS response has no valid IN answer for requested QTYPE=%d", qtype) }
+	return nil
+}
+
 func smartDNSResponseHasAnswer(message []byte, transactionID, qtype uint16) bool {
 	if len(message) < 12 ||
 		binary.BigEndian.Uint16(message[0:2]) != transactionID {
@@ -2034,41 +2064,30 @@ func probeSmartDNSDNSTCPAt(address string) bool {
 // probeSmartDNSDNSTCPAtType verifies a complete DNS-over-TCP response for the
 // requested RR type, including framing and transaction ID.
 func probeSmartDNSDNSTCPAtType(address string, qtype uint16) bool {
+	return probeSmartDNSDNSTCPAtTypeError(address, qtype) == nil
+}
+
+func probeSmartDNSDNSTCPAtTypeError(address string, qtype uint16) error {
 	conn, err := net.DialTimeout("tcp", address, 800*time.Millisecond)
-	if err != nil {
-		return false
-	}
+	if err != nil { return fmt.Errorf("TCP dial %s: %w", address, err) }
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(800 * time.Millisecond))
+	if err := conn.SetDeadline(time.Now().Add(800*time.Millisecond)); err != nil { return fmt.Errorf("set TCP deadline: %w", err) }
 	query := make([]byte, 12)
 	binary.BigEndian.PutUint16(query[0:2], 0x534d)
 	binary.BigEndian.PutUint16(query[2:4], 0x0100)
 	binary.BigEndian.PutUint16(query[4:6], 1)
-	for _, label := range []string{"example", "com"} {
-		query = append(query, byte(len(label)))
-		query = append(query, label...)
-	}
+	for _, label := range []string{"example", "com"} { query = append(query, byte(len(label))); query = append(query, label...) }
 	query = append(query, 0, byte(qtype>>8), byte(qtype), 0, 1)
 	frame := make([]byte, 2+len(query))
 	binary.BigEndian.PutUint16(frame[:2], uint16(len(query)))
 	copy(frame[2:], query)
-	if _, err := conn.Write(frame); err != nil {
-		return false
-	}
+	if _, err := conn.Write(frame); err != nil { return fmt.Errorf("write DNS-over-TCP query: %w", err) }
 	var length [2]byte
-	if _, err := io.ReadFull(conn, length[:]); err != nil {
-		return false
-	}
+	if _, err := io.ReadFull(conn, length[:]); err != nil { return fmt.Errorf("read DNS-over-TCP frame length: %w", err) }
 	n := int(binary.BigEndian.Uint16(length[:]))
-	if n < 12 || n > 4096 {
-		return false
-	}
+	if n < 12 || n > 4096 { return fmt.Errorf("invalid DNS-over-TCP frame length: %d", n) }
 	response := make([]byte, n)
-	if _, err := io.ReadFull(conn, response); err != nil {
-		return false
-	}
-	if binary.BigEndian.Uint16(response[:2]) != binary.BigEndian.Uint16(query[:2]) {
-		return false
-	}
-	return smartDNSResponseHasAnswer(response, binary.BigEndian.Uint16(query[:2]), qtype)
+	if _, err := io.ReadFull(conn, response); err != nil { return fmt.Errorf("read DNS-over-TCP response: %w", err) }
+	if err := smartDNSResponseValidationError(response, binary.BigEndian.Uint16(query[:2]), qtype); err != nil { return err }
+	return nil
 }
