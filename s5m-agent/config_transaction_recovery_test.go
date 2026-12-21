@@ -978,7 +978,7 @@ func TestWriteConfigTransactionRecoveryRecordRejectsV2WithoutBootstrapSnapshot(t
 
 
 func TestRecoverInterruptedConfigTransactionRestoresBootstrapDNSPendingV3(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
+	_, _ = setupConfigTransactionFixture(t)
 	oldReload := transactionReloadMihomo
 	t.Cleanup(func() { transactionReloadMihomo = oldReload })
 	transactionReloadMihomo = func() error { return nil }
