@@ -70,7 +70,7 @@ run_dns_response_probe() {
   fi
 }
 
-agent_state="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)" || fail "Agent API is not ready"
+agent_state="$(wget -T 3 -O - http://127.0.0.1:80/api/config 2>&1)" || fail "target=http://127.0.0.1:80/api/config protocol=HTTP method=GET: $agent_state"
 
 # A clean data volume has no registration credentials yet. Keep the
 # container available for first-time binding, but do not claim DNS readiness:
@@ -119,16 +119,16 @@ fi
 
 # Keep the registration UI healthy during first-time binding or rejected
 # credentials, but never claim DNS readiness before a safe egress route exists.
-if /app/s5m-agent --validate-smartdns-upstream-before-service >/dev/null 2>&1; then
+if route_diagnostic="$(/app/s5m-agent --validate-smartdns-upstream-before-service 2>&1)"; then
   :
 else
   status=$?
   if [ "$status" -eq 2 ]; then
-    pidof smartdns >/dev/null 2>&1 && fail "SmartDNS is running without a usable proxy egress route"
-    printf 'Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready\n' >&2
+    pidof smartdns >/dev/null 2>&1 && fail "target=smartdns protocol=process: SmartDNS is running without a usable proxy egress route; $route_diagnostic"
+    printf 'Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready; %s\\n' "$route_diagnostic" >&2
     exit 1
   fi
-  fail "Mihomo configuration is invalid; SmartDNS cannot start safely"
+  fail "check=smartdns-proxy-egress target=Mihomo external-controller protocol=HTTP method=GET: $route_diagnostic"
 fi
 
 pidof smartdns >/dev/null 2>&1 || fail "SmartDNS process is not running"
