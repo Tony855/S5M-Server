@@ -49,7 +49,7 @@ func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, sourc
 			return fmt.Errorf("%s entries must use public global-unicast literal-IP UDP/TCP or DoT endpoints", source)
 		}
 		*out = append(*out, MihomoEgressCandidate{Host: host, Port: port, Transport: transport,
-			Purpose: "dns-bootstrap-" + transport, Source: source, DirectAllowlist: true})
+			Purpose: "dns-bootstrap-" + map[string]string{"tls": "dot", "udp": "udp", "tcp": "tcp"}[transport], Source: source, DirectAllowlist: true})
 	case []any:
 		for i, item := range v {
 			if err := collectBootstrapDNSEndpoints(out, item, fmt.Sprintf("%s[%d]", source, i)); err != nil {

@@ -57,8 +57,17 @@ proxy-providers:
 			}
 		case "dns-bootstrap-dot", "dns-bootstrap-udp", "dns-bootstrap-tcp":
 			bootstrap++
-			if !item.DirectAllowlist || item.Transport != "tls" {
-				t.Errorf("literal DoT bootstrap should be explicit: %+v", item)
+			if !item.DirectAllowlist {
+				t.Errorf("bootstrap endpoint should be explicit: %+v", item)
+			}
+			if item.Purpose == "dns-bootstrap-dot" && item.Transport != "tls" {
+				t.Errorf("DoT bootstrap must use TLS transport: %+v", item)
+			}
+			if item.Purpose == "dns-bootstrap-udp" && item.Transport != "udp" {
+				t.Errorf("UDP bootstrap must use UDP transport: %+v", item)
+			}
+			if item.Purpose == "dns-bootstrap-tcp" && item.Transport != "tcp" {
+				t.Errorf("TCP bootstrap must use TCP transport: %+v", item)
 			}
 		case "dns-upstream-routed":
 			dns++
@@ -430,7 +439,7 @@ func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
 			var bootstrap, routedDNS int
 			for _, candidate := range got {
 				switch candidate.Purpose {
-				case "dns-bootstrap-dot":
+				case "dns-bootstrap-dot", "dns-bootstrap-udp", "dns-bootstrap-tcp":
 					bootstrap++
 					if !candidate.DirectAllowlist {
 						t.Errorf("DoT bootstrap candidate lacks explicit allowlist eligibility: %+v", candidate)
