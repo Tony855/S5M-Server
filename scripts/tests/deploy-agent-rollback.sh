@@ -20,6 +20,16 @@ trap 'rm -f "$tmp"; rm -rf "$ingress_tmp"' EXIT
 assert_eq() {
   [[ "$1" == "$2" ]] || { printf 'expected %s, got %s: %s\n' "$2" "$1" "$3" >&2; exit 1; }
 }
+
+# Both retired image variants must migrate to the unified package without
+# changing their version tag; canonical and unrelated refs remain untouched.
+legacy_image_migration="$(sed -n '/^migrate_legacy_agent_image_reference()/,/^}/p' "$DEPLOY")"
+[[ -n "$legacy_image_migration" ]] || { echo "legacy image migration function is missing" >&2; exit 1; }
+eval "$legacy_image_migration"
+assert_eq "$(migrate_legacy_agent_image_reference ghcr.io/tony855/s5m-agent-smartdns:dev 2>/dev/null)" "ghcr.io/tony855/s5m-agent:dev" "legacy SmartDNS image migrates"
+assert_eq "$(migrate_legacy_agent_image_reference ghcr.io/tony855/s5m-agent-no-smartdns:v2.1.0 2>/dev/null)" "ghcr.io/tony855/s5m-agent:v2.1.0" "legacy no-SmartDNS image migrates"
+assert_eq "$(migrate_legacy_agent_image_reference ghcr.io/tony855/s5m-agent:latest 2>/dev/null)" "ghcr.io/tony855/s5m-agent:latest" "canonical image remains unchanged"
+assert_eq "$(migrate_legacy_agent_image_reference example.invalid/agent:dev 2>/dev/null)" "example.invalid/agent:dev" "unrelated image remains unchanged"
 test_successful_restore() (
   CONTAINER_NAME=s5m-agent BACKUP_NAME=s5m-agent.rollback.test
   HAD_OLD=1 NEW_STARTED=1 NEW_PRESENT=1 BACKUP_PRESENT=1 OLD_RUNNING=0

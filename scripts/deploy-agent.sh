@@ -120,7 +120,19 @@ grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || identity_d
 # shellcheck source=scripts/lib/image-identity.sh
 source "${IDENTITY_HELPER_FILE}"
 
-IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent:latest}"
+IMAGE="\${IMAGE:-ghcr.io/tony855/s5m-agent:latest}"
+
+# Existing /etc/default configs may still point at either retired package.
+# Preserve the requested tag while migrating both variants to the one Agent image.
+migrate_legacy_agent_image_reference() {
+  local image_ref="\${1:-}"
+  if [[ "$image_ref" =~ ^ghcr\.io/tony855/s5m-agent-(smartdns|no-smartdns):([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+    image_ref="ghcr.io/tony855/s5m-agent:\${BASH_REMATCH[2]}"
+    printf '[S5M-Agent][WARN] 已将旧版双运行时镜像迁移为统一镜像：%s\n' "$image_ref" >&2
+  fi
+  printf '%s\n' "$image_ref"
+}
+IMAGE="$(migrate_legacy_agent_image_reference "$IMAGE")"
 CONTAINER_NAME="${CONTAINER_NAME:-s5m-agent}"
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
 BIND_IP="${BIND_IP:-0.0.0.0}"
