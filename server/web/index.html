@@ -498,6 +498,11 @@
             </el-tag>
           </div>
           <p class="import-note">当前编辑的是本设备专属 Mihomo YAML。代理管理自动维护本设备的 proxies / proxy-groups / rules；其他自定义配置保持独立。</p>
+          <el-alert v-if="nodeConfigNeedsReview" type="warning" :closable="false" show-icon style="margin:12px 0;">
+            <template #title>本节点策略待复核</template>
+            <div>{{ nodeConfigReviewReason || '代理授权或路由输入已变化，请检查完整 YAML。' }}</div>
+            <el-button type="primary" size="small" style="margin-top:10px;" @click="openNodeConfigReview">前往复核并定位保存按钮</el-button>
+          </el-alert>
           <div class="node-config-toolbar" role="group" aria-label="节点配置读取与刷新操作" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;">
             <el-button @click="loadNodeConfig" :disabled="!selectedConfigNode">重新读取本节点配置</el-button>
             <span class="section-hint" v-if="selectedConfigNode">机器码：{{ selectedConfigNode }}</span>
@@ -513,14 +518,14 @@
               <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo TUN 接口。RouterOS 容器默认保持关闭，除非设备能力已单独验证。</p>
             </div>
           </div>
-          <details class="smartdns-section" style="margin-top:16px;">
+          <details id="node-config-yaml-details" class="smartdns-section" style="margin-top:16px;">
             <summary><span>高级配置 · 完整 Mihomo YAML</span><small>代理规则、DNS 策略、路由、端口及自定义字段</small></summary>
             <div class="smartdns-section-body">
               <p class="section-hint">这里是当前节点完整配置的原文编辑区。手动修改不会自动保存；请检查 YAML 格式，再点击下方保存。自动同步代理规则时会尽量保留其他自定义设置。</p>
               <el-input class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置" v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
             </div>
           </details>
-          <div class="node-config-actions" role="group" aria-label="当前节点配置保存操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
+          <div id="node-config-save-actions" class="node-config-actions" role="group" aria-label="当前节点配置保存操作" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;">
             <el-button style="min-width:150px;" @click="saveNodeConfig" :loading="savingConfig" :disabled="!selectedConfigNode || !configYaml.trim() || applyingConfig">保存节点配置</el-button>
             <el-button type="primary" style="flex:1;min-width:180px;" @click="applyNodeConfig" :loading="applyingConfig" :disabled="!selectedConfigNode || !configYaml.trim() || savingConfig">校验并应用配置</el-button>
           </div>

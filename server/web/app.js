@@ -112,6 +112,8 @@ createApp({
     let subscriptionLoadGeneration = 0;
     let subscriptionLoadedMachineCode = '';
     const configYaml = ref('');
+    const nodeConfigNeedsReview = ref(false);
+    const nodeConfigReviewReason = ref('');
     const configTunEnabled = ref(false);
     const configDnsEnabled = ref(false);
     const configDnsNameservers = ref('');
@@ -202,6 +204,8 @@ createApp({
       smartdnsResult.value = '';
       smartdnsStatus.value = { available:false, running:false, dnsHealthy:false, version:'', configHash:'', lastError:'' };
       configYaml.value = '';
+      nodeConfigNeedsReview.value = false;
+      nodeConfigReviewReason.value = '';
       syncConfigQuickSettingsFromYaml();
       // The subscription URL is device-scoped and must follow every selection.
       loadSettings();
@@ -1882,6 +1886,8 @@ createApp({
         const data = result.data || result;
         if (generation !== nodeConfigLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
         configYaml.value = String(data.config_yaml || '');
+        nodeConfigNeedsReview.value = data.needs_review === true;
+        nodeConfigReviewReason.value = String(data.review_reason || '');
         syncConfigQuickSettingsFromYaml();
         if (data.needs_review === true) {
           showMsg('该节点策略待复核：' + String(data.review_reason || '代理授权或路由输入已变化') + '。复核并保存完整 YAML 后才允许 Apply。', 'warning');
@@ -1891,9 +1897,19 @@ createApp({
       } catch (e) {
         if (generation !== nodeConfigLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
         configYaml.value = '';
+        nodeConfigNeedsReview.value = false;
+        nodeConfigReviewReason.value = '';
         syncConfigQuickSettingsFromYaml();
         showMsg(e.message || '该节点尚无独立 YAML，请编辑后保存', 'warning');
       }
+    };
+
+    const openNodeConfigReview = () => {
+      const details = document.getElementById('node-config-yaml-details');
+      if (details) details.open = true;
+      const editor = document.querySelector('.node-yaml-editor');
+      const target = editor || document.getElementById('node-config-save-actions');
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
 
     const saveNodeConfig = async () => {
@@ -1913,6 +1929,14 @@ createApp({
           return;
         }
         if (String(selectedConfigNode.value || '').trim() !== code) return;
+        if (verify.needs_review === true) {
+          nodeConfigNeedsReview.value = true;
+          nodeConfigReviewReason.value = String(verify.review_reason || '服务器仍标记该节点策略待复核');
+          showMsg('YAML 已回读，但复核标记仍未清除；暂不允许 Apply', 'error');
+          return;
+        }
+        nodeConfigNeedsReview.value = false;
+        nodeConfigReviewReason.value = '';
         if (String(configYaml.value || '') !== yaml) {
           showMsg('已保存并验证提交时的 YAML；编辑器内容在保存期间发生变化，请再次保存最新修改', 'warning');
           return;
@@ -2386,7 +2410,7 @@ createApp({
       switchPage, doLogin, logout, loadOverview,
       loadProxies, openCreateProxy, openEditProxy, saveProxy, deleteProxy, importProxies, handleFileUpload,
       loadAgentsData, generateAgentToken, deleteAgent, safeCopy,
-      loadNodeConfig, loadSettings, saveNodeConfig,
+      loadNodeConfig, loadSettings, saveNodeConfig, nodeConfigNeedsReview, nodeConfigReviewReason, openNodeConfigReview,
       fmtBytes, fmtSpeed
     };
   }
