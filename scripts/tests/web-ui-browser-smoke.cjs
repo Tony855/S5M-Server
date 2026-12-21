@@ -43,10 +43,10 @@ async function freePort() {
     'Dashboard must define the existing server-receive-time telemetry freshness predicate');
   const freshnessHelper = appJS.slice(freshnessHelperStart, freshnessHelperEnd)
     .replace(/^\s*const isTelemetryFresh = /, 'const isTelemetryFresh = ');
-  const freshnessWindowMatch = appJS.match(/const TELEMETRY_FRESHNESS_MS = (\\d+);/);
+  const freshnessWindowMatch = appJS.match(/const TELEMETRY_FRESHNESS_MS = (\d+);/);
   assert.ok(freshnessWindowMatch, 'Dashboard must define its existing telemetry freshness window');
   const isTelemetryFresh = vm.runInNewContext(
-    'const TELEMETRY_FRESHNESS_MS = ' + freshnessWindowMatch[1] + ';\\n' + freshnessHelper + '\\nisTelemetryFresh'
+    'const TELEMETRY_FRESHNESS_MS = ' + freshnessWindowMatch[1] + ';\n' + freshnessHelper + '\nisTelemetryFresh'
   );
   const now = 1700000000000;
   assert.equal(isTelemetryFresh({ telemetryUpdatedAt: now, telemetryStale: false }, now), true,
