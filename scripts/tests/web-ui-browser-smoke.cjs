@@ -37,6 +37,22 @@ async function freePort() {
   const html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
   const appJS = fs.readFileSync(path.join(webRoot, 'app.js'), 'utf8');
   const appCSS = fs.readFileSync(path.join(webRoot, 'app.css'), 'utf8');
+  const freshnessHelperStart = appJS.indexOf('const isTelemetryFresh =');
+  const freshnessHelperEnd = appJS.indexOf('const formatTelemetrySampledAt =', freshnessHelperStart);
+  assert.ok(freshnessHelperStart >= 0 && freshnessHelperEnd > freshnessHelperStart,
+    'Dashboard must define the existing server-receive-time telemetry freshness predicate');
+  const freshnessHelper = appJS.slice(freshnessHelperStart, freshnessHelperEnd)
+    .replace(/^\\s*const isTelemetryFresh = /, 'const isTelemetryFresh = ');
+  const isTelemetryFresh = vm.runInNewContext(freshnessHelper + '\\nisTelemetryFresh');
+  const now = 1700000000000;
+  assert.equal(isTelemetryFresh({ telemetryUpdatedAt: now, telemetryStale: false }, now), true,
+    'A recently received non-stale telemetry sample must be fresh');
+  assert.equal(isTelemetryFresh({ telemetryUpdatedAt: now - 15001, telemetryStale: false }, now), false,
+    'Telemetry older than the freshness window must be stale');
+  assert.equal(isTelemetryFresh({ telemetryUpdatedAt: now, telemetryStale: true }, now), false,
+    'An Agent-declared stale sample must be stale');
+  assert.equal(isTelemetryFresh({ telemetryUpdatedAt: now + 1, telemetryStale: false }, now), false,
+    'A future server receive timestamp must not be treated as fresh');
   const healthHelperStart = appJS.indexOf('const remoteAgentMihomoHealthy =');
   const healthHelperEnd = appJS.indexOf('const withRemoteNodeCounts =', healthHelperStart);
   assert.ok(healthHelperStart >= 0 && healthHelperEnd > healthHelperStart,
@@ -98,6 +114,14 @@ async function freePort() {
   assert.ok(html.includes("!node.online ? '规则回读状态未知（Agent 离线）'") &&
     html.includes("!node.online ? 'TUN 回读状态未知（Agent 离线）'"),
     'Dashboard must not present historical Agent readback as current after heartbeat timeout');
+  assert.ok(html.includes('node.online && node.mihomo_api_online && isTelemetryFresh(node) ? node.connections :'),
+    'Desktop and mobile per-node connection counts must be hidden when telemetry is stale or unavailable');
+  assert.ok((html.match(/formatTelemetrySampledAt\\(node.telemetrySampledAt\\)/g) || []).length >= 2,
+    'Desktop and mobile views must show the last valid Agent sample time');
+  assert.ok(html.includes("traffic.contributingNodes > 0 ? traffic.conns : '—'"),
+    'Aggregate active connections must be unknown when no fresh telemetry contributes');
+  assert.ok(appJS.includes('const formatTelemetrySampledAt ='),
+    'Dashboard must format the existing Agent telemetry sample timestamp');
   const listStart = html.indexOf('v-if="page === \'instances\'"');
   const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
   assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
