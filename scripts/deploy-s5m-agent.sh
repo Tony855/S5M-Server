@@ -711,18 +711,11 @@ verify_container() {
             warn "Agent 已进入注册等待模式：注册页面可用，DNS 尚未就绪；保留容器，不触发回滚"
             break
             ;;
-          'Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready')
+          'S5M Agent healthcheck failed: UDP A '*|'S5M Agent healthcheck failed: TCP A '*|'S5M Agent healthcheck failed: domestic UDP A '*|'S5M Agent healthcheck failed: domestic TCP A '*|'S5M Agent healthcheck failed: UDP AAAA '*|'S5M Agent healthcheck failed: TCP AAAA '*)
             DEPLOYMENT_READINESS_DEGRADED=1
-            DEPLOYMENT_DEGRADED_REASON="proxy egress unavailable"
-            warn "Agent 已绑定 Master，但当前没有可用代理出口。"
-            warn "容器保持运行，不执行自动回滚。请检查代理节点、代理组及路由配置。"
-            break
-            ;;
-          'SmartDNS healthcheck failed: primary '*|'SmartDNS healthcheck failed: domestic '*|'SmartDNS healthcheck failed: Mihomo '*|'SmartDNS healthcheck failed: fallback '*)
-            DEPLOYMENT_READINESS_DEGRADED=1
-            DEPLOYMENT_DEGRADED_REASON="DNS readiness failed"
-            warn "Agent 已绑定 Master，但 DNS readiness 检查未通过。"
-            warn "容器保持运行，不执行自动回滚。请检查 Mihomo DNS 配置及上游连通性。"
+            DEPLOYMENT_DEGRADED_REASON="Mihomo DNS readiness failed"
+            warn "Agent 已绑定 Master，但 Mihomo DNS readiness 检查未通过。"
+            warn "容器保持运行，不执行自动回滚；请检查 Mihomo DNS 配置和上游连通性。"
             break
             ;;
           *)
@@ -770,7 +763,7 @@ verify_container() {
   log "TUN 相关日志（若有）："
   docker logs "${CONTAINER_NAME}" 2>&1 | grep -iE 'tun|error|fatal' | tail -10 || true
   log "监听端口："
-  ss -lntup 2>/dev/null | grep -E ':(80|7890|6053)\b' || echo "  （无匹配，稍后再查看）"
+  ss -lntup 2>/dev/null | grep -E ':(80|7890)\b' || echo "  （无匹配，稍后再查看）"
   log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及路由验证决定；per-client ingress 状态将在部署事务完成后单独报告。数据目录：${DATA_DIR}"
   return 0
 }
