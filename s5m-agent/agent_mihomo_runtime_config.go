@@ -138,7 +138,18 @@ func verifyMihomoRuntimeConfig(client *http.Client, controllerURL, secret string
 			if err != nil {
 				return fmt.Errorf("规范化运行字段 %s.%s 失败: %w", section, key, err)
 			}
-			if !reflect.DeepEqual(wantValue, gotValue) {
+			// Mihomo's /configs endpoint serializes the TUN stack using
+			// its canonical enum spelling (for example, "System"), while
+			// YAML commonly uses lowercase values (for example, "system").
+			// Compare this enum case-insensitively without weakening checks
+			// for any other runtime field.
+			matches := reflect.DeepEqual(wantValue, gotValue)
+			if section == "tun" && key == "stack" {
+				wantStack, wantOK := wantValue.(string)
+				gotStack, gotOK := gotValue.(string)
+				matches = wantOK && gotOK && strings.EqualFold(strings.TrimSpace(wantStack), strings.TrimSpace(gotStack))
+			}
+			if !matches {
 				return fmt.Errorf("Mihomo 运行字段 %s.%s 与提交配置不一致", section, key)
 			}
 			checked++
