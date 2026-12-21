@@ -343,7 +343,7 @@ func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bo
 	}
 	// New Agents report a separate TUN runtime-config readback signal.
 	// Preserve compatibility with older Agents that do not send this field,
-	// but never count an explicit failed readback as DNS-healthy.
+	// but never count an explicit failed readback as Mihomo-healthy.
 	if value, exists := status["mihomo_runtime_config_readback"]; exists {
 		configReadback, ok := value.(bool)
 		if !ok || !configReadback {
@@ -352,7 +352,7 @@ func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bo
 	}
 	// Runtime rule verification is only accepted when it is bound to the
 	// exact on-disk config snapshot reported by the Agent. Older Agents and
-	// partial heartbeats remain online but are not DNS-healthy.
+	// partial heartbeats remain online but are not Mihomo-healthy.
 	hash, ok := status["runtime_config_sha256"].(string)
 	if !ok || len(hash) != 64 {
 		return false
