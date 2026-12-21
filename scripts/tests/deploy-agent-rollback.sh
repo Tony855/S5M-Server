@@ -364,7 +364,7 @@ test_unified_image_first_install_enters_registration_mode() (
   agent_mmdb_readiness() { return 0; }
   docker() {
     case "$3" in
-      wget) printf '%s\\n' '{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false}' ;;
+      wget) printf '%s\n' '{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false}' ;;
       /healthcheck.sh) echo "unbound unified image must not claim readiness" >&2; return 91 ;;
       *) return 92 ;;
     esac
@@ -383,7 +383,7 @@ test_unified_image_uses_mihomo_healthcheck() (
   agent_mmdb_readiness() { return 0; }
   docker() {
     case "$3" in
-      wget) printf '%s\\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}' ;;
+      wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true,"connected":true}' ;;
       /healthcheck.sh) return 0 ;;
       *) return 92 ;;
     esac
