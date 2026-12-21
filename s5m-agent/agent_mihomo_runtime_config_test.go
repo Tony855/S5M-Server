@@ -58,6 +58,18 @@ tun:
 	}
 }
 
+func TestVerifyMihomoRuntimeConfigAcceptsCanonicalTUNStackCasing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"tun":{"enable":true,"stack":"System"}}`))
+	}))
+	defer server.Close()
+
+	config := []byte("tun:\\n  enable: true\\n  stack: system\\n")
+	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config); err != nil {
+		t.Fatalf("Mihomo canonical TUN stack casing should match YAML: %v", err)
+	}
+}
+
 func TestVerifyMihomoRuntimeConfigRejectsTUNMismatch(t *testing.T) {
 	tests := []struct {
 		name string
