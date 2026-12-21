@@ -164,66 +164,97 @@ func encodeBootstrapDNSQuery(id uint16, host string, qtype uint16) ([]byte, erro
 	return packet, nil
 }
 
-func skipBootstrapDNSName(packet []byte, offset int) (int, error) {
+func decodeBootstrapDNSName(packet []byte, offset int) (string, int, error) {
+	if offset < 0 || offset >= len(packet) {
+		return "", 0, fmt.Errorf("DNS name offset is out of bounds")
+	}
+	position := offset
+	nextOffset := -1
+	labels := make([]string, 0, 8)
+	seen := make(map[int]struct{})
+	wireLength := 1
 	for steps := 0; steps < 128; steps++ {
-		if offset >= len(packet) {
-			return 0, fmt.Errorf("truncated DNS name")
+		if position >= len(packet) {
+			return "", 0, fmt.Errorf("truncated DNS name")
 		}
-		length := int(packet[offset])
+		length := int(packet[position])
 		if length&0xc0 == 0xc0 {
-			if offset+1 >= len(packet) {
-				return 0, fmt.Errorf("truncated DNS compression pointer")
+			if position+1 >= len(packet) {
+				return "", 0, fmt.Errorf("truncated DNS compression pointer")
 			}
-			return offset + 2, nil
+			target := ((length & 0x3f) << 8) | int(packet[position+1])
+			if target >= position || target >= len(packet) {
+				return "", 0, fmt.Errorf("invalid DNS compression pointer")
+			}
+			if _, exists := seen[target]; exists {
+				return "", 0, fmt.Errorf("DNS compression pointer loop")
+			}
+			seen[target] = struct{}{}
+			if nextOffset < 0 {
+				nextOffset = position + 2
+			}
+			position = target
+			continue
 		}
 		if length&0xc0 != 0 || length > 63 {
-			return 0, fmt.Errorf("invalid DNS label length")
+			return "", 0, fmt.Errorf("invalid DNS label length")
 		}
-		offset++
+		position++
 		if length == 0 {
-			return offset, nil
+			if nextOffset < 0 {
+				nextOffset = position
+			}
+			return strings.Join(labels, "."), nextOffset, nil
 		}
-		if offset+length > len(packet) {
-			return 0, fmt.Errorf("truncated DNS label")
+		if position+length > len(packet) {
+			return "", 0, fmt.Errorf("truncated DNS label")
 		}
-		offset += length
+		wireLength += length + 1
+		if wireLength > 255 {
+			return "", 0, fmt.Errorf("DNS name exceeds 255-byte wire limit")
+		}
+		labels = append(labels, string(packet[position:position+length]))
+		position += length
 	}
-	return 0, fmt.Errorf("DNS name exceeds label limit")
+	return "", 0, fmt.Errorf("DNS name exceeds compression traversal limit")
 }
 
-func parseBootstrapDNSAnswers(packet []byte, expectedID, expectedType uint16) ([]net.IP, error) {
+func parseBootstrapDNSAnswers(packet []byte, expectedID, expectedType uint16, expectedHost string) ([]net.IP, error) {
 	if len(packet) < 12 || binary.BigEndian.Uint16(packet[:2]) != expectedID {
 		return nil, fmt.Errorf("Bootstrap DNS response ID mismatch")
 	}
 	flags := binary.BigEndian.Uint16(packet[2:4])
-	if flags&0x8000 == 0 || flags&0x0200 != 0 || flags&0x000f != 0 {
+	if flags&0x8000 == 0 || flags&0x7800 != 0 || flags&0x0200 != 0 ||
+		flags&0x0070 != 0 || flags&0x000f != 0 {
 		return nil, fmt.Errorf("Bootstrap DNS response flags or rcode invalid")
 	}
 	qd := int(binary.BigEndian.Uint16(packet[4:6]))
 	an := int(binary.BigEndian.Uint16(packet[6:8]))
-	if qd != 1 || an > 128 {
-		return nil, fmt.Errorf("Bootstrap DNS response section counts invalid")
+	if qd != 1 || an > 128 || expectedHost == "" || (expectedType != 1 && expectedType != 28) {
+		return nil, fmt.Errorf("Bootstrap DNS response section counts or expected question invalid")
 	}
 	offset := 12
-	for i := 0; i < qd; i++ {
-		var err error
-		offset, err = skipBootstrapDNSName(packet, offset)
-		if err != nil || offset+4 > len(packet) {
-			return nil, fmt.Errorf("Bootstrap DNS question is malformed")
-		}
-		offset += 4
+	questionName, next, err := decodeBootstrapDNSName(packet, offset)
+	if err != nil || next+4 > len(packet) {
+		return nil, fmt.Errorf("Bootstrap DNS question is malformed")
 	}
+	questionType := binary.BigEndian.Uint16(packet[next:next+2])
+	questionClass := binary.BigEndian.Uint16(packet[next+2:next+4])
+	if !strings.EqualFold(strings.TrimSuffix(questionName, "."), strings.TrimSuffix(expectedHost, ".")) ||
+		questionType != expectedType || questionClass != 1 {
+		return nil, fmt.Errorf("Bootstrap DNS response question does not match request")
+	}
+	offset = next + 4
 	ips := make([]net.IP, 0, an)
 	for i := 0; i < an; i++ {
-		var err error
-		offset, err = skipBootstrapDNSName(packet, offset)
-		if err != nil || offset+10 > len(packet) {
+		_, next, err = decodeBootstrapDNSName(packet, offset)
+		if err != nil || next+10 > len(packet) {
 			return nil, fmt.Errorf("Bootstrap DNS answer is malformed")
 		}
-		rrType := binary.BigEndian.Uint16(packet[offset : offset+2])
-		class := binary.BigEndian.Uint16(packet[offset+2 : offset+4])
-		rdLength := int(binary.BigEndian.Uint16(packet[offset+8 : offset+10]))
-		offset += 10
+		rrType := binary.BigEndian.Uint16(packet[next : next+2])
+		class := binary.BigEndian.Uint16(packet[next+2 : next+4])
+		rdLength := int(binary.BigEndian.Uint16(packet[next+8 : next+10]))
+		offset = next + 10
 		if offset+rdLength > len(packet) {
 			return nil, fmt.Errorf("Bootstrap DNS answer data is truncated")
 		}
@@ -289,7 +320,7 @@ func lookupAgentBootstrapDoHIP(ctx context.Context, host string) ([]net.IP, erro
 			errs = append(errs, fmt.Errorf("Bootstrap DoH returned HTTP %d or invalid body", resp.StatusCode))
 			continue
 		}
-		ips, parseErr := parseBootstrapDNSAnswers(body, id, qtype)
+		ips, parseErr := parseBootstrapDNSAnswers(body, id, qtype, host)
 		if parseErr != nil {
 			errs = append(errs, parseErr)
 			continue
