@@ -48,7 +48,108 @@ type smartDNSSharedDoHSnapshot struct {
 
 var (
 	smartDNSSharedDoHEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
-	smartDNSSharedDoHGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
+	smartDNSSharedDoHGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthypackage main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const smartDNSSharedDoHDiagnosticPath = "/usr/local/bin/s5m-smartdns-doh-diagnose"
+
+type smartDNSSharedDoHUpstreamHealth struct {
+	Family   string `json:"family"`
+	Group    string `json:"group"`
+	Endpoint string `json:"endpoint"`
+	Protocol string `json:"protocol"`
+	RecordType string `json:"record_type"`
+	Healthy  bool   `json:"healthy"`
+	Error    string `json:"error,omitempty"`
+}
+
+type smartDNSSharedDoHGroupHealth struct {
+	Group   string `json:"group"`
+	Healthy int    `json:"healthy"`
+	Total   int    `json:"total"`
+}
+
+type smartDNSSharedDoHFamilyHealth struct {
+	Family  string `json:"family"`
+	Healthy int    `json:"healthy"`
+	Total   int    `json:"total"`
+}
+
+type smartDNSSharedDoHSnapshot struct {
+	Upstreams []smartDNSSharedDoHUpstreamHealth `json:"upstreams,omitempty"`
+	Groups    []smartDNSSharedDoHGroupHealth    `json:"groups,omitempty"`
+	Families  []smartDNSSharedDoHFamilyHealth   `json:"families,omitempty"`
+	Error     string                            `json:"error,omitempty"`
+	Available bool                              `json:"available"`
+	Pending   bool                              `json:"pending"`
+}
+
+var (
+	smartDNSSharedDoHEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
+	)
+	smartDNSSharedDoHDetailLine = regexp.MustCompile(`^DoH/443 detail (\S+): (.*)package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const smartDNSSharedDoHDiagnosticPath = "/usr/local/bin/s5m-smartdns-doh-diagnose"
+
+type smartDNSSharedDoHUpstreamHealth struct {
+	Family   string `json:"family"`
+	Group    string `json:"group"`
+	Endpoint string `json:"endpoint"`
+	Protocol string `json:"protocol"`
+	RecordType string `json:"record_type"`
+	Healthy  bool   `json:"healthy"`
+	Error    string `json:"error,omitempty"`
+}
+
+type smartDNSSharedDoHGroupHealth struct {
+	Group   string `json:"group"`
+	Healthy int    `json:"healthy"`
+	Total   int    `json:"total"`
+}
+
+type smartDNSSharedDoHFamilyHealth struct {
+	Family  string `json:"family"`
+	Healthy int    `json:"healthy"`
+	Total   int    `json:"total"`
+}
+
+type smartDNSSharedDoHSnapshot struct {
+	Upstreams []smartDNSSharedDoHUpstreamHealth `json:"upstreams,omitempty"`
+	Groups    []smartDNSSharedDoHGroupHealth    `json:"groups,omitempty"`
+	Families  []smartDNSSharedDoHFamilyHealth   `json:"families,omitempty"`
+	Error     string                            `json:"error,omitempty"`
+	Available bool                              `json:"available"`
+	Pending   bool                              `json:"pending"`
+}
+
+var (
+	smartDNSSharedDoHEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
+	)
 )
 
 var smartDNSSharedDoHCache = struct {
@@ -144,6 +245,17 @@ func parseSmartDNSSharedDoHDiagnosticOutput(output []byte) smartDNSSharedDoHSnap
 	families := map[string]*smartDNSSharedDoHFamilyHealth{}
 	for _, raw := range strings.Split(string(output), "\n") {
 		line := strings.TrimSpace(raw)
+		if match := smartDNSSharedDoHDetailLine.FindStringSubmatch(line); match != nil {
+			for i := len(snapshot.Upstreams)-1; i >= 0; i-- {
+				if snapshot.Upstreams[i].Endpoint == match[1] && !snapshot.Upstreams[i].Healthy {
+					detail := safeSmartDNSDiagnostic(match[2])
+					if snapshot.Upstreams[i].Error != "" { snapshot.Upstreams[i].Error += "; " }
+					snapshot.Upstreams[i].Error += detail
+					break
+				}
+			}
+			continue
+		}
 		if match := smartDNSSharedDoHEndpointLine.FindStringSubmatch(line); match != nil {
 			family := strings.ToLower(match[1])
 			item := smartDNSSharedDoHUpstreamHealth{
