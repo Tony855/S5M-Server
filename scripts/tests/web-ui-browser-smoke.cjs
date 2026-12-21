@@ -50,6 +50,8 @@ async function freePort() {
     runtime_config_generation: 7
   };
   assert.equal(remoteAgentMihomoHealthy(true, true, validRuntime), true, 'Verified Agent runtime must be counted healthy');
+  const { mihomo_runtime_config_readback: _legacyTunReadback, ...legacyRuntime } = validRuntime;
+  assert.equal(remoteAgentMihomoHealthy(true, true, legacyRuntime), true, 'Older Agent without a separate TUN readback field must retain backend compatibility');
   assert.equal(remoteAgentMihomoHealthy(true, true, {}), false, 'Legacy API-only Agent must not be counted healthy');
   assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, mihomo_runtime_rules_verified: false }), false, 'Failed rule verification must be unhealthy');
   assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, mihomo_runtime_config_readback: false }), false, 'Failed TUN readback must be unhealthy');
@@ -89,10 +91,7 @@ async function freePort() {
     'Device list must show Agent-reported rules and TUN readback independently');
   assert.ok(appJS.includes('runtime_config_sha256') && appJS.includes('runtime_config_generation'),
     'Live dashboard status must retain the Agent runtime digest and activated generation');
-  const proxyStatusStart = appJS.indexOf('const machineCodeStatus =');
-  const proxyStatusEnd = appJS.indexOf('};', proxyStatusStart) + 2;
-  assert.ok(proxyStatusStart >= 0 && proxyStatusEnd > proxyStatusStart &&
-    appJS.slice(proxyStatusStart, proxyStatusEnd).includes('remoteAgentMihomoHealthy'),
+  assert.ok(appJS.includes('remoteAgentMihomoHealthy(true, item.mihomoApiHealthy, runtimeStatus)'),
     'Proxy resource status must use the same strict Mihomo health predicate as the dashboard and backend');
   assert.ok(html.includes("node.mihomo_runtime_config_readback === true ? 'TUN 回读一致'"),
     'Mobile dashboard cards must show the same TUN readback state as desktop');
