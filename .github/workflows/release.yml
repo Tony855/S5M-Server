@@ -381,7 +381,14 @@ jobs:
       packages: write
 
   github-release:
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      needs.prepare.result == 'success' &&
+      needs.test-agent.result == 'success' &&
+      needs.test-routeros.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.promote-stable-tags.result == 'success' || needs.promote-stable-tags.result == 'skipped') &&
+      (needs.server-container-release.result == 'success' || needs.server-container-release.result == 'skipped')
     name: Create GitHub Release
     needs: [prepare, test-agent, test-routeros, publish, promote-stable-tags, server-container-release]
     runs-on: ubuntu-latest
