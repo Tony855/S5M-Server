@@ -1,71 +1,57 @@
 # S5M Agent 正式版本发布与资产说明
 
-本仓库的正式版本统一由 `.github/workflows/release.yml` 发布。只有经过 CI 验证的 `main` 分支提交才能创建正式 Release。
+正式版本由 `.github/workflows/release.yml` 发布。Agent Linux 运行时只有一个 Mihomo-only 镜像包；RouterOS 镜像作为独立 Release 附件，不发布到 GHCR。
 
 ## 正式发布流程
 
-1. 确认目标提交已合并到 `main`，并且所需 CI 检查全部成功。
-2. 在 GitHub Actions 中选择 **S5M Agent SmartDNS Release** 工作流。
-3. 选择 `main` 分支，输入新版本号（例如 `v1.4.7`）；正式版本将 `prerelease` 设为 `false`。
-4. 工作流先构建并验证所有架构，再发布 GHCR 镜像，最后生成 Release 附件。
-5. Release 创建前会检查所有必需附件非空，并运行 `sha256sum -c SHA256SUMS`；缺少附件或校验失败时发布作业失败。
+1. 确认目标提交已合并到 `main`，且所有必要 CI 检查通过。
+2. 在 GitHub Actions 中选择 **S5M Agent Mihomo-only Release**。
+3. 选择 `main`，输入新的版本号（例如 `v2.2.0`）；预发布版本使用 `-rc.N` 后缀并启用 prerelease。
+4. 工作流构建并验证 Linux AMD64/ARM64 统一 Agent 镜像，以及 RouterOS AMD64/ARM64 镜像。
+5. 正式发布时将单一 Linux 多架构镜像推送至 GHCR，再生成 Release 附件和 SHA256 清单。
 
-不要覆盖或复用已经存在的版本标签。
+已存在的版本标签不会被覆盖。PR 指向 `dev` 时只执行构建与运行验证，不发布镜像、不创建 Release。
 
-## 正式 Release 必须包含的 9 个附件
+## Release 附件
 
 | 附件 | 说明 |
 |---|---|
-| `s5m-agent-VERSION-deployment.tar.gz` | 部署脚本与 Compose 示例 |
+| `s5m-agent-VERSION-deployment.tar.gz` | 部署脚本、Compose 示例和文档 |
 | `s5m-agent-VERSION-deployment.zip` | 同一部署包 ZIP 格式 |
-| `s5m-agent-VERSION-smartdns-linux-amd64.docker.tar.gz` | SmartDNS + Agent，AMD64 |
-| `s5m-agent-VERSION-smartdns-linux-arm64.docker.tar.gz` | SmartDNS + Agent，ARM64 |
-| `s5m-agent-VERSION-no-smartdns-linux-amd64.docker.tar.gz` | 无 SmartDNS Agent，AMD64 |
-| `s5m-agent-VERSION-no-smartdns-linux-arm64.docker.tar.gz` | 无 SmartDNS Agent，ARM64 |
+| `s5m-agent-VERSION-linux-amd64.docker.tar.gz` | 统一 Mihomo-only Agent，AMD64 |
+| `s5m-agent-VERSION-linux-arm64.docker.tar.gz` | 统一 Mihomo-only Agent，ARM64 |
 | `s5m-agent-VERSION-routeros-amd64.tar.gz` | RouterOS Agent + Mihomo，AMD64 |
 | `s5m-agent-VERSION-routeros-arm64.tar.gz` | RouterOS Agent + Mihomo，ARM64 |
-| `SHA256SUMS` | 上述 8 个归档的 SHA-256 校验清单 |
+| `SHA256SUMS` | 所有归档文件的 SHA-256 校验清单 |
 
-将文件名中的 `VERSION` 替换为不带 `v` 的版本号，例如 `1.4.7`。
+文件名中的 `VERSION` 使用不带 `v` 的版本号，例如 `2.2.0`。
 
+## GHCR 镜像
 
-## 工作流触发与发布边界
+仅发布一个 Linux 多架构 Agent 镜像：
 
-- Pull Request 只执行验证，不发布 GHCR 镜像，也不创建正式 Release。PR 触发范围按 `.github/workflows/release.yml` 的 `paths` 过滤：Agent 运行时、部署脚本、Go 构建输入、Docker 构建输入、`LICENSE`、Agent 部署参考文档以及 Release/reusable workflow 本身；与发布产物无关的文档编辑不会触发整套多架构发布验证。
-- 正式发布通过 GitHub Actions 手动运行 **S5M Agent SmartDNS Release**，选择 `main` 并填写新的 `vMAJOR.MINOR.PATCH` 版本号；已存在的版本标签会被拒绝。预发布可使用 `-rc.N` 版本或将 `prerelease` 设为 `true`。
-- 手动发布前，目标提交必须已经包含在 `origin/main`。工作流先完成 Agent Go、AMD64/ARM64、无 SmartDNS 和 RouterOS 构建/运行验证；仅 `workflow_dispatch` 且 ref 为 `main` 的作业会发布两个 Linux 多架构 GHCR 镜像。RouterOS 镜像只作为 GitHub Release 附件，不发布 GHCR。
-- 稳定版浮动标签只会在 SmartDNS 与无 SmartDNS 两个版本镜像均发布成功后提升；预发布不提升稳定标签。Release 创建前会核对必需归档和 SHA256 清单。PR 验证通过、main 合并或镜像构建成功，单独都不代表正式 Release 已创建。
+```bash
+docker pull ghcr.io/tony855/s5m-agent:VERSION
+docker pull ghcr.io/tony855/s5m-agent:stable
+```
 
-## GHCR 发布策略
+正式版本还会更新 `:latest` 和 `:MAJOR.MINOR` 滚动标签。稳定标签 `:stable` 由独立的 **Promote S5M Agent Stable Release** 工作流按明确选择的正式版本提升；预发布版本不能提升为 stable。
 
-以下两个通用 Linux 容器镜像发布到 GHCR，均包含 `linux/amd64` 与 `linux/arm64`：
-
-- SmartDNS 版本：`ghcr.io/tony855/s5m-agent-smartdns:VERSION`
-- 无 SmartDNS 版本：`ghcr.io/tony855/s5m-agent-no-smartdns:VERSION`
-
-**RouterOS 镜像只发布为 GitHub Release 附件，不发布到 GHCR。** RouterOS 使用独立的 `Dockerfile.routeros`，不包含 SmartDNS；请按设备架构下载对应的 `routeros-amd64` 或 `routeros-arm64` 归档。
+RouterOS 镜像只作为 GitHub Release 附件，不发布到 GHCR。它使用 `s5m-agent/Dockerfile.routeros`，按设备架构下载对应归档。
 
 ## 校验与导入
 
-下载 Release 的所有附件到同一目录，执行：
+下载 Release 的全部附件到同一目录，执行：
 
 ```bash
 sha256sum -c SHA256SUMS
 ```
 
-校验成功后，将对应的 RouterOS 文件解压：
+Docker 主机导入 Linux Agent 镜像：
 
 ```bash
-gzip -dk s5m-agent-VERSION-routeros-arm64.tar.gz
+gzip -dk s5m-agent-VERSION-linux-amd64.docker.tar.gz
+docker load -i s5m-agent-VERSION-linux-amd64.docker.tar
 ```
 
-将解压后的 Docker image tar 上传至 RouterOS 外接存储，再按 [RouterOS 部署手册](../ROUTEROS_NATIVE_AGENT_CN.md) 导入。AMD64 设备使用 `routeros-amd64` 文件；ARM64 设备使用 `routeros-arm64` 文件。不要混用架构。
-
-Docker 主机上的镜像归档可使用：
-
-```bash
-gzip -dk s5m-agent-VERSION-smartdns-linux-amd64.docker.tar.gz
-docker load -i s5m-agent-VERSION-smartdns-linux-amd64.docker.tar
-```
-
-生产环境应优先使用经过校验的版本标签，不要依赖可变的 `latest` 或 `dev` 标签。
+RouterOS 归档解压后上传至设备外接存储，再按 [RouterOS 部署手册](../ROUTEROS_NATIVE_AGENT_CN.md) 导入。AMD64 与 ARM64 归档不可混用。

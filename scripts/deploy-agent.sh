@@ -68,7 +68,7 @@ WEB_PORT="80"
 # 代理端口默认不映射；启用时默认只绑定本机回环地址。
 PROXY_PORT="0"
 PROXY_BIND_IP="127.0.0.1"
-# SmartDNS 容器内部端口为 6053；默认不对宿主机发布。
+# Mihomo 内置 DNS 仅在容器内提供服务；不发布独立宿主机 DNS 端口。
 DNS_PORT="0"
 DATA_DIR="/opt/s5m-agent/data"
 RESTART_POLICY="unless-stopped"
@@ -152,6 +152,7 @@ valid_port "$WEB_PORT" WEB_PORT
 (( WEB_PORT > 0 )) || die "WEB_PORT 必须大于 0，首次注册页面不能禁用。"
 valid_port "$PROXY_PORT" PROXY_PORT
 valid_port "$DNS_PORT" DNS_PORT
+(( DNS_PORT == 0 )) || die "DNS_PORT 已停用：DNS 由 Mihomo 内置 DNS 提供，不再发布独立 DNS 端口。请将旧配置中的 DNS_PORT 设为 0。"
 [[ -n "$IMAGE" && -n "$CONTAINER_NAME" && -n "$DATA_DIR" ]] || die "IMAGE、CONTAINER_NAME、DATA_DIR 不能为空。"
 [[ "$CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || die "CONTAINER_NAME 格式不合法。"
 [[ "$ENABLE_TUN" == "0" || "$ENABLE_TUN" == "1" ]] || die "ENABLE_TUN 只能是 0 或 1。"
