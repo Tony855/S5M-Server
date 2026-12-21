@@ -46,8 +46,8 @@ verify_geosite
 
 # RouterOS image intentionally excludes SmartDNS. Keep the registration
 # page available while unbound, but do not report the container as ready.
-agent_state="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)" \
-  || fail "Agent API is not ready"
+agent_state="$(wget -T 3 -O - http://127.0.0.1:80/api/config 2>&1)" \
+  || fail "target=http://127.0.0.1:80/api/config protocol=HTTP method=GET: $agent_state"
 if printf '%s' "$agent_state" | grep -Eq '"config_exists"[[:space:]]*:[[:space:]]*false' &&
    printf '%s' "$agent_state" | grep -Eq '"config_readable"[[:space:]]*:[[:space:]]*true' &&
    printf '%s' "$agent_state" | grep -Eq '"config_valid"[[:space:]]*:[[:space:]]*true' &&
