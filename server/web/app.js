@@ -297,10 +297,12 @@ createApp({
       if (!item.online) return 'Agent 离线 · Mihomo 状态未知';
       const runtimeStatus = {
         mihomo_runtime_rules_verified: item.mihomoRuntimeRulesVerified,
-        mihomo_runtime_config_readback: item.mihomoRuntimeConfigReadback,
         runtime_config_sha256: item.runtimeConfigSHA256,
         runtime_config_generation: item.runtimeConfigGeneration
       };
+      if (typeof item.mihomoRuntimeConfigReadback === 'boolean') {
+        runtimeStatus.mihomo_runtime_config_readback = item.mihomoRuntimeConfigReadback;
+      }
       let mihomo = '';
       if (!item.mihomoRunning) mihomo = item.runtimeReported ? 'Mihomo 未运行' : 'Mihomo 状态未上报';
       else if (!item.mihomoApiHealthy) mihomo = 'Mihomo API 异常';
