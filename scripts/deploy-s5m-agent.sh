@@ -712,7 +712,7 @@ verify_container() {
             break
             ;;
           'Registration pending: no usable Mihomo proxy egress; DNS is NOT ready'|\
-          'S5M Agent healthcheck failed: UDP A '*|'S5M Agent healthcheck failed: TCP A '*|'S5M Agent healthcheck failed: domestic UDP A '*|'S5M Agent healthcheck failed: domestic TCP A '*|'S5M Agent healthcheck failed: UDP AAAA '*|'S5M Agent healthcheck failed: TCP AAAA '*)
+          'Mihomo DNS healthcheck failed: '*|'S5M Agent healthcheck failed: UDP A '*|'S5M Agent healthcheck failed: TCP A '*|'S5M Agent healthcheck failed: domestic UDP A '*|'S5M Agent healthcheck failed: domestic TCP A '*|'S5M Agent healthcheck failed: UDP AAAA '*|'S5M Agent healthcheck failed: TCP AAAA '*)
             DEPLOYMENT_READINESS_DEGRADED=1
             DEPLOYMENT_DEGRADED_REASON="Mihomo DNS readiness failed"
             warn "Agent 已绑定 Master，但 Mihomo DNS readiness 检查未通过。"
