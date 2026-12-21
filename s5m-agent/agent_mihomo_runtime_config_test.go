@@ -25,22 +25,17 @@ tun:
     - any:53
   auto-route: true
   auto-detect-interface: true
+  inet6-address:
+    - "fd42:6b7c:8d9e:1::1/126"
   strict-route: true
   mtu: 9000
 `)
 	response := `{
-		"dns": {
-			"enable": true,
-			"listen": "0.0.0.0:1053",
-			"ipv6": true,
-			"nameserver": ["127.0.0.1:6053"],
-			"respect-rules": true,
-			"nameserver-policy": {"geosite:cn": ["127.0.0.1:6054"]}
-		},
 		"tun": {
 			"enable": true,
 			"stack": "system",
 			"dns-hijack": ["any:53"],
+			"inet6-address": ["fd42:6b7c:8d9e:1::1/126"],
 			"auto-route": true,
 			"auto-detect-interface": true,
 			"strict-route": true,
