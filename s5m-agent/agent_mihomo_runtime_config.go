@@ -55,6 +55,42 @@ func canonicalMihomoConfigValue(value any) (any, error) {
 	return normalized, nil
 }
 
+// mihomoStringListSetEqual compares string-list fields whose order has no
+// runtime meaning. TUN route exclusions are a set of independent CIDRs;
+// Mihomo may serialize the same entries in a different order after reload.
+func mihomoStringListSetEqual(left, right any) bool {
+	leftValues, leftOK := left.([]any)
+	rightValues, rightOK := right.([]any)
+	if !leftOK || !rightOK {
+		return false
+	}
+	leftSet := make(map[string]struct{}, len(leftValues))
+	rightSet := make(map[string]struct{}, len(rightValues))
+	for _, raw := range leftValues {
+		value, ok := raw.(string)
+		if !ok {
+			return false
+		}
+		leftSet[value] = struct{}{}
+	}
+	for _, raw := range rightValues {
+		value, ok := raw.(string)
+		if !ok {
+			return false
+		}
+		rightSet[value] = struct{}{}
+	}
+	if len(leftSet) != len(rightSet) {
+		return false
+	}
+	for value := range leftSet {
+		if _, exists := rightSet[value]; !exists {
+			return false
+		}
+	}
+	return true
+}
+
 // verifyMihomoRuntimeConfig reads the active configuration back from the
 // Mihomo controller and verifies explicitly configured TUN fields. Mihomo's
 // /configs endpoint does not expose DNS settings, so DNS cannot be attested here.
@@ -148,6 +184,9 @@ func verifyMihomoRuntimeConfig(client *http.Client, controllerURL, secret string
 				wantStack, wantOK := wantValue.(string)
 				gotStack, gotOK := gotValue.(string)
 				matches = wantOK && gotOK && strings.EqualFold(strings.TrimSpace(wantStack), strings.TrimSpace(gotStack))
+			}
+			if section == "tun" && key == "route-exclude-address" {
+				matches = mihomoStringListSetEqual(wantValue, gotValue)
 			}
 			if !matches {
 				return fmt.Errorf("Mihomo 运行字段 %s.%s 与提交配置不一致", section, key)

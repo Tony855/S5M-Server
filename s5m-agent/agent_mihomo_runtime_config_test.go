@@ -70,6 +70,50 @@ func TestVerifyMihomoRuntimeConfigAcceptsCanonicalTUNStackCasing(t *testing.T) {
 	}
 }
 
+func TestVerifyMihomoRuntimeConfigAcceptsRouteExcludeAddressOrderDifference(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"tun":{"route-exclude-address":["192.0.2.10/32","192.0.2.20/32"]}}`))
+	}))
+	defer server.Close()
+
+	config := []byte("tun:\n  route-exclude-address:\n    - 192.0.2.20/32\n    - 192.0.2.10/32\n")
+	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config); err != nil {
+		t.Fatalf("same route exclusion set in a different order should match: %v", err)
+	}
+}
+
+func TestVerifyMihomoRuntimeConfigRejectsRouteExcludeAddressSetMismatch(t *testing.T) {
+	tests := []struct {
+		name string
+		expected string
+		actual string
+	}{
+		{
+			name: "missing runtime CIDR",
+			expected: `["192.0.2.10/32","192.0.2.20/32"]`,
+			actual: `["192.0.2.10/32"]`,
+		},
+		{
+			name: "unexpected runtime CIDR",
+			expected: `["192.0.2.10/32"]`,
+			actual: `["192.0.2.10/32","192.0.2.30/32"]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"tun":{"route-exclude-address":`+tt.actual+`}}`))
+			}))
+			defer server.Close()
+			config := []byte("tun:\n  route-exclude-address: " + tt.expected + "\n")
+			err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config)
+			if err == nil || !strings.Contains(err.Error(), "tun.route-exclude-address") {
+				t.Fatalf("route exclusion set mismatch should be rejected, got %v", err)
+			}
+		})
+	}
+}
+
 func TestVerifyMihomoRuntimeConfigRejectsTUNMismatch(t *testing.T) {
 	tests := []struct {
 		name string
