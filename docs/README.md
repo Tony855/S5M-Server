@@ -9,7 +9,7 @@
 | [architecture/](architecture/) | 当前架构基线、架构重构、UI 规范、数据库架构及源码边界 |
 | [api/](api/) | Agent API、Apply 协议、WebSocket 协议与迁移记录 |
 | [deployment/](deployment/README.md) | 安装、升级、部署、平台专用手册（RouterOS、iKuai）和构建发布资料 |
-| [dns/](dns/) | DNS / Mihomo 架构、SmartDNS、DNS 出口策略与 Host Egress 契约 |
+| [dns/](dns/) | Mihomo 原生 DNS 架构、DNS 出口策略与 Host Egress 契约 |
 | [operations/](operations/) | Native / Compose 迁移、PostgreSQL 写入路径、维护与恢复运维资料 |
 | [testing/](testing/) | 故障注入矩阵、写入屏障验收矩阵及验证范围 |
 

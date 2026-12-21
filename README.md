@@ -4,13 +4,12 @@ This repository is the unified source of truth for the **S5M platform Server con
 
 ## Architecture and documentation
 
-The current architecture, device-scoped proxy ownership, Mihomo DNS / SmartDNS boundaries, and administration UI are documented in [the current architecture baseline](docs/architecture/CURRENT-ARCHITECTURE-BASELINE_CN.md). Browse the [documentation index](docs/README.md) before relying on historical design or audit documents.
+The current architecture, device-scoped proxy ownership, Mihomo-native DNS, and administration UI are documented in [the current architecture baseline](docs/architecture/CURRENT-ARCHITECTURE-BASELINE_CN.md). Browse the [documentation index](docs/README.md) before relying on historical design or audit documents.
 
 ## Components
 
 - **S5M-Server controller:** Go service, web administration UI, PostgreSQL schema/migrations, Agent registration and WebSocket control plane, proxy configuration, backup/restore, and health endpoints under `server/`.
-- **Agent with SmartDNS:** node runtime and SmartDNS/Mihomo integration under `s5m-agent/`; image `ghcr.io/tony855/s5m-agent-smartdns`.
-- **Agent without SmartDNS:** independent no-SmartDNS build from the same Agent source; image `ghcr.io/tony855/s5m-agent-no-smartdns`.
+- **Agent:** node runtime, Mihomo proxy kernel, and Mihomo-native DNS under `s5m-agent/`; the target unified image is `ghcr.io/tony855/s5m-agent`.
 - **RouterOS Agent:** RouterOS-oriented image and deployment assets in the same repository.
 - **Deployment tooling:** controller installation in `scripts/install-server.sh`; Agent deployment and upgrade tooling in `scripts/deploy-agent.sh` and `scripts/deploy-s5m-agent.sh`.
 
@@ -36,12 +35,11 @@ The initial administrator username is `admin`. New installations use the shared 
 
 ```sh
 docker build --platform linux/amd64 \
-  --build-arg SMARTDNS_COMMIT=21c940edc65520849ba03544c5cf8d9cf326e680 \
-  -f s5m-agent/Dockerfile.smartdns -t s5m-agent-smartdns:local .
+  -f s5m-agent/Dockerfile -t s5m-agent:local .
 ```
 
-See [Agent deployment guide](docs/deployment/AGENT-DEPLOYMENT.md), [SmartDNS guide](s5m-agent/smartdns/README.md), [documentation index](docs/README.md), and [Agent API contract](docs/api/AGENT_API_CONTRACT.md).
+See [Agent deployment guide](docs/deployment/AGENT-DEPLOYMENT.md), [documentation index](docs/README.md), and [Agent API contract](docs/api/AGENT_API_CONTRACT.md).
 
 ## Compose image references
 
-Agent Compose examples accept `S5M_AGENT_IMAGE` and `SMARTDNS_IMAGE`; the optional Server Compose deployment accepts `S5M_SERVER_IMAGE`. There is no controller-side Mihomo image. For production, pin each selected multi-architecture image to an index digest, verify platforms with `docker buildx imagetools inspect`, and retain the previous reference for rollback. Do not reuse the Server PostgreSQL volume for Agent node data.
+Agent Compose examples accept `S5M_AGENT_IMAGE`; the optional Server Compose deployment accepts `S5M_SERVER_IMAGE`. There is no controller-side Mihomo image. For production, pin each selected multi-architecture image to an index digest, verify platforms with `docker buildx imagetools inspect`, and retain the previous reference for rollback. Do not reuse the Server PostgreSQL volume for Agent node data.

@@ -1,6 +1,6 @@
 services:
   s5m-agent:
-    image: ${S5M_AGENT_IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:dev}
+    image: ${S5M_AGENT_IMAGE:-ghcr.io/tony855/s5m-agent:latest}
     container_name: s5m-agent
     restart: unless-stopped
     environment:
