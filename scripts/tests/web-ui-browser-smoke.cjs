@@ -42,7 +42,7 @@ async function freePort() {
   assert.ok(healthHelperStart >= 0 && healthHelperEnd > healthHelperStart,
     'Dashboard must define the backend-aligned Mihomo health predicate');
   const healthHelper = appJS.slice(healthHelperStart, healthHelperEnd).replace(/^\s*const remoteAgentMihomoHealthy = /, 'const remoteAgentMihomoHealthy = ');
-  const remoteAgentMihomoHealthy = vm.runInNewContext(healthHelper + '\\nremoteAgentMihomoHealthy');
+  const remoteAgentMihomoHealthy = vm.runInNewContext(healthHelper + '\nremoteAgentMihomoHealthy');
   const validRuntime = {
     mihomo_runtime_rules_verified: true,
     mihomo_runtime_config_readback: true,
