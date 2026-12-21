@@ -13,7 +13,7 @@ HELPER_DIR="${SCRIPT_DIR}/lib"
 HELPER_FILE="${HELPER_DIR}/agent-image-export.sh"
 
 # Git blob IDs pin downloaded helpers to the reviewed repository contents.
-AGENT_EXPORT_HELPER_BLOB_SHA="e12aa5a81b9458a7d847377634561d8c495e0662"
+AGENT_EXPORT_HELPER_BLOB_SHA="794eb6c8a1a814922e2274692fe850ba9ee0a07c"
 IDENTITY_HELPER_BLOB_SHA="444ab7f9efa9da939b82ef0cd570e3f5d9fa04fe"
 s5m_verify_git_blob_sha() {
   local file="$1" expected="$2" actual
