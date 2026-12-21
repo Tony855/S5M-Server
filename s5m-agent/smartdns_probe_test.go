@@ -20,10 +20,10 @@ func TestRecoverUnhealthySmartDNSReplayRestartsAndWaitsForHealth(t *testing.T) {
 	restartCalls, healthCalls := 0, 0
 	err := recoverUnhealthySmartDNSReplay(
 		func() error { restartCalls++; return nil },
-		func(timeout time.Duration) bool {
+		func(timeout time.Duration) error {
 			healthCalls++
 			if timeout != 5*time.Second { t.Fatalf("health timeout = %s, want 5s", timeout) }
-			return true
+			return nil
 		},
 	)
 	if err != nil { t.Fatalf("recover identical unhealthy config: %v", err) }
@@ -37,7 +37,7 @@ func TestRecoverUnhealthySmartDNSReplayPreservesRestartFailure(t *testing.T) {
 	healthCalls := 0
 	err := recoverUnhealthySmartDNSReplay(
 		func() error { return restartErr },
-		func(time.Duration) bool { healthCalls++; return true },
+		func(time.Duration) error { healthCalls++; return nil },
 	)
 	if !errors.Is(err, restartErr) { t.Fatalf("restart error not preserved: %v", err) }
 	if healthCalls != 0 { t.Fatalf("health probe ran after restart failure: %d", healthCalls) }
@@ -47,9 +47,9 @@ func TestRecoverUnhealthySmartDNSReplayRejectsUnhealthyRestart(t *testing.T) {
 	restartCalls := 0
 	err := recoverUnhealthySmartDNSReplay(
 		func() error { restartCalls++; return nil },
-		func(time.Duration) bool { return false },
+		func(time.Duration) error { return errors.New("127.0.0.1:6054 TCP AAAA: read tcp: i/o timeout") },
 	)
-	if err == nil || !strings.Contains(err.Error(), "未通过 UDP/TCP DNS 健康检查") {
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:6054 TCP AAAA") || !strings.Contains(err.Error(), "i/o timeout") {
 		t.Fatalf("expected explicit post-restart DNS health failure, got %v", err)
 	}
 	if restartCalls != 1 { t.Fatalf("restart calls = %d, want 1", restartCalls) }
