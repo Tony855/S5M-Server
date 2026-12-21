@@ -19,6 +19,8 @@ type smartDNSSharedDoHUpstreamHealth struct {
 	Family   string `json:"family"`
 	Group    string `json:"group"`
 	Endpoint string `json:"endpoint"`
+	Protocol string `json:"protocol"`
+	RecordType string `json:"record_type"`
 	Healthy  bool   `json:"healthy"`
 	Error    string `json:"error,omitempty"`
 }
@@ -145,12 +147,12 @@ func parseSmartDNSSharedDoHDiagnosticOutput(output []byte) smartDNSSharedDoHSnap
 		if match := smartDNSSharedDoHEndpointLine.FindStringSubmatch(line); match != nil {
 			family := strings.ToLower(match[1])
 			item := smartDNSSharedDoHUpstreamHealth{
-				Family: family, Group: match[4], Endpoint: match[3], Healthy: match[2] == "OK",
+				Family: family, Group: match[4], Endpoint: match[3], Protocol: "DoH/HTTPS", RecordType: "A", Healthy: match[2] == "OK",
 			}
 			if !item.Healthy {
 				if reason := strings.Index(line, "reason="); reason >= 0 {
 					value := line[reason+len("reason="):]
-					if end := strings.IndexAny(value, ",)"); end >= 0 {
+					if end := strings.Index(value, ")"); end >= 0 {
 						value = value[:end]
 					}
 					item.Error = strings.TrimSpace(value)
