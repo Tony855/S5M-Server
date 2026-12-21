@@ -339,6 +339,8 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 	mihomoPath := mihomoConfigPath()
 	managedPath := managedRouteCIDRsPath()
 	controllerPath := controllerConfigPath()
+	bootstrapDNSPath := bootstrapDNSConfigPath()
+	bootstrapDNSPendingPath := bootstrapDNSPendingConfigPath()
 
 	preparedBackups := []string{}
 	cleanupPrepared := func(cause error) error {
@@ -382,10 +384,22 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 	if hadController {
 		preparedBackups = append(preparedBackups, controllerPath)
 	}
+	oldBootstrapDNS, hadBootstrapDNS, err := transactionSnapshotFile(bootstrapDNSPath)
+	if err != nil {
+		return cleanupPrepared(fmt.Errorf("保存 Bootstrap DNS LKG 事务回滚点失败: %w", err))
+	}
+	if hadBootstrapDNS { preparedBackups = append(preparedBackups, bootstrapDNSPath) }
+	oldBootstrapDNSPending, hadBootstrapDNSPending, err := transactionSnapshotFile(bootstrapDNSPendingPath)
+	if err != nil {
+		return cleanupPrepared(fmt.Errorf("保存 Bootstrap DNS Pending 事务回滚点失败: %w", err))
+	}
+	if hadBootstrapDNSPending { preparedBackups = append(preparedBackups, bootstrapDNSPendingPath) }
 
 	// Persist the complete pre-transaction state before the first live mutation.
 	journal := configTransactionRecoveryRecord{
-		Version: 1, Phase: "prepared",
+		Version: 3, Phase: "prepared",
+		BootstrapDNS: &transactionRecoveryFile{Data: oldBootstrapDNS, Existed: hadBootstrapDNS},
+		BootstrapDNSPending: &transactionRecoveryFile{Data: oldBootstrapDNSPending, Existed: hadBootstrapDNSPending},
 		SmartDNS: transactionRecoveryFile{Data: oldSmartDNS, Existed: hadSmartDNS},
 		Mihomo: transactionRecoveryFile{Data: oldMihomo, Existed: hadMihomo},
 		ManagedRoutes: transactionRecoveryFile{Data: oldManaged, Existed: hadManaged},
@@ -422,6 +436,12 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 		}
 		if err := transactionRestoreFileSnapshot(controllerPath, oldController, hadController); err != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复主控配置哈希失败: %w", err))
+		}
+		if err := transactionRestoreFileSnapshot(bootstrapDNSPath, oldBootstrapDNS, hadBootstrapDNS); err != nil {
+			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复 Bootstrap DNS LKG 失败: %w", err))
+		}
+		if err := transactionRestoreFileSnapshot(bootstrapDNSPendingPath, oldBootstrapDNSPending, hadBootstrapDNSPending); err != nil {
+			rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复 Bootstrap DNS Pending 失败: %w", err))
 		}
 		restored, restoreErr := restoreSmartDNSConfigVerified(smartPath, oldSmartDNS, hadSmartDNS)
 		if !restored {
@@ -537,7 +557,7 @@ func applyAgentConfigTransactionWithSmartDNSApply(mihomoYAML, smartDNSConfig []b
 	// Both services and the controller hash are now committed. Only this point
 	// is allowed to remove either service's rollback copy.
 	var cleanupErrors []error
-	for _, path := range []string{smartPath, mihomoPath, managedPath, controllerPath} {
+	for _, path := range []string{smartPath, mihomoPath, managedPath, controllerPath, bootstrapDNSPath, bootstrapDNSPendingPath} {
 		if err := transactionRemoveBackup(path); err != nil {
 			cleanupErrors = append(cleanupErrors, err)
 		}

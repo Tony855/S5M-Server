@@ -42,6 +42,9 @@ func TestRecoverInterruptedConfigTransactionRestoresAllSnapshots(t *testing.T) {
 	if err := writeConfigTransactionRecoveryRecord(old); err != nil {
 		t.Fatalf("write recovery journal: %v", err)
 	}
+	if err := os.WriteFile(bootstrapDNSConfigPath(), []byte("candidate-bootstrap-dns"), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := recoverInterruptedConfigTransaction(); err != nil {
 		t.Fatalf("recover interrupted transaction: %v", err)
@@ -56,6 +59,10 @@ func TestRecoverInterruptedConfigTransactionRestoresAllSnapshots(t *testing.T) {
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("%s = %q, err=%v; want %q", name, got, err, want)
 		}
+	}
+	gotBootstrap, bootstrapErr := os.ReadFile(bootstrapDNSConfigPath())
+	if bootstrapErr != nil || string(gotBootstrap) != "candidate-bootstrap-dns" {
+		t.Fatalf("legacy v1 journal must not alter Bootstrap DNS LKG: got=%q err=%v", gotBootstrap, bootstrapErr)
 	}
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
 		t.Fatalf("recovery journal should be removed after successful recovery: %v", err)
@@ -919,5 +926,109 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSHealthFail
 	got, readErr := os.ReadFile(smartDNSConfigPath)
 	if readErr != nil || string(got) != "previous-smartdns" {
 		t.Fatalf("SmartDNS snapshot was not restored: %q err=%v", got, readErr)
+	}
+}
+
+
+func TestRecoverInterruptedConfigTransactionRestoresBootstrapDNSLKG(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldBootstrap := []byte("{\"schema_version\":1,\"generation\":4,\"endpoint_ip\":\"1.1.1.1\",\"tls_server_name\":\"cloudflare-dns.com\",\"port\":443,\"path\":\"/dns-query\",\"sha256\":\"old\"}")
+	candidateBootstrap := []byte("{\"schema_version\":1,\"generation\":5,\"endpoint_ip\":\"8.8.8.8\",\"tls_server_name\":\"dns.google\",\"port\":443,\"path\":\"/dns-query\",\"sha256\":\"candidate\"}")
+	if err := os.WriteFile(bootstrapDNSConfigPath(), candidateBootstrap, 0600); err != nil {
+		t.Fatal(err)
+	}
+	record := configTransactionRecoveryRecord{
+		Version: 2,
+		Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{},
+		Controller: transactionRecoveryFile{},
+		BootstrapDNS: &transactionRecoveryFile{Data: oldBootstrap, Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatalf("write v2 recovery journal: %v", err)
+	}
+	if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil {
+		t.Fatalf("recover v2 transaction: %v", err)
+	}
+	got, err := os.ReadFile(bootstrapDNSConfigPath())
+	if err != nil || !bytes.Equal(got, oldBootstrap) {
+		t.Fatalf("Bootstrap DNS LKG = %q, err=%v; want exact previous bytes %q", got, err, oldBootstrap)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
+		t.Fatalf("v2 journal should be removed after successful recovery: %v", err)
+	}
+}
+
+func TestWriteConfigTransactionRecoveryRecordRejectsV2WithoutBootstrapSnapshot(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	record := configTransactionRecoveryRecord{
+		Version: 2,
+		Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{},
+		Controller: transactionRecoveryFile{},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err == nil {
+		t.Fatal("v2 journal without Bootstrap DNS snapshot must be rejected")
+	}
+}
+
+
+func TestRecoverInterruptedConfigTransactionRestoresBootstrapDNSPendingV3(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	oldReload := transactionReloadMihomo
+	t.Cleanup(func() { transactionReloadMihomo = oldReload })
+	transactionReloadMihomo = func() error { return nil }
+
+	lkgPath := bootstrapDNSConfigPath()
+	pendingPath := bootstrapDNSPendingConfigPath()
+	writeRecoveryFixtureFile(t, lkgPath, []byte("candidate-lkg"))
+	writeRecoveryFixtureFile(t, pendingPath, []byte("candidate-pending"))
+	record := configTransactionRecoveryRecord{
+		Version: 3, Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
+		BootstrapDNS: &transactionRecoveryFile{Data: []byte("old-lkg"), Existed: true},
+		BootstrapDNSPending: &transactionRecoveryFile{Data: []byte("old-pending"), Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil {
+		t.Fatalf("recover v3 transaction before services: %v", err)
+	}
+	for path, want := range map[string]string{
+		lkgPath: "old-lkg",
+		pendingPath: "old-pending",
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s = %q err=%v; want %q", filepath.Base(path), got, err, want)
+		}
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
+		t.Fatalf("recovery journal should be removed after successful v3 restore: %v", err)
+	}
+}
+
+func TestConfigTransactionRecoveryV2RemainsReadableWithoutPendingSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	record := configTransactionRecoveryRecord{
+		Version: 2, Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
+		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
+		BootstrapDNS: &transactionRecoveryFile{Data: []byte("old-lkg"), Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	got, err := readConfigTransactionRecoveryRecord()
+	if err != nil { t.Fatalf("read legacy v2 recovery record: %v", err) }
+	if got.Version != 2 || got.BootstrapDNSPending != nil {
+		t.Fatalf("legacy v2 shape changed: %#v", got)
 	}
 }
