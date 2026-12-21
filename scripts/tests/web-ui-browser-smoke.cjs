@@ -89,6 +89,11 @@ async function freePort() {
     'Device list must show Agent-reported rules and TUN readback independently');
   assert.ok(appJS.includes('runtime_config_sha256') && appJS.includes('runtime_config_generation'),
     'Live dashboard status must retain the Agent runtime digest and activated generation');
+  const proxyStatusStart = appJS.indexOf('const machineCodeStatus =');
+  const proxyStatusEnd = appJS.indexOf('};', proxyStatusStart) + 2;
+  assert.ok(proxyStatusStart >= 0 && proxyStatusEnd > proxyStatusStart &&
+    appJS.slice(proxyStatusStart, proxyStatusEnd).includes('remoteAgentMihomoHealthy'),
+    'Proxy resource status must use the same strict Mihomo health predicate as the dashboard and backend');
   assert.ok(html.includes("node.mihomo_runtime_config_readback === true ? 'TUN 回读一致'"),
     'Mobile dashboard cards must show the same TUN readback state as desktop');
   assert.ok(html.includes("!node.online ? '规则回读状态未知（Agent 离线）'") &&
