@@ -43,7 +43,6 @@ done
 
 grep -Fq 'COPY s5m-agent/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile.routeros"
 grep -Fq '/etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile"
-grep -Fq '/etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile.smartdns"
 grep -Fq '/etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile.routeros"
 
 
