@@ -91,6 +91,9 @@ async function freePort() {
     'Live dashboard status must retain the Agent runtime digest and activated generation');
   assert.ok(html.includes("node.mihomo_runtime_config_readback === true ? 'TUN 回读一致'"),
     'Mobile dashboard cards must show the same TUN readback state as desktop');
+  assert.ok(html.includes("!node.online ? '规则回读状态未知（Agent 离线）'") &&
+    html.includes("!node.online ? 'TUN 回读状态未知（Agent 离线）'"),
+    'Dashboard must not present historical Agent readback as current after heartbeat timeout');
   const listStart = html.indexOf('v-if="page === \'instances\'"');
   const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
   assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
