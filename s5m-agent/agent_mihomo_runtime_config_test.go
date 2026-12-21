@@ -64,7 +64,7 @@ func TestVerifyMihomoRuntimeConfigAcceptsCanonicalTUNStackCasing(t *testing.T) {
 	}))
 	defer server.Close()
 
-	config := []byte("tun:\\n  enable: true\\n  stack: system\\n")
+	config := []byte("tun:\n  enable: true\n  stack: system\n")
 	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config); err != nil {
 		t.Fatalf("Mihomo canonical TUN stack casing should match YAML: %v", err)
 	}
