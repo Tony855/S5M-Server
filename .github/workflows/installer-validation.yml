@@ -79,8 +79,6 @@ on:
       - "scripts/tests/s5m-deploy-image-identity.sh"
       - "s5m-agent/docker-compose.yml"
       - "s5m-agent/**"
-      - "s5m-agent/smartdns/docker-compose.example.yml"
-      - "docker/smartdns/compose.example.yaml"
       - "server/docker-compose.yml"
       - "docs/deployment/AGENT-DEPLOYMENT.md"
       - "README.md"
@@ -92,8 +90,6 @@ on:
       - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "server/**"
       - "scripts/tests/proxy-import-parser.test.js"
-      - ".github/workflows/smartdns-dns-ingress-lab.yml"
-      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/installer-validation.yml"
   pull_request:
     paths:
@@ -149,8 +145,6 @@ on:
       - "scripts/tests/s5m-deploy-image-identity.sh"
       - "s5m-agent/docker-compose.yml"
       - "s5m-agent/**"
-      - "s5m-agent/smartdns/docker-compose.example.yml"
-      - "docker/smartdns/compose.example.yaml"
       - "server/docker-compose.yml"
       - "docs/deployment/AGENT-DEPLOYMENT.md"
       - "README.md"
@@ -162,8 +156,6 @@ on:
       - "scripts/tests/deploy-s5m-agent-rollback.sh"
       - "server/**"
       - "scripts/tests/proxy-import-parser.test.js"
-      - ".github/workflows/smartdns-dns-ingress-lab.yml"
-      - ".github/workflows/smartdns-real-daemon-ingress.yml"
       - ".github/workflows/installer-validation.yml"
   workflow_dispatch:
 

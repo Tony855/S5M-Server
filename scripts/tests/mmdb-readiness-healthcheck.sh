@@ -54,7 +54,7 @@ extract_and_run() {
   }
 }
 
-for healthcheck in "$ROOT/s5m-agent/healthcheck.sh" "$ROOT/s5m-agent/healthcheck-no-smartdns.sh" "$ROOT/s5m-agent/healthcheck-routeros.sh"; do
+for healthcheck in "$ROOT/s5m-agent/healthcheck.sh" "$ROOT/s5m-agent/healthcheck-routeros.sh"; do
   write_ready_status
   extract_and_run "$healthcheck" pass "$EXPECTED_SHA256"
 
