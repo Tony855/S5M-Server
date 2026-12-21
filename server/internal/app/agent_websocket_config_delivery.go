@@ -1,12 +1,12 @@
 package app
 
 import (
-	"log/slog"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"strconv"
 	"strings"
@@ -540,6 +540,6 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if err := writeAgentWSJSON(conn, machineCode, payload); err != nil {
 		return fmt.Errorf("发送配置失败: %w", err)
 	}
-slog.Info("Agent 配置下发成功，等待 Agent 应用回执", "machine_code", machineCode, "request_id", requestID, "generation", configGeneration, "mihomo_bytes", len(yml), "mihomo_sha256", hash, "smartdns_bytes", len(smartDNSYAML), "smartdns_sha256", smartDNSHash)
+	slog.Info("Agent 配置下发成功，等待 Agent 应用回执", "machine_code", machineCode, "request_id", requestID, "generation", configGeneration, "mihomo_bytes", len(yml), "mihomo_sha256", hash, "smartdns_bytes", len(smartDNSYAML), "smartdns_sha256", smartDNSHash)
 	return nil
 }
