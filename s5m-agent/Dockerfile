@@ -152,5 +152,5 @@ VOLUME ["/data"]
 EXPOSE 80
 # DNS health probes can be sequential and each has a bounded 4s timeout.
 # Give the complete healthcheck enough time instead of timing out mid-probe.
-HEALTHCHECK --interval=30s --timeout=30s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]
+HEALTHCHECK --interval=30s --timeout=45s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]
 ENTRYPOINT ["/init"]
