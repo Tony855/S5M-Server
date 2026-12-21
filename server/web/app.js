@@ -294,10 +294,23 @@ createApp({
     const machineCodeStatus = (code) => {
       const item = agentEntryByCode.value[code];
       if (!item) return '设备未注册或状态未知';
-      const mihomo = !item.online ? 'Mihomo 状态未知'
-        : (item.mihomoRunning && item.mihomoApiHealthy ? 'Mihomo 正常'
-          : (item.mihomoRunning ? 'Mihomo API 异常' : (item.runtimeReported ? 'Mihomo 未运行/异常' : 'Mihomo 状态未上报')));
-      return (item.online ? 'Agent 在线' : 'Agent 离线') + ' · ' + mihomo + (item.hostname ? ' · ' + item.hostname : '');
+      if (!item.online) return 'Agent 离线 · Mihomo 状态未知';
+      const runtimeStatus = {
+        mihomo_runtime_rules_verified: item.mihomoRuntimeRulesVerified,
+        mihomo_runtime_config_readback: item.mihomoRuntimeConfigReadback,
+        runtime_config_sha256: item.runtimeConfigSHA256,
+        runtime_config_generation: item.runtimeConfigGeneration
+      };
+      let mihomo = '';
+      if (!item.mihomoRunning) mihomo = item.runtimeReported ? 'Mihomo 未运行' : 'Mihomo 状态未上报';
+      else if (!item.mihomoApiHealthy) mihomo = 'Mihomo API 异常';
+      else if (remoteAgentMihomoHealthy(true, item.mihomoApiHealthy, runtimeStatus)) mihomo = 'Mihomo 正常';
+      else if (item.mihomoRuntimeRulesReadback === false || item.mihomoRuntimeRulesVerified === false) mihomo = '规则回读异常';
+      else if (item.mihomoRuntimeRulesVerified !== true) mihomo = '规则回读待确认';
+      else if (item.mihomoRuntimeConfigReadback === false) mihomo = 'TUN 回读异常';
+      else if (!/^[a-f0-9]{64}$/i.test(String(item.runtimeConfigSHA256 || ''))) mihomo = '运行配置摘要未确认';
+      else mihomo = '配置代次未确认';
+      return 'Agent 在线 · ' + mihomo + (item.hostname ? ' · ' + item.hostname : '');
     };
     const selectedMachineProxies = computed(() => {
       const machineCode = String(selectedConfigNode.value || '').trim();
