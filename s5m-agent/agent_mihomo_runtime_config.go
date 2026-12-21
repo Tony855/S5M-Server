@@ -12,32 +12,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// mihomoRuntimeConfigSections contains only configuration fields whose
-// effective runtime value affects DNS routing or TUN packet capture. We compare
-// fields explicitly present in the submitted YAML; unrelated Mihomo defaults
-// and dynamically populated values are intentionally excluded.
+// Mihomo v1.19.31 GET /configs returns executor.GetGeneral(), which
+// includes active TUN settings but does not expose DNS configuration.
+// Only compare fields that this endpoint actually returns.
 var mihomoRuntimeConfigSections = map[string][]string{
-	"dns": {
-		"enable",
-		"listen",
-		"ipv6",
-		"default-nameserver",
-		"nameserver",
-		"fallback",
-		"fallback-filter",
-		"nameserver-policy",
-		"respect-rules",
-		"enhanced-mode",
-		"fake-ip-range",
-		"fake-ip-filter",
-		"fake-ip-filter-mode",
-		"use-hosts",
-		"use-system-hosts",
-		"prefer-h3",
-		"proxy-server-nameserver",
-		"direct-nameserver",
-		"direct-nameserver-follow-policy",
-	},
 	"tun": {
 		"enable",
 		"stack",
@@ -149,7 +127,7 @@ func verifyMihomoRuntimeConfig(client *http.Client, controllerURL, secret string
 		}
 	}
 	if checked == 0 {
-		return fmt.Errorf("待验证 Mihomo 配置没有可回读的 DNS 或 TUN 关键字段")
+		return fmt.Errorf("待验证 Mihomo 配置没有可回读的 TUN 关键字段")
 	}
 	return nil
 }
