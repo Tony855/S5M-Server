@@ -88,24 +88,24 @@ run_menu_exit() {
 
 trap 'status=$?; echo "image-selection test failed at line ${LINENO} (exit ${status})" >&2; exit "$status"' ERR
 
-# Retired generic image references are migrated to the canonical no-SmartDNS
-# package while preserving the tag; migration must not touch the running
-# container or data directory.
-cat > "$TMP/legacy.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent:dev
-CONF
-: > "$TMP/docker.log"
-run_menu_exit "$TMP/legacy.conf"
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/legacy.conf"
-grep -Fq '已迁移为：ghcr.io/tony855/s5m-agent-no-smartdns:dev' "$TMP/output.log"
-if grep -Eq '^(stop|rm|run|restart|pull) ' "$TMP/docker.log"; then
-  echo "Legacy image migration unexpectedly changed Docker resources" >&2
-  cat "$TMP/docker.log" >&2
-  exit 1
-fi
+# Both retired runtime package names migrate to the one canonical Agent image.
+for legacy_image in \
+  ghcr.io/tony855/s5m-agent-smartdns:dev \
+  ghcr.io/tony855/s5m-agent-no-smartdns:dev; do
+  printf 'IMAGE=%s\n' "$legacy_image" > "$TMP/legacy.conf"
+  : > "$TMP/docker.log"
+  run_menu_exit "$TMP/legacy.conf"
+  grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent:dev' "$TMP/legacy.conf"
+  grep -Fq '已将旧版双运行时镜像迁移为统一镜像：ghcr.io/tony855/s5m-agent:dev' "$TMP/output.log"
+  if grep -Eq '^(stop|rm|run|restart|pull) ' "$TMP/docker.log"; then
+    echo "Legacy image migration unexpectedly changed Docker resources" >&2
+    cat "$TMP/docker.log" >&2
+    exit 1
+  fi
+done
 
-# Existing saved configs must migrate the previous loopback-only Web default
-# without changing the Mihomo loopback mappings.
+# Existing saved configs migrate the previous loopback-only Web default while
+# keeping Mihomo loopback mappings unchanged.
 cat > "$TMP/legacy-ports.conf" <<'CONF'
 PORT_MAP=(
   "-p" "127.0.0.1:80:80/tcp"
@@ -119,13 +119,13 @@ grep -Fq '0.0.0.0:80:80/tcp' "$TMP/legacy-ports.conf"
 grep -Fq '127.0.0.1:7890:7890/tcp' "$TMP/legacy-ports.conf"
 grep -Fq '127.0.0.1:7890:7890/udp' "$TMP/legacy-ports.conf"
 
-# The image selector is reachable from the first menu item and persists the
-# selected canonical image without recreating or stopping the running container.
+# The interactive selector manages only the unified image and persists an
+# immutable version tag after successful pull and OCI identity validation.
 : > "$TMP/menu-selection.conf"
 run_as_root chown root:root "$TMP/menu-selection.conf"
 run_as_root chmod 0600 "$TMP/menu-selection.conf"
 : > "$TMP/docker.log"
-if ! printf '1\n1\n2\n1.4.7\n0\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
+if ! printf '1\n1\n1.4.7\n0\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
   CONFIG_FILE="$TMP/menu-selection.conf" DOCKER_CALL_LOG="$TMP/docker.log" \
   bash "$SCRIPT" menu >"$TMP/menu-selection.log" 2>&1; then
   cat "$TMP/menu-selection.log" >&2
@@ -133,47 +133,26 @@ if ! printf '1\n1\n2\n1.4.7\n0\n0\n' | run_as_root env PATH="$TMP/bin:$PATH" \
   exit 1
 fi
 grep -Fq '部署与镜像管理' "$TMP/menu-selection.log"
-grep -Fq '请选择官方 Agent 镜像类型：' "$TMP/menu-selection.log"
-grep -Fq 'IMAGE=ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/menu-selection.conf"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
+grep -Fq '当前使用统一 Mihomo-only Agent 镜像：ghcr.io/tony855/s5m-agent' "$TMP/menu-selection.log"
+grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent:1.4.7' "$TMP/menu-selection.conf"
+grep -Fq 'pull ghcr.io/tony855/s5m-agent:1.4.7' "$TMP/docker.log"
 if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   echo "Menu image selection unexpectedly changed container lifecycle" >&2
   cat "$TMP/docker.log" >&2
   exit 1
 fi
 
-# The interactive image selector offers only the two canonical package names.
-grep -Fq 'SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$SCRIPT"
-grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$SCRIPT"
-grep -Fq '只允许使用上述两个官方镜像' "$SCRIPT"
+# The deployment script must not expose the retired dual-package selector.
+! grep -Eq 'SMARTDNS_IMAGE=|NO_SMARTDNS_IMAGE=|只允许使用上述两个官方镜像' "$SCRIPT"
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent:latest"' "$SCRIPT"
 grep -Fq '0.0.0.0:80:80/tcp' "$SCRIPT"
 grep -Fq '127.0.0.1:7890:7890/tcp' "$SCRIPT"
 grep -Fq '127.0.0.1:7890:7890/udp' "$SCRIPT"
-grep -Fq 'ALLOW_PUBLIC_WEB_BIND:-true' "$SCRIPT"
-grep -Fq 'HTTP 无 TLS' "$SCRIPT"
 
-# Successful pull selects and persists only the no-SmartDNS image.
-cat > "$TMP/success.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
-CONF
-: > "$TMP/docker.log"
-run_menu "$TMP/success.conf"
-echo '--- success output ---' >&2; cat "$TMP/output.log" >&2
-echo '--- docker calls ---' >&2; cat "$TMP/docker.log" >&2
-grep -Fxq 'IMAGE=ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/success.conf"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-smartdns:latest' "$TMP/docker.log"
-grep -Fq 'pull ghcr.io/tony855/s5m-agent-no-smartdns:latest' "$TMP/docker.log"
-grep -Fq 'tag ghcr.io/tony855/s5m-agent-smartdns:latest ghcr.io/tony855/s5m-agent-smartdns:1.4.7' "$TMP/docker.log"
-grep -Fq 'tag ghcr.io/tony855/s5m-agent-no-smartdns:latest ghcr.io/tony855/s5m-agent-no-smartdns:1.4.7' "$TMP/docker.log"
-if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
-  echo "Image selection unexpectedly changed container lifecycle" >&2
-  cat "$TMP/docker.log" >&2
-  exit 1
-fi
-
-# Failed pull must not change the selected image or persisted configuration.
+# A failed unified-image pull or identity inspection must preserve the selected
+# image and must not alter the running container.
 cat > "$TMP/failure.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+IMAGE=ghcr.io/tony855/s5m-agent:dev
 CONF
 cp "$TMP/failure.conf" "$TMP/failure.expected"
 : > "$TMP/docker.log"
@@ -185,37 +164,13 @@ if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
   exit 1
 fi
 
-# A successful pull followed by a failed local inspect must also keep selection.
 cat > "$TMP/inspect-failure.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
+IMAGE=ghcr.io/tony855/s5m-agent:dev
 CONF
 cp "$TMP/inspect-failure.conf" "$TMP/inspect-failure.expected"
 : > "$TMP/docker.log"
 run_menu "$TMP/inspect-failure.conf" MOCK_INSPECT_FAIL=1
 cmp -s "$TMP/inspect-failure.expected" "$TMP/inspect-failure.conf"
-
-# Different stable versions must fail closed without changing config.
-cat > "$TMP/version-mismatch.conf" <<'CONF'
-IMAGE=ghcr.io/tony855/s5m-agent-smartdns:dev
-CONF
-cp "$TMP/version-mismatch.conf" "$TMP/version-mismatch.expected"
-: > "$TMP/docker.log"
-run_menu "$TMP/version-mismatch.conf" MOCK_NO_SMARTDNS_VERSION=1.4.8
-cmp -s "$TMP/version-mismatch.expected" "$TMP/version-mismatch.conf"
-grep -Fq 'GHCR latest image versions do not match' "$TMP/output.log"
-if grep -Eq '^tag ' "$TMP/docker.log"; then
-  echo "Mismatched image versions unexpectedly received immutable aliases" >&2
-  cat "$TMP/docker.log" >&2
-  exit 1
-fi
-if grep -Eq '^(stop|rm|run|restart) ' "$TMP/docker.log"; then
-  echo "Mismatched image versions unexpectedly changed container lifecycle" >&2
-  cat "$TMP/docker.log" >&2
-  exit 1
-fi
-
-echo "No-SmartDNS image pull selection and failure-path tests passed."
-
 
 # Explicit data wipe must verify an external archive, retain the previous
 # container under a rollback name, and delete that rollback only after routed
