@@ -19,7 +19,7 @@ docker() {
 
 s5m_validate_image_identity ghcr.io/tony855/s5m-agent:latest
 s5m_validate_image_identity ghcr.io/tony855/s5m-agent:v1.4.1
-for retired_image in ghcr.io/tony855/s5m-agent:latest ghcr.io/tony855/s5m-agent-no-smartdns:v1.4.1 ghcr.io/tony855/s5m-master-agent-smartdns:latest; do
+for retired_image in ghcr.io/tony855/s5m-agent-smartdns:v1.4.1 ghcr.io/tony855/s5m-agent-no-smartdns:v1.4.1 ghcr.io/tony855/s5m-master-agent-smartdns:latest; do
   if s5m_validate_image_identity "$retired_image" >/dev/null 2>&1; then
     echo "Retired GHCR package was accepted: $retired_image" >&2; exit 1
   fi
@@ -43,7 +43,6 @@ grep -Fq 'if [[ ! -f "${IDENTITY_HELPER_FILE}" ]] || ! s5m_verify_git_blob_sha' 
 grep -Fq "grep -Fq 's5m_resolve_image_id()'" "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 's5m_verify_git_blob_sha "${IDENTITY_HELPER_FILE}" "$IDENTITY_HELPER_BLOB_SHA"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
-grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent:latest"' "$ROOT/scripts/deploy-agent.sh"
 grep -Fq 's5m-agent:latest' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 's5m-agent:latest' "$ROOT/scripts/deploy-agent.sh"
