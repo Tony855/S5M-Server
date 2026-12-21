@@ -144,7 +144,7 @@ func collectMihomoStatus() map[string]any {
 	status["mihomo_runtime_rules_readback"] = true
 	if err := verifyMihomoRuntimeConfig(client, "http://127.0.0.1:8088", secret, data); err != nil {
 		status["mihomo_runtime_config_readback"] = false
-		status["last_error"] = "Mihomo DNS/TUN 运行配置回读校验失败: " + err.Error()
+		status["last_error"] = "Mihomo TUN 运行配置回读校验失败: " + err.Error()
 		return status
 	}
 	status["mihomo_runtime_config_readback"] = true
