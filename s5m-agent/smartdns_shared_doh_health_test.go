@@ -18,7 +18,7 @@ DoH/443 group summary: china-dot 1/1 healthy
 	if len(snapshot.Upstreams) != 3 {
 		t.Fatalf("upstreams = %d, want 3: %#v", len(snapshot.Upstreams), snapshot.Upstreams)
 	}
-	if snapshot.Upstreams[1].Family != "ipv6" || snapshot.Upstreams[1].Healthy || snapshot.Upstreams[1].Error != "TLS_HANDSHAKE" {
+	if snapshot.Upstreams[1].Family != "ipv6" || snapshot.Upstreams[1].Healthy || snapshot.Upstreams[1].Error != "TLS_HANDSHAKE" || snapshot.Upstreams[1].Protocol != "DoH/HTTPS" || snapshot.Upstreams[1].RecordType != "A" {
 		t.Fatalf("IPv6 failure was not preserved: %#v", snapshot.Upstreams[1])
 	}
 	if len(snapshot.Families) != 2 || snapshot.Families[0].Family != "ipv4" || snapshot.Families[0].Healthy != 2 || snapshot.Families[1].Family != "ipv6" || snapshot.Families[1].Healthy != 0 {
