@@ -53,6 +53,15 @@ async function freePort() {
     'An Agent-declared stale sample must be stale');
   assert.equal(isTelemetryFresh({ telemetryUpdatedAt: now + 1, telemetryStale: false }, now), false,
     'A future server receive timestamp must not be treated as fresh');
+  const telemetryNormalizerStart = appJS.indexOf('const normalizeTelemetryFields =');
+  const telemetryNormalizerEnd = appJS.indexOf('// Keep the live dashboard health decision', telemetryNormalizerStart);
+  assert.ok(telemetryNormalizerStart >= 0 && telemetryNormalizerEnd > telemetryNormalizerStart,
+    'Dashboard must retain the existing telemetry normalization path');
+  const telemetryNormalizer = appJS.slice(telemetryNormalizerStart, telemetryNormalizerEnd)
+    .replace(/^\s*const normalizeTelemetryFields = /, 'const normalizeTelemetryFields = ');
+  const normalizeTelemetryFields = vm.runInNewContext(telemetryNormalizer + '\nnormalizeTelemetryFields');
+  assert.equal(normalizeTelemetryFields({ telemetry_stale: true }, now, 1234).telemetrySampledAt, 1234,
+    'A stale frame without a new sample must preserve the last valid sample timestamp');
   const healthHelperStart = appJS.indexOf('const remoteAgentMihomoHealthy =');
   const healthHelperEnd = appJS.indexOf('const withRemoteNodeCounts =', healthHelperStart);
   assert.ok(healthHelperStart >= 0 && healthHelperEnd > healthHelperStart,
