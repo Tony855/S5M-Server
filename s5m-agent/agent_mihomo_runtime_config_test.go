@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestVerifyMihomoRuntimeConfigReadsBackDNSAndTUN(t *testing.T) {
+func TestVerifyMihomoRuntimeConfigReadsBackTUN(t *testing.T) {
 	config := []byte(`dns:
   enable: true
   listen: 0.0.0.0:1053
@@ -59,11 +59,11 @@ tun:
 	defer server.Close()
 
 	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config); err != nil {
-		t.Fatalf("matching DNS/TUN runtime config rejected: %v", err)
+		t.Fatalf("matching TUN runtime config rejected: %v", err)
 	}
 }
 
-func TestVerifyMihomoRuntimeConfigRejectsDNSAndTUNMismatch(t *testing.T) {
+func TestVerifyMihomoRuntimeConfigRejectsTUNMismatch(t *testing.T) {
 	tests := []struct {
 		name string
 		config string
@@ -71,16 +71,16 @@ func TestVerifyMihomoRuntimeConfigRejectsDNSAndTUNMismatch(t *testing.T) {
 		wantError string
 	}{
 		{
-			name: "DNS respect-rules mismatch",
-			config: "dns:\n  respect-rules: true\n",
-			response: `{"dns":{"respect-rules":false}}`,
-			wantError: "dns.respect-rules",
+			name: "TUN strict-route mismatch",
+			config: "tun:\n  strict-route: true\n",
+			response: `{"tun":{"strict-route":false}}`,
+			wantError: "tun.strict-route",
 		},
 		{
-			name: "DNS policy missing from runtime",
-			config: "dns:\n  nameserver-policy:\n    geosite:cn: [127.0.0.1:6054]\n",
-			response: `{"dns":{"nameserver":[]}}`,
-			wantError: "dns.nameserver-policy",
+			name: "TUN DNS hijack missing from runtime",
+			config: "tun:\n  dns-hijack: [any:53]\n",
+			response: `{"tun":{"enable":true}}`,
+			wantError: "tun.dns-hijack",
 		},
 		{
 			name: "TUN disabled at runtime",
@@ -120,12 +120,12 @@ func TestVerifyMihomoRuntimeConfigRejectsUnavailableReadback(t *testing.T) {
 	}
 }
 
-func TestVerifyMihomoRuntimeConfigRejectsMissingCriticalSections(t *testing.T) {
+func TestVerifyMihomoRuntimeConfigRejectsMissingTUNFields(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"mode":"rule"}`))
 	}))
 	defer server.Close()
-	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte("mode: rule\n")); err == nil || !strings.Contains(err.Error(), "关键字段") {
-		t.Fatalf("configuration without DNS/TUN keys should be rejected as unverifiable, got %v", err)
+	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte("dns:\n  enable: true\n")); err == nil || !strings.Contains(err.Error(), "关键字段") {
+		t.Fatalf("configuration without TUN keys should be rejected as unverifiable, got %v", err)
 	}
 }
