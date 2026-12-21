@@ -1,6 +1,12 @@
 name: S5M Agent Mihomo-only Release
 
 on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - ".github/workflows/release.yml"
+      - "s5m-agent/**"
+      - "scripts/tests/agent-empty-volume-registration.sh"
   workflow_dispatch:
     inputs:
       version:
@@ -67,23 +73,32 @@ jobs:
             else
               [[ "$prerelease" != "true" ]] || { echo "prerelease=true requires alpha/beta/rc suffix." >&2; exit 1; }
             fi
+          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
+            tag="v0.0.0-ci"
+            prerelease="true"
           else
-            [[ "$REF_TYPE" == "tag" ]] || { echo "Release workflow accepts main dispatches or version tags." >&2; exit 1; }
+            [[ "$REF_TYPE" == "tag" ]] || { echo "Release workflow accepts main dispatches, pull requests to dev, or version tags." >&2; exit 1; }
             tag="$REF_NAME"
             prerelease="false"
             [[ ! "$tag" =~ -(alpha|beta|rc)(\.|$) ]] || prerelease="true"
           fi
-          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[0-9]+)?$ ]] || {
-            echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N." >&2
-            exit 1
-          }
-          version="${tag#v}"
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            version="0.0.0-ci"
+          else
+            [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[0-9]+)?$ ]] || {
+              echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N." >&2
+              exit 1
+            }
+            version="${tag#v}"
+          fi
           image_tags="$IMAGE_NAME:$version"
-          git fetch origin main --force
-          git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
-            echo "The release commit must already be contained in origin/main." >&2
-            exit 1
-          }
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            git fetch origin main --force
+            git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
+              echo "The release commit must already be contained in origin/main." >&2
+              exit 1
+            }
+          fi
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]] &&
              git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             echo "Tag $tag already exists. Use a new version number." >&2
@@ -366,6 +381,7 @@ jobs:
       packages: write
 
   github-release:
+    if: github.event_name == 'workflow_dispatch'
     name: Create GitHub Release
     needs: [prepare, test-agent, test-routeros, publish, promote-stable-tags, server-container-release]
     runs-on: ubuntu-latest
