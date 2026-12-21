@@ -92,7 +92,7 @@ func probeSmartDNSUpstreamRouteWithStableConfig(
 func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 	var config smartDNSMihomoProxyConfig
 	if err := yaml.Unmarshal(data, &config); err != nil {
-		return fmt.Errorf("%w: 解析 Mihomo 代理探测配置失败: %v", errSmartDNSUpstreamRouteNotReady, err)
+		return fmt.Errorf("%w: check=smartdns-proxy-egress target=Mihomo config protocol=YAML parse: %w", errSmartDNSUpstreamRouteNotReady, err)
 	}
 
 	proxyNames := make(map[string]bool, len(config.Proxies))
@@ -138,7 +138,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 	}
 	host, _, err := net.SplitHostPort(controllerURL.Host)
 	if err != nil {
-		return fmt.Errorf("%w: Mihomo external-controller 必须指定 loopback 端口: %v", errSmartDNSUpstreamRouteNotReady, err)
+		return fmt.Errorf("%w: target=%s protocol=HTTP controller address must include a loopback port: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, err)
 	}
 	host = strings.Trim(host, "[]")
 	if host != "localhost" {
@@ -282,29 +282,29 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		groupStateURL := strings.TrimRight(controllerURL.String(), "/") + "/proxies/" + url.PathEscape(target)
 		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, groupStateURL, nil)
 		if err != nil {
-			return fmt.Errorf("%w: 创建 Mihomo 代理组状态请求失败: %v", errSmartDNSUpstreamRouteNotReady, err)
+			return fmt.Errorf("%w: target=%s protocol=HTTP method=GET path=/proxies/%s create request: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, target, err)
 		}
 		if config.Secret != "" {
 			request.Header.Set("Authorization", "Bearer "+config.Secret)
 		}
 		response, err := client.Do(request)
 		if err != nil {
-			return fmt.Errorf("%w: 读取 Mihomo 代理组状态失败: %v", errSmartDNSUpstreamRouteNotReady, err)
+			return fmt.Errorf("%w: target=%s protocol=HTTP method=GET path=/proxies/%s: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, target, err)
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, 16<<10))
 		_ = response.Body.Close()
 		if readErr != nil {
-			return fmt.Errorf("%w: 读取 Mihomo 代理组响应失败: %v", errSmartDNSUpstreamRouteNotReady, readErr)
+			return fmt.Errorf("%w: target=%s protocol=HTTP method=GET path=/proxies/%s read response: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, target, readErr)
 		}
 		if response.StatusCode != http.StatusOK {
-			return fmt.Errorf("%w: Mihomo 代理组状态返回 HTTP %d", errSmartDNSUpstreamRouteNotReady, response.StatusCode)
+			return fmt.Errorf("%w: target=%s protocol=HTTP method=GET path=/proxies/%s returned HTTP %d", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, target, response.StatusCode)
 		}
 		var state struct {
 			Now string   `json:"now"`
 			All []string `json:"all"`
 		}
 		if err := json.Unmarshal(body, &state); err != nil {
-			return fmt.Errorf("%w: 解析 Mihomo 代理组状态失败: %v", errSmartDNSUpstreamRouteNotReady, err)
+			return fmt.Errorf("%w: target=%s protocol=HTTP method=GET path=/proxies/%s decode response: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, target, err)
 		}
 		selectedProxy = strings.TrimSpace(state.Now)
 		selectedFound := false
@@ -329,22 +329,22 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 		"/proxies/" + url.PathEscape(selectedProxy) + "/delay?" + delayQuery.Encode()
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, delayURL, nil)
 	if err != nil {
-		return fmt.Errorf("%w: 创建代理出口探测请求失败: %v", errSmartDNSUpstreamRouteNotReady, err)
+		return fmt.Errorf("%w: target=%s proxy=%q protocol=HTTP create delay request for %s: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, selectedProxy, probeURL, err)
 	}
 	if config.Secret != "" {
 		request.Header.Set("Authorization", "Bearer "+config.Secret)
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: 代理节点 %q 出口探测失败: %v", errSmartDNSUpstreamRouteNotReady, selectedProxy, err)
+		return fmt.Errorf("%w: target=%s proxy=%q protocol=HTTP probe_url=%s: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, selectedProxy, probeURL, err)
 	}
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, 16<<10))
 	_ = response.Body.Close()
 	if readErr != nil {
-		return fmt.Errorf("%w: 读取代理出口探测结果失败: %v", errSmartDNSUpstreamRouteNotReady, readErr)
+		return fmt.Errorf("%w: target=%s proxy=%q protocol=HTTP probe_url=%s read response: %w", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, selectedProxy, probeURL, readErr)
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: 代理节点 %q 健康探测返回 HTTP %d", errSmartDNSUpstreamRouteNotReady, selectedProxy, response.StatusCode)
+		return fmt.Errorf("%w: target=%s proxy=%q protocol=HTTP probe_url=%s returned HTTP %d", errSmartDNSUpstreamRouteNotReady, controllerURL.Host, selectedProxy, probeURL, response.StatusCode)
 	}
 	var result struct {
 		Delay int `json:"delay"`
