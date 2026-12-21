@@ -19,7 +19,7 @@ grep -Fq '5) do_logs_follow || warn "实时日志读取失败"' "$SCRIPT"
 grep -Fq 'deployment_menu() {' "$SCRIPT"
 grep -Fq 'runtime_menu() {' "$SCRIPT"
 grep -Fq 'diagnostics_menu() {' "$SCRIPT"
-grep -Fq 'pull_latest_release_image_pair' "$SCRIPT"
+grep -Fq 'pull_latest_release_image' "$SCRIPT"
 # Menu labels resolve the OCI version for mutable latest references.
 grep -Fq 'display_image_reference() {' "$SCRIPT"
 grep -Fq '配置镜像：%s\n" "$(display_image_reference)' "$SCRIPT"
