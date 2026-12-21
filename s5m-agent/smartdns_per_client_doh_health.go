@@ -124,7 +124,7 @@ func probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx context.Context, listenerA
 	conn, err := dialer.DialContext(ctx, "tcp", listenerAddress)
 	if err != nil { return fmt.Errorf("connect SOCKS listener: %w", err) }
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(smartDNSPerClientDoHProbeTimeout))
+	if err := conn.SetDeadline(time.Now().Add(smartDNSPerClientDoHProbeTimeout)); err != nil { return fmt.Errorf("set SOCKS5 connection deadline: %w", err) }
 	if _, err = conn.Write([]byte{5, 1, 0}); err != nil { return fmt.Errorf("SOCKS greeting: %w", err) }
 	var greeting [2]byte
 	if _, err = io.ReadFull(conn, greeting[:]); err != nil { return fmt.Errorf("SOCKS5 greeting response: %w", err) }; if greeting != [2]byte{5, 0} { return fmt.Errorf("SOCKS5 no-auth negotiation rejected: version=%d method=%d", greeting[0], greeting[1]) }
@@ -143,11 +143,11 @@ func probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx context.Context, listenerA
 	switch reply[3] {
 	case 1: var b [4]byte; if _,err=io.ReadFull(conn,b[:]);err!=nil{return fmt.Errorf("read SOCKS IPv4 bind address: %w",err)}
 	case 4: var b [16]byte; if _,err=io.ReadFull(conn,b[:]);err!=nil{return fmt.Errorf("read SOCKS IPv6 bind address: %w",err)}
-	case 3: var n [1]byte; if _,err=io.ReadFull(conn,n[:]);err!=nil{return err}; b:=make([]byte,int(n[0])+2);if _,err=io.ReadFull(conn,b);err!=nil{return err}
+	case 3: var n [1]byte; if _,err=io.ReadFull(conn,n[:]);err!=nil{return fmt.Errorf("read SOCKS5 domain bind address length: %w",err)}; b:=make([]byte,int(n[0])+2);if _,err=io.ReadFull(conn,b);err!=nil{return fmt.Errorf("read SOCKS5 domain bind address and port: %w",err)}
 	default: return fmt.Errorf("invalid SOCKS bind address type")
 	}
 	var bindPort [2]byte
-	if reply[3] != 3 { if _,err=io.ReadFull(conn,bindPort[:]);err!=nil{return err} }
+	if reply[3] != 3 { if _,err=io.ReadFull(conn,bindPort[:]);err!=nil{return fmt.Errorf("read SOCKS5 bind port: %w",err)} }
 	tlsConn := tls.Client(conn, &tls.Config{MinVersion:tls.VersionTLS12, ServerName:upstream.ServerName, RootCAs: roots})
 	if err := tlsConn.HandshakeContext(ctx); err != nil { return fmt.Errorf("DoH TLS verification: %w", err) }
 	defer tlsConn.Close()
