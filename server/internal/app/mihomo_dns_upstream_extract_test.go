@@ -136,7 +136,7 @@ func TestExtractMihomoDNSUpstreamsRejectsInvalidBootstrap(t *testing.T) {
 
 func TestExtractMihomoDNSUpstreamsAcceptsUDPAndTCPBootstrapResolvers(t *testing.T) {
 	for _, endpoint := range []string{"223.5.5.5", "udp://223.5.5.5", "tcp://1.1.1.1:53"} {
-		config := "dns:\\n  default-nameserver: [\\\"" + endpoint + "\\\"]\\n"
+		config := "dns:\n  default-nameserver: [\"" + endpoint + "\"]\n"
 		got, err := ExtractMihomoDNSUpstreams(config)
 		if err != nil {
 			t.Errorf("public literal UDP/TCP bootstrap endpoint should be accepted %q: %v", endpoint, err)
