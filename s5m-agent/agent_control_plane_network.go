@@ -127,8 +127,10 @@ func lookupAgentControlPlaneHostIPs(ctx context.Context, host string) ([]net.IP,
 	started := time.Now()
 	var ips []net.IP
 	var err error
-	if _, statErr := os.Stat(bootstrapDNSConfigPath()); statErr == nil {
+	if _, statErr := os.Lstat(bootstrapDNSConfigPath()); statErr == nil {
 		ips, err = lookupAgentBootstrapDoHIP(ctx, host)
+	} else if !os.IsNotExist(statErr) {
+		err = fmt.Errorf("检查 Agent Bootstrap DNS LKG 文件失败: %w", statErr)
 	} else if dnsAddress := agentControlPlaneDNSAddress(); dnsAddress != "" {
 		ips, err = newConfiguredControlPlaneResolver(dnsAddress).LookupIP(ctx, "ip", host)
 	} else {

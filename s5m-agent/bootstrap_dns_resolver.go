@@ -116,6 +116,20 @@ func writeAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
 	if err := validateAgentBootstrapDNSConfig(config); err != nil {
 		return err
 	}
+	current, currentErr := readAgentBootstrapDNSConfig()
+	if currentErr == nil {
+		if config.Generation < current.Generation {
+			return fmt.Errorf("Bootstrap DNS generation rollback is forbidden")
+		}
+		if config.Generation == current.Generation {
+			if config.SHA256 == current.SHA256 {
+				return nil
+			}
+			return fmt.Errorf("Bootstrap DNS generation is already bound to a different digest")
+		}
+	} else if !os.IsNotExist(currentErr) {
+		return fmt.Errorf("refusing to replace invalid Bootstrap DNS LKG: %w", currentErr)
+	}
 	data, err := json.Marshal(config)
 	if err != nil {
 		return err
