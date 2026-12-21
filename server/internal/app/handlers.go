@@ -341,7 +341,7 @@ func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bo
 	if !ok || !verified {
 		return false
 	}
-	// New Agents report a separate DNS/TUN runtime-config readback signal.
+	// New Agents report a separate TUN runtime-config readback signal.
 	// Preserve compatibility with older Agents that do not send this field,
 	// but never count an explicit failed readback as DNS-healthy.
 	if value, exists := status["mihomo_runtime_config_readback"]; exists {
