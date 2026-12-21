@@ -191,7 +191,7 @@ func smartDNSPerClientDoHHealthSnapshotWithProbe(
 ) []smartDNSPerClientDoHHealth {
 	upstreams, err := parseSmartDNSPerClientDoHUpstreams(data)
 	if err != nil {
-		return []smartDNSPerClientDoHHealth{{Error: err.Error()}}
+		return []smartDNSPerClientDoHHealth{{Protocol: "configuration", RecordType: "A", Error: safeSmartDNSDiagnostic(fmt.Sprintf("check=per-client-doh-config target=smartdns.conf protocol=configuration record_type=A: %s", err.Error()))}}
 	}
 	listeners := make(map[string]string)
 	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
@@ -220,7 +220,7 @@ func smartDNSPerClientDoHHealthSnapshotWithProbe(
 				RecordType:  "A",
 			}
 			if probe == nil {
-				results[i].Error = "DoH probe is unavailable"
+				results[i].Error = fmt.Sprintf("target=%s listener=%s protocol=%s record_type=%s: DoH probe is unavailable", u.Endpoint, listeners[u.Listener], results[i].Protocol, results[i].RecordType)
 				return
 			}
 			if err := probe(ctx, listeners[u.Listener], u); err != nil {
