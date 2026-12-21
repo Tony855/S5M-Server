@@ -124,3 +124,14 @@ func TestVerifyMihomoRuntimeConfigRejectsMissingTUNFields(t *testing.T) {
 		t.Fatalf("configuration without TUN keys should be rejected as unverifiable, got %v", err)
 	}
 }
+
+func TestVerifyMihomoRuntimeConfigAcceptsOmittedZeroValueTUNFields(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"tun":{"enable":true}}`))
+	}))
+	defer server.Close()
+	config := []byte("tun:\n  enable: true\n  strict-route: false\n  mtu: 0\n  inet6-address: []\n")
+	if err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", config); err != nil {
+		t.Fatalf("Mihomo omitempty zero values should match the effective defaults: %v", err)
+	}
+}
