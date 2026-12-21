@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -190,6 +191,7 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			return fmt.Errorf("%w: IPv4 与 IPv6 DoH 均未配置可用代理出口", errSmartDNSUpstreamRouteNotReady)
 		}
 		healthy := 0
+		var probeErrors []error
 		for _, route := range familyRoutes {
 			query := url.Values{}
 			query.Set("url", route.probeURL)
@@ -197,8 +199,10 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			query.Set("expected", "204")
 			delayURL := strings.TrimRight(controllerURL.String(), "/") +
 				"/proxies/" + url.PathEscape(route.target) + "/delay?" + query.Encode()
+			targetLabel := fmt.Sprintf("target=%s proxy=%q family=%s probe_url=%s", controllerURL.Host, route.target, route.family, route.probeURL)
 			request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, delayURL, nil)
 			if err != nil {
+				probeErrors = append(probeErrors, fmt.Errorf("%s protocol=HTTP create request: %w", targetLabel, err))
 				continue
 			}
 			if config.Secret != "" {
@@ -206,22 +210,34 @@ func probeSmartDNSUpstreamRoute(data []byte, client *http.Client) error {
 			}
 			response, err := clientOrDefault(client, smartDNSUpstreamProbeTimeout+2*time.Second).Do(request)
 			if err != nil {
+				probeErrors = append(probeErrors, fmt.Errorf("%s protocol=HTTP request: %w", targetLabel, err))
 				continue
 			}
 			body, readErr := io.ReadAll(io.LimitReader(response.Body, 16<<10))
 			_ = response.Body.Close()
-			if readErr != nil || response.StatusCode != http.StatusOK {
+			if readErr != nil {
+				probeErrors = append(probeErrors, fmt.Errorf("%s protocol=HTTP read response: %w", targetLabel, readErr))
+				continue
+			}
+			if response.StatusCode != http.StatusOK {
+				probeErrors = append(probeErrors, fmt.Errorf("%s protocol=HTTP status=%d", targetLabel, response.StatusCode))
 				continue
 			}
 			var result struct { Delay int `json:"delay"` }
-			if json.Unmarshal(body, &result) == nil && result.Delay > 0 {
-				healthy++
+			if err := json.Unmarshal(body, &result); err != nil {
+				probeErrors = append(probeErrors, fmt.Errorf("%s protocol=HTTP decode delay response: %w", targetLabel, err))
+				continue
 			}
+			if result.Delay <= 0 {
+				probeErrors = append(probeErrors, fmt.Errorf("%s protocol=HTTPS probe returned non-positive delay=%d", targetLabel, result.Delay))
+				continue
+			}
+			healthy++
 		}
 		if healthy > 0 {
 			return nil
 		}
-		return fmt.Errorf("%w: IPv4/IPv6 SmartDNS DoH 专用出口均不可用", errSmartDNSUpstreamRouteNotReady)
+		return fmt.Errorf("%w: IPv4/IPv6 SmartDNS DoH 专用出口均不可用: %w", errSmartDNSUpstreamRouteNotReady, errors.Join(probeErrors...))
 	}
 
 	probeURL := smartDNSUpstreamProbeURL
