@@ -928,3 +928,50 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSHealthFail
 		t.Fatalf("SmartDNS snapshot was not restored: %q err=%v", got, readErr)
 	}
 }
+
+
+func TestRecoverInterruptedConfigTransactionRestoresBootstrapDNSLKG(t *testing.T) {
+	dir, _ := setupConfigTransactionFixture(t)
+	oldBootstrap := []byte("{\"schema_version\":1,\"generation\":4,\"endpoint_ip\":\"1.1.1.1\",\"tls_server_name\":\"cloudflare-dns.com\",\"port\":443,\"path\":\"/dns-query\",\"sha256\":\"old\"}")
+	candidateBootstrap := []byte("{\"schema_version\":1,\"generation\":5,\"endpoint_ip\":\"8.8.8.8\",\"tls_server_name\":\"dns.google\",\"port\":443,\"path\":\"/dns-query\",\"sha256\":\"candidate\"}")
+	if err := os.WriteFile(bootstrapDNSConfigPath(), candidateBootstrap, 0600); err != nil {
+		t.Fatal(err)
+	}
+	record := configTransactionRecoveryRecord{
+		Version: 2,
+		Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{},
+		Controller: transactionRecoveryFile{},
+		BootstrapDNS: &transactionRecoveryFile{Data: oldBootstrap, Existed: true},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
+		t.Fatalf("write v2 recovery journal: %v", err)
+	}
+	if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil {
+		t.Fatalf("recover v2 transaction: %v", err)
+	}
+	got, err := os.ReadFile(bootstrapDNSConfigPath())
+	if err != nil || !bytes.Equal(got, oldBootstrap) {
+		t.Fatalf("Bootstrap DNS LKG = %q, err=%v; want exact previous bytes %q", got, err, oldBootstrap)
+	}
+	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
+		t.Fatalf("v2 journal should be removed after successful recovery: %v", err)
+	}
+}
+
+func TestWriteConfigTransactionRecoveryRecordRejectsV2WithoutBootstrapSnapshot(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	record := configTransactionRecoveryRecord{
+		Version: 2,
+		Phase: "prepared",
+		SmartDNS: transactionRecoveryFile{},
+		Mihomo: transactionRecoveryFile{Data: []byte("mihomo"), Existed: true},
+		ManagedRoutes: transactionRecoveryFile{},
+		Controller: transactionRecoveryFile{},
+	}
+	if err := writeConfigTransactionRecoveryRecord(record); err == nil {
+		t.Fatal("v2 journal without Bootstrap DNS snapshot must be rejected")
+	}
+}
