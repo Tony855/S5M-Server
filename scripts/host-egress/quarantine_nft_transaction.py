@@ -65,19 +65,26 @@ def _normalize_rule(line: str) -> str:
 def _verify_readback(table: str, expected: str, actual: str) -> None:
     if f"table inet {table} {{" not in actual or OWNER not in actual:
         raise QuarantineTransactionError("kernel read-back is missing the quarantine table ownership marker")
-    expected_rules = [
-        _normalize_rule(line)
-        for line in expected.splitlines()
-        if line.strip() and not line.strip().startswith(("table ", "comment ", "chain ", "type "))
-        and line.strip() not in ("}",)
-    ]
-    actual_rules = [
-        _normalize_rule(line)
-        for line in actual.splitlines()
-        if line.strip()
-        and not line.strip().startswith(("table ", "comment ", "chain ", "type "))
-        and line.strip() not in ("}",)
-    ]
+    def semantic_lines(snapshot: str) -> tuple[list[str], list[str]]:
+        structures = []
+        rules = []
+        for raw_line in snapshot.splitlines():
+            line = raw_line.strip()
+            if not line or line in ("}",) or line.startswith(("table ", "comment ")):
+                continue
+            normalized = _normalize_rule(line)
+            if line.startswith(("chain ", "type ")):
+                structures.append(normalized)
+            else:
+                rules.append(normalized)
+        return structures, rules
+
+    expected_structures, expected_rules = semantic_lines(expected)
+    actual_structures, actual_rules = semantic_lines(actual)
+    if actual_structures != expected_structures:
+        raise QuarantineTransactionError(
+            "kernel read-back chain hooks or policies differ from the exact candidate policy"
+        )
     if actual_rules != expected_rules:
         raise QuarantineTransactionError(
             "kernel read-back rule set differs from the exact candidate policy"
