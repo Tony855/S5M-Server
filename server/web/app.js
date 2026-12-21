@@ -23,6 +23,15 @@ createApp({
       return node && node.telemetryStale !== true && node.telemetry_stale !== true
         && receivedAt > 0 && now >= receivedAt && now - receivedAt <= TELEMETRY_FRESHNESS_MS;
     };
+    const formatTelemetrySampledAt = (sampledAtMs) => {
+      const timestamp = Number(sampledAtMs);
+      if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
+      const date = new Date(timestamp);
+      if (!Number.isFinite(date.getTime())) return '';
+      const pad = value => String(value).padStart(2, '0');
+      return date.getFullYear() + '/' + pad(date.getMonth() + 1) + '/' + pad(date.getDate()) + ' ' +
+        pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+    };
     const formatAgentTimestamp = (unixSeconds) => {
       const seconds = Number(unixSeconds);
       if (!Number.isFinite(seconds) || seconds <= 0) return '';
@@ -2441,7 +2450,7 @@ createApp({
     return {
       page, deviceDetailTab, token, loginUser, loginPass, loggingIn, currentUser,
       pwdDialog, pwdForceRequired, pwdSaving, pwdForm, handleLoginEnter, handleUserMenu, resetPwdForm, changeAdminPassword,
-      overview, traffic, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, selectedMachineProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
+      overview, traffic, isTelemetryFresh, formatTelemetrySampledAt, realtimeStatus, connectBrowserEvents, proxies, loadingProxies, filteredProxies, selectedMachineProxies, availableMachineCodes, proxyGroupCodes, activeGroup,
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings, applyNodeConfig, applyingConfig,
