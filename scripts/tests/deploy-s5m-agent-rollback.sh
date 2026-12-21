@@ -46,6 +46,35 @@ delete_state() {
   chmod 666 "$STATE_FILE"
 }
 case "$cmd" in
+  exec)
+    shift
+    container="${1:-}"
+    shift || true
+    case "${1:-}" in
+      sh)
+        exit 0
+        ;;
+      wget)
+        if [[ "${VERIFY_REGISTRATION_PENDING_MESSAGE:-}" == Registration\ pending:*Agent\ is\ not\ bound* ]]; then
+          printf '%s\\n' '{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false}'
+        else
+          printf '%s\\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}'
+        fi
+        exit 0
+        ;;
+      /healthcheck.sh)
+        if [[ -n "${VERIFY_REGISTRATION_PENDING_MESSAGE:-}" ]]; then
+          printf '%s\\n' "$VERIFY_REGISTRATION_PENDING_MESSAGE"
+          exit 1
+        fi
+        exit 0
+        ;;
+      *)
+        echo "unexpected docker exec fixture command: ${1:-<empty>}" >&2
+        exit 1
+        ;;
+    esac
+    ;;
   info) exit 0 ;;
   ps)
     if [[ " $* " == *" -a "* ]]; then cut -d'|' -f1 "$STATE_FILE"; fi
