@@ -47,9 +47,9 @@ type smartDNSSharedDoHSnapshot struct {
 }
 
 var (
-	smartDNSSharedDoHEndpointLine = regexp.MustCompile(\`^(IPv4|IPv6) (OK|FAIL) (\\S+) \\(group=([^,]+),.*\\)$\`)
-	smartDNSSharedDoHGroupLine = regexp.MustCompile(\`^DoH/443 group summary: (\\S+) ([0-9]+)/([0-9]+) healthy$\`)
-	smartDNSSharedDoHDetailLine = regexp.MustCompile(\`^DoH/443 detail (\\S+): (.*)$\`)
+	smartDNSSharedDoHEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
+	smartDNSSharedDoHGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
+	smartDNSSharedDoHDetailLine = regexp.MustCompile(`^DoH/443 detail (\S+): (.*)$`)
 )
 
 var smartDNSSharedDoHCache = struct {
