@@ -91,7 +91,7 @@
           <div class="grid-cards dashboard-metric-grid dashboard-traffic-metrics">
             <div class="stat-card"><div class="stat-title stat-title-download">实时下载速率</div><div class="stat-value">{{ fmtSpeed(traffic.down) }}</div></div>
             <div class="stat-card"><div class="stat-title stat-title-upload">实时上传速率</div><div class="stat-value">{{ fmtSpeed(traffic.up) }}</div></div>
-            <div class="stat-card"><div class="stat-title">活跃连接数</div><div class="stat-value">{{ traffic.conns || 0 }}</div><div class="section-hint">汇总 {{ traffic.contributingNodes || 0 }} 个有效上报节点</div></div>
+            <div class="stat-card"><div class="stat-title">活跃连接数</div><div class="stat-value">{{ traffic.contributingNodes > 0 ? traffic.conns : '—' }}</div><div class="section-hint">汇总 {{ traffic.contributingNodes || 0 }} 个有效上报节点</div></div>
             <div class="stat-card"><div class="stat-title">累计下载流量</div><div class="stat-value">{{ fmtBytes(traffic.downloadTotal) }}</div></div>
             <div class="stat-card"><div class="stat-title">累计上传流量</div><div class="stat-value">{{ fmtBytes(traffic.uploadTotal) }}</div></div>
           </div>
@@ -105,7 +105,7 @@
               <tbody><tr v-for="node in overview.remote_nodes" :key="node.machine_code">
                 <td><div class="remote-mihomo-main"><span class="remote-dot" :class="node.healthy ? 'good' : (node.online ? 'warn' : 'bad')"></span><div class="remote-mihomo-name"><strong>{{ node.hostname || node.machine_code }}</strong><small>{{ node.machine_code }}</small></div></div></td>
                 <td><div class="remote-mihomo-state"><span :class="node.online ? 'status-badge status-online' : 'status-badge status-offline'">{{ node.online ? 'Agent 在线' : 'Agent 离线' }}</span><span :class="node.healthy ? 'status-badge status-online' : (node.mihomo_api_online ? 'status-badge status-warning' : 'status-badge status-offline')">{{ node.healthy ? 'Mihomo 正常' : (node.mihomo_api_online ? '部分异常' : 'API 不可达') }}</span><span :class="!node.online ? 'status-badge status-unknown' : (node.mihomo_runtime_rules_readback === true ? 'status-badge status-online' : (node.mihomo_runtime_rules_readback === false ? 'status-badge status-warning' : 'status-badge status-unknown'))">{{ !node.online ? '规则回读状态未知（Agent 离线）' : (node.mihomo_runtime_rules_readback === true ? '规则回读一致' : (node.mihomo_runtime_rules_readback === false ? '规则回读异常' : '规则状态待确认')) }}</span><span :class="!node.online ? 'status-badge status-unknown' : (node.mihomo_runtime_config_readback === true ? 'status-badge status-online' : (node.mihomo_runtime_config_readback === false ? 'status-badge status-warning' : 'status-badge status-unknown'))">{{ !node.online ? 'TUN 回读状态未知（Agent 离线）' : (node.mihomo_runtime_config_readback === true ? 'TUN 回读一致' : (node.mihomo_runtime_config_readback === false ? 'TUN 回读异常' : 'TUN 状态待确认')) }}</span></div></td>
-                <td><span :class="node.mihomo_version ? '' : 'status-badge status-unknown'">{{ node.mihomo_version || '版本未知' }}</span></td><td>{{ node.connections ?? '—' }}</td>
+                <td><span :class="node.mihomo_version ? '' : 'status-badge status-unknown'">{{ node.mihomo_version || '版本未知' }}</span></td><td><strong>{{ node.online && node.mihomo_api_online && isTelemetryFresh(node) ? node.connections : '—' }}</strong><small>最后有效采样：{{ formatTelemetrySampledAt(node.telemetrySampledAt) || '暂无' }}</small></td>
                 <td>{{ (node.online && node.mihomo_api_online) ? fmtSpeed(node.downloadSpeed || 0) : '—' }}</td><td>{{ (node.online && node.mihomo_api_online) ? fmtSpeed(node.uploadSpeed || 0) : '—' }}</td>
                 <td>{{ fmtBytes(node.downloadTotal || 0) }}</td><td>{{ fmtBytes(node.uploadTotal || 0) }}</td><td>{{ node.updated_at || '尚未上报' }}</td>
               </tr></tbody>
@@ -126,7 +126,7 @@
                 <span class="remote-node-version" :class="node.mihomo_version ? '' : 'status-badge status-unknown'">{{ node.mihomo_version || '版本未知' }}</span>
               </div>
               <div class="remote-node-metrics">
-                <div><small>连接数</small><strong>{{ node.connections ?? '—' }}</strong></div>
+                <div><small>连接数</small><strong>{{ node.online && node.mihomo_api_online && isTelemetryFresh(node) ? node.connections : '—' }}</strong><small>采样：{{ formatTelemetrySampledAt(node.telemetrySampledAt) || '暂无有效采样' }}</small></div>
                 <div><small>实时下载</small><strong>{{ (node.online && node.mihomo_api_online) ? fmtSpeed(node.downloadSpeed || 0) : '—' }}</strong></div>
                 <div><small>实时上传</small><strong>{{ (node.online && node.mihomo_api_online) ? fmtSpeed(node.uploadSpeed || 0) : '—' }}</strong></div>
                 <div><small>累计下载</small><strong>{{ fmtBytes(node.downloadTotal || 0) }}</strong></div>
