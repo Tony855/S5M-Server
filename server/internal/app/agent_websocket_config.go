@@ -4,8 +4,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strings"
+	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -146,6 +147,18 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
 		return fmt.Errorf("持久化配置事务 ACK 失败: %w", err)
 	}
+	if msg.ApplyState == "failed" {
+		slog.Warn("Agent 配置应用失败", "machine_code", machineCode, "request_id", transaction.ID,
+			"generation", transaction.Generation, "apply_state", transaction.ApplyState, "rollback_state", transaction.RollbackState,
+			"desired_sha256", transaction.DesiredSHA256, "applied_sha256", transaction.AppliedSHA256,
+			"smartdns_sha256", transaction.SmartDNSSHA256, "smartdns_applied_sha256", transaction.SmartDNSAppliedSHA256,
+			"message", transaction.Message)
+	} else {
+		slog.Info("Agent 已确认配置应用", "machine_code", machineCode, "request_id", transaction.ID,
+			"generation", transaction.Generation, "apply_state", transaction.ApplyState, "rollback_state", transaction.RollbackState,
+			"desired_sha256", transaction.DesiredSHA256, "applied_sha256", transaction.AppliedSHA256,
+			"smartdns_sha256", transaction.SmartDNSSHA256, "smartdns_applied_sha256", transaction.SmartDNSAppliedSHA256)
+	}
 	a.publishBrowserEvent(map[string]any{
 		"type": "agent.config.updated", "machine_code": machineCode,
 		"generation": transaction.Generation, "request_id": transaction.ID,
@@ -202,6 +215,10 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
 		return fmt.Errorf("持久化 Activated 状态失败: %w", err)
 	}
+	slog.Info("Agent 配置已完成激活", "machine_code", machineCode, "request_id", transaction.ID,
+		"generation", transaction.Generation, "desired_sha256", transaction.DesiredSHA256,
+		"applied_sha256", transaction.AppliedSHA256, "smartdns_sha256", transaction.SmartDNSSHA256,
+		"smartdns_applied_sha256", transaction.SmartDNSAppliedSHA256, "activated_at", transaction.ActivatedAt)
 	a.publishBrowserEvent(map[string]any{
 		"type": "agent.config.updated", "machine_code": machineCode,
 		"generation": transaction.Generation, "request_id": transaction.ID,
