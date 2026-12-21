@@ -16,6 +16,45 @@ import (
 	"time"
 )
 
+func TestRecoverUnhealthySmartDNSReplayRestartsAndWaitsForHealth(t *testing.T) {
+	restartCalls, healthCalls := 0, 0
+	err := recoverUnhealthySmartDNSReplay(
+		func() error { restartCalls++; return nil },
+		func(timeout time.Duration) bool {
+			healthCalls++
+			if timeout != 5*time.Second { t.Fatalf("health timeout = %s, want 5s", timeout) }
+			return true
+		},
+	)
+	if err != nil { t.Fatalf("recover identical unhealthy config: %v", err) }
+	if restartCalls != 1 || healthCalls != 1 {
+		t.Fatalf("restart/health calls = %d/%d, want 1/1", restartCalls, healthCalls)
+	}
+}
+
+func TestRecoverUnhealthySmartDNSReplayPreservesRestartFailure(t *testing.T) {
+	restartErr := errors.New("injected s6 restart failure")
+	healthCalls := 0
+	err := recoverUnhealthySmartDNSReplay(
+		func() error { return restartErr },
+		func(time.Duration) bool { healthCalls++; return true },
+	)
+	if !errors.Is(err, restartErr) { t.Fatalf("restart error not preserved: %v", err) }
+	if healthCalls != 0 { t.Fatalf("health probe ran after restart failure: %d", healthCalls) }
+}
+
+func TestRecoverUnhealthySmartDNSReplayRejectsUnhealthyRestart(t *testing.T) {
+	restartCalls := 0
+	err := recoverUnhealthySmartDNSReplay(
+		func() error { restartCalls++; return nil },
+		func(time.Duration) bool { return false },
+	)
+	if err == nil || !strings.Contains(err.Error(), "UDP/TCP DNS 健康检查失败") {
+		t.Fatalf("expected explicit post-restart DNS health failure, got %v", err)
+	}
+	if restartCalls != 1 { t.Fatalf("restart calls = %d, want 1", restartCalls) }
+}
+
 func TestBoundedDiagnosticBufferCapsOutput(t *testing.T) {
 	var output boundedDiagnosticBuffer
 	large := bytes.Repeat([]byte("x"), smartDNSPreflightOutputLimit+1024)
