@@ -20,6 +20,7 @@ var mihomoRuntimeConfigSections = map[string][]string{
 		"enable",
 		"stack",
 		"dns-hijack",
+		"inet6-address",
 		"auto-route",
 		"auto-detect-interface",
 		"strict-route",
@@ -42,9 +43,8 @@ func canonicalMihomoConfigValue(value any) (any, error) {
 }
 
 // verifyMihomoRuntimeConfig reads the active configuration back from the
-// Mihomo controller and verifies the explicitly configured DNS and TUN fields.
-// A successful /configs reload response alone is not proof that those
-// dataplane settings became active.
+// Mihomo controller and verifies explicitly configured TUN fields. Mihomo's
+// /configs endpoint does not expose DNS settings, so DNS cannot be attested here.
 func verifyMihomoRuntimeConfig(client *http.Client, controllerURL, secret string, config []byte) error {
 	var expected map[string]any
 	if err := yaml.Unmarshal(config, &expected); err != nil {
