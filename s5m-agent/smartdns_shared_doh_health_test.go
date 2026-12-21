@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"strings"
 )
 
 func TestParseSmartDNSSharedDoHDiagnosticOutputSeparatesFamiliesAndGroups(t *testing.T) {
 	output := []byte(`IPv4 OK https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com)
 IPv6 FAIL https://cloudflare-dns.com/dns-query (group=default, SNI=cloudflare-dns.com, verify=cloudflare-dns.com, reason=TLS_HANDSHAKE)
+DoH/443 detail https://cloudflare-dns.com/dns-query: TLS handshake failed: unexpected EOF
 IPv4 OK https://dns.alidns.com/dns-query (group=china-dot, SNI=dns.alidns.com, verify=dns.alidns.com)
 DoH/443 summary: IPv4 2/2 healthy; IPv6 0/1 healthy
 DoH/443 group summary: default 1/2 healthy
@@ -18,7 +20,7 @@ DoH/443 group summary: china-dot 1/1 healthy
 	if len(snapshot.Upstreams) != 3 {
 		t.Fatalf("upstreams = %d, want 3: %#v", len(snapshot.Upstreams), snapshot.Upstreams)
 	}
-	if snapshot.Upstreams[1].Family != "ipv6" || snapshot.Upstreams[1].Healthy || snapshot.Upstreams[1].Error != "TLS_HANDSHAKE" || snapshot.Upstreams[1].Protocol != "DoH/HTTPS" || snapshot.Upstreams[1].RecordType != "A" {
+	if snapshot.Upstreams[1].Family != "ipv6" || snapshot.Upstreams[1].Healthy || !strings.Contains(snapshot.Upstreams[1].Error, "TLS_HANDSHAKE") || !strings.Contains(snapshot.Upstreams[1].Error, "unexpected EOF") || snapshot.Upstreams[1].Protocol != "DoH/HTTPS" || snapshot.Upstreams[1].RecordType != "A" {
 		t.Fatalf("IPv6 failure was not preserved: %#v", snapshot.Upstreams[1])
 	}
 	if len(snapshot.Families) != 2 || snapshot.Families[0].Family != "ipv4" || snapshot.Families[0].Healthy != 2 || snapshot.Families[1].Family != "ipv6" || snapshot.Families[1].Healthy != 0 {
