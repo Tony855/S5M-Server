@@ -21,6 +21,10 @@ bash /root/deploy-s5m-agent.sh
 
 两个入口均使用同一个 Agent 镜像身份校验库，并在替换现有容器前校验镜像来源、revision 和不可变镜像 ID。交互菜单提供安装/更新、运行控制、状态诊断、卸载和镜像导出。普通更新保留 Agent 数据和主控绑定；完整重装会清空数据，必须经过精确确认。
 
+自动部署入口 `/usr/local/sbin/s5m-agent-deploy` 与交互式管理菜单职责不同；不要与上面的 `scripts/deploy-agent.sh` 混用。普通部署/升级默认保留现有 `DATA_DIR`（默认 `/opt/s5m-agent/data`）及 Agent 身份。只有明确设置 `WIPE_DATA=1` 并完成确认时才允许清空数据；完整重装会清空 Agent 数据。
+
+升级失败处理遵循部署结果状态：非零退出不代表容器已回滚，候选容器会继续保留；硬性部署失败才会进入恢复路径。执行前应确认数据目录可用并保留必要备份，不要因 readiness 告警直接删除数据卷。
+
 当前统一 Linux Agent 镜像：
 
 ```text
