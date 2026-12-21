@@ -452,7 +452,7 @@ run_agent_healthcheck() {
   else
     status=$?
   fi
-  if printf '%s' "$output" | grep -Eqi 'healthcheck failed:.*(UDP|TCP|DNS|returned no valid|command failed)'; then
+  if printf '%s' "$output" | grep -Eqi 'Registration pending: no usable .* proxy egress|healthcheck failed:.*(UDP|TCP|DNS|returned no valid|command failed)'; then
     printf '%s\n' "$output" >&2
     return 3
   fi
@@ -490,7 +490,7 @@ handle_agent_business_readiness() {
     DEPLOYMENT_READINESS_DEGRADED=1
     DEPLOYMENT_DEGRADED_REASON="proxy egress or DNS readiness failed"
     log "Agent 已绑定 Master，但代理出口或 DNS readiness 检查未通过。"
-    log "保留当前容器，不执行自动回滚；请检查代理节点、代理组、SmartDNS 与 DNS 上游。"
+    log "保留当前容器，不执行自动回滚；请检查代理节点、代理组与 Mihomo DNS 上游。"
     return 0
   fi
   if [[ "$readiness_status" == "2" && ( "$HAD_OLD" == "0" || "$DATA_RESET" == "1" ) ]]; then

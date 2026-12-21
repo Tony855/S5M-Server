@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The no-SmartDNS image runs sequential bounded DNS probes; Docker must not
 # kill the complete healthcheck at 5s while an individual probe may take 4s.
 grep -Fq 'HEALTHCHECK --interval=30s --timeout=45s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]' "$ROOT/s5m-agent/Dockerfile" || {
-  echo "No-SmartDNS Docker healthcheck timeout must cover the full DNS probe sequence" >&2
+  echo "Mihomo-only Docker healthcheck timeout must cover the full DNS probe sequence" >&2
   exit 1
 }
 DEPLOY_SCRIPT="$ROOT/scripts/deploy-s5m-agent.sh"
@@ -289,20 +289,20 @@ compgen -G "$TMP/registration-pending-data.backup.*.tar.gz" >/dev/null || {
   exit 1
 }
 
-# No-SmartDNS uses a literal backslash-n suffix in its pending health message.
+# Mihomo-only uses a literal backslash-n suffix in its pending health message.
 # The deployer must normalize that image-specific output and keep registration available.
-mkdir -p "$TMP/no-smartdns-pending-data"
-cat > "$TMP/no-smartdns-pending.conf" <<EOF
-DATA_DIR="$TMP/no-smartdns-pending-data"
+mkdir -p "$TMP/mihomo-pending-data"
+cat > "$TMP/mihomo-pending.conf" <<EOF
+DATA_DIR="$TMP/mihomo-pending-data"
 EOF
-if ! run_deploy CONFIG_FILE="$TMP/no-smartdns-pending.conf" VERIFY_HEALTH=unhealthy \
+if ! run_deploy CONFIG_FILE="$TMP/mihomo-pending.conf" VERIFY_HEALTH=unhealthy \
   VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready\n'; then
-  echo "No-SmartDNS registration-pending health output must be accepted" >&2
+  echo "Mihomo-only registration-pending health output must be accepted" >&2
   exit 1
 fi
 [[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
 
-# The current SmartDNS healthcheck wording explicitly identifies the clean,
+# The current registration healthcheck wording explicitly identifies the clean,
 # unbound first-install state. It must be accepted without weakening the
 # exact-message allowlist.
 mkdir -p "$TMP/current-registration-pending-data"
@@ -326,7 +326,7 @@ EOF
 printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
 if ! run_deploy CONFIG_FILE="$TMP/no-egress.conf" VERIFY_HEALTH=unhealthy \
-  VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready'; then
+  VERIFY_REGISTRATION_PENDING_MESSAGE='Registration pending: no usable Mihomo proxy egress; DNS is NOT ready'; then
   echo "bound Agent without proxy egress must remain deployed with warnings" >&2
   exit 1
 fi
@@ -344,7 +344,7 @@ EOF
 printf 's5m-agent|running\n' > "$TMP/state"
 : > "$TMP/docker.log"
 if ! run_deploy CONFIG_FILE="$TMP/dns-degraded.conf" VERIFY_HEALTH=unhealthy \
-  VERIFY_REGISTRATION_PENDING_MESSAGE='SmartDNS healthcheck failed: primary UDP A command failed: timeout'; then
+  VERIFY_REGISTRATION_PENDING_MESSAGE='Mihomo DNS healthcheck failed: primary UDP A command failed: timeout'; then
   echo "bound Agent with DNS readiness failure must remain deployed with warnings" >&2
   exit 1
 fi
