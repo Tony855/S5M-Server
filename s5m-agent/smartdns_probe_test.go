@@ -49,7 +49,7 @@ func TestRecoverUnhealthySmartDNSReplayRejectsUnhealthyRestart(t *testing.T) {
 		func() error { restartCalls++; return nil },
 		func(time.Duration) bool { return false },
 	)
-	if err == nil || !strings.Contains(err.Error(), "UDP/TCP DNS 健康检查失败") {
+	if err == nil || !strings.Contains(err.Error(), "未通过 UDP/TCP DNS 健康检查") {
 		t.Fatalf("expected explicit post-restart DNS health failure, got %v", err)
 	}
 	if restartCalls != 1 { t.Fatalf("restart calls = %d, want 1", restartCalls) }
