@@ -152,7 +152,7 @@ func TestVerifyMihomoRuntimeConfigRejectsTUNMismatch(t *testing.T) {
 				_, _ = w.Write([]byte(tt.response))
 			}))
 			defer server.Close()
-			err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte(strings.ReplaceAll(tt.config, "\n", "\n")))
+			err := verifyMihomoRuntimeConfig(server.Client(), server.URL, "test-secret", []byte(strings.ReplaceAll(tt.config, "\\n", "\n")))
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 				t.Fatalf("verifyMihomoRuntimeConfig() error = %v, want substring %q", err, tt.wantError)
 			}
