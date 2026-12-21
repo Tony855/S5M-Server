@@ -24,7 +24,7 @@ RUN go mod download
 # host-side network/firewall provisioning remains a separate, opt-in host service.
 COPY s5m-agent/*.go ./
 COPY s5m-agent/mmdbverify/ ./mmdbverify/
-RUN mkdir -p /out && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.agentSupportsSmartDNS=false" -o /out/s5m-agent .
+RUN mkdir -p /out && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w " -o /out/s5m-agent .
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/mmdb-verify-target ./mmdbverify \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mmdb-verify-build ./mmdbverify
@@ -132,7 +132,7 @@ COPY --from=mihomo-fetch /usr/local/bin/mihomo /usr/local/bin/mihomo
 COPY --from=mmdb-fetch /out/Country.mmdb /app/Country.mmdb
 COPY --from=geosite-fetch /out/GeoSite.dat /app/GeoSite.dat
 COPY s5m-agent/index.html /app/index.html
-COPY s5m-agent/healthcheck-no-smartdns.sh /healthcheck.sh
+COPY s5m-agent/healthcheck.sh /healthcheck.sh
 COPY s5m-agent/default-config-no-smartdns.yaml /app/default-config.yaml
 COPY s5m-agent/cont-init.d/ /etc/cont-init.d/
 COPY s5m-agent/services/ /etc/s6-overlay/s6-rc.d/
