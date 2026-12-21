@@ -14,14 +14,17 @@ cat > "$TMP/bin/smartdns" <<'FAKE_SMARTDNS'
 #!/bin/sh
 set -eu
 config=""
+pid_path=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -c) config="$2"; shift 2 ;;
-    -p) printf '%s\n' "$2" > "$CAPTURE_DIR/pid-arg-$(basename "$config")"; shift 2 ;;
+    -p) pid_path="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
 [ -n "$config" ]
+[ -n "$pid_path" ]
+printf '%s\n' "$pid_path" > "$CAPTURE_DIR/pid-arg-$(basename "$config")"
 cp "$config" "$CAPTURE_DIR/$(basename "$config")"
 if [ -n "${FAKE_SMARTDNS_LOG:-}" ]; then printf '%s\n' "$FAKE_SMARTDNS_LOG" >&2; fi
 exec sleep 30
