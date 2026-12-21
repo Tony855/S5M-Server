@@ -1038,13 +1038,6 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) == 3 && os.Args[1] == "--migrate-no-smartdns-dns" {
-		if err := migrateNoSmartDNSConfigForImage(os.Args[2]); err != nil {
-			fmt.Fprintf(os.Stderr, "No-SmartDNS DNS migration failed: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
 	// Recover an interrupted multi-file config transaction before the Agent
 	// reconnects to the controller or accepts another config update.
 	if err := os.MkdirAll(mihomoHome(), 0700); err != nil {
