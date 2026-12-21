@@ -19,6 +19,8 @@ type smartDNSSharedDoHUpstreamHealth struct {
 	Family   string `json:"family"`
 	Group    string `json:"group"`
 	Endpoint string `json:"endpoint"`
+	Protocol string `json:"protocol"`
+	RecordType string `json:"record_type"`
 	Healthy  bool   `json:"healthy"`
 	Error    string `json:"error,omitempty"`
 }
@@ -47,6 +49,7 @@ type smartDNSSharedDoHSnapshot struct {
 var (
 	smartDNSSharedDoHEndpointLine = regexp.MustCompile(`^(IPv4|IPv6) (OK|FAIL) (\S+) \(group=([^,]+),.*\)$`)
 	smartDNSSharedDoHGroupLine = regexp.MustCompile(`^DoH/443 group summary: (\S+) ([0-9]+)/([0-9]+) healthy$`)
+	smartDNSSharedDoHDetailLine = regexp.MustCompile(`^DoH/443 detail (\S+): (.*)$`)
 )
 
 var smartDNSSharedDoHCache = struct {
@@ -142,15 +145,28 @@ func parseSmartDNSSharedDoHDiagnosticOutput(output []byte) smartDNSSharedDoHSnap
 	families := map[string]*smartDNSSharedDoHFamilyHealth{}
 	for _, raw := range strings.Split(string(output), "\n") {
 		line := strings.TrimSpace(raw)
+		if match := smartDNSSharedDoHDetailLine.FindStringSubmatch(line); match != nil {
+			for i := len(snapshot.Upstreams)-1; i >= 0; i-- {
+				if snapshot.Upstreams[i].Endpoint == match[1] && !snapshot.Upstreams[i].Healthy {
+					detail := safeSmartDNSDiagnostic(match[2])
+					if snapshot.Upstreams[i].Error != "" {
+						snapshot.Upstreams[i].Error += "; "
+					}
+					snapshot.Upstreams[i].Error += detail
+					break
+				}
+			}
+			continue
+		}
 		if match := smartDNSSharedDoHEndpointLine.FindStringSubmatch(line); match != nil {
 			family := strings.ToLower(match[1])
 			item := smartDNSSharedDoHUpstreamHealth{
-				Family: family, Group: match[4], Endpoint: match[3], Healthy: match[2] == "OK",
+				Family: family, Group: match[4], Endpoint: match[3], Protocol: "DoH/HTTPS", RecordType: "A", Healthy: match[2] == "OK",
 			}
 			if !item.Healthy {
 				if reason := strings.Index(line, "reason="); reason >= 0 {
 					value := line[reason+len("reason="):]
-					if end := strings.IndexAny(value, ",)"); end >= 0 {
+					if end := strings.Index(value, ")"); end >= 0 {
 						value = value[:end]
 					}
 					item.Error = strings.TrimSpace(value)

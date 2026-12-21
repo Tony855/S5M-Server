@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -75,6 +76,15 @@ func (a *App) ensureAdmin() error {
 
 func (a *App) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if err := a.store.db.Ping(); err != nil {
+		target := "configured database"
+		if parsed, parseErr := url.Parse(a.cfg.DatabaseURL); parseErr == nil {
+			if parsed.Host != "" {
+				target = parsed.Host
+			} else if parsed.Path != "" {
+				target = parsed.Path
+			}
+		}
+		slog.Error("readiness check failed", "check", "database-ping", "target", target, "protocol", "postgresql", "error", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "error", "database": "unavailable"})
 		return
 	}

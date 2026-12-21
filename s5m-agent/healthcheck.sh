@@ -72,7 +72,7 @@ run_dns_noerror_probe() {
   fi
 }
 
-agent_state="$(wget -q -T 3 -O - http://127.0.0.1:80/api/config)" || fail "Agent API is not ready"
+agent_state="$(wget -T 3 -O - http://127.0.0.1:80/api/config 2>&1)" || fail "target=http://127.0.0.1:80/api/config protocol=HTTP method=GET: $agent_state"
 
 # A clean data volume has no registration credentials yet. Keep the
 # container available for first-time binding, but do not claim DNS readiness:
@@ -123,7 +123,9 @@ fi
 # Once registration is committed, every Docker healthcheck revalidates the
 # SmartDNS proxy route before probing DNS. This promotes the same container
 # from registration-pending to production-ready without a redeploy.
- /app/s5m-agent --validate-smartdns-upstream-for-deployment >/dev/null 2>&1 || fail "Mihomo SmartDNS proxy route guard failed"
+if ! route_diagnostic="$(/app/s5m-agent --validate-smartdns-upstream-for-deployment 2>&1)"; then
+  fail "check=smartdns-proxy-egress target=Mihomo external-controller protocol=HTTP method=GET: $route_diagnostic"
+fi
 pidof smartdns >/dev/null 2>&1 || fail "SmartDNS process is not running"
 
 # Require real A and AAAA address records over both transports.

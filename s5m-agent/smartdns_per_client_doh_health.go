@@ -38,6 +38,8 @@ type smartDNSPerClientDoHHealth struct {
 	Family string `json:"family"`
 	Listener string `json:"listener"`
 	Endpoint string `json:"endpoint"`
+	Protocol string `json:"protocol"`
+	RecordType string `json:"record_type"`
 	Healthy bool `json:"healthy"`
 	Error string `json:"error,omitempty"`
 }
@@ -122,10 +124,10 @@ func probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx context.Context, listenerA
 	conn, err := dialer.DialContext(ctx, "tcp", listenerAddress)
 	if err != nil { return fmt.Errorf("connect SOCKS listener: %w", err) }
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(smartDNSPerClientDoHProbeTimeout))
+	if err := conn.SetDeadline(time.Now().Add(smartDNSPerClientDoHProbeTimeout)); err != nil { return fmt.Errorf("set SOCKS5 connection deadline: %w", err) }
 	if _, err = conn.Write([]byte{5, 1, 0}); err != nil { return fmt.Errorf("SOCKS greeting: %w", err) }
 	var greeting [2]byte
-	if _, err = io.ReadFull(conn, greeting[:]); err != nil || greeting != [2]byte{5, 0} { return fmt.Errorf("SOCKS listener rejected no-auth negotiation") }
+	if _, err = io.ReadFull(conn, greeting[:]); err != nil { return fmt.Errorf("SOCKS5 greeting response: %w", err) }; if greeting != [2]byte{5, 0} { return fmt.Errorf("SOCKS5 no-auth negotiation rejected: version=%d method=%d", greeting[0], greeting[1]) }
 	host, portText, err := net.SplitHostPort(upstream.Endpoint)
 	if err != nil { return fmt.Errorf("invalid DoH endpoint: %w", err) }
 	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
@@ -137,15 +139,15 @@ func probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx context.Context, listenerA
 	request = append(request, byte(port>>8), byte(port))
 	if _, err = conn.Write(request); err != nil { return fmt.Errorf("SOCKS CONNECT: %w", err) }
 	var reply [4]byte
-	if _, err = io.ReadFull(conn, reply[:]); err != nil || reply[0] != 5 || reply[1] != 0 { return fmt.Errorf("SOCKS CONNECT to DoH endpoint failed") }
+	if _, err = io.ReadFull(conn, reply[:]); err != nil { return fmt.Errorf("SOCKS5 CONNECT response: %w", err) }; if reply[0] != 5 || reply[1] != 0 { return fmt.Errorf("SOCKS5 CONNECT rejected: version=%d reply=%d", reply[0], reply[1]) }
 	switch reply[3] {
 	case 1: var b [4]byte; if _,err=io.ReadFull(conn,b[:]);err!=nil{return fmt.Errorf("read SOCKS IPv4 bind address: %w",err)}
 	case 4: var b [16]byte; if _,err=io.ReadFull(conn,b[:]);err!=nil{return fmt.Errorf("read SOCKS IPv6 bind address: %w",err)}
-	case 3: var n [1]byte; if _,err=io.ReadFull(conn,n[:]);err!=nil{return err}; b:=make([]byte,int(n[0])+2);if _,err=io.ReadFull(conn,b);err!=nil{return err}
+	case 3: var n [1]byte; if _,err=io.ReadFull(conn,n[:]);err!=nil{return fmt.Errorf("read SOCKS5 domain bind address length: %w",err)}; b:=make([]byte,int(n[0])+2);if _,err=io.ReadFull(conn,b);err!=nil{return fmt.Errorf("read SOCKS5 domain bind address and port: %w",err)}
 	default: return fmt.Errorf("invalid SOCKS bind address type")
 	}
 	var bindPort [2]byte
-	if reply[3] != 3 { if _,err=io.ReadFull(conn,bindPort[:]);err!=nil{return err} }
+	if reply[3] != 3 { if _,err=io.ReadFull(conn,bindPort[:]);err!=nil{return fmt.Errorf("read SOCKS5 bind port: %w",err)} }
 	tlsConn := tls.Client(conn, &tls.Config{MinVersion:tls.VersionTLS12, ServerName:upstream.ServerName, RootCAs: roots})
 	if err := tlsConn.HandshakeContext(ctx); err != nil { return fmt.Errorf("DoH TLS verification: %w", err) }
 	defer tlsConn.Close()
@@ -171,7 +173,7 @@ func probeSmartDNSPerClientDoHUpstreamWithRootCAs(ctx context.Context, listenerA
 	if !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/dns-message") { return fmt.Errorf("DoH endpoint returned unexpected Content-Type %q", resp.Header.Get("Content-Type")) }
 	response, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 	if err != nil { return fmt.Errorf("read DoH DNS response: %w", err) }
-	if len(response) > 4096 || !smartDNSResponseHasAnswer(response,binary.BigEndian.Uint16(query[:2]),1) { return fmt.Errorf("DoH response has no valid A answer") }
+	if len(response) > 4096 { return fmt.Errorf("DoH DNS response exceeds 4096 bytes: %d", len(response)) }; if err := smartDNSResponseValidationError(response, binary.BigEndian.Uint16(query[:2]), 1); err != nil { return fmt.Errorf("DoH DNS record_type=A: %w", err) }
 	return nil
 }
 
@@ -189,7 +191,7 @@ func smartDNSPerClientDoHHealthSnapshotWithProbe(
 ) []smartDNSPerClientDoHHealth {
 	upstreams, err := parseSmartDNSPerClientDoHUpstreams(data)
 	if err != nil {
-		return []smartDNSPerClientDoHHealth{{Error: err.Error()}}
+		return []smartDNSPerClientDoHHealth{{Protocol: "configuration", RecordType: "A", Error: safeSmartDNSDiagnostic(fmt.Sprintf("check=per-client-doh-config target=smartdns.conf protocol=configuration record_type=A: %s", err.Error()))}}
 	}
 	listeners := make(map[string]string)
 	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
@@ -214,13 +216,15 @@ func smartDNSPerClientDoHHealthSnapshotWithProbe(
 				Family:      u.Family,
 				Listener:    u.Listener,
 				Endpoint:    u.Endpoint,
+				Protocol:    "SOCKS5+TLS/HTTPS",
+				RecordType:  "A",
 			}
 			if probe == nil {
-				results[i].Error = "DoH probe is unavailable"
+				results[i].Error = fmt.Sprintf("target=%s listener=%s protocol=%s record_type=%s: DoH probe is unavailable", u.Endpoint, listeners[u.Listener], results[i].Protocol, results[i].RecordType)
 				return
 			}
 			if err := probe(ctx, listeners[u.Listener], u); err != nil {
-				results[i].Error = err.Error()
+				results[i].Error = safeSmartDNSDiagnostic(fmt.Sprintf("target=%s listener=%s protocol=%s record_type=%s: %s", u.Endpoint, listeners[u.Listener], results[i].Protocol, results[i].RecordType, err.Error()))
 			} else {
 				results[i].Healthy = true
 			}

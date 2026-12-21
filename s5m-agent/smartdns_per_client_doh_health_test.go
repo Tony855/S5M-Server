@@ -284,6 +284,17 @@ server-https https://dns.google/dns-query -host-ip 2001:4860:4860::8888 -host-na
 	if !smartDNSPerClientDoHHealthReady(config, health) {
 		t.Fatal("isolated tuple failures must not mark the whole resolver unavailable")
 	}
+	for _, index := range []int{1, 2} {
+		item := health[index]
+		if item.Protocol != "SOCKS5+TLS/HTTPS" || item.RecordType != "A" {
+			t.Fatalf("tuple diagnostic metadata missing: %#v", item)
+		}
+		for _, expected := range []string{"target=", "listener=", "protocol=SOCKS5+TLS/HTTPS", "record_type=A", "simulated"} {
+			if !strings.Contains(item.Error, expected) {
+				t.Errorf("tuple diagnostic %q missing %q", item.Error, expected)
+			}
+		}
+	}
 }
 
 func TestPerClientDoHHealthSnapshotAutomaticallyRecoversOnNextProbe(t *testing.T) {

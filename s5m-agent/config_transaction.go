@@ -303,8 +303,8 @@ func applyAgentConfigTransactionWithIngress(mihomoYAML, smartDNSConfig []byte, u
 		if err := validateSmartDNSHostIngressObservation(currentAttestation, currentObservation); err != nil {
 			return fmt.Errorf("Agent ingress address changed during transaction: %w", err)
 		}
-		if !waitForSmartDNSPerClientHealthy(smartDNSConfig, currentAttestation, 5*time.Second) {
-			return fmt.Errorf("per-client SmartDNS domestic DNS probe or exact UDP/TCP ingress listeners are not healthy")
+		if err := waitForSmartDNSPerClientHealthyWithError(smartDNSConfig, currentAttestation, 5*time.Second); err != nil {
+			return fmt.Errorf("per-client SmartDNS post-apply health check failed: %w", err)
 		}
 		return nil
 	})
