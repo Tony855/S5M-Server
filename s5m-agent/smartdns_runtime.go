@@ -1222,7 +1222,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	// s6 supervises SmartDNS when it exits, but a live yet unresponsive
 	// resolver is not automatically restarted. Ask s6 to restart it once,
 	// then require a real UDP+TCP DNS probe before reporting it healthy.
-	if deps.restart == nil || (deps.waitHealthy == nil && deps.waitHealthyWithError == nil) {
+	if deps.restart == nil || (perClientConfig && deps.waitPerClientHealthy == nil && deps.waitPerClientHealthyWithError == nil) || (!perClientConfig && deps.waitHealthy == nil && deps.waitHealthyWithError == nil) {
 		if !processHealthy {
 			appendSmartDNSStatusError(status, "SmartDNS 进程未运行或进程检测失败")
 		} else {
