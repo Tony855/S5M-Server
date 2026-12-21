@@ -170,6 +170,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 				"mihomo_api_online": online && apiOnline,
 				"mihomo_runtime_rules_verified": status["mihomo_runtime_rules_verified"],
 				"mihomo_runtime_rules_readback": status["mihomo_runtime_rules_readback"],
+				"mihomo_runtime_config_readback": status["mihomo_runtime_config_readback"],
 				"runtime_config_sha256": status["runtime_config_sha256"],
 				"runtime_config_generation": status["runtime_config_generation"],
 				"mihomo_version":    status["mihomo_version"],
@@ -340,9 +341,18 @@ func remoteAgentMihomoHealthy(online, apiHealthy bool, status map[string]any) bo
 	if !ok || !verified {
 		return false
 	}
+	// New Agents report a separate TUN runtime-config readback signal.
+	// Preserve compatibility with older Agents that do not send this field,
+	// but never count an explicit failed readback as Mihomo-healthy.
+	if value, exists := status["mihomo_runtime_config_readback"]; exists {
+		configReadback, ok := value.(bool)
+		if !ok || !configReadback {
+			return false
+		}
+	}
 	// Runtime rule verification is only accepted when it is bound to the
 	// exact on-disk config snapshot reported by the Agent. Older Agents and
-	// partial heartbeats remain online but are not DNS-healthy.
+	// partial heartbeats remain online but are not Mihomo-healthy.
 	hash, ok := status["runtime_config_sha256"].(string)
 	if !ok || len(hash) != 64 {
 		return false

@@ -67,7 +67,7 @@ func collectMihomoStatus() map[string]any {
 		"upload_total": int64(0), "download_total": int64(0),
 		"upload_speed": float64(0), "download_speed": float64(0),
 		"connections": 0, "config_sha256": "", "runtime_config_sha256": "", "last_error": "",
-		"mihomo_runtime_rules_verified": false, "runtime_config_generation": uint64(0),
+		"mihomo_runtime_rules_verified": false, "mihomo_runtime_config_readback": false, "runtime_config_generation": uint64(0),
 	}
 	collectSmartDNSStatus(status)
 	status["mihomo_process_running"] = exec.Command("pidof", "mihomo").Run() == nil
@@ -142,7 +142,13 @@ func collectMihomoStatus() map[string]any {
 		return status
 	}
 	status["mihomo_runtime_rules_readback"] = true
-	// The rules API read is asynchronous. Re-read the on-disk file afterwards
+	if err := verifyMihomoRuntimeConfig(client, "http://127.0.0.1:8088", secret, data); err != nil {
+		status["mihomo_runtime_config_readback"] = false
+		status["last_error"] = "Mihomo TUN 运行配置回读校验失败: " + err.Error()
+		return status
+	}
+	status["mihomo_runtime_config_readback"] = true
+	// The rules/config API reads are asynchronous. Re-read the on-disk file afterwards
 	// and refuse to attest a snapshot that changed during the verification window.
 	latestConfig, readErr := os.ReadFile(configPath)
 	if readErr != nil {

@@ -987,6 +987,9 @@ func TestRemoteAgentMihomoHealthyRequiresRuntimeRuleVerification(t *testing.T) {
 	}{
 		{name: "legacy API-only Agent remains unverified", online: true, apiHealthy: true, status: map[string]any{}, want: false},
 		{name: "verified runtime rules with config snapshot and generation", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(7)}, want: true},
+		{name: "new Agent explicit TUN readback failure", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "mihomo_runtime_config_readback": false, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(7)}, want: false},
+		{name: "new Agent TUN readback success", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "mihomo_runtime_config_readback": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(7)}, want: true},
+		{name: "malformed TUN readback", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "mihomo_runtime_config_readback": "true", "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(7)}, want: false},
 		{name: "runtime rules verified without activated generation", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64)}, want: false},
 		{name: "runtime generation zero", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(0)}, want: false},
 		{name: "runtime generation fractional", online: true, apiHealthy: true, status: map[string]any{"mihomo_runtime_rules_verified": true, "runtime_config_sha256": strings.Repeat("a", 64), "runtime_config_generation": float64(1.5)}, want: false},
@@ -1069,7 +1072,7 @@ func TestHandleOverviewUsesDashboardRemoteAgentFieldNames(t *testing.T) {
 		t.Fatalf("runtime config file hash missing from node telemetry: %#v", node)
 	}
 	if node["online"] != true || node["mihomo_api_online"] != true || node["healthy"] != false {
-		t.Fatalf("legacy Agent must remain online/API-visible but not DNS-healthy without runtime rule proof: %#v", node)
+		t.Fatalf("legacy Agent must remain online/API-visible but not Mihomo-healthy without runtime rule proof: %#v", node)
 	}
 }
 

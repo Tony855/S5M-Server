@@ -213,6 +213,15 @@ func validateAgentWSStatus(status map[string]any) error {
 	// A positive runtime-rule attestation must bind both the exact on-disk
 	// config snapshot and the acknowledged/activated managed policy generation.
 	// Legacy Agents may omit the fields, but remain unverified.
+	if configReadback, exists := status["mihomo_runtime_config_readback"]; exists {
+		verified, ok := configReadback.(bool)
+		if !ok {
+			return fmt.Errorf("mihomo_runtime_config_readback 必须是布尔值")
+		}
+		if rulesVerified && !verified {
+			return fmt.Errorf("mihomo_runtime_rules_verified=true 时 TUN 运行配置回读也必须通过")
+		}
+	}
 	if rulesVerified && !runtimeHashValid {
 		return fmt.Errorf("mihomo_runtime_rules_verified=true 时必须提供有效 runtime_config_sha256")
 	}
