@@ -254,6 +254,13 @@ rules:
 			if tc.wantErr && !errors.Is(err, errSmartDNSUpstreamRouteNotReady) {
 				t.Fatalf("error = %v, want route-not-ready", err)
 			}
+			if tc.wantErr {
+				for _, expected := range []string{"node-v4", "node-v6", "protocol=HTTP", "probe_url="} {
+					if !strings.Contains(err.Error(), expected) {
+						t.Errorf("family failure diagnostic %q missing %q", err, expected)
+					}
+				}
+			}
 			if !tc.wantErr && err != nil {
 				t.Fatalf("one healthy family should allow startup, got %v", err)
 			}
