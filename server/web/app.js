@@ -129,7 +129,7 @@ createApp({
     const loadingSmartDNS = ref(false);
     const applyingSmartDNS = ref(false);
     const smartdnsResult = ref('');
-    const smartdnsStatus = ref({ available:false, running:false, dnsHealthy:false, dnsDegraded:false, version:'', configHash:'', lastError:'' });
+    const smartdnsStatus = ref({ available:false, running:false, dnsHealthy:false, version:'', configHash:'', lastError:'' });
     const selectedSmartDNSNode = computed(() => agentEntries.value.find(item => item.code === String(selectedConfigNode.value || '').trim()) || null);
     const smartdnsRuntimeView = computed(() => {
       const node = selectedSmartDNSNode.value;
@@ -628,7 +628,6 @@ createApp({
                 smartdnsDNSHealthy: status.smartdns_dns_healthy === true,
                 smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
                 smartdnsDNSDegraded: status.smartdns_dns_degraded === true,
-                smartdnsDNSDegradedReported: typeof status.smartdns_dns_degraded === 'boolean',
                 smartdnsLastError: String(status.smartdns_last_error || ''),
                 smartdnsVersion: String(status.smartdns_version || ''),
                 smartdnsConfigHash: String(status.smartdns_config_sha256 || ''),
@@ -1537,7 +1536,6 @@ createApp({
             smartdnsRunning: online && status.smartdns_running === true,
             smartdnsDNSHealthReported: typeof status.smartdns_dns_healthy === 'boolean',
             smartdnsDNSDegraded: online && status.smartdns_dns_degraded === true,
-            smartdnsDNSDegradedReported: online && typeof status.smartdns_dns_degraded === 'boolean',
             smartdnsDomesticListener: online && status.smartdns_domestic_listener === true,
             smartdnsDomesticReported: online && typeof status.smartdns_domestic_listener === 'boolean',
             smartdnsDNSHealthy: online && status.smartdns_dns_healthy === true,
@@ -1991,7 +1989,6 @@ createApp({
         available: status.smartdns_available === true,
         running: status.smartdns_running === true,
         dnsHealthy: status.smartdns_dns_healthy === true,
-        dnsDegraded: status.smartdns_dns_degraded === true,
         version: String(status.smartdns_version || ''),
         configHash: String(status.smartdns_config_sha256 || ''),
         lastError: String(status.smartdns_last_error || '')
