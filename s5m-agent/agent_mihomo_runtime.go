@@ -352,7 +352,7 @@ func reloadMihomo() error {
 				return fmt.Errorf("Mihomo 已接受重载请求，但运行规则回读校验失败: %w", err)
 			}
 			if err := verifyMihomoRuntimeConfig(client, "http://127.0.0.1:8088", secret, configData); err != nil {
-				return fmt.Errorf("Mihomo 已接受重载请求，但 DNS/TUN 运行配置回读校验失败: %w", err)
+				return fmt.Errorf("Mihomo 已接受重载请求，但 TUN 运行配置回读校验失败: %w", err)
 			}
 			return nil
 		}
