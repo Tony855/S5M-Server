@@ -14,7 +14,7 @@ func TestExtractMihomoDNSUpstreamsPreservesRoutingAndProtocols(t *testing.T) {
     - tls://dot.example.net
     - udp://udp.example.net
   proxy-server-nameserver:
-    - tls://223.5.5.5
+    - udp://223.5.5.5
 proxies:
   - name: edge-node
     type: vless
@@ -35,7 +35,7 @@ proxy-groups:
 		t.Fatalf("expected seven DNS endpoints, got %d: %+v", len(got), got)
 	}
 	want := []struct{ protocol, intent, role string }{
-		{"dot", "direct", "bootstrap"},
+		{"udp", "direct", "bootstrap"},
 		{"doh", "rules", "routed-upstream"},
 		{"doh", "direct", "direct-upstream"},
 		{"doh3", "rules", "routed-upstream"},
@@ -126,10 +126,24 @@ func TestExtractMihomoDNSUpstreamsRejectsUnmodeledModifiers(t *testing.T) {
 }
 
 func TestExtractMihomoDNSUpstreamsRejectsInvalidBootstrap(t *testing.T) {
-	for _, endpoint := range []string{"tls://resolver.example.net", "https://223.5.5.5/dns-query", "tls://192.0.2.53"} {
+	for _, endpoint := range []string{"tls://resolver.example.net", "https://223.5.5.5/dns-query", "tls://192.0.2.53", "udp://192.0.2.53", "udp://resolver.example.net"} {
 		config := "dns:\n  default-nameserver: [\"" + endpoint + "\"]\n"
 		if _, err := ExtractMihomoDNSUpstreams(config); err == nil {
 			t.Errorf("invalid bootstrap endpoint must fail closed: %q", endpoint)
+		}
+	}
+}
+
+func TestExtractMihomoDNSUpstreamsAcceptsUDPAndTCPBootstrapResolvers(t *testing.T) {
+	for _, endpoint := range []string{"223.5.5.5", "udp://223.5.5.5", "tcp://1.1.1.1:53"} {
+		config := "dns:\\n  default-nameserver: [\\\"" + endpoint + "\\\"]\\n"
+		got, err := ExtractMihomoDNSUpstreams(config)
+		if err != nil {
+			t.Errorf("public literal UDP/TCP bootstrap endpoint should be accepted %q: %v", endpoint, err)
+			continue
+		}
+		if len(got) != 1 || got[0].EndpointRole != "bootstrap" {
+			t.Errorf("bootstrap endpoint was not extracted: %q: %+v", endpoint, got)
 		}
 	}
 }

@@ -155,8 +155,9 @@ func appendMihomoBootstrapDNS(out *[]MihomoDNSUpstream, raw any, key string) err
 			return fmt.Errorf("dns.%s[%d]: %w", key, index, err)
 		}
 		address, parseErr := netip.ParseAddr(host)
-		if protocol != "dot" || port != 853 || parseErr != nil || !isPublicUnicastAddress(address) {
-			return fmt.Errorf("dns.%s[%d] must be a public literal-IP DoT bootstrap endpoint", key, index)
+		validProtocol := protocol == "udp" || protocol == "tcp" || (protocol == "dot" && port == 853)
+		if !validProtocol || parseErr != nil || !isPublicUnicastAddress(address) {
+			return fmt.Errorf("dns.%s[%d] must be a public literal-IP UDP/TCP or DoT bootstrap endpoint", key, index)
 		}
 		*out = append(*out, MihomoDNSUpstream{
 			Host: host, Port: port, EndpointRole: "bootstrap", Protocol: protocol,
