@@ -30,6 +30,19 @@ var mihomoRuntimeConfigSections = map[string][]string{
 	},
 }
 
+func mihomoConfigValueOmittedAsZero(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
+		return v.Len() == 0
+	default:
+		return v.IsZero()
+	}
+}
+
 func canonicalMihomoConfigValue(value any) (any, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -110,6 +123,11 @@ func verifyMihomoRuntimeConfig(client *http.Client, controllerURL, secret string
 			}
 			got, exists := actualMap[key]
 			if !exists {
+				// Mihomo omits zero-value TUN fields from its /configs response.
+				if mihomoConfigValueOmittedAsZero(want) {
+					checked++
+					continue
+				}
 				return fmt.Errorf("Mihomo 运行配置缺少已配置字段 %s.%s", section, key)
 			}
 			wantValue, err := canonicalMihomoConfigValue(want)
