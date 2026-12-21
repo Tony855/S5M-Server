@@ -16,6 +16,21 @@ import (
 	"time"
 )
 
+func TestSmartDNSConfigErrorProbePreservesTargetProtocolAndRecordType(t *testing.T) {
+	want := errors.New("read tcp: i/o timeout")
+	err := probeSmartDNSDNSWithConfigAndTypeErrorProbes([]byte("bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nbind 127.0.0.1:6054 -group china-dot\nbind-tcp 127.0.0.1:6054 -group china-dot\n"),
+		func(address string, qtype uint16) error { return nil },
+		func(address string, qtype uint16) error {
+			if address == "127.0.0.1:6054" && qtype == 28 { return want }
+			return nil
+		},
+	)
+	if !errors.Is(err, want) { t.Fatalf("underlying probe error not preserved: %v", err) }
+	for _, expected := range []string{"127.0.0.1:6054", "protocol=TCP", "record_type=AAAA", "i/o timeout"} {
+		if !strings.Contains(err.Error(), expected) { t.Errorf("diagnostic %q missing %q", err, expected) }
+	}
+}
+
 func TestRecoverUnhealthySmartDNSReplayRestartsAndWaitsForHealth(t *testing.T) {
 	restartCalls, healthCalls := 0, 0
 	err := recoverUnhealthySmartDNSReplay(
