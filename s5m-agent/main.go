@@ -965,14 +965,6 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) == 2 && os.Args[1] == "--probe-smartdns-upstream-before-service" {
-		if err := probeSmartDNSUpstreamRouteBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS active proxy egress probe rejected startup: %v\\n", err)
-			if errors.Is(err, errSmartDNSUpstreamRouteNotReady) { os.Exit(2) }
-			os.Exit(1)
-		}
-		return
-	}
 	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-for-deployment" {
   if err := validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart(); err != nil {
    fmt.Fprintf(os.Stderr, "SmartDNS deployment route guard rejected readiness: %v\\n", err)
