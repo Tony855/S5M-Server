@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log/slog"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -169,7 +170,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 					return fmt.Errorf("重放 Agent 持久化配置结果失败: %w", err)
 				}
 			}
-			fmt.Printf("agent_ws: config transaction replayed machine_code=%q request_id=%q generation=%d state=%q\\n", machineCode, existing.ID, existing.Generation, existing.State)
+			slog.Info("Agent 配置事务已重放", "machine_code", machineCode, "request_id", existing.ID, "generation", existing.Generation, "state", existing.State, "desired_sha256", existing.DesiredSHA256, "smartdns_sha256", existing.SmartDNSSHA256)
 			return nil
 		}
 	}
@@ -382,6 +383,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if failedTransaction != nil && !failedAgentWSConfigCanBeSuperseded(
 		*failedTransaction, requestID, clientGeneration, runtimeMode, clientHash, clientSmartDNSHash, hash, smartDNSHash, currentSmartDNSHealthy,
 	) {
+		slog.Warn("Agent 配置下发等待：上一失败事务尚未满足重试条件", "machine_code", machineCode, "request_id", requestID, "previous_request_id", failedTransaction.ID, "generation", failedTransaction.Generation, "rollback_state", failedTransaction.RollbackState)
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
 			"config_generation": clientGeneration,
@@ -437,7 +439,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		}); err != nil {
 			return fmt.Errorf("发送配置未变更确认失败: %w", err)
 		}
-		fmt.Printf("agent_ws: config unchanged machine_code=%q request_id=%q generation=%d sha256=%s smartdns_sha256=%s\\n", machineCode, requestID, currentGeneration, hash, smartDNSHash)
+		slog.Info("Agent 配置未变化，继续使用已激活代次", "machine_code", machineCode, "request_id", requestID, "generation", currentGeneration, "sha256", hash, "smartdns_sha256", smartDNSHash)
 		return nil
 	}
 	// A regular config.request may recover an immutable transaction, confirm an
@@ -462,6 +464,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("读取 Agent 策略复核状态失败: %w", reviewErr)
 	}
 	if !bootstrap && strings.TrimSpace(policyReview) != "" {
+		slog.Warn("Agent 配置下发被策略复核门禁阻止", "machine_code", machineCode, "request_id", requestID, "generation", clientGeneration, "current_generation", currentGeneration)
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
 			"config_generation": clientGeneration,
@@ -472,6 +475,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return nil
 	}
 	if !authorizationValid && !healthTransition && !bootstrap {
+		slog.Warn("Agent 配置下发被显式 Apply 授权门禁阻止", "machine_code", machineCode, "request_id", requestID, "client_generation", clientGeneration, "current_generation", currentGeneration, "authorization_valid", authorizationValid, "health_transition", healthTransition, "bootstrap", bootstrap)
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
 			"config_generation": clientGeneration,
@@ -536,6 +540,6 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if err := writeAgentWSJSON(conn, machineCode, payload); err != nil {
 		return fmt.Errorf("发送配置失败: %w", err)
 	}
-	fmt.Printf("agent_ws: config delivered machine_code=%q request_id=%q bytes=%d sha256=%s smartdns_bytes=%d smartdns_sha256=%s\n", machineCode, requestID, len(yml), hash, len(smartDNSYAML), smartDNSHash)
+slog.Info("Agent 配置下发成功，等待 Agent 应用回执", "machine_code", machineCode, "request_id", requestID, "generation", configGeneration, "mihomo_bytes", len(yml), "mihomo_sha256", hash, "smartdns_bytes", len(smartDNSYAML), "smartdns_sha256", smartDNSHash)
 	return nil
 }
