@@ -1680,41 +1680,76 @@ func smartDNSLocalListenerSocketsBound(address string, port int) bool {
 // localhost DNS query there is expected to fail closed. Health instead checks
 // the dedicated domestic 6054 resolver plus every exact 6055 ingress socket.
 func smartDNSPerClientRuntimeHealthy(data []byte, attestation smartDNSHostIngressAttestation) bool {
-	return smartDNSPerClientRuntimeHealthyWithDoHHealth(data, attestation, smartDNSPerClientDoHHealthSnapshot(data))
+	return smartDNSPerClientRuntimeHealthError(data, attestation, smartDNSPerClientDoHHealthSnapshot(data)) == nil
 }
 
 func smartDNSPerClientRuntimeHealthyWithDoHHealth(data []byte, attestation smartDNSHostIngressAttestation, dohHealth []smartDNSPerClientDoHHealth) bool {
+	return smartDNSPerClientRuntimeHealthError(data, attestation, dohHealth) == nil
+}
+
+func smartDNSPerClientRuntimeHealthError(data []byte, attestation smartDNSHostIngressAttestation, dohHealth []smartDNSPerClientDoHHealth) error {
 	observation, err := collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies())
-	if err != nil || validateSmartDNSPerClientRuntimeConfig(data, attestation, observation) != nil ||
-		!smartDNSConfigHasDomesticListener(data) {
-		return false
+	if err != nil {
+		return fmt.Errorf("check=per-client-ingress target=Agent network namespace protocol=interface-observation: %w", err)
+	}
+	if err := validateSmartDNSPerClientRuntimeConfig(data, attestation, observation); err != nil {
+		return fmt.Errorf("check=per-client-ingress target=Agent network namespace protocol=config-validation: %w", err)
+	}
+	if !smartDNSConfigHasDomesticListener(data) {
+		return fmt.Errorf("check=smartdns-domestic-listener target=127.0.0.1:6054 protocol=UDP/TCP: configured china-dot listener pair is missing")
 	}
 	for _, address := range []string{"127.0.0.1", "::1"} {
-		if !smartDNSLocalListenerSocketsBound(address, 6053) { return false }
+		bound, err := smartDNSAddressSocketsBound(address, 6053, true)
+		if err != nil { return fmt.Errorf("check=smartdns-listener target=%s:6053 protocol=UDP/TCP socket-inspection: %w", address, err) }
+		if !bound { return fmt.Errorf("check=smartdns-listener target=%s:6053 protocol=UDP/TCP: listener is not bound", address) }
 	}
-	if !smartDNSLocalListenerSocketsBound("127.0.0.1", 6054) ||
-		!probeSmartDNSDNSAt("127.0.0.1:6054") || !probeSmartDNSDNSTCPAt("127.0.0.1:6054") {
-		return false
-	}
-	for _, address := range []string{attestation.IPv4Address, attestation.IPv6Address} {
-		if address != "" {
-			bound, err := smartDNSIngressAddressSocketsBound(address)
-			if err != nil || !bound { return false }
+	for _, query := range []struct { qtype uint16; name string }{{1, "A"}, {28, "AAAA"}} {
+		if err := probeSmartDNSDNSAtTypeError("127.0.0.1:6054", query.qtype); err != nil {
+			return fmt.Errorf("check=smartdns-domestic target=127.0.0.1:6054 protocol=UDP record_type=%s: %w", query.name, err)
+		}
+		if err := probeSmartDNSDNSTCPAtTypeError("127.0.0.1:6054", query.qtype); err != nil {
+			return fmt.Errorf("check=smartdns-domestic target=127.0.0.1:6054 protocol=TCP record_type=%s: %w", query.name, err)
 		}
 	}
-	// Per-client readiness requires a real DNS-over-HTTPS transaction through
-	// each configured client/family SOCKS listener. Mihomo node delay alone
-	// cannot prove that SmartDNS can complete TLS verification and DNS queries.
-	return smartDNSPerClientDoHHealthReady(data, dohHealth)
+	for _, address := range []string{attestation.IPv4Address, attestation.IPv6Address} {
+		if address == "" { continue }
+		bound, err := smartDNSIngressAddressSocketsBound(address)
+		if err != nil { return fmt.Errorf("check=per-client-ingress-listener target=%s:6055 protocol=UDP/TCP socket-inspection: %w", address, err) }
+		if !bound { return fmt.Errorf("check=per-client-ingress-listener target=%s:6055 protocol=UDP/TCP: exact listener is not bound", address) }
+	}
+	if smartDNSPerClientDoHHealthReady(data, dohHealth) { return nil }
+	var failures []error
+	for _, item := range dohHealth {
+		if item.Healthy { continue }
+		detail := item.Error
+		if detail == "" { detail = "probe did not report a result" }
+		failures = append(failures, fmt.Errorf("check=per-client-doh target=%s listener=%s protocol=%s record_type=%s family=%s group=%s: %s",
+			item.Endpoint, item.Listener, item.Protocol, item.RecordType, item.Family, item.ClientGroup, detail))
+	}
+	if len(failures) == 0 {
+		return fmt.Errorf("check=per-client-doh target=configured upstreams protocol=SOCKS5+TLS/HTTPS record_type=A: no healthy client upstream")
+	}
+	return fmt.Errorf("per-client DoH health failed: %w", errors.Join(failures...))
 }
 
 func waitForSmartDNSPerClientHealthy(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) bool {
+	return waitForSmartDNSPerClientHealthyWithError(data, attestation, timeout) == nil
+}
+
+func waitForSmartDNSPerClientHealthyWithError(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	lastErr := fmt.Errorf("SmartDNS process is not running")
 	for {
-		if exec.Command("pidof", "smartdns").Run() == nil && smartDNSPerClientRuntimeHealthy(data, attestation) {
-			return true
+		if err := exec.Command("pidof", "smartdns").Run(); err != nil {
+			lastErr = fmt.Errorf("check=smartdns-process target=smartdns protocol=process: %w", err)
+		} else if err := smartDNSPerClientRuntimeHealthError(data, attestation, smartDNSPerClientDoHHealthSnapshot(data)); err == nil {
+			return nil
+		} else {
+			lastErr = err
 		}
-		if !time.Now().Before(deadline) { return false }
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("per-client SmartDNS health check did not pass within %s: %w", timeout, lastErr)
+		}
 		time.Sleep(200 * time.Millisecond)
 	}
 }
