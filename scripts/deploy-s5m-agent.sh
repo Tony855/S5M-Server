@@ -735,6 +735,12 @@ verify_container() {
             ;;
           *)
             err "新容器健康检查失败（不是受支持的注册等待或业务 readiness 降级状态）"
+            if [[ -n "${health_log//[[:space:]]/}" ]]; then
+              err "Docker healthcheck 最近输出："
+              printf '%s\\n' "$health_log" >&2
+            else
+              err "Docker healthcheck 没有保留输出；请检查容器启动日志及 healthcheck 超时记录"
+            fi
             break
             ;;
         esac
