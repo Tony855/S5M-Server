@@ -1245,6 +1245,23 @@ func smartDNSConfigAlreadyApplied(path string, candidate []byte) (bool, error) {
 	return bytes.Equal(current, candidate), nil
 }
 
+// recoverUnhealthySmartDNSReplay restarts an identical-but-unhealthy config
+// after its Mihomo route has been applied by the caller. Disabled SmartDNS is
+// handled before this helper; the normal service-start gate still enforces
+// fail-closed proxy egress before the daemon can serve queries.
+func recoverUnhealthySmartDNSReplay(restart func() error, waitHealthy func(time.Duration) bool) error {
+	if restart == nil || waitHealthy == nil {
+		return fmt.Errorf("SmartDNS replay recovery dependencies are unavailable")
+	}
+	if err := restart(); err != nil {
+		return fmt.Errorf("重启 SmartDNS 服务失败: %w", err)
+	}
+	if !waitHealthy(5 * time.Second) {
+		return fmt.Errorf("SmartDNS 重启后未通过 UDP/TCP DNS 健康检查")
+	}
+	return nil
+}
+
 func smartDNSReplayIsHealthy(path string, candidate []byte, probe func() bool) (bool, error) {
 	applied, err := smartDNSConfigAlreadyApplied(path, candidate)
 	if err != nil || !applied {
@@ -1350,7 +1367,19 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		return hex.EncodeToString(sum[:]), nil
 	}
 	if alreadyApplied {
-		return "", fmt.Errorf("SmartDNS 配置文件已是目标版本，但 UDP/TCP DNS 健康检查失败")
+		// The Mihomo half of a joint transaction is applied before this
+		// function. If the identical SmartDNS config is already on disk but
+		// its daemon was stopped by the fail-closed egress gate, replay must
+		// restart it against the newly committed proxy route instead of
+		// failing before the service has a chance to recover.
+		if err := recoverUnhealthySmartDNSReplay(
+			func() error { return exec.Command("/command/s6-svc", "-r", "/run/service/smartdns").Run() },
+			waitForSmartDNSHealthy,
+		); err != nil {
+			return "", fmt.Errorf("SmartDNS 配置已是目标版本，但服务重启/UDP/TCP 健康检查失败: %w", err)
+		}
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:]), nil
 	}
 
 	// Validate the candidate with the actual SmartDNS parser on temporary
