@@ -1201,7 +1201,16 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	// sibling families and clients without repairing an upstream outage.
 	if perClientConfig && len(perClientDoHHealth) > 0 {
 		status["smartdns_dns_degraded"] = true
-		appendSmartDNSStatusError(status, "SmartDNS 进程仍在运行，但一个或多个客户端 DoH 上游不可用；保留健康客户端并等待故障路径恢复")
+		var diagnostics []string
+		for _, item := range perClientDoHHealth {
+			if item.Healthy { continue }
+			diagnostics = append(diagnostics, safeSmartDNSDiagnostic(fmt.Sprintf("target=%s listener=%s protocol=%s record_type=%s family=%s group=%s: %s", item.Endpoint, item.Listener, item.Protocol, item.RecordType, item.Family, item.ClientGroup, item.Error)))
+		}
+		if len(diagnostics) == 0 {
+			appendSmartDNSStatusError(status, "per-client DoH health is degraded without endpoint details")
+		} else {
+			appendSmartDNSStatusError(status, strings.Join(diagnostics, "; "))
+		}
 		return
 	}
 	if sharedDoHSnapshot.degraded() || sharedDoHSnapshot.Pending {
@@ -1213,7 +1222,7 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 	// s6 supervises SmartDNS when it exits, but a live yet unresponsive
 	// resolver is not automatically restarted. Ask s6 to restart it once,
 	// then require a real UDP+TCP DNS probe before reporting it healthy.
-	if deps.restart == nil || deps.waitHealthy == nil {
+	if deps.restart == nil || (deps.waitHealthy == nil && deps.waitHealthyWithError == nil) {
 		if !processHealthy {
 			appendSmartDNSStatusError(status, "SmartDNS 进程未运行或进程检测失败")
 		} else {
