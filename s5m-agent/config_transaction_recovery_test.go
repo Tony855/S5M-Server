@@ -42,6 +42,9 @@ func TestRecoverInterruptedConfigTransactionRestoresAllSnapshots(t *testing.T) {
 	if err := writeConfigTransactionRecoveryRecord(old); err != nil {
 		t.Fatalf("write recovery journal: %v", err)
 	}
+	if err := os.WriteFile(bootstrapDNSConfigPath(), []byte("candidate-bootstrap-dns"), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := recoverInterruptedConfigTransaction(); err != nil {
 		t.Fatalf("recover interrupted transaction: %v", err)
@@ -56,6 +59,10 @@ func TestRecoverInterruptedConfigTransactionRestoresAllSnapshots(t *testing.T) {
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("%s = %q, err=%v; want %q", name, got, err, want)
 		}
+	}
+	gotBootstrap, bootstrapErr := os.ReadFile(bootstrapDNSConfigPath())
+	if bootstrapErr != nil || string(gotBootstrap) != "candidate-bootstrap-dns" {
+		t.Fatalf("legacy v1 journal must not alter Bootstrap DNS LKG: got=%q err=%v", gotBootstrap, bootstrapErr)
 	}
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
 		t.Fatalf("recovery journal should be removed after successful recovery: %v", err)
