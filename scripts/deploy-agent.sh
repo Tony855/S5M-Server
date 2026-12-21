@@ -57,8 +57,8 @@ fi
 if [[ ! -e "$CONFIG_FILE" ]]; then
   install -d -m 0755 "$(dirname "$CONFIG_FILE")"
   cat >"$CONFIG_FILE" <<'CONFIG'
-# S5M-Agent-SmartDNS 一键部署配置
-IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
+# S5M-Agent Mihomo-only 一键部署配置
+IMAGE="ghcr.io/tony855/s5m-agent:latest"
 CONTAINER_NAME="s5m-agent"
 S5M_HOSTNAME=""
 BIND_IP="0.0.0.0"
@@ -121,7 +121,7 @@ grep -Fq 's5m_validate_image_identity()' "${IDENTITY_HELPER_FILE}" || identity_d
 # shellcheck source=scripts/lib/image-identity.sh
 source "${IDENTITY_HELPER_FILE}"
 
-IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent-smartdns:latest}"
+IMAGE="${IMAGE:-ghcr.io/tony855/s5m-agent:latest}"
 CONTAINER_NAME="${CONTAINER_NAME:-s5m-agent}"
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
 BIND_IP="${BIND_IP:-0.0.0.0}"
@@ -152,12 +152,6 @@ valid_port "$WEB_PORT" WEB_PORT
 (( WEB_PORT > 0 )) || die "WEB_PORT 必须大于 0，首次注册页面不能禁用。"
 valid_port "$PROXY_PORT" PROXY_PORT
 valid_port "$DNS_PORT" DNS_PORT
-# SmartDNS currently binds only to container loopback (127.0.0.1/[::1]).
-# Docker port publishing targets the container interface, so publishing 6053
-# cannot reach that listener and must not be advertised as a working LAN DNS ingress.
-if (( DNS_PORT > 0 )); then
-  die "DNS_PORT 暂不可用：当前 SmartDNS 仅监听容器回环地址，Docker 端口映射无法转发到该监听。请保持 DNS_PORT=0；待独立 LAN DNS ingress 完成来源 IP 验收后再开放。"
-fi
 [[ -n "$IMAGE" && -n "$CONTAINER_NAME" && -n "$DATA_DIR" ]] || die "IMAGE、CONTAINER_NAME、DATA_DIR 不能为空。"
 [[ "$CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || die "CONTAINER_NAME 格式不合法。"
 [[ "$ENABLE_TUN" == "0" || "$ENABLE_TUN" == "1" ]] || die "ENABLE_TUN 只能是 0 或 1。"
@@ -165,9 +159,6 @@ fi
 [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS_IPV6 只能是 0 或 1。"
 if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
   die "ENABLE_PER_CLIENT_INGRESS_IPV6=1 requires ENABLE_PER_CLIENT_INGRESS=1."
-fi
-if [[ "$IMAGE" == ghcr.io/tony855/s5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-  die "无 SmartDNS 镜像不支持 per-client DNS ingress。"
 fi
 if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
   ingress_help="$(docker network connect --help 2>&1)"
@@ -267,9 +258,6 @@ args+=(-e "S5M_HOSTNAME=$S5M_HOSTNAME" -v "$DATA_DIR:/data" -v "/run/s5m-agent-i
 [[ -n "$EXTRA_ENV_FILE" ]] && args+=(--env-file "$EXTRA_ENV_FILE")
 (( WEB_PORT > 0 )) && args+=(-p "$WEB_BIND_ADDR:$WEB_PORT:80/tcp")
 (( PROXY_PORT > 0 )) && args+=(-p "$PROXY_BIND_ADDR:$PROXY_PORT:7890/tcp")
-if (( DNS_PORT > 0 )); then
-  args+=(-p "$BIND_ADDR:$DNS_PORT:6053/tcp" -p "$BIND_ADDR:$DNS_PORT:6053/udp")
-fi
 if [[ "$ENABLE_TUN" == "1" ]]; then
   args+=(--cap-add NET_ADMIN --device /dev/net/tun:/dev/net/tun)
 fi
@@ -470,21 +458,6 @@ agent_business_readiness() {
   if printf '%s' "$config_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("config_exists") is False and d.get("config_readable") is True and d.get("config_valid") is True and d.get("has_token") is False else 1)' >/dev/null 2>&1; then
     return 2
   fi
-  if [[ "$IMAGE" == *no-smartdns* ]]; then
-    run_agent_healthcheck
-    return $?
-  fi
-  if docker exec "$CONTAINER_NAME" sh -c 'smart_config="${SMARTDNS_CONFIG_PATH:-${MIHOMO_HOME:-/data}/smartdns.conf}"; marker="${SMARTDNS_DISABLED_PATH:-$(dirname "$smart_config")/smartdns.disabled}"; test -f "$marker"' >/dev/null 2>&1; then
-    run_agent_healthcheck
-    return $?
-  fi
-  if docker exec "$CONTAINER_NAME" /app/s5m-agent --validate-smartdns-upstream-for-deployment >/dev/null 2>&1; then
-    :
-  else
-    route_status=$?
-    [[ "$route_status" == "2" ]] && return 3
-    return 1
-  fi
   run_agent_healthcheck
   return $?
 }
@@ -498,7 +471,7 @@ handle_agent_business_readiness() {
     # observed while the container healthcheck was still starting.
     DEPLOYMENT_READINESS_DEGRADED=0
     DEPLOYMENT_DEGRADED_REASON=""
-    log "Agent 生产就绪检查通过（代理路由、SmartDNS 配置与容器内 DNS 健康检查均通过）。"
+    log "Agent 生产就绪检查通过（Mihomo DNS 健康检查通过）。"
     return 0
   else
     readiness_status=$?
@@ -513,7 +486,7 @@ handle_agent_business_readiness() {
   fi
   if [[ "$readiness_status" == "2" && ( "$HAD_OLD" == "0" || "$DATA_RESET" == "1" ) ]]; then
     REGISTRATION_PENDING=1
-    log "等待绑定主控：注册页面已启动并保留；绑定后 Docker 健康检查将重新执行代理路由、SmartDNS 配置与完整 DNS 健康检查。DNS 保持 fail-closed，当前尚未生产就绪。"
+    log "等待绑定主控：注册页面已启动并保留；绑定后 Docker 健康检查将重新执行代理路由与 Mihomo DNS 健康检查。DNS 保持 fail-closed，当前尚未生产就绪。"
     return 0
   fi
   if [[ "$readiness_status" == "2" ]]; then
@@ -642,12 +615,12 @@ if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
   log "Per-client DNS ingress 端口仅绑定宿主机 loopback；配置仍需上游路由器静态路由和真实 LAN UDP/TCP 源地址验收。"
 fi
 if (( REGISTRATION_PENDING )); then
-  log "Agent 注册模式运行中：等待绑定主控；代理路由、SmartDNS 与 DNS 完整验收尚未通过，DNS 保持 fail-closed。"
+  log "Agent 注册模式运行中：等待绑定主控；代理路由与 Mihomo DNS 完整验收尚未通过，DNS 保持 fail-closed。"
 elif (( DEPLOYMENT_READINESS_DEGRADED )); then
   log "Deployment Status: DEPLOYED_WITH_WARNINGS"
   log "Container Status: RUNNING；业务 readiness 尚未通过（${DEPLOYMENT_DEGRADED_REASON}）。"
 else
-  log "Agent 生产就绪：代理路由、SmartDNS 配置与 DNS 健康检查全部通过。"
+  log "Agent 生产就绪：代理路由与 Mihomo DNS 健康检查全部通过。"
 fi
 
 # Business readiness degradation is a deployment warning/failure for callers,
