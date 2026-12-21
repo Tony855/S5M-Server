@@ -22,7 +22,9 @@ func TestBootstrapDNSConfigDigestAndValidation(t *testing.T) {
 
 func TestBootstrapDNSQueryAndAnswerParser(t *testing.T) {
 	query, err := encodeBootstrapDNSQuery(0x1234, "controller.example", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if binary.BigEndian.Uint16(query[:2]) != 0x1234 || binary.BigEndian.Uint16(query[4:6]) != 1 {
 		t.Fatalf("unexpected DNS query header: %x", query[:12])
 	}
@@ -32,7 +34,9 @@ func TestBootstrapDNSQueryAndAnswerParser(t *testing.T) {
 	binary.BigEndian.PutUint16(response[6:8], 1)
 	response = append(response, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 9)
 	ips, err := parseBootstrapDNSAnswers(response, 0x1234, 1, "controller.example")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(ips) != 1 || ips[0].String() != "203.0.113.9" {
 		t.Fatalf("parsed addresses = %v, want 203.0.113.9 (question bytes %d)", ips, questionEnd)
 	}
@@ -40,7 +44,9 @@ func TestBootstrapDNSQueryAndAnswerParser(t *testing.T) {
 
 func TestBootstrapDNSAnswerParserRejectsMismatchedQuestion(t *testing.T) {
 	query, err := encodeBootstrapDNSQuery(0x2345, "controller.example", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	response := append([]byte(nil), query...)
 	binary.BigEndian.PutUint16(response[2:4], 0x8180)
 	if _, err := parseBootstrapDNSAnswers(response, 0x2345, 1, "attacker.example"); err == nil {
