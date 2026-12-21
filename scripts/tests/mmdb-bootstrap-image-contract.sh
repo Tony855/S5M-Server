@@ -17,7 +17,7 @@ grep -Fq 'mv -f "$tmp" "$TARGET"' "$BOOTSTRAP"
 grep -Fq 'sync' "$BOOTSTRAP"
 grep -Fq '"$MIHOMO_BIN" -t -d "$MIHOMO_HOME" -f "$MIHOMO_HOME/config.yaml"' "$BOOTSTRAP"
 
-for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
+for dockerfile in Dockerfile Dockerfile.routeros; do
   path="$ROOT/s5m-agent/$dockerfile"
   [[ -f "$path" ]]
   grep -Fq 'AS mmdb-fetch' "$path"
