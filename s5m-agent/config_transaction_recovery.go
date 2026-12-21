@@ -414,7 +414,11 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 
 	// The committed phase is durable before backup cleanup begins. On either
 	// path, only now is it safe to remove sidecars and then the journal.
-	for _, configPath := range []string{smartPath, mihomoPath, managedPath, controllerPath, bootstrapDNSPath} {
+	backupPaths := []string{smartPath, mihomoPath, managedPath, controllerPath}
+	if record.BootstrapDNS != nil {
+		backupPaths = append(backupPaths, bootstrapDNSPath)
+	}
+	for _, configPath := range backupPaths {
 		if err := transactionRemoveBackup(configPath); err != nil {
 			return fmt.Errorf("清理联合配置事务备份失败（恢复记录保留）: %w", err)
 		}
