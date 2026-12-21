@@ -7,6 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const vm = require('node:vm');
 const { chromium } = require('playwright');
 
 async function getLocalHTTPStatus(url) {
@@ -36,6 +37,26 @@ async function freePort() {
   const html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8');
   const appJS = fs.readFileSync(path.join(webRoot, 'app.js'), 'utf8');
   const appCSS = fs.readFileSync(path.join(webRoot, 'app.css'), 'utf8');
+  const healthHelperStart = appJS.indexOf('const remoteAgentMihomoHealthy =');
+  const healthHelperEnd = appJS.indexOf('const withRemoteNodeCounts =', healthHelperStart);
+  assert.ok(healthHelperStart >= 0 && healthHelperEnd > healthHelperStart,
+    'Dashboard must define the backend-aligned Mihomo health predicate');
+  const healthHelper = appJS.slice(healthHelperStart, healthHelperEnd).replace(/^\s*const remoteAgentMihomoHealthy = /, 'const remoteAgentMihomoHealthy = ');
+  const remoteAgentMihomoHealthy = vm.runInNewContext(healthHelper + '\\nremoteAgentMihomoHealthy');
+  const validRuntime = {
+    mihomo_runtime_rules_verified: true,
+    mihomo_runtime_config_readback: true,
+    runtime_config_sha256: 'a'.repeat(64),
+    runtime_config_generation: 7
+  };
+  assert.equal(remoteAgentMihomoHealthy(true, true, validRuntime), true, 'Verified Agent runtime must be counted healthy');
+  assert.equal(remoteAgentMihomoHealthy(true, true, {}), false, 'Legacy API-only Agent must not be counted healthy');
+  assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, mihomo_runtime_rules_verified: false }), false, 'Failed rule verification must be unhealthy');
+  assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, mihomo_runtime_config_readback: false }), false, 'Failed TUN readback must be unhealthy');
+  assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, runtime_config_sha256: '' }), false, 'Missing runtime digest must be unhealthy');
+  assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, runtime_config_generation: 0 }), false, 'Missing activated generation must be unhealthy');
+  assert.equal(remoteAgentMihomoHealthy(true, true, { ...validRuntime, mihomo_runtime_config_readback: undefined }), false, 'Malformed TUN readback must be unhealthy');
+  assert.equal(remoteAgentMihomoHealthy(false, true, validRuntime), false, 'Offline Agent must not be healthy');
   assert.ok(html.includes('index="proxies">代理资源管理</el-menu-item>'), 'Primary navigation must use the proxy resource label');
   assert.ok(html.includes('index="instances">节点设备管理</el-menu-item>'), 'Primary navigation must use the node device label');
   assert.doesNotMatch(html, /index="config">配置管理/, 'Standalone configuration navigation must be removed');
@@ -64,6 +85,12 @@ async function freePort() {
   assert.ok(!mihomoTab.includes('retryNodeConfigSync'), 'Mihomo tab must not expose the retired global config retry action');
   assert.ok(!html.includes('retryNodeConfigSync') && !html.includes('retryingNodeConfigSync'), 'Global config retry action must be absent from the page');
   assert.ok(mihomoTab.includes('aria-label="当前设备运行诊断"'), 'Mihomo tab must show current device runtime diagnostics');
+  assert.ok(html.includes('item.mihomoRuntimeRulesReadback') && html.includes('item.mihomoRuntimeConfigReadback'),
+    'Device list must show Agent-reported rules and TUN readback independently');
+  assert.ok(appJS.includes('runtime_config_sha256') && appJS.includes('runtime_config_generation'),
+    'Live dashboard status must retain the Agent runtime digest and activated generation');
+  assert.ok(html.includes("node.mihomo_runtime_config_readback === true ? 'TUN 回读一致'"),
+    'Mobile dashboard cards must show the same TUN readback state as desktop');
   const listStart = html.indexOf('v-if="page === \'instances\'"');
   const detailStart = html.indexOf('v-if="page === \'device-detail\'"');
   assert.ok(listStart >= 0 && detailStart > listStart, 'Device list and detail pages must be present in order');
