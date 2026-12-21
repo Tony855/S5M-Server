@@ -27,7 +27,8 @@ type configTransactionRecoveryRecord struct {
 	Mihomo          transactionRecoveryFile `json:"mihomo"`
 	ManagedRoutes   transactionRecoveryFile `json:"managed_routes"`
 	Controller      transactionRecoveryFile  `json:"controller"`
-	BootstrapDNS    *transactionRecoveryFile `json:"bootstrap_dns,omitempty"`
+	BootstrapDNS        *transactionRecoveryFile `json:"bootstrap_dns,omitempty"`
+	BootstrapDNSPending *transactionRecoveryFile `json:"bootstrap_dns_pending,omitempty"`
 }
 
 var (
@@ -45,9 +46,10 @@ func configTransactionRecoveryPath() string {
 }
 
 func writeConfigTransactionRecoveryRecord(record configTransactionRecoveryRecord) error {
-	if (record.Version != 1 && record.Version != 2) || (record.Phase != "prepared" && record.Phase != "committed") ||
-		(record.Version == 1 && record.BootstrapDNS != nil) ||
-		(record.Version == 2 && record.BootstrapDNS == nil) {
+	if (record.Version < 1 || record.Version > 3) || (record.Phase != "prepared" && record.Phase != "committed") ||
+		(record.Version == 1 && (record.BootstrapDNS != nil || record.BootstrapDNSPending != nil)) ||
+		(record.Version == 2 && (record.BootstrapDNS == nil || record.BootstrapDNSPending != nil)) ||
+		(record.Version == 3 && (record.BootstrapDNS == nil || record.BootstrapDNSPending == nil)) {
 		return fmt.Errorf("联合配置事务恢复记录版本或阶段无效")
 	}
 	data, err := json.Marshal(record)
@@ -205,6 +207,8 @@ func validateConfigTransactionRecoveryShape(data []byte) error {
 		}
 		if version == 2 {
 			expectedFields = 7
+		} else if version == 3 {
+			expectedFields = 8
 		} else if version != 1 {
 			return fmt.Errorf("恢复记录版本不受支持")
 		}
@@ -213,18 +217,16 @@ func validateConfigTransactionRecoveryShape(data []byte) error {
 		return fmt.Errorf("恢复记录字段数量无效: got=%d want=%d", len(root), expectedFields)
 	}
 	requiredKeys := []string{"version", "phase", "smartdns", "mihomo", "managed_routes", "controller"}
-	if len(root) == 7 {
-		requiredKeys = append(requiredKeys, "bootstrap_dns")
-	}
+	if len(root) >= 7 { requiredKeys = append(requiredKeys, "bootstrap_dns") }
+	if len(root) == 8 { requiredKeys = append(requiredKeys, "bootstrap_dns_pending") }
 	for _, key := range requiredKeys {
 		if raw, ok := root[key]; !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return fmt.Errorf("缺少必需字段 %q", key)
 		}
 	}
 	snapshotKeys := []string{"smartdns", "mihomo", "managed_routes", "controller"}
-	if len(root) == 7 {
-		snapshotKeys = append(snapshotKeys, "bootstrap_dns")
-	}
+	if len(root) >= 7 { snapshotKeys = append(snapshotKeys, "bootstrap_dns") }
+	if len(root) == 8 { snapshotKeys = append(snapshotKeys, "bootstrap_dns_pending") }
 	for _, key := range snapshotKeys {
 		var snapshot map[string]json.RawMessage
 		if err := json.Unmarshal(root[key], &snapshot); err != nil {
@@ -273,9 +275,10 @@ func readConfigTransactionRecoveryRecord() (configTransactionRecoveryRecord, err
 		}
 		return record, fmt.Errorf("联合配置事务恢复记录尾部数据无效: %w", err)
 	}
-	if (record.Version != 1 && record.Version != 2) || (record.Phase != "prepared" && record.Phase != "committed") ||
-		(record.Version == 1 && record.BootstrapDNS != nil) ||
-		(record.Version == 2 && record.BootstrapDNS == nil) {
+	if (record.Version < 1 || record.Version > 3) || (record.Phase != "prepared" && record.Phase != "committed") ||
+		(record.Version == 1 && (record.BootstrapDNS != nil || record.BootstrapDNSPending != nil)) ||
+		(record.Version == 2 && (record.BootstrapDNS == nil || record.BootstrapDNSPending != nil)) ||
+		(record.Version == 3 && (record.BootstrapDNS == nil || record.BootstrapDNSPending == nil)) {
 		return record, fmt.Errorf("联合配置事务恢复记录版本或阶段无效")
 	}
 	for name, snapshot := range map[string]transactionRecoveryFile{
@@ -289,10 +292,14 @@ func readConfigTransactionRecoveryRecord() (configTransactionRecoveryRecord, err
 			return record, fmt.Errorf("%s 联合事务快照内容无效", name)
 		}
 	}
-	if record.BootstrapDNS != nil {
-		snapshot := *record.BootstrapDNS
+	for name, pointer := range map[string]*transactionRecoveryFile{
+		"Bootstrap DNS": record.BootstrapDNS,
+		"Bootstrap DNS Pending": record.BootstrapDNSPending,
+	} {
+		if pointer == nil { continue }
+		snapshot := *pointer
 		if len(snapshot.Data) > transactionSnapshotMaxBytes || (!snapshot.Existed && len(snapshot.Data) != 0) {
-			return record, fmt.Errorf("Bootstrap DNS 联合事务快照内容无效")
+			return record, fmt.Errorf("%s 联合事务快照内容无效", name)
 		}
 	}
 	return record, nil
@@ -332,6 +339,7 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 	managedPath := managedRouteCIDRsPath()
 	controllerPath := controllerConfigPath()
 	bootstrapDNSPath := bootstrapDNSConfigPath()
+	bootstrapDNSPendingPath := bootstrapDNSPendingConfigPath()
 
 	if record.Phase == "prepared" {
 		smartDNSConfigMu.Lock()
@@ -359,6 +367,11 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 		if record.BootstrapDNS != nil {
 			if err := transactionRestoreFileSnapshot(bootstrapDNSPath, record.BootstrapDNS.Data, record.BootstrapDNS.Existed); err != nil {
 				restoreErrors = append(restoreErrors, fmt.Errorf("恢复 Bootstrap DNS LKG 失败: %w", err))
+			}
+		}
+		if record.BootstrapDNSPending != nil {
+			if err := transactionRestoreFileSnapshot(bootstrapDNSPendingPath, record.BootstrapDNSPending.Data, record.BootstrapDNSPending.Existed); err != nil {
+				restoreErrors = append(restoreErrors, fmt.Errorf("恢复 Bootstrap DNS Pending 失败: %w", err))
 			}
 		}
 		if len(restoreErrors) > 0 {
@@ -415,9 +428,8 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 	// The committed phase is durable before backup cleanup begins. On either
 	// path, only now is it safe to remove sidecars and then the journal.
 	backupPaths := []string{smartPath, mihomoPath, managedPath, controllerPath}
-	if record.BootstrapDNS != nil {
-		backupPaths = append(backupPaths, bootstrapDNSPath)
-	}
+	if record.BootstrapDNS != nil { backupPaths = append(backupPaths, bootstrapDNSPath) }
+	if record.BootstrapDNSPending != nil { backupPaths = append(backupPaths, bootstrapDNSPendingPath) }
 	for _, configPath := range backupPaths {
 		if err := transactionRemoveBackup(configPath); err != nil {
 			return fmt.Errorf("清理联合配置事务备份失败（恢复记录保留）: %w", err)
