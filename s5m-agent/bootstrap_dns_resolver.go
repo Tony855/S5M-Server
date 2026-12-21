@@ -40,6 +40,23 @@ func bootstrapDNSConfigPath() string {
 	return filepath.Join(mihomoHome(), ".s5m-bootstrap-dns.json")
 }
 
+func bootstrapDNSPendingConfigPath() string {
+	return filepath.Join(mihomoHome(), ".s5m-bootstrap-dns.pending.json")
+}
+
+func readAgentBootstrapDNSConfigAt(path string) (agentBootstrapDNSConfig, error) {
+	var config agentBootstrapDNSConfig
+	data, err := readTransactionFileNoFollow(path, bootstrapDNSConfigMaxBytes)
+	if err != nil { return config, err }
+	if err := rejectDuplicateJSONKeys(data); err != nil { return config, fmt.Errorf("Bootstrap DNS config JSON invalid: %w", err) }
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil { return config, fmt.Errorf("Bootstrap DNS config decode failed: %w", err) }
+	if err := decoder.Decode(new(any)); err != io.EOF { return config, fmt.Errorf("Bootstrap DNS config has trailing data") }
+	if err := validateAgentBootstrapDNSConfig(config); err != nil { return config, err }
+	return config, nil
+}
+
 func bootstrapDNSConfigDigest(config agentBootstrapDNSConfig) string {
 	config.SHA256 = ""
 	data, _ := json.Marshal(config)
@@ -89,56 +106,66 @@ func validateAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
 }
 
 func readAgentBootstrapDNSConfig() (agentBootstrapDNSConfig, error) {
-	var config agentBootstrapDNSConfig
-	data, err := readTransactionFileNoFollow(bootstrapDNSConfigPath(), bootstrapDNSConfigMaxBytes)
-	if err != nil {
-		return config, err
-	}
-	if err := rejectDuplicateJSONKeys(data); err != nil {
-		return config, fmt.Errorf("Bootstrap DNS config JSON invalid: %w", err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&config); err != nil {
-		return config, fmt.Errorf("Bootstrap DNS config decode failed: %w", err)
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return config, fmt.Errorf("Bootstrap DNS config has trailing data")
-	}
-	if err := validateAgentBootstrapDNSConfig(config); err != nil {
-		return config, err
-	}
-	return config, nil
+	return readAgentBootstrapDNSConfigAt(bootstrapDNSConfigPath())
 }
 
-// writeAgentBootstrapDNSConfig writes only a validated, digest-bound candidate.
-// Transactional callers must snapshot this path before invoking the writer.
-func writeAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
-	if err := validateAgentBootstrapDNSConfig(config); err != nil {
-		return err
-	}
+func readPendingAgentBootstrapDNSConfig() (agentBootstrapDNSConfig, error) {
+	return readAgentBootstrapDNSConfigAt(bootstrapDNSPendingConfigPath())
+}
+
+// stageAgentBootstrapDNSConfig stores a validated candidate separately from
+// the active LKG; control-plane lookups continue using only the LKG path.
+func stageAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
+	if err := validateAgentBootstrapDNSConfig(config); err != nil { return err }
 	current, currentErr := readAgentBootstrapDNSConfig()
 	if currentErr == nil {
-		if config.Generation < current.Generation {
-			return fmt.Errorf("Bootstrap DNS generation rollback is forbidden")
-		}
-		if config.Generation == current.Generation {
-			if config.SHA256 == current.SHA256 {
-				return nil
-			}
+		if config.Generation < current.Generation { return fmt.Errorf("Bootstrap DNS generation rollback is forbidden") }
+		if config.Generation == current.Generation && config.SHA256 != current.SHA256 {
 			return fmt.Errorf("Bootstrap DNS generation is already bound to a different digest")
 		}
 	} else if !os.IsNotExist(currentErr) {
-		return fmt.Errorf("refusing to replace invalid Bootstrap DNS LKG: %w", currentErr)
+		return fmt.Errorf("refusing to stage over invalid Bootstrap DNS LKG: %w", currentErr)
+	}
+	if pending, err := readPendingAgentBootstrapDNSConfig(); err == nil {
+		if pending.Generation > config.Generation || (pending.Generation == config.Generation && pending.SHA256 != config.SHA256) {
+			return fmt.Errorf("Bootstrap DNS pending generation conflicts with candidate")
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("refusing to replace invalid Bootstrap DNS pending file: %w", err)
 	}
 	data, err := json.Marshal(config)
-	if err != nil {
-		return err
+	if err != nil { return err }
+	if len(data) > bootstrapDNSConfigMaxBytes { return fmt.Errorf("Bootstrap DNS config exceeds size limit") }
+	return atomicWriteFile(bootstrapDNSPendingConfigPath(), data, 0600)
+}
+
+// promoteAgentBootstrapDNSPending is called only after the existing activation
+// receipt is acknowledged. It is idempotent if a crash occurs before pending
+// cleanup because the same generation/digest may safely be promoted again.
+func promoteAgentBootstrapDNSPending(generation uint64, digest string) error {
+	pending, err := readPendingAgentBootstrapDNSConfig()
+	if err != nil { return fmt.Errorf("读取 Bootstrap DNS pending 配置失败: %w", err) }
+	if pending.Generation != generation || pending.SHA256 != digest {
+		return fmt.Errorf("Bootstrap DNS activation receipt does not match pending generation/digest")
 	}
-	if len(data) > bootstrapDNSConfigMaxBytes {
-		return fmt.Errorf("Bootstrap DNS config exceeds size limit")
+	current, currentErr := readAgentBootstrapDNSConfig()
+	if currentErr == nil {
+		if pending.Generation < current.Generation { return fmt.Errorf("Bootstrap DNS pending generation is older than active LKG") }
+		if pending.Generation == current.Generation && pending.SHA256 != current.SHA256 {
+			return fmt.Errorf("Bootstrap DNS active generation is bound to a different digest")
+		}
+	} else if !os.IsNotExist(currentErr) {
+		return fmt.Errorf("refusing to promote over invalid Bootstrap DNS LKG: %w", currentErr)
 	}
-	return atomicWriteFile(bootstrapDNSConfigPath(), data, 0600)
+	data, err := json.Marshal(pending)
+	if err != nil { return err }
+	if err := atomicWriteFile(bootstrapDNSConfigPath(), data, 0600); err != nil {
+		return fmt.Errorf("persist activated Bootstrap DNS LKG: %w", err)
+	}
+	if err := os.Remove(bootstrapDNSPendingConfigPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove promoted Bootstrap DNS pending file: %w", err)
+	}
+	return syncTransactionDirectory(filepath.Dir(bootstrapDNSPendingConfigPath()))
 }
 
 func encodeBootstrapDNSQuery(id uint16, host string, qtype uint16) ([]byte, error) {

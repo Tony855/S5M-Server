@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -63,4 +65,44 @@ func TestBootstrapDNSAnswerParserRejectsInvalidCompressionPointer(t *testing.T) 
 	if _, _, err := decodeBootstrapDNSName(packet, 12); err == nil {
 		t.Fatal("self-referential DNS compression pointer must be rejected")
 	}
+}
+
+
+func validBootstrapDNSFixture(generation uint64, ip, name string) agentBootstrapDNSConfig {
+	config := agentBootstrapDNSConfig{SchemaVersion: 1, Generation: generation, EndpointIP: ip, TLSServerName: name, Port: 443, Path: "/dns-query"}
+	config.SHA256 = bootstrapDNSConfigDigest(config)
+	return config
+}
+
+func marshalBootstrapDNSFixture(t *testing.T, config agentBootstrapDNSConfig) []byte {
+	t.Helper()
+	data, err := json.Marshal(config)
+	if err != nil { t.Fatal(err) }
+	return data
+}
+
+func TestBootstrapDNSCandidateStaysPendingUntilExactActivation(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	active := validBootstrapDNSFixture(7, "1.1.1.1", "cloudflare-dns.com")
+	if err := atomicWriteFile(bootstrapDNSConfigPath(), marshalBootstrapDNSFixture(t, active), 0600); err != nil { t.Fatal(err) }
+	candidate := validBootstrapDNSFixture(8, "8.8.8.8", "dns.google")
+	if err := stageAgentBootstrapDNSConfig(candidate); err != nil { t.Fatalf("stage candidate: %v", err) }
+	got, err := readAgentBootstrapDNSConfig()
+	if err != nil || got.Generation != 7 || got.SHA256 != active.SHA256 { t.Fatalf("staging changed active LKG: %#v err=%v", got, err) }
+	if err := promoteAgentBootstrapDNSPending(8, "wrong-digest"); err == nil { t.Fatal("mismatched activation digest must be rejected") }
+	if err := promoteAgentBootstrapDNSPending(8, candidate.SHA256); err != nil { t.Fatalf("promote exact activation: %v", err) }
+	got, err = readAgentBootstrapDNSConfig()
+	if err != nil || got.Generation != 8 || got.SHA256 != candidate.SHA256 { t.Fatalf("active LKG = %#v err=%v", got, err) }
+	if _, err := os.Lstat(bootstrapDNSPendingConfigPath()); !os.IsNotExist(err) { t.Fatalf("pending file should be removed: %v", err) }
+}
+
+func TestBootstrapDNSPendingRejectsRollbackAndConflictingGeneration(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	active := validBootstrapDNSFixture(9, "1.1.1.1", "cloudflare-dns.com")
+	if err := atomicWriteFile(bootstrapDNSConfigPath(), marshalBootstrapDNSFixture(t, active), 0600); err != nil { t.Fatal(err) }
+	if err := stageAgentBootstrapDNSConfig(validBootstrapDNSFixture(8, "8.8.8.8", "dns.google")); err == nil { t.Fatal("older generation must be rejected") }
+	first := validBootstrapDNSFixture(10, "8.8.8.8", "dns.google")
+	if err := stageAgentBootstrapDNSConfig(first); err != nil { t.Fatal(err) }
+	conflict := validBootstrapDNSFixture(10, "9.9.9.9", "dns.quad9.net")
+	if err := stageAgentBootstrapDNSConfig(conflict); err == nil { t.Fatal("same generation with a different digest must be rejected") }
 }
