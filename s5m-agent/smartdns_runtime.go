@@ -914,8 +914,10 @@ type smartDNSStatusDependencies struct {
 	version    func() ([]byte, error)
 	process    func() ([]byte, error)
 	probe      func() bool
+	probeWithError func() error
 	restart    func() error
 	waitHealthy func(time.Duration) bool
+	waitHealthyWithError func(time.Duration) error
 	ingressAttestation func() (smartDNSHostIngressAttestation, error)
 	ingressObservation func() (smartDNSIngressObservation, error)
 	ingressSocketBound func(string) (bool, error)
@@ -923,6 +925,7 @@ type smartDNSStatusDependencies struct {
 	perClientDoHHealthSnapshot func([]byte) []smartDNSPerClientDoHHealth
 	sharedDoHHealthSnapshot func(string) smartDNSSharedDoHSnapshot
 	waitPerClientHealthy func([]byte, smartDNSHostIngressAttestation, time.Duration) bool
+	waitPerClientHealthyWithError func([]byte, smartDNSHostIngressAttestation, time.Duration) error
 }
 
 func defaultSmartDNSStatusDependencies() smartDNSStatusDependencies {
@@ -937,8 +940,10 @@ func defaultSmartDNSStatusDependencies() smartDNSStatusDependencies {
 			return exec.Command("pidof", "smartdns").CombinedOutput()
 		},
 		probe: probeSmartDNSDNS,
+		probeWithError: probeSmartDNSDNSWithError,
 		restart: restartSmartDNSService,
 		waitHealthy: waitForSmartDNSHealthy,
+		waitHealthyWithError: waitForSmartDNSHealthyWithError,
 		ingressAttestation: readSmartDNSHostIngressAttestation,
 		ingressObservation: func() (smartDNSIngressObservation, error) { return collectSmartDNSIngressObservation(defaultSmartDNSIngressObservationDependencies()) },
 		ingressSocketBound: smartDNSIngressAddressSocketsBound,
@@ -946,6 +951,7 @@ func defaultSmartDNSStatusDependencies() smartDNSStatusDependencies {
 		perClientDoHHealthSnapshot: smartDNSPerClientDoHHealthSnapshot,
 		sharedDoHHealthSnapshot: smartDNSSharedDoHHealthSnapshot,
 		waitPerClientHealthy: waitForSmartDNSPerClientHealthy,
+		waitPerClientHealthyWithError: waitForSmartDNSPerClientHealthyWithError,
 	}
 }
 
@@ -1170,7 +1176,13 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 			if sharedDoHSnapshot.Error != "" {
 				status["smartdns_shared_dot_diagnostic_error"] = sharedDoHSnapshot.Error
 			}
-			if deps.probe != nil {
+			if deps.probeWithError != nil {
+				if probeErr := deps.probeWithError(); probeErr == nil {
+					dnsHealthy = true
+				} else {
+					appendSmartDNSStatusError(status, safeSmartDNSDiagnostic(probeErr.Error()))
+				}
+			} else if deps.probe != nil {
 				dnsHealthy = deps.probe()
 			}
 		}
@@ -1217,21 +1229,29 @@ func collectSmartDNSStatusWithDependencies(status map[string]any, deps smartDNSS
 		appendSmartDNSStatusError(status, "SmartDNS 异常，s6 重启失败: "+safeSmartDNSDiagnostic(err.Error()))
 		return
 	}
-	healthyAfterRestart := false
+	var healthErr error
 	if perClientConfig {
-		waitPerClient := deps.waitPerClientHealthy
-		if waitPerClient == nil { waitPerClient = waitForSmartDNSPerClientHealthy }
-		healthyAfterRestart = waitPerClient(smartDNSConfigData, hostIngressAttestation, 5*time.Second)
-	} else {
-		healthyAfterRestart = deps.waitHealthy(5 * time.Second)
+		if deps.waitPerClientHealthyWithError != nil {
+			healthErr = deps.waitPerClientHealthyWithError(smartDNSConfigData, hostIngressAttestation, 5*time.Second)
+		} else {
+			waitPerClient := deps.waitPerClientHealthy
+			if waitPerClient == nil { waitPerClient = waitForSmartDNSPerClientHealthy }
+			if !waitPerClient(smartDNSConfigData, hostIngressAttestation, 5*time.Second) {
+				healthErr = fmt.Errorf("per-client SmartDNS health check failed without a detailed diagnostic")
+			}
+		}
+	} else if deps.waitHealthyWithError != nil {
+		healthErr = deps.waitHealthyWithError(5*time.Second)
+	} else if !deps.waitHealthy(5*time.Second) {
+		healthErr = fmt.Errorf("SmartDNS health check failed without a detailed diagnostic")
 	}
-	if healthyAfterRestart {
+	if healthErr == nil {
 		status["smartdns_running"] = true
 		status["smartdns_dns_healthy"] = true
 		status["smartdns_recovery"] = "restarted"
 		return
 	}
-	appendSmartDNSStatusError(status, "SmartDNS 已尝试由 s6 重启，但 UDP/TCP DNS 健康检查仍失败；主控应切换备用 DNS")
+	appendSmartDNSStatusError(status, "SmartDNS 已尝试由 s6 重启，但健康检查失败: "+safeSmartDNSDiagnostic(healthErr.Error())+"；主控应切换备用 DNS")
 }
 
 func smartDNSConfigAlreadyApplied(path string, candidate []byte) (bool, error) {
