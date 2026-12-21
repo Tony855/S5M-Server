@@ -1,2 +1,0 @@
-domestic-a.s5m-lab.test
-domestic-b.s5m-lab.test
