@@ -1491,8 +1491,8 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		if restartErr := exec.Command("/command/s6-svc", "-r", "/run/service/smartdns").Run(); restartErr != nil {
 			return "", fmt.Errorf("提交配置目录失败；配置已恢复，但重启旧服务失败: %w", restartErr)
 		}
-		if !waitForSmartDNSHealthy(5 * time.Second) {
-			return "", fmt.Errorf("提交配置目录失败；旧配置已恢复，但 UDP/TCP DNS 未恢复: %w", err)
+		if healthErr := waitForSmartDNSHealthyWithError(5 * time.Second); healthErr != nil {
+			return "", fmt.Errorf("提交配置目录失败；旧配置已恢复但健康检查仍失败: %w (原始目录同步错误: %w)", healthErr, err)
 		}
 		return "", fmt.Errorf("提交配置目录失败，已恢复旧配置且 UDP/TCP DNS 验证通过: %w", err)
 	}
@@ -1522,11 +1522,11 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		if restartErr != nil {
 			return "", fmt.Errorf("重启 SmartDNS 失败；旧配置文件已恢复，但再次启动服务失败: %w", restartErr)
 		}
-		if !waitForSmartDNSHealthy(5 * time.Second) {
+		if healthErr := waitForSmartDNSHealthyWithError(5 * time.Second); healthErr != nil {
 			if restoreErr != nil {
-				return "", fmt.Errorf("重启新配置失败；旧配置内容已恢复（目录同步警告: %v），但旧服务未通过 UDP/TCP DNS 验证", restoreErr)
+				return "", fmt.Errorf("重启新配置失败；旧配置已恢复但健康检查失败（目录同步警告: %v）: %w", restoreErr, healthErr)
 			}
-			return "", fmt.Errorf("重启新配置失败；旧配置文件已恢复，但旧服务仍未通过 UDP/TCP DNS 验证")
+			return "", fmt.Errorf("重启新配置失败；旧配置已恢复但健康检查失败: %w", healthErr)
 		}
 		if restoreErr != nil {
 			return "", fmt.Errorf("重启新配置失败；旧配置已恢复且 UDP/TCP DNS 验证通过，但目录同步失败: %w", restoreErr)
@@ -1534,14 +1534,19 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 		return "", fmt.Errorf("重启新配置失败，已恢复旧配置且 UDP/TCP DNS 验证通过")
 	}
 	deadline := time.Now().Add(5 * time.Second)
+	lastProbeErr := fmt.Errorf("SmartDNS process has not restarted")
 	for time.Now().Before(deadline) {
 		newPID, pidErr := exec.Command("pidof", "smartdns").Output()
-		if pidErr == nil && len(bytes.TrimSpace(newPID)) > 0 && !bytes.Equal(bytes.TrimSpace(newPID), oldPID) && probeSmartDNSDNS() {
+		if pidErr != nil {
+			lastProbeErr = fmt.Errorf("check=smartdns-process target=smartdns protocol=process: %w", pidErr)
+		} else if len(bytes.TrimSpace(newPID)) == 0 || bytes.Equal(bytes.TrimSpace(newPID), oldPID) {
+			lastProbeErr = fmt.Errorf("check=smartdns-process target=smartdns protocol=process: process PID has not changed after restart")
+		} else if probeErr := probeSmartDNSDNSWithError(); probeErr != nil {
+			lastProbeErr = probeErr
+		} else {
 			sum := sha256.Sum256(data)
 			if cleanupBackup {
 				if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
-					// The new configuration is already proven healthy. Keep the backup
-					// for manual recovery and do not report an applied config as failed.
 					fmt.Printf("SmartDNS: 无法清理旧配置备份: %v\n", err)
 				} else {
 					_ = smartDNSDirectorySync(filepath.Dir(livePath))
@@ -1558,16 +1563,16 @@ func writeSmartDNSConfigLockedWithValidatorAndReplayProbe(data []byte, cleanupBa
 	if restartErr := exec.Command("/command/s6-svc", "-r", "/run/service/smartdns").Run(); restartErr != nil {
 		return "", fmt.Errorf("SmartDNS 重载后 DNS 健康检查失败；旧配置内容已恢复，但再次启动服务失败: %w", restartErr)
 	}
-	if !waitForSmartDNSHealthy(5 * time.Second) {
+	if healthErr := waitForSmartDNSHealthyWithError(5 * time.Second); healthErr != nil {
 		if restoreErr != nil {
-			return "", fmt.Errorf("新配置 DNS 验证失败；旧配置内容已恢复（目录同步警告: %v），但旧服务未通过 UDP/TCP 验证", restoreErr)
+			return "", fmt.Errorf("新配置 DNS 验证失败；旧配置已恢复但健康检查失败（目录同步警告: %v）: %w", restoreErr, healthErr)
 		}
-		return "", fmt.Errorf("新配置 DNS 验证失败；已恢复旧配置，但旧配置 DNS 仍未通过 UDP/TCP 验证")
+		return "", fmt.Errorf("新配置 DNS 验证失败；旧配置已恢复但健康检查失败: %w", healthErr)
 	}
 	if restoreErr != nil {
 		return "", fmt.Errorf("新配置 DNS 验证失败；旧配置已恢复且 UDP/TCP DNS 已恢复，但目录同步失败: %w", restoreErr)
 	}
-	return "", fmt.Errorf("新配置 DNS 验证失败，已恢复旧配置且 UDP/TCP DNS 已恢复")
+	return "", fmt.Errorf("新配置 DNS 验证失败；旧配置已恢复且 DNS 健康检查通过；候选配置失败原因: %w", lastProbeErr)
 }
 
 // restoreSmartDNSConfig restores the previous file atomically. If there was no
