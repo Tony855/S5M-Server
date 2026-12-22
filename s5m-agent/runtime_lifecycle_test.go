@@ -21,15 +21,15 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 	t.Cleanup(func() { smartDNSConfigPath = oldSmartPath })
 
 	mihomoLKG := []byte("last-known-good-mihomo")
-	smartDNSLKG := []byte("last-known-good-smartdns")
 	if err := os.WriteFile(mihomoConfigPath(), mihomoLKG, 0600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(smartDNSConfigPath, smartDNSLKG, 0600); err != nil { t.Fatal(err) }
 	policyHash := controllerConfigHash(mihomoLKG)
-	smartDNSHash := controllerConfigHash(smartDNSLKG)
+	// Legacy SmartDNS LKG metadata may still be present in a migrated v2
+	// lifecycle record. The Mihomo-only recovery path must not require a
+	// SmartDNS file or a SmartDNS journal member.
+	smartDNSHash := testRuntimeDigest('f')
 	record := configTransactionRecoveryRecord{
 		Version: 1, Phase: "prepared",
 		Mihomo: transactionRecoveryFile{Data: mihomoLKG, Existed: true},
-		SmartDNS: transactionRecoveryFile{Data: smartDNSLKG, Existed: true},
 	}
 	state := agentRuntimeLifecycleState{
 		SchemaVersion: agentRuntimeStateSchemaVersion,
