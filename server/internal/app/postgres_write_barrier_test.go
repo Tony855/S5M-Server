@@ -172,7 +172,7 @@ func TestPostgresWriteBarrierWaitsForActiveWriterAndFailsClosed(t *testing.T) {
 		{"SaveNodeConfigs", func() error { return store.SaveNodeConfigs(map[string]string{"barrier-node": "mode: rule"}) }},
 		{"SaveNodeConfigsIfUnchanged", func() error { return store.SaveNodeConfigsIfUnchanged(map[string]string{"barrier-node": "old"}, map[string]string{"barrier-node": "new"}) }},
 		{"QueueAuthorizedAgentCommand", func() error { return store.QueueAuthorizedAgentCommand("barrier-node", `{"id":"blocked"}`) }},
-		{"AckAgentCommandWithConfig", func() error { _, _, err := store.AckAgentCommandWithConfig("barrier-node", "blocked", "success", "", "", time.Now().Unix()); return err }},
+		{"AckAgentCommand", func() error { _, _, err := store.AckAgentCommand("barrier-node", "blocked", "success", "", time.Now().Unix()); return err }},
 	}
 	for _, write := range storeWrites {
 		t.Run("frozen/"+write.name, func(t *testing.T) {
