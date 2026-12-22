@@ -358,8 +358,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				 configResponse.ApplyState != "acknowledged" ||
 				lifecycleState.AppliedGeneration != configResponse.ConfigGeneration ||
 				lifecycleState.AppliedSHA256 != configResponse.SHA256 ||
-				 configResponse.AppliedSHA256 != configResponse.SHA256 ||
-				{
+				 configResponse.AppliedSHA256 != configResponse.SHA256 {
 				_ = lockAgentRuntimeLifecycle("Master reports durable ACK but local pending Applied snapshot does not match")
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化 ACK，但本地 Pending/Applied 摘要不匹配，Agent 已锁定"))
 			}
