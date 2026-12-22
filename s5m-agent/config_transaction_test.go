@@ -311,53 +311,43 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	if got := configTransactionRollbackState(err); got != "not_reported" {
 		t.Fatalf("no transaction was started, rollback state must be not_reported, got %q", got)
 	}
-}func TestConfigTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testing.T) {
+}func TestMihomoOnlyTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
+	transactionMergeMihomo = func([]byte, string) (bool, error) { return false, nil }
 	transactionReloadMihomo = func() error { return nil }
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { return true }
 	transactionWriteControllerConfig = func([]byte) error { return nil }
 
-	var cleanupAttempts int
+	cleanupAttempts := 0
 	transactionRemoveBackup = func(path string) error {
-		if path == smartDNSConfigPath {
+		if path == mihomoConfigPath() {
 			cleanupAttempts++
-			return errors.New("injected directory sync failure")
+			return errors.New("injected Mihomo backup directory sync failure")
 		}
 		return removeTransactionBackup(path)
 	}
-
-	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), nil, false, "")
-	if err != nil {
-		t.Fatalf("healthy joint commit must not be reported as failed solely because cleanup failed: %v", err)
+	if err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), nil, false, ""); err != nil {
+		t.Fatalf("healthy Mihomo commit must not be reported as failed solely because cleanup failed: %v", err)
 	}
-	if cleanupAttempts != 1 {
-		t.Fatalf("expected SmartDNS backup cleanup attempt, got %d", cleanupAttempts)
+	if cleanupAttempts != 1 { t.Fatalf("expected one Mihomo backup cleanup attempt, got %d", cleanupAttempts) }
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml.previous")); err != nil {
+		t.Fatalf("failed cleanup must retain Mihomo recovery copy: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "smartdns.conf.previous")); err != nil {
-		t.Fatalf("failed cleanup must retain SmartDNS recovery copy: %v", err)
-	}
-	journalPath := configTransactionRecoveryPath()
+	journalPath := mihomoOnlyRecoveryPath()
 	if _, err := os.Stat(journalPath); err != nil {
-		t.Fatalf("failed backup cleanup must retain committed recovery journal: %v", err)
+		t.Fatalf("failed backup cleanup must retain committed Mihomo journal: %v", err)
 	}
 
-	// A later startup must retry the committed cleanup and remove both the
-	// stale sidecar and its journal without rolling back the healthy config.
 	transactionRemoveBackup = removeTransactionBackup
 	if err := recoverInterruptedConfigTransactionWithRuntimeChecks(false); err != nil {
-		t.Fatalf("retry committed transaction cleanup on startup: %v", err)
+		t.Fatalf("retry committed Mihomo cleanup on startup: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf.previous")); !os.IsNotExist(err) {
-		t.Fatalf("startup cleanup should remove retained SmartDNS backup, Lstat error=%v", err)
+	if _, err := os.Lstat(filepath.Join(dir, "config.yaml.previous")); !os.IsNotExist(err) {
+		t.Fatalf("startup cleanup should remove retained Mihomo backup: %v", err)
 	}
 	if _, err := os.Lstat(journalPath); !os.IsNotExist(err) {
-		t.Fatalf("startup cleanup should remove committed journal after backups, Lstat error=%v", err)
+		t.Fatalf("startup cleanup should remove committed Mihomo journal: %v", err)
 	}
-}
-
-
-func TestSnapshotFileForTransactionPropagatesStaleBackupRemovalFailure(t *testing.T) {
+}func TestSnapshotFileForTransactionPropagatesStaleBackupRemovalFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "missing.json")
 	backupDir := path + ".previous"
