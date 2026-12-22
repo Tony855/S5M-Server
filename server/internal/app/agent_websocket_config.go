@@ -53,6 +53,19 @@ type agentWSConfigTransaction struct {
 	HostEgressReceivedAt int64 `json:"host_egress_received_at,omitempty"`
 }
 
+func clearLegacyAgentWSConfigSmartDNSState(transaction *agentWSConfigTransaction) {
+	transaction.SmartDNSSHA256 = ""
+	transaction.SmartDNSAppliedSHA256 = ""
+	transaction.SmartDNSHealthKnownAtFailure = false
+	transaction.SmartDNSHealthyAtFailure = false
+	transaction.SmartDNSSourceSHA256 = ""
+	transaction.SmartDNSRoutingSHA256 = ""
+	transaction.SmartDNSHealthKnown = false
+	transaction.SmartDNSHealthy = false
+	transaction.SmartDNSDomesticKnown = false
+	transaction.SmartDNSDomesticListener = false
+}
+
 func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if strings.TrimSpace(msg.ID) == "" || msg.ConfigGeneration == 0 {
 		return fmt.Errorf("配置事务 ACK 缺少 request ID 或 generation")
@@ -90,6 +103,12 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 			msg.RollbackState != "none" {
 			return fmt.Errorf("配置未变更确认与当前已应用 generation 或摘要不匹配")
 		}
+		clearLegacyAgentWSConfigSmartDNSState(&transaction)
+		encoded, err := json.Marshal(transaction)
+		if err != nil { return err }
+		if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
+			return fmt.Errorf("清理旧版配置事务状态失败: %w", err)
+		}
 		return nil
 	}
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration {
@@ -125,18 +144,9 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	transaction.ApplyState = msg.ApplyState
 	transaction.RollbackState = msg.RollbackState
 	transaction.AppliedSHA256 = msg.AppliedSHA256
-	// Legacy SmartDNS receipt fields are accepted on input for rolling upgrades,
-	// but are intentionally cleared from all newly persisted Mihomo-only state.
-	transaction.SmartDNSSHA256 = ""
-	transaction.SmartDNSAppliedSHA256 = ""
-	transaction.SmartDNSHealthKnownAtFailure = false
-	transaction.SmartDNSHealthyAtFailure = false
-	transaction.SmartDNSSourceSHA256 = ""
-	transaction.SmartDNSRoutingSHA256 = ""
-	transaction.SmartDNSHealthKnown = false
-	transaction.SmartDNSHealthy = false
-	transaction.SmartDNSDomesticKnown = false
-	transaction.SmartDNSDomesticListener = false
+	// Legacy SmartDNS receipt fields remain readable during rolling upgrades,
+	// but are cleared from all newly persisted Mihomo-only state.
+	clearLegacyAgentWSConfigSmartDNSState(&transaction)
 	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
 	transaction.ServerReceivedAt = time.Now().Unix()
 	encoded, err := json.Marshal(transaction)
@@ -195,6 +205,12 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 		return fmt.Errorf("Activated receipt 与已确认 Apply 快照不匹配")
 	}
 	if transaction.State == "activated" {
+		clearLegacyAgentWSConfigSmartDNSState(&transaction)
+		encoded, err := json.Marshal(transaction)
+		if err != nil { return err }
+		if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
+			return fmt.Errorf("清理旧版 Activated 状态失败: %w", err)
+		}
 		return nil
 	}
 	if transaction.State != "applied" {
@@ -202,6 +218,7 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	}
 	transaction.State = "activated"
 	transaction.ActivatedAt = time.Now().Unix()
+	clearLegacyAgentWSConfigSmartDNSState(&transaction)
 	encoded, err := json.Marshal(transaction)
 	if err != nil {
 		return err
@@ -209,16 +226,6 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
 		return fmt.Errorf("持久化 Activated 状态失败: %w", err)
 	}
-	transaction.SmartDNSSHA256 = ""
-	transaction.SmartDNSAppliedSHA256 = ""
-	transaction.SmartDNSHealthKnownAtFailure = false
-	transaction.SmartDNSHealthyAtFailure = false
-	transaction.SmartDNSSourceSHA256 = ""
-	transaction.SmartDNSRoutingSHA256 = ""
-	transaction.SmartDNSHealthKnown = false
-	transaction.SmartDNSHealthy = false
-	transaction.SmartDNSDomesticKnown = false
-	transaction.SmartDNSDomesticListener = false
 	slog.Info("Agent 配置已完成激活", "machine_code", machineCode, "request_id", transaction.ID,
 		"generation", transaction.Generation, "desired_sha256", transaction.DesiredSHA256,
 		"applied_sha256", transaction.AppliedSHA256, "activated_at", transaction.ActivatedAt)
