@@ -393,7 +393,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				}
 			}
 
-			applyErr := applyAgentConfigTransaction([]byte(configResponse.YAML), nil, false, cfg.CentralURL)
+			applyErr := applyAgentMihomoConfigTransaction([]byte(configResponse.YAML), []byte(configResponse.YAML), cfg.CentralURL)
 			if applyErr != nil {
 				setAgentConfigSyncError("Mihomo 配置事务失败: " + applyErr.Error())
 				fmt.Printf("WebSocket Mihomo 配置应用失败: %s\n", safeMihomoValidationDiagnostic([]byte(applyErr.Error())))
