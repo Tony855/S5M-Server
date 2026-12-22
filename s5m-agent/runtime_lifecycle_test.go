@@ -23,10 +23,6 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 	mihomoLKG := []byte("last-known-good-mihomo")
 	if err := os.WriteFile(mihomoConfigPath(), mihomoLKG, 0600); err != nil { t.Fatal(err) }
 	policyHash := controllerConfigHash(mihomoLKG)
-	// Legacy SmartDNS LKG metadata may still be present in a migrated v2
-	// lifecycle record. The Mihomo-only recovery path must not require a
-	// SmartDNS file or a SmartDNS journal member.
-	smartDNSHash := testRuntimeDigest('f')
 	record := configTransactionRecoveryRecord{
 		Version: 1, Phase: "prepared",
 		Mihomo: transactionRecoveryFile{Data: mihomoLKG, Existed: true},
@@ -36,9 +32,9 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 		Mode: agentRuntimeLocked, EverManaged: true, PolicyActivated: true,
 		Generation: 6, AppliedGeneration: 5, AcknowledgedGeneration: 5,
 		ActivatedGeneration: 5, PolicySHA256: policyHash,
-		LastKnownGoodSHA256: policyHash, LastKnownGoodSmartDNSSHA256: smartDNSHash,
+		LastKnownGoodSHA256: policyHash,
 		LastKnownGoodGeneration: 5, AppliedSHA256: policyHash,
-		AppliedSmartDNSSHA256: smartDNSHash, LastActivatedRequestID: "lkg-request-5",
+		LastActivatedRequestID: "lkg-request-5",
 		Capability: currentAgentRuntimeCapability(),
 	}
 	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
@@ -144,7 +140,6 @@ func TestAgentRuntimeLifecycleSeparatesAppliedAcknowledgedAndActivated(t *testin
 	t.Setenv("MIHOMO_HOME", dir)
 	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
 	digest := testRuntimeDigest('a')
-	smartDigest := testRuntimeDigest('b')
 	if err := beginAgentManagedPolicyApply(1, "req-1", digest); err != nil { t.Fatal(err) }
 
 	state, err := readAgentRuntimeLifecycleState()
@@ -297,7 +292,6 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndMihomoDigest(t *
 		t.Fatalf("first-install Bootstrap Direct may accept legacy unchanged response: %v", err)
 	}
 	policyDigest := testRuntimeDigest('a')
-	smartDNSDigest := testRuntimeDigest('b')
 	if err := beginAgentManagedPolicyApply(3, "req-3", policyDigest); err != nil { t.Fatal(err) }
 	if err := markAgentManagedPolicyApplied(3, "req-3", policyDigest); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(3, "req-3", policyDigest); err != nil { t.Fatal(err) }
@@ -305,11 +299,11 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndMihomoDigest(t *
 	if err := validateAgentUnchangedConfigForLifecycle(3, policyDigest); err != nil {
 		t.Fatalf("exact active generation and digest set should be accepted: %v", err)
 	}
-	cases := []struct { name string; generation uint64; policy, smart string }{
-		{name: "stale generation", generation: 2, policy: policyDigest, smart: smartDNSDigest},
-		{name: "future generation", generation: 4, policy: policyDigest, smart: smartDNSDigest},
-		{name: "wrong policy digest", generation: 3, policy: testRuntimeDigest('c'), smart: smartDNSDigest},
-		}
+	cases := []struct { name string; generation uint64; policy string }{
+		{name: "stale generation", generation: 2, policy: policyDigest},
+		{name: "future generation", generation: 4, policy: policyDigest},
+		{name: "wrong Mihomo digest", generation: 3, policy: testRuntimeDigest('c')},
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := validateAgentUnchangedConfigForLifecycle(tc.generation, tc.policy); err == nil {
