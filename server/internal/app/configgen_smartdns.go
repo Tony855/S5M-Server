@@ -94,31 +94,15 @@ func (a *App) agentSmartDNSDomesticListenerStatus(machineCode string) (bool, boo
 }
 
 // applyAgentRuntimeDNS derives the outgoing Agent config without mutating its persisted source.
-func applyAgentRuntimeDNS(yml string, smartDNSHealthy bool, domesticListener ...bool) (string, error) {
-	var result string
-	var err error
-	if smartDNSHealthy {
-		if len(domesticListener) > 0 {
-			if domesticListener[0] {
-				result, err = routeAgentDNSViaSmartDNSWithDomestic(yml)
-			} else {
-				// A new Agent explicitly reports that the domestic listener is
-				// absent: keep primary SmartDNS, but restore domestic fallback DNS.
-				var fallback string
-				fallback, err = routeAgentDNSFallbackIfSmartDNS(yml)
-				if err == nil { result, err = routeAgentDNSViaSmartDNS(fallback) }
-			}
-		} else {
-			// Older Agent builds do not report the domestic listener capability.
-			// Preserve their exact historical primary-only routing and policy.
-			result, err = routeAgentDNSViaSmartDNS(yml)
-		}
-	} else {
-		// Never leave the generated SmartDNS loopback as the only resolver when
-		// SmartDNS is unhealthy. Preserve operator-selected nameservers otherwise.
-		result, err = routeAgentDNSFallbackIfSmartDNS(yml)
+func applyAgentRuntimeDNS(yml string, _ bool, _ ...bool) (string, error) {
+	// SmartDNS is no longer a runtime capability. Always remove its generated
+	// loopback listeners and routing exceptions, regardless of stale heartbeat
+	// fields or legacy desired-state settings. Mihomo owns DNS resolution and
+	// sends its configured encrypted upstreams through the proxy rules.
+	result, err := routeAgentDNSFallbackIfSmartDNS(yml)
+	if err != nil {
+		return "", err
 	}
-	if err != nil { return "", err }
 	return setAgentDNSRespectRules(result)
 }
 

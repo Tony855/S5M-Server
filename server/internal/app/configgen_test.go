@@ -1383,7 +1383,7 @@ tun:
 	}
 }
 
-func TestApplyAgentRuntimeDNSRemovesFallbackForBothSmartDNSListenerModes(t *testing.T) {
+func TestApplyAgentRuntimeDNSAlwaysUsesMihomoNativeResolvers(t *testing.T) {
 	input := `dns:
   enable: true
   nameserver:
@@ -1399,32 +1399,28 @@ func TestApplyAgentRuntimeDNSRemovesFallbackForBothSmartDNSListenerModes(t *test
 `
 	for _, tc := range []struct {
 		name string
-		domestic bool
+		healthy bool
+		domestic []bool
 	}{
-		{name: "primary and domestic listeners", domestic: true},
-		{name: "primary listener only", domestic: false},
+		{name: "legacy healthy", healthy: true},
+		{name: "legacy healthy with domestic listener", healthy: true, domestic: []bool{true}},
+		{name: "legacy healthy without domestic listener", healthy: true, domestic: []bool{false}},
+		{name: "legacy unhealthy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := applyAgentRuntimeDNS(input, true, tc.domestic)
-			if err != nil { t.Fatalf("apply healthy SmartDNS: %v", err) }
+			got, err := applyAgentRuntimeDNS(input, tc.healthy, tc.domestic...)
+			if err != nil { t.Fatalf("apply Mihomo-only DNS projection: %v", err) }
 			var config map[string]any
 			if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode config: %v", err) }
 			dns := config["dns"].(map[string]any)
-			if _, exists := dns["fallback"]; exists { t.Fatalf("parallel fallback remained: %#v", dns["fallback"]) }
-			if _, exists := dns["fallback-filter"]; exists { t.Fatalf("fallback-filter remained: %#v", dns["fallback-filter"]) }
+			if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
+				t.Fatalf("legacy SmartDNS listeners leaked into Mihomo config:\n%s", got)
+			}
+			if _, ok := dns["fallback"].([]any); !ok { t.Fatalf("Mihomo native fallback was removed: %#v", dns) }
+			if dns["respect-rules"] != true { t.Fatalf("Mihomo DNS must respect proxy routing rules: %#v", dns["respect-rules"]) }
 		})
 	}
-	unhealthy, err := applyAgentRuntimeDNS(input, false)
-	if err != nil { t.Fatalf("apply unhealthy SmartDNS fallback: %v", err) }
-	var fallbackConfig map[string]any
-	if err := yaml.Unmarshal([]byte(unhealthy), &fallbackConfig); err != nil { t.Fatalf("decode fallback config: %v", err) }
-	fallbackDNS := fallbackConfig["dns"].(map[string]any)
-	if got, ok := fallbackDNS["fallback"].([]any); !ok || len(got) != 1 || got[0] != "https://dns.google/dns-query#REJECT" {
-		t.Fatalf("unhealthy SmartDNS must retain configured Mihomo fallback: %#v", fallbackDNS["fallback"])
-	}
-	if _, exists := fallbackDNS["fallback-filter"]; !exists { t.Fatal("unhealthy SmartDNS must retain fallback-filter") }
 }
-
 func TestAgentHasHealthySmartDNSRequiresFreshProcessAndDNSProbe(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-capability.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
@@ -1471,64 +1467,28 @@ func TestAgentHasHealthySmartDNSRequiresFreshProcessAndDNSProbe(t *testing.T) {
 }
 
 
-func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndFallsBack(t *testing.T) {
+func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndIgnoresLegacyHealth(t *testing.T) {
 	source := "dns:\n  enable: true\n  nameserver:\n    - 1.1.1.1\n    - 8.8.8.8\n  default-nameserver:\n    - 223.5.5.5\n"
-	healthy, err := applyAgentRuntimeDNS(source, true)
-	if err != nil {
-		t.Fatalf("apply healthy SmartDNS runtime DNS: %v", err)
-	}
-	if !strings.Contains(healthy, "127.0.0.1:6053") {
-		t.Fatalf("healthy runtime config did not use local SmartDNS:\n%s", healthy)
+	for _, healthy := range []bool{true, false} {
+		got, err := applyAgentRuntimeDNS(source, healthy)
+		if err != nil { t.Fatalf("apply Mihomo-only runtime DNS: %v", err) }
+		if !strings.Contains(got, "1.1.1.1") || !strings.Contains(got, "8.8.8.8") {
+			t.Fatalf("operator DNS upstreams were not preserved (healthy=%v):\n%s", healthy, got)
+		}
+		if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
+			t.Fatalf("legacy SmartDNS listener leaked (healthy=%v):\n%s", healthy, got)
+		}
 	}
 	if strings.Contains(source, "127.0.0.1:6053") {
 		t.Fatal("runtime transformation mutated the persisted source string")
 	}
-	fallback, err := applyAgentRuntimeDNS(source, false)
-	if err != nil {
-		t.Fatalf("apply unhealthy SmartDNS fallback: %v", err)
-	}
-	if !strings.Contains(fallback, "1.1.1.1") || !strings.Contains(fallback, "8.8.8.8") {
-		t.Fatalf("unhealthy SmartDNS must preserve operator DNS upstreams:\n%s", fallback)
-	}
 	generated := "dns:\n  enable: true\n  nameserver:\n    - 127.0.0.1:6053\n  default-nameserver:\n    - 223.5.5.5\n"
-	safeFallback, err := applyAgentRuntimeDNS(generated, false)
-	if err != nil { t.Fatalf("fallback generated SmartDNS DNS: %v", err) }
-	var fallbackConfig map[string]any
-	if err := yaml.Unmarshal([]byte(safeFallback), &fallbackConfig); err != nil {
-		t.Fatalf("decode unhealthy SmartDNS fallback: %v\n%s", err, safeFallback)
-	}
-	fallbackDNS, ok := fallbackConfig["dns"].(map[string]any)
-	if !ok {
-		t.Fatalf("fallback dns section missing or invalid:\n%s", safeFallback)
-	}
-	fallbackServers, ok := fallbackDNS["nameserver"].([]any)
-	if !ok {
-		t.Fatalf("fallback dns.nameserver missing or invalid:\n%s", safeFallback)
-	}
-	wantFallback := map[string]bool{
-		"https://dns.cloudflare.com/dns-query#REJECT": false,
-		"https://dns.google/dns-query#REJECT": false,
-	}
-	for _, raw := range fallbackServers {
-		server, ok := raw.(string)
-		if !ok {
-			t.Errorf("fallback nameserver has unexpected type %T", raw)
-			continue
-		}
-		if _, exists := wantFallback[server]; exists {
-			wantFallback[server] = true
-		}
-		if server == "127.0.0.1:6053" || server == "223.5.5.5" || server == "119.29.29.29" {
-			t.Errorf("fallback dns.nameserver must not contain SmartDNS or plaintext public DNS %q", server)
-		}
-	}
-	for server, found := range wantFallback {
-		if !found {
-			t.Errorf("encrypted fallback nameserver %q missing: %#v", server, fallbackServers)
-		}
+	safeFallback, err := applyAgentRuntimeDNS(generated, true)
+	if err != nil { t.Fatalf("remove legacy generated SmartDNS DNS: %v", err) }
+	if strings.Contains(safeFallback, "127.0.0.1:6053") || !strings.Contains(safeFallback, "dns.cloudflare.com") {
+		t.Fatalf("generated SmartDNS endpoint was not replaced by Mihomo native DoH:\n%s", safeFallback)
 	}
 }
-
 func TestRestoreAgentDNSNameserverOnlyMigratesLegacySmartDNSValue(t *testing.T) {
 	current := `dns:
   enable: true
@@ -2628,18 +2588,20 @@ func TestAgentHasHealthySmartDNSHonorsDesiredStateAndFreshEnableAck(t *testing.T
 }
 
 
-func TestApplyAgentRuntimeDNSPreservesLegacySmartDNSPolicy(t *testing.T) {
+func TestApplyAgentRuntimeDNSNeverRestoresLegacySmartDNSPolicy(t *testing.T) {
 	input := `dns:
   nameserver:
     - https://dns.cloudflare.com/dns-query
 `
 	got, err := applyAgentRuntimeDNS(input, true)
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(got, "127.0.0.1:6053") { t.Fatalf("legacy primary SmartDNS listener was not applied: %s", got) }
-	if strings.Contains(got, "127.0.0.1:6054") { t.Fatalf("legacy config without a domestic policy must not gain a new 6054 dependency: %s", got) }
+	if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
+		t.Fatalf("legacy SmartDNS listener was injected into native DNS config: %s", got)
+	}
+	if !strings.Contains(got, "https://dns.cloudflare.com/dns-query") {
+		t.Fatalf("Mihomo native DoH upstream was not preserved: %s", got)
+	}
 }
-
-
 func TestAgentHasDomesticSmartDNSRequiresCapabilityOrFreshEnableAck(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-domestic-capability.db"))
 	if err != nil { t.Fatalf("OpenStore: %v", err) }
@@ -2655,7 +2617,7 @@ func TestAgentHasDomesticSmartDNSRequiresCapabilityOrFreshEnableAck(t *testing.T
 }
 
 
-func TestApplyAgentRuntimeDNSFallsBackDomesticWhenListenerExplicitlyUnavailable(t *testing.T) {
+func TestApplyAgentRuntimeDNSPreservesDomesticDoHWithoutSmartDNS(t *testing.T) {
 	input := `dns:
   nameserver:
     - https://dns.cloudflare.com/dns-query
@@ -2665,12 +2627,13 @@ func TestApplyAgentRuntimeDNSFallsBackDomesticWhenListenerExplicitlyUnavailable(
 `
 	got, err := applyAgentRuntimeDNS(input, true, false)
 	if err != nil { t.Fatal(err) }
-	if !strings.Contains(got, "127.0.0.1:6053") { t.Fatalf("primary SmartDNS listener should remain active: %s", got) }
-	if strings.Contains(got, "127.0.0.1:6054") { t.Fatalf("missing domestic listener must not remain referenced: %s", got) }
-	if !strings.Contains(got, "dns.alidns.com/dns-query") { t.Fatalf("domestic fallback resolver was not restored: %s", got) }
+	if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
+		t.Fatalf("legacy SmartDNS listeners remained in DNS config: %s", got)
+	}
+	if !strings.Contains(got, "dns.alidns.com/dns-query") {
+		t.Fatalf("operator's domestic DoH policy was not preserved: %s", got)
+	}
 }
-
-
 func TestGlobalModeWithoutEligibleProxyRejectsInsteadOfDirect(t *testing.T) {
 	got, err := buildConfigFromProxiesWithMode(nil, "node-a", "test-secret", "global", "")
 	if err != nil { t.Fatalf("build global config: %v", err) }

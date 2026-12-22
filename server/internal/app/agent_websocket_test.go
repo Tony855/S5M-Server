@@ -1980,7 +1980,7 @@ func TestNewAgentCommandIDUsesUniqueHexadecimalIdentifiers(t *testing.T) {
 }
 
 
-func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDNS(t *testing.T) {
+func TestAgentWebSocketSmartDNSHealthDoesNotAffectMihomoDNSDelivery(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	persisted, err := app.BuildConfigForMachine(code)
 	if err != nil { t.Fatalf("build baseline node config: %v", err) }
@@ -1998,76 +1998,58 @@ func TestAgentWebSocketSmartDNSHealthTransitionResyncsWithoutPersistingRuntimeDN
 	setHealth := func(healthy bool, id string) {
 		t.Helper()
 		status := map[string]any{
-			"mihomo_version": "v1.19.33",
-			"mihomo_healthy": true,
-			"upload_total": float64(12),
-			"download_total": float64(34),
-			"upload_speed": float64(1),
-			"download_speed": float64(2),
-			"connections": float64(3),
-			"config_sha256": strings.Repeat("a", 64),
-			"last_error": "",
-			"smartdns_available": true,
-			"smartdns_domestic_listener": true,
-			"smartdns_running": healthy,
+			"mihomo_version": "v1.19.33", "mihomo_healthy": true,
+			"upload_total": float64(12), "download_total": float64(34),
+			"upload_speed": float64(1), "download_speed": float64(2),
+			"connections": float64(3), "config_sha256": strings.Repeat("a", 64),
+			"last_error": "", "smartdns_available": true,
+			"smartdns_domestic_listener": true, "smartdns_running": healthy,
 			"smartdns_dns_healthy": healthy,
 		}
-		if err := conn.WriteJSON(map[string]any{"type":"heartbeat", "id":id, "status":status}); err != nil { t.Fatalf("send SmartDNS health heartbeat: %v", err) }
+		if err := conn.WriteJSON(map[string]any{"type":"heartbeat", "id":id, "status":status}); err != nil { t.Fatalf("send heartbeat: %v", err) }
 		var ack map[string]any
-		if err := conn.ReadJSON(&ack); err != nil { t.Fatalf("read SmartDNS heartbeat ACK: %v", err) }
-		if ack["type"] != "heartbeat.ack" || ack["id"] != id || ack["ok"] != true { t.Fatalf("invalid SmartDNS heartbeat ACK: %#v", ack) }
+		if err := conn.ReadJSON(&ack); err != nil { t.Fatalf("read heartbeat ACK: %v", err) }
+		if ack["type"] != "heartbeat.ack" || ack["id"] != id || ack["ok"] != true { t.Fatalf("invalid heartbeat ACK: %#v", ack) }
 	}
-
-	setHealth(true, "smartdns-health-initial")
-	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-healthy", "config_sha256":""}); err != nil { t.Fatal(err) }
-	var healthy map[string]any
-	if err := conn.ReadJSON(&healthy); err != nil { t.Fatalf("read healthy config: %v", err) }
-	if healthy["type"] != "config.sync" || !strings.Contains(healthy["yaml"].(string), "127.0.0.1:6053") { t.Fatalf("healthy SmartDNS config was not routed locally: %#v", healthy) }
-	healthyHash, ok := healthy["sha256"].(string)
-	if !ok || healthyHash == "" { t.Fatalf("missing healthy config hash: %#v", healthy) }
-	acknowledgeConfigSyncForTest(t, conn, healthy)
-
+	setHealth(true, "legacy-health-initial")
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"mihomo-only-initial", "config_sha256":""}); err != nil { t.Fatal(err) }
+	var initial map[string]any
+	if err := conn.ReadJSON(&initial); err != nil { t.Fatalf("read initial config: %v", err) }
+	initialYAML, _ := initial["yaml"].(string)
+	if initial["type"] != "config.sync" || strings.Contains(initialYAML, "127.0.0.1:6053") || strings.Contains(initialYAML, "127.0.0.1:6054") {
+		t.Fatalf("legacy SmartDNS health selected a local resolver: %#v", initial)
+	}
+	if !strings.Contains(initialYAML, "https://dns.cloudflare.com/dns-query#REJECT") || !strings.Contains(initialYAML, "https://dns.google/dns-query#REJECT") {
+		t.Fatalf("Mihomo native encrypted upstreams missing: %s", initialYAML)
+	}
+	hash, _ := initial["sha256"].(string)
+	generation := uint64(initial["config_generation"].(float64))
+	if hash == "" { t.Fatalf("missing initial config hash: %#v", initial) }
+	acknowledgeConfigSyncForTest(t, conn, initial)
 	stored, err := app.store.GetNodeConfig(code)
 	if err != nil { t.Fatal(err) }
 	if stored == nil || stored.YAML != persisted { t.Fatalf("runtime DNS leaked into persisted node config: %#v", stored) }
 
-	setHealth(false, "smartdns-health-lost")
-	activeGeneration := uint64(healthy["config_generation"].(float64))
-	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-unhealthy", "config_sha256":healthyHash, "active_config_generation":activeGeneration}); err != nil { t.Fatal(err) }
-	var fallback map[string]any
-	if err := conn.ReadJSON(&fallback); err != nil { t.Fatalf("read fallback config: %v", err) }
-	fallbackYAML, _ := fallback["yaml"].(string)
-	if fallback["type"] != "config.sync" || !strings.Contains(fallbackYAML, "https://dns.cloudflare.com/dns-query#REJECT") || !strings.Contains(fallbackYAML, "https://dns.google/dns-query#REJECT") || strings.Contains(fallbackYAML, "127.0.0.1:6053") {
-		t.Fatalf("SmartDNS health loss did not trigger independent upstream fallback: %#v", fallback)
+	setHealth(false, "legacy-health-lost")
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"mihomo-only-unhealthy", "config_sha256":hash, "active_config_generation":generation}); err != nil { t.Fatal(err) }
+	var unchanged map[string]any
+	if err := conn.ReadJSON(&unchanged); err != nil { t.Fatalf("read unchanged receipt after SmartDNS health loss: %v", err) }
+	if unchanged["type"] != "config.unchanged" || unchanged["sha256"] != hash {
+		t.Fatalf("legacy SmartDNS health changed the Mihomo-only config: %#v", unchanged)
 	}
-	if fallback["sha256"] == healthyHash { t.Fatal("SmartDNS health transition did not change config hash") }
-	acknowledgeConfigSyncForTest(t, conn, fallback)
-	stored, err = app.store.GetNodeConfig(code)
-	if err != nil { t.Fatal(err) }
-	if stored == nil || stored.YAML != persisted { t.Fatalf("fallback sync mutated persisted node config: %#v", stored) }
+	if _, exists := unchanged["yaml"]; exists { t.Fatalf("unchanged receipt unexpectedly carried YAML: %#v", unchanged) }
 
-	// When SmartDNS recovers, the next regular config request must switch the
-	// runtime DNS back to localhost without persisting that runtime overlay.
-	fallbackHash, ok := fallback["sha256"].(string)
-	if !ok || fallbackHash == "" { t.Fatalf("missing fallback config hash: %#v", fallback) }
-	setHealth(true, "smartdns-health-recovered")
-	fallbackGeneration := uint64(fallback["config_generation"].(float64))
-	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"smartdns-recovered", "config_sha256":fallbackHash, "active_config_generation":fallbackGeneration}); err != nil { t.Fatal(err) }
+	setHealth(true, "legacy-health-recovered")
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"mihomo-only-recovered", "config_sha256":hash, "active_config_generation":generation}); err != nil { t.Fatal(err) }
 	var recovered map[string]any
-	if err := conn.ReadJSON(&recovered); err != nil { t.Fatalf("read recovered config: %v", err) }
-	recoveredYAML, _ := recovered["yaml"].(string)
-	if recovered["type"] != "config.sync" || !strings.Contains(recoveredYAML, "127.0.0.1:6053") {
-		t.Fatalf("SmartDNS recovery did not restore local DNS routing: %#v", recovered)
+	if err := conn.ReadJSON(&recovered); err != nil { t.Fatalf("read unchanged receipt after legacy health recovery: %v", err) }
+	if recovered["type"] != "config.unchanged" || recovered["sha256"] != hash {
+		t.Fatalf("legacy SmartDNS recovery changed the Mihomo-only config: %#v", recovered)
 	}
-	if recovered["sha256"] == fallbackHash { t.Fatal("SmartDNS recovery did not change config hash") }
 	stored, err = app.store.GetNodeConfig(code)
 	if err != nil { t.Fatal(err) }
-	if stored == nil || stored.YAML != persisted { t.Fatalf("recovery sync mutated persisted node config: %#v", stored) }
+	if stored == nil || stored.YAML != persisted { t.Fatalf("health-only heartbeat mutated persisted node config: %#v", stored) }
 }
-
-
-// TestLegacyHTTPAgentConfigETagTracksPersistedConfigChanges verifies that
-// conditional polling returns 304 only while the delivered YAML is unchanged.
 func TestLegacyHTTPAgentConfigETagTracksPersistedConfigChanges(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	firstYAML := "allow-lan: true\nmixed-port: 7890\nsecret: first-secret\ntun:\n  enable: false\n"
