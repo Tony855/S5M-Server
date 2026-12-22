@@ -237,3 +237,35 @@ func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.
 		t.Fatal("ACK result was persisted despite transaction failure")
 	}
 }
+
+func TestLegacySmartDNSCommandACKDoesNotMutateRetiredSettings(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "ack-retired-smartdns.db"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
+	defer store.db.Close()
+
+	const machineCode = "retired_smartdns_node"
+	const commandID = "legacy-smartdns-command"
+	const pending = `{"id":"legacy-smartdns-command","type":"set_smartdns_enabled","enabled":true}`
+	const oldConfig = "bind 127.0.0.1:6053\\n"
+	if err := store.UpdateSettings(map[string]string{
+		"agent_token": "global-token",
+		"agent_machine_" + machineCode: "dedicated-token",
+		"agent_command_" + machineCode: pending,
+		"smartdns_enabled_" + machineCode: "false",
+		"smartdns_config_" + machineCode: oldConfig,
+	}); err != nil { t.Fatalf("seed legacy command: %v", err) }
+
+	duplicate, matched, err := store.AckAgentCommandWithConfig(machineCode, commandID, "success", "legacy ACK", "new resolver config", 1234)
+	if err != nil { t.Fatalf("ACK legacy command: %v", err) }
+	if duplicate || !matched { t.Fatalf("ACK result duplicate=%v matched=%v; want false,true", duplicate, matched) }
+
+	settings, err := store.GetSettings()
+	if err != nil { t.Fatalf("GetSettings: %v", err) }
+	if settings["smartdns_enabled_"+machineCode] != "false" {
+		t.Fatalf("retired desired state changed: %q", settings["smartdns_enabled_"+machineCode])
+	}
+	if settings["smartdns_config_"+machineCode] != oldConfig {
+		t.Fatalf("retired resolver config changed: %q", settings["smartdns_config_"+machineCode])
+	}
+	if _, ok := settings["agent_command_"+machineCode]; ok { t.Fatal("legacy command remained pending after ACK") }
+}
