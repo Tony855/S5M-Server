@@ -1958,114 +1958,29 @@ func TestValidateSmartDNSRoutingConfigAcceptsPerClientFamilyEgress(t *testing.T)
 	}
 }
 
-func TestHandleGetMachineSmartDNSRoutingDistinguishesDefaultFromLegacyOverride(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "get-node-smartdns-routing.db"))
-	if err != nil { t.Fatal(err) }
-	defer store.db.Close()
-	if err := store.UpdateSettings(map[string]string{
-		"agent_machine_node-a":"token-a",
-		"agent_machine_node-b":"token-b",
-		"smartdns_routing_config_node-b":"",
-	}); err != nil { t.Fatal(err) }
-	app := &App{store:store}
-	for code, want := range map[string]string{"node-a":SmartDNSDefaultStrategy,"node-b":"legacy"} {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+code+"/smartdns-routing", nil)
-		req.SetPathValue("code", code)
-		rec := httptest.NewRecorder()
-		app.handleGetMachineSmartDNSRouting(rec, req)
-		if rec.Code != http.StatusOK { t.Fatalf("%s status=%d body=%s",code,rec.Code,rec.Body.String()) }
-		var got map[string]string
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil { t.Fatal(err) }
-		if got["strategy"] != want { t.Fatalf("%s strategy=%q want %q",code,got["strategy"],want) }
+func TestMachineSmartDNSRoutingEndpointsAreRetired(t *testing.T) {
+	app, _, _ := websocketTestApp(t)
+	for _, tc := range []struct {
+		name string
+		method string
+		handler func(http.ResponseWriter, *http.Request)
+	}{
+		{"read", http.MethodGet, app.handleGetMachineSmartDNSRouting},
+		{"write", http.MethodPut, app.handleSetMachineSmartDNSRouting},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(`{"config":"{}"}`))
+			req.SetPathValue("code", "node-a")
+			rec := httptest.NewRecorder()
+			tc.handler(rec, req)
+			if rec.Code != http.StatusGone {
+				t.Fatalf("retired SmartDNS endpoint status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
 	}
-}
-
-
-
-func TestHandleSetMachineSmartDNSRoutingSavesDraftWithoutOverwritingApprovedYAML(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "put-node-smartdns-routing-draft.db"))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := app.store.GetSetting("smartdns_routing_config_node-a"); err == nil {
+		t.Fatal("retired SmartDNS routing endpoint persisted configuration")
 	}
-	defer store.db.Close()
-	if err := store.UpdateSettings(map[string]string{
-		"agent_token": "global-token",
-		"agent_machine_node-a": "token-a",
-		"agent_machine_node-b": "token-b",
-		"agent_mihomo_secret_node-a": "secret-a",
-		"agent_mihomo_secret_node-b": "secret-b",
-		"smartdns_enabled_node-a": "true",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	proxy := Proxy{Name: "node-a-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true}
-	if err := store.CreateProxy(&proxy); err != nil {
-		t.Fatal(err)
-	}
-	originalA := "mode: rule\nsecret: approved-a\nproxies: []\nrules:\n  - MATCH,REJECT\n"
-	originalB := "mode: rule\nsecret: approved-b\nproxies: []\nrules:\n  - MATCH,DIRECT\n"
-	if err := store.SaveNodeConfig("node-a", originalA); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveNodeConfig("node-b", originalB); err != nil {
-		t.Fatal(err)
-	}
-	app := &App{store: store}
-body := `{"config":"{\"mode\":\"shared\",\"strategy\":\"fallback\",\"ipv4_proxy_name\":\"node-a-egress\",\"ipv6_proxy_name\":\"node-a-egress\"}"}`
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(body))
-	req.SetPathValue("code", "node-a")
-	rec := httptest.NewRecorder()
-	app.handleSetMachineSmartDNSRouting(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	savedA, err := store.GetNodeConfig("node-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	savedB, err := store.GetNodeConfig("node-b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if savedA == nil || savedA.YAML != originalA {
-		t.Fatalf("saving SmartDNS draft must not overwrite Agent A approved YAML: %#v", savedA)
-	}
-	if savedB == nil || savedB.YAML != originalB {
-		t.Fatalf("saving Agent A draft modified Agent B approved YAML: %#v", savedB)
-	}
-	raw, err := store.GetSetting("smartdns_routing_config_node-a")
-	if err != nil || !strings.Contains(raw, "fallback") {
-		t.Fatalf("Agent A SmartDNS draft not persisted: %q err=%v", raw, err)
-	}
-	if _, err := store.GetSetting("smartdns_routing_config_node-b"); err == nil {
-		t.Fatal("Agent A policy leaked into Agent B settings")
-	}
-	reason, err := store.AgentPolicyReview("node-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reason == "" {
-		t.Fatal("changed SmartDNS policy must mark Agent A for explicit review")
-	}
-}
-
-func TestHandleSetMachineSmartDNSRoutingRejectsPerClientUntilFieldAcceptance(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "put-node-per-client-routing.db"))
-	if err != nil { t.Fatal(err) }
-	defer store.db.Close()
-	if err := store.UpdateSettings(map[string]string{"agent_token":"global-token","agent_machine_node-a":"token-a","smartdns_enabled_node-a":"true"}); err != nil { t.Fatal(err) }
-	proxy := Proxy{Name:"node-a-egress",Type:"socks5",Server:"192.0.2.10",Port:1080,MachineCode:"node-a",Enabled:true}
-	if err := store.CreateProxy(&proxy); err != nil { t.Fatal(err) }
-	routingJSON, err := json.Marshal(SmartDNSRoutingConfig{Mode:SmartDNSProxyModePerClient,Strategy:SmartDNSStrategyFallback,Clients:[]SmartDNSClientRoute{{ClientCIDR:"192.168.50.0/24",ProxyName:"node-a-egress"}}})
-	if err != nil { t.Fatal(err) }
-	bodyJSON, err := json.Marshal(map[string]string{"config":string(routingJSON)})
-	if err != nil { t.Fatal(err) }
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(string(bodyJSON)))
-	req.SetPathValue("code","node-a")
-	rec := httptest.NewRecorder()
-	(&App{store:store}).handleSetMachineSmartDNSRouting(rec,req)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "隔离 DNS 运行时") { t.Fatalf("per-client policy draft must remain fail-closed until isolated DNS runtime readiness, status=%d body=%s",rec.Code,rec.Body.String()) }
-	if _, err := store.GetSetting("smartdns_routing_config_node-a"); err == nil { t.Fatal("rejected per-client policy was persisted") }
 }
 
 func TestRemoteAgentHostEgressReadinessRequiresCurrentAgentProofAndRuntime(t *testing.T) {
