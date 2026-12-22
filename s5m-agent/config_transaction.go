@@ -189,7 +189,7 @@ func waitForSmartDNSProcessStopped(timeout time.Duration) bool {
 // Mihomo runtime rules and SmartDNS DNS probes have passed.
 func applyAgentConfigTransaction(mihomoYAML, smartDNSConfig []byte, updateSmartDNS bool, centralURL string) error {
 	controllerPayload := mihomoYAML
-	if updateSmartDNS || len(smartDNSConfig) != 0 {
+	if updateSmartDNS {
 		return fmt.Errorf("Mihomo-only Agent refuses SmartDNS payloads and updates")
 	}
 	normalized, err := normalizeNoSmartDNSYAML(mihomoYAML)
