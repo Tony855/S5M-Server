@@ -236,8 +236,6 @@ createApp({
       if (code && String(code).trim()) {
         // Both editors follow the same node selection; load immediately on every change.
         loadNodeConfig();
-        loadSmartDNSConfig();
-        loadSmartDNSRoutingStrategy();
       }
     });
     let nodeConfigLoadGeneration = 0;
@@ -351,8 +349,6 @@ createApp({
       // the selected-node watcher only runs when the identity actually changes.
       if (alreadySelected && target) {
         loadNodeConfig();
-        loadSmartDNSConfig();
-        loadSmartDNSRoutingStrategy();
       }
     };
 

@@ -576,7 +576,6 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 		CommandResult         map[string]any    `json:"command_result,omitempty"`
 		PendingCommand        map[string]any    `json:"pending_command,omitempty"`
 		DesiredConfigSHA256   string            `json:"desired_config_sha256,omitempty"`
-		SmartDNSEnabled       *bool             `json:"smartdns_enabled,omitempty"`
 	}
 	result := make(map[string]AgentInfo)
 
@@ -628,10 +627,6 @@ func (a *App) handleGetAgents(w http.ResponseWriter, r *http.Request) {
 			HostEgressGeneration: hostEgressTransaction(settings, code).HostEgressGeneration,
 			HostEgressExpiresAt: hostEgressTransaction(settings, code).HostEgressExpiresAt,
 			CommandResult: commandResult, PendingCommand: pendingCommand,
-		}
-		if desired, ok := settings["smartdns_enabled_"+code]; ok {
-			enabled := desired == "true"
-			info.SmartDNSEnabled = &enabled
 		}
 		// This hashes the exact persisted node YAML. It is distinct from status.config_sha256,
 		// which reports the final per-Agent payload after runtime generation and normalization.
