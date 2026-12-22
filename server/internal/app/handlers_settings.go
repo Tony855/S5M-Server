@@ -130,10 +130,3 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存，已重新生成并保存已授权节点配置；在线 Agent 将在下次拉取时应用"})
 }
 
-func (a *App) handleGetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, http.StatusGone, "SmartDNS 功能已移除；请使用 Mihomo 原生 DNS 配置")
-}
-
-func (a *App) handleSetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, http.StatusGone, "SmartDNS 功能已移除；请使用 Mihomo 原生 DNS 配置")
-}
