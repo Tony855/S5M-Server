@@ -1712,18 +1712,9 @@ func TestReportHeartbeatWebSocketSuccess(t *testing.T) {
 				t.Errorf("unexpected heartbeat payload: %#v", msg)
 				return
 			}
-			wantSmartDNS := map[string]any{
-				"smartdns_image_included": true,
-				"smartdns_available": true,
-				"smartdns_running": true,
-				"smartdns_dns_healthy": true,
-				"smartdns_version": "SmartDNS 1.2026.01",
-				"smartdns_config_sha256": "abc123",
-				"smartdns_last_error": "",
-			}
-			for key, want := range wantSmartDNS {
-				if got := msg.Status[key]; got != want {
-					t.Errorf("heartbeat SmartDNS field %q = %#v, want %#v", key, got, want)
+			for key := range msg.Status {
+				if strings.HasPrefix(strings.ToLower(key), "smartdns_") {
+					t.Errorf("legacy SmartDNS heartbeat field %q must not be sent", key)
 				}
 			}
 			if err := conn.WriteJSON(map[string]any{"type": "heartbeat.ack", "id": msg.ID, "ok": true}); err != nil {

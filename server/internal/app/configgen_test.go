@@ -968,7 +968,7 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 	}{
 		{mode: "global", want: []string{"MATCH,PROXY", "DOMAIN,controller.example.com,DIRECT"}},
 		{mode: "split", want: []string{"MATCH,PROXY"}},
-		{mode: "rule", want: []string{"DOMAIN,controller.example.com,DIRECT", "PROCESS-NAME,smartdns,proxy-a", "MATCH,PROXY"}},
+		{mode: "rule", want: []string{"DOMAIN,controller.example.com,DIRECT", "MATCH,PROXY"}},
 		{mode: "return", want: []string{"DOMAIN,controller.example.com,DIRECT", "GEOIP,CN,PROXY", "MATCH,DIRECT"}},
 		{mode: "game", want: []string{"DOMAIN-SUFFIX,steampowered.com,PROXY", "MATCH,DIRECT"}},
 	}
@@ -994,15 +994,15 @@ func TestBuildConfigRoutingModesAndControllerBypass(t *testing.T) {
 					t.Errorf("controller/domain bypasses must precede the CN proxy rule:\n%s", got)
 				}
 			}
+			if strings.Contains(strings.ToLower(got), "smartdns") || strings.Contains(got, "6053") || strings.Contains(got, "6054") {
+				t.Errorf("Mihomo-only mode %s retained legacy SmartDNS routing: %s", tt.mode, got)
+			}
 			if tt.mode == "rule" {
 				if !strings.Contains(got, "MATCH,PROXY") || strings.Contains(got, "MATCH,DIRECT") || strings.Contains(got, "MATCH,REJECT") {
 					t.Errorf("rule mode must route unmatched traffic through PROXY:\n%s", got)
 				}
 				if strings.Index(got, "DOMAIN,controller.example.com,DIRECT") > strings.Index(got, "MATCH,PROXY") {
 					t.Errorf("controller bypass must appear before terminal proxy rule:\n%s", got)
-				}
-				if strings.Index(got, "PROCESS-NAME,smartdns,proxy-a") > strings.Index(got, "MATCH,PROXY") {
-					t.Errorf("SmartDNS encrypted upstream traffic must use the proxy before terminal proxy rule:\n%s", got)
 				}
 			}
 		})
@@ -1550,64 +1550,25 @@ func TestRestoreAgentDNSNameserverIsIdempotentAndRejectsMalformedYAML(t *testing
 	if _, _, err := restoreAgentDNSNameserver(legacy, "dns: [unterminated"); err == nil { t.Fatal("malformed baseline YAML must fail") }
 }
 
-func TestSmartDNSProcessRoutingRulePrecedesAllTerminalPolicies(t *testing.T) {
-	proxies := []Proxy{{
-		Name: "dns-egress", Type: "socks5", Server: "192.0.2.53",
-		Port: 1080, MachineCode: "node-a", Enabled: true,
-	}}
-	for _, mode := range []string{"global", "split", "rule", "return", "game"} {
+func TestMihomoOnlyConfigNeverGeneratesSmartDNSProcessRoutes(t *testing.T) {
+	for _, mode := range []string{"global", "rule", "split", "return", "game"} {
 		t.Run(mode, func(t *testing.T) {
-			got, err := buildConfigFromProxiesWithMode(proxies, "node-a", "test-secret", mode, "")
-			if err != nil {
-				t.Fatalf("build config: %v", err)
-			}
+			got, err := buildConfigFromProxiesWithMode(nil, "node-a", "test-secret", mode, "controller.example.com")
+			if err != nil { t.Fatalf("build config: %v", err) }
 			var config map[string]any
-			if err := yaml.Unmarshal([]byte(got), &config); err != nil {
-				t.Fatalf("decode generated config: %v", err)
-			}
+			if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode config: %v", err) }
 			rules, ok := config["rules"].([]any)
-			if !ok {
-				t.Fatalf("rules is not a sequence: %#v", config["rules"])
-			}
-			processIndex, terminalIndex := -1, -1
-			processCount, terminalCount := 0, 0
-			for i, raw := range rules {
+			if !ok { t.Fatalf("rules is not a sequence: %#v", config["rules"]) }
+			terminalCount := 0
+			for _, raw := range rules {
 				rule, ok := raw.(string)
-				if !ok {
-					t.Fatalf("rule %d is not a string: %#v", i, raw)
+				if !ok { t.Fatalf("rule is not a string: %#v", raw) }
+				if strings.Contains(strings.ToLower(rule), "smartdns") || strings.Contains(rule, "6053") || strings.Contains(rule, "6054") {
+					t.Fatalf("Mihomo-only mode %s retained SmartDNS route %q", mode, rule)
 				}
-				if strings.HasPrefix(rule, "PROCESS-NAME,smartdns,") {
-					processCount++
-					processIndex = i
-					if rule != "PROCESS-NAME,smartdns,dns-egress" {
-						t.Errorf("unexpected SmartDNS route target %q", rule)
-					}
-				}
-				if strings.HasPrefix(rule, "MATCH,") {
-					terminalCount++
-					terminalIndex = i
-				}
+				if strings.HasPrefix(rule, "MATCH,") { terminalCount++ }
 			}
-			if mode == "return" {
-				if processCount != 0 {
-					t.Fatalf("return mode must route SmartDNS upstreams by destination geography, not force all DNS overseas traffic through proxy: %#v", rules)
-				}
-				for _, raw := range rules {
-					if strings.Contains(raw.(string), "dns.cloudflare.com,") || strings.Contains(raw.(string), "dns.google,") {
-						t.Fatalf("return mode must not force overseas DNS endpoints through proxy: %#v", rules)
-					}
-				}
-			} else {
-				if processCount != 1 {
-					t.Fatalf("expected exactly one SmartDNS process route, got %d: %#v", processCount, rules)
-				}
-				if terminalCount != 1 || terminalIndex <= processIndex {
-					t.Fatalf("SmartDNS process route must precede the sole terminal MATCH: process=%d terminal=%d rules=%#v", processIndex, terminalIndex, rules)
-				}
-			}
-			if terminalCount != 1 {
-				t.Fatalf("expected exactly one terminal MATCH, got %d: %#v", terminalCount, rules)
-			}
+			if terminalCount != 1 { t.Fatalf("expected exactly one terminal MATCH, got %d: %#v", terminalCount, rules) }
 		})
 	}
 }

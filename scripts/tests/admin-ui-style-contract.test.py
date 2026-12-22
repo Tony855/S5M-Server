@@ -102,17 +102,17 @@ assert "{{ item.hostname || '主机名未上报' }}" in html, "registered device
 assert 'role="listitem" :aria-label="\'节点设备 \' + item.code' in html, "each instance card needs an accessible name"
 assert 'role="group" aria-label="设备授权与连接状态"' in html, "instance authorization and connectivity statuses need a group label"
 assert 'role="group" :aria-label="\'设备操作 \' + item.code' in html, "instance actions need a per-instance group label"
-assert 'role="group" aria-label="当前设备代理模式"' in html and 'class="device-smartdns-toggle"' in html, "device mode and SmartDNS controls must be available in device details"
+assert 'role="group" aria-label="当前设备代理模式"' in html and 'class="device-smartdns-toggle"' not in html, "device mode remains available and SmartDNS toggle is retired"
 assert "@media(max-width:600px)" in css and ".machine-proxy-mode{display:grid!important" in css, "instance proxy mode controls must stack on mobile"
 assert re.search(r"\.instance-actions \.el-button\s*\{[^}]*white-space:\s*normal", css), "instance action labels must wrap rather than overflow"
 
 
-# Per-node YAML and SmartDNS configuration controls retain accessible labels and mobile layouts.
+# Per-node YAML and native Mihomo DNS controls retain accessible labels and mobile layouts.
 assert 'device-detail-header' in html and 'el-tabs v-model="deviceDetailTab"' in html, "per-device detail header and tabs must replace the global configuration selector"
 assert '.config-node-selector' not in css, "removed global configuration selector must not leave unused responsive styles"
 assert 'label="Mihomo 配置"' in html and 'label="DNS 配置"' in html, "Mihomo and DNS settings must have separate device tabs"
 assert 'label="配置同步与诊断"' not in html and 'name="diagnostics"' not in html, "duplicate device diagnostics tab must be removed"
-assert 'label="SmartDNS 管理"' in html, "SmartDNS management must remain a separate device tab"
+assert 'label="SmartDNS 管理"' not in html and 'smartdns-yaml-editor' not in html, "SmartDNS management UI must be removed"
 overview_start = html.index('<el-tab-pane label="设备概览"')
 overview_end = html.index('</el-tab-pane>', overview_start)
 overview_tab = html[overview_start:overview_end]
@@ -126,10 +126,7 @@ assert 'aria-label="当前设备运行诊断"' in mihomo_tab, "current device ru
 assert 'class="node-config-toolbar" role="group"' in html, "node config refresh controls need a semantic group"
 assert 'class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置"' in html, "Mihomo DNS settings need a device-scoped semantic group"
 assert 'class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置"' in html, "node YAML editor needs an accessible label"
-assert 'class="smartdns-yaml-editor" aria-label="当前节点 SmartDNS YAML 配置"' in html, "SmartDNS YAML editor needs an accessible label"
-assert 'role="group" aria-label="SmartDNS 运行状态详情"' in html, "SmartDNS status summary needs a semantic group"
 assert 'class="node-config-actions" role="group" aria-label="当前节点配置保存操作"' in html, "current node config save action needs a semantic group"
-assert 'role="group" aria-label="SmartDNS 配置操作"' in html, "SmartDNS actions need a semantic group"
 assert '@media(max-width:640px)' in css and '.device-detail-tabs .el-tabs__nav-wrap{overflow-x:auto}' in css, "device detail tabs must remain horizontally navigable on mobile"
 assert '@media(max-width:600px)' in css and '.node-config-actions{display:grid!important' in css, "node config actions must stack on mobile"
 assert '.node-yaml-editor textarea{min-height:360px}' in css, "node YAML editor needs a readable minimum height"
@@ -161,8 +158,6 @@ assert '.instance-row .instance-actions { display: grid; grid-template-columns: 
 # Responsive breakpoint contracts: keep tablet, compact-phone, and narrow-phone layouts distinct.
 assert '@media(max-width:1100px){.dashboard-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}' in css, "dashboard metrics must use two columns at tablet widths"
 assert '@media(max-width:380px){.dashboard-metric-grid{grid-template-columns:minmax(0,1fr)}}' in css, "dashboard metrics must collapse to one column on narrow phones"
-assert '@media(max-width:900px){.smartdns-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}' in css, "SmartDNS status cards must reduce columns on compact screens"
-assert '@media(max-width:560px){.smartdns-status-grid{grid-template-columns:1fr 1fr}' in css, "SmartDNS status cards must retain the intended two-column phone layout"
 assert '.proxy-editor-dialog .el-dialog__body,' in css and 'max-height:calc(100dvh - 190px)' in css, "proxy dialogs must fit within mobile viewport height"
 
 
