@@ -495,17 +495,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return fmt.Errorf("WebSocket 命令缺少有效 ID")
 			}
 			cmd := *commandEnvelope.Command
-			commandStatus, message, _, journalErr := executeAgentCommandWithJournal(cmd, func() (string, string, error) {
+			commandStatus, message, journalErr := executeAgentCommandWithJournal(cmd, func() (string, error) {
 				var commandErr error
 				message := ""
-				commandConfig := ""
 				switch cmd.Type {
 				case "update_mihomo":
 					message, commandErr = updateMihomoKernel(cmd)
 				default:
 					commandErr = fmt.Errorf("不支持的 Agent 命令类型: %s", cmd.Type)
 				}
-				return message, commandConfig, commandErr
+				return message, commandErr
 			})
 			if journalErr != nil {
 				// A journal error is not an executed command result. ACKing it as
