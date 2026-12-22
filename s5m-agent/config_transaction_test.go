@@ -250,140 +250,68 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 	}
 }
 
-func TestConfigTransactionRestoresSmartDNSAndManagedCIDRsWhenDNSHealthFails(t *testing.T) {
+func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	transactionSmartDNSProcessRunning = func() bool { return true }
-	reloadCalls := 0
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) {
-		if err := atomicWriteFile(mihomoConfigPath(), []byte("candidate-mihomo"), 0600); err != nil {
-			return false, err
-		}
-		if err := atomicWriteFile(managedRouteCIDRsPath(), []byte("[\"203.0.113.30/32\"]"), 0600); err != nil {
-			return false, err
-		}
-		return true, nil
-	}
+	reloadCalls, healthCalls, restartCalls := 0, 0, 0
+	transactionMergeMihomo = func([]byte, string) (bool, error) { t.Fatal("Mihomo merge must not run for rejected SmartDNS payload"); return false, nil }
 	transactionReloadMihomo = func() error { reloadCalls++; return nil }
-	transactionApplySmartDNS = func(data []byte, cleanup bool) (string, error) {
-		if cleanup {
-			t.Fatal("joint transaction must retain SmartDNS backup until joint commit")
-		}
-		return "", atomicWriteFile(smartDNSConfigPath, data, 0600)
-	}
-	healthCalls := 0
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
-		healthCalls++
-		return healthCalls > 1 // candidate fails, restored configuration passes
-	}
-	restarts := 0
-	transactionRestartSmartDNS = func() error { restarts++; return nil }
+	transactionApplySmartDNS = func([]byte, bool) (string, error) { t.Fatal("SmartDNS writer must not run"); return "", nil }
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return true }
+	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), []byte("candidate-smartdns"), true, "")
-	if err == nil {
-		t.Fatal("expected injected SmartDNS health-check failure")
-	}
-	if got := configTransactionRollbackState(err); got != "succeeded" {
-		t.Fatalf("actual joint rollback must report succeeded after restoring SmartDNS and Mihomo: got %q, err=%v", got, err)
+	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+		t.Fatalf("expected fail-closed rejection of SmartDNS payload, got %v", err)
 	}
 	for name, want := range map[string][]byte{
-		"config.yaml":                  []byte("old-mihomo"),
-		"controller-route-cidrs.json":  []byte("[\"192.0.2.10/32\"]"),
-		"controller-config.yaml":       []byte("old-controller-hash"),
-		"smartdns.conf":                []byte("old-smartdns"),
+		"config.yaml": []byte("old-mihomo"),
+		"controller-route-cidrs.json": []byte("[\"192.0.2.10/32\"]"),
+		"controller-config.yaml": []byte("old-controller-hash"),
+		"smartdns.conf": []byte("old-smartdns"),
 	} {
 		got, readErr := os.ReadFile(filepath.Join(dir, name))
-		if readErr != nil {
-			t.Fatalf("read %s: %v", name, readErr)
-		}
-		if !bytes.Equal(got, want) {
-			t.Fatalf("%s not restored: got %q want %q", name, got, want)
-		}
+		if readErr != nil || !bytes.Equal(got, want) { t.Fatalf("%s changed after rejected payload: got=%q err=%v", name, got, readErr) }
 	}
-	if reloadCalls != 2 {
-		t.Fatalf("expected candidate and rollback Mihomo reloads, got %d", reloadCalls)
+	if reloadCalls != 0 || healthCalls != 0 || restartCalls != 0 {
+		t.Fatalf("rejected SmartDNS payload caused runtime side effects: reload=%d health=%d restart=%d", reloadCalls, healthCalls, restartCalls)
 	}
-	if healthCalls != 2 || restarts != 1 {
-		t.Fatalf("expected failed candidate DNS check plus successful rollback check; health=%d restarts=%d", healthCalls, restarts)
+	if _, statErr := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected payload must not create a recovery journal: %v", statErr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "smartdns.conf.previous")); err != nil {
-		t.Fatalf("SmartDNS rollback copy should remain available after failed transaction: %v", err)
-	}
-}
-
-
-func TestConfigTransactionPreservesPreexistingStoppedSmartDNSOnRollback(t *testing.T) {
+}func TestConfigTransactionRejectsSmartDNSMutationWithoutChangingStoppedRuntime(t *testing.T) {
 	_, _ = setupConfigTransactionFixture(t)
-	// This models a resolver already held down by the fail-closed proxy-egress
-	// gate before the config transaction starts.
 	transactionSmartDNSProcessRunning = func() bool { return false }
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
-	transactionReloadMihomo = func() error { return nil }
-	transactionApplySmartDNS = func([]byte, bool) (string, error) {
-		return "", errors.New("SmartDNS 配置文件已是目标版本，但 UDP/TCP DNS 健康检查失败")
-	}
-	transactionRestartSmartDNS = func() error {
-		t.Fatal("rollback must not restart SmartDNS that was already stopped before the transaction")
-		return nil
-	}
-	transactionStopSmartDNS = func() error {
-		t.Fatal("rollback must not stop a resolver that remains stopped")
-		return nil
-	}
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
-		t.Fatal("a deliberately stopped fail-closed resolver must not be reported DNS-healthy")
-		return false
-	}
+	transactionRestartSmartDNS = func() error { t.Fatal("removed SmartDNS runtime must never be restarted"); return nil }
+	transactionStopSmartDNS = func() error { t.Fatal("removed SmartDNS runtime must never be stopped"); return nil }
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool { t.Fatal("removed SmartDNS runtime must never be probed"); return false }
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "UDP/TCP DNS 健康检查失败") {
-		t.Fatalf("transaction must still report the candidate as not ready, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+		t.Fatalf("expected fail-closed rejection, got %v", err)
 	}
-	if got := configTransactionRollbackState(err); got != "succeeded" {
-		t.Fatalf("restoring the prior stopped state must count as a successful rollback, got %q: %v", got, err)
+	if got := configTransactionRollbackState(err); got != "not_reported" {
+		t.Fatalf("rejected pre-transaction payload must not claim a rollback, got %q", got)
 	}
 	if _, statErr := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
-		t.Fatalf("successful restoration must not strand the recovery journal, stat error=%v", statErr)
+		t.Fatalf("rejected payload must not strand a recovery journal: %v", statErr)
 	}
-}
-
-func TestConfigTransactionReportsSmartDNSRollbackRestartFailure(t *testing.T) {
+}func TestConfigTransactionRejectsSmartDNSMutationWithoutRestartAttempt(t *testing.T) {
 	_, _ = setupConfigTransactionFixture(t)
-	transactionSmartDNSProcessRunning = func() bool { return true }
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return true, nil }
-	transactionReloadMihomo = func() error { return nil }
-	transactionApplySmartDNS = func(data []byte, _ bool) (string, error) {
-		return "", atomicWriteFile(smartDNSConfigPath, data, 0600)
-	}
-	healthCalls := 0
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
-		healthCalls++
-		return false // candidate fails; rollback restart must still be attempted
-	}
-	restartCalls := 0
-	transactionRestartSmartDNS = func() error {
-		restartCalls++
-		return errors.New("injected SmartDNS restart failure")
-	}
+	restartCalls, healthCalls := 0, 0
+	transactionRestartSmartDNS = func() error { restartCalls++; return errors.New("unexpected legacy restart") }
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return false }
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
-	if err == nil {
-		t.Fatal("expected rollback restart failure to be returned")
+	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+		t.Fatalf("expected fail-closed rejection, got %v", err)
 	}
-	if got := configTransactionRollbackState(err); got != "failed" {
-		t.Fatalf("actual rollback must report failed when restoring SmartDNS restart fails: got %q, err=%v", got, err)
+	if restartCalls != 0 || healthCalls != 0 {
+		t.Fatalf("legacy SmartDNS recovery hooks were called: restart=%d health=%d", restartCalls, healthCalls)
 	}
-	if !strings.Contains(err.Error(), "重启回滚后的 SmartDNS 失败") {
-		t.Fatalf("error should identify SmartDNS rollback restart failure, got: %v", err)
+	if got := configTransactionRollbackState(err); got != "not_reported" {
+		t.Fatalf("no transaction was started, rollback state must be not_reported, got %q", got)
 	}
-	if restartCalls != 1 {
-		t.Fatalf("expected one rollback restart attempt, got %d", restartCalls)
-	}
-	if healthCalls != 1 {
-		t.Fatalf("must not probe health after restart failed, got %d probes", healthCalls)
-	}
-}
-
-func TestConfigTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testing.T) {
+}func TestConfigTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
 	transactionReloadMihomo = func() error { return nil }
@@ -1079,69 +1007,24 @@ func TestSmartDNSDisableTransitionRejectsMissingDependenciesBeforeMutation(t *te
 
 
 
-func TestPerClientTransactionRestartsRestoredSmartDNSAfterPostApplyFailure(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
-	transactionSmartDNSProcessRunning = func() bool { return true }
-	oldDisabledPath := smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(dir, "smartdns.disabled")
-	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
-
-	oldConfig := []byte("proxy-server socks5://127.0.0.1:15000 -name s5m-smartdns-15000\n")
-	if err := os.WriteFile(smartDNSConfigPath, oldConfig, 0600); err != nil {
-		t.Fatal(err)
-	}
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
-	transactionReloadMihomo = func() error { return nil }
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
-		t.Fatal("per-client rollback must use its contract-aware health probe")
-		return false
-	}
-	restartCalls, perClientHealthCalls := 0, 0
+func TestPerClientSmartDNSTransactionIsRejectedBeforeIngressOrRuntimeWork(t *testing.T) {
+	_, _ = setupConfigTransactionFixture(t)
+	restartCalls, perClientHealthCalls, postApplyCalls := 0, 0, 0
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	transactionReadSmartDNSHostIngressAttestation = func() (smartDNSHostIngressAttestation, error) {
-		return smartDNSHostIngressAttestation{
-			Version: 1, UpdatedAt: time.Now().Unix(), Interface: "eth1",
-			IPv4Address: "172.31.10.2", ClientCIDRs: []string{"192.168.50.0/24"},
-			SourceIPPreserved: true, FirewallReady: true, FirewallPersistent: true,
-			UDPReady: true, TCPReady: true,
-		}, nil
-	}
-	transactionWaitSmartDNSPerClientHealthy = func(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) bool {
-		perClientHealthCalls++
-		if !bytes.Equal(data, oldConfig) {
-			t.Fatalf("rollback probe received %q, want restored old config %q", data, oldConfig)
-		}
-		if attestation.IPv4Address != "172.31.10.2" || timeout != 5*time.Second {
-			t.Fatalf("rollback probe received wrong attestation/timeout: %#v %s", attestation, timeout)
-		}
-		return true
-	}
+	transactionWaitSmartDNSPerClientHealthy = func([]byte, smartDNSHostIngressAttestation, time.Duration) bool { perClientHealthCalls++; return true }
 
-	applySmartDNS := func(data []byte, cleanup bool) (string, error) {
-		if cleanup {
-			t.Fatal("joint transaction must retain the SmartDNS backup until commit")
-		}
-		return "", atomicWriteFile(smartDNSConfigPath, data, 0600)
+	err := applyAgentConfigTransaction([]byte("candidate-mihomo"), []byte("candidate-smartdns"), true, "")
+	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+		t.Fatalf("expected Mihomo-only runtime to reject per-client SmartDNS payload, got %v", err)
 	}
-	postApplyFailure := errors.New("injected ingress proof expiry")
-	err := applyAgentConfigTransactionWithSmartDNSApply(
-		[]byte("candidate-mihomo"), []byte("candidate-smartdns"), true, "",
-		false, []byte("candidate-mihomo"), true, applySmartDNS,
-		func() error { return postApplyFailure },
-	)
-	if !errors.Is(err, postApplyFailure) {
-		t.Fatalf("expected post-apply ingress failure, got %v", err)
+	_ = postApplyCalls
+	if restartCalls != 0 || perClientHealthCalls != 0 {
+		t.Fatalf("rejected per-client payload reached removed runtime: restarts=%d probes=%d", restartCalls, perClientHealthCalls)
 	}
-	got, readErr := os.ReadFile(smartDNSConfigPath)
-	if readErr != nil || !bytes.Equal(got, oldConfig) {
-		t.Fatalf("old SmartDNS config was not restored: got=%q err=%v", got, readErr)
+	if got := configTransactionRollbackState(err); got != "not_reported" {
+		t.Fatalf("rejected payload must not report a rollback, got %q", got)
 	}
-	if restartCalls != 1 || perClientHealthCalls != 1 {
-		t.Fatalf("per-client rollback must restart and verify restored config: restarts=%d perClientHealth=%d", restartCalls, perClientHealthCalls)
-	}
-}
-
-func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
+}func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
 	t.Setenv("S5M_ROUTEROS", "1")
 	applyCalled := false
 	err := applyAgentConfigTransactionWithSmartDNSApply(
