@@ -19,7 +19,7 @@ type agentWSConfigTransaction struct {
 	BaseGeneration uint64 `json:"base_generation,omitempty"`
 	BaseGenerationKnown bool `json:"base_generation_known,omitempty"`
 	DesiredSHA256  string `json:"desired_sha256"`
-	SmartDNSSHA256 string `json:"smartdns_sha256"`
+	SmartDNSSHA256 string `json:"smartdns_sha256,omitempty"`
 	State          string `json:"state"`
 	ApplyState     string `json:"apply_state,omitempty"`
 	RollbackState  string `json:"rollback_state,omitempty"`
@@ -68,8 +68,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 		decoded, err := hex.DecodeString(value)
 		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
 	}
-	if !validHash(msg.AppliedSHA256, msg.ApplyState == "failed") ||
-		!validHash(msg.SmartDNSAppliedSHA256, true) || len(msg.Message) > 2048 {
+	if !validHash(msg.AppliedSHA256, msg.ApplyState == "failed") || len(msg.Message) > 2048 {
 		return fmt.Errorf("配置事务 ACK 摘要或消息无效")
 	}
 	settings, err := a.store.GetSettings()
@@ -87,9 +86,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 			(transaction.State != "applied" && transaction.State != "activated") ||
 			transaction.ApplyState != "applied" ||
 			transaction.AppliedSHA256 != transaction.DesiredSHA256 ||
-			transaction.SmartDNSAppliedSHA256 != transaction.SmartDNSSHA256 ||
 			msg.AppliedSHA256 != transaction.DesiredSHA256 ||
-			msg.SmartDNSAppliedSHA256 != transaction.SmartDNSSHA256 ||
 			msg.RollbackState != "none" {
 			return fmt.Errorf("配置未变更确认与当前已应用 generation 或摘要不匹配")
 		}
@@ -100,7 +97,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	}
 	if transaction.State == "applied" || transaction.State == "activated" || transaction.State == "failed" {
 		if transaction.ApplyState == msg.ApplyState && transaction.RollbackState == msg.RollbackState &&
-			transaction.AppliedSHA256 == msg.AppliedSHA256 && transaction.SmartDNSAppliedSHA256 == msg.SmartDNSAppliedSHA256 {
+			transaction.AppliedSHA256 == msg.AppliedSHA256 {
 			return nil
 		}
 		return fmt.Errorf("同一配置事务收到冲突的重复 ACK")
@@ -119,9 +116,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 		if msg.AppliedSHA256 != transaction.DesiredSHA256 {
 			return fmt.Errorf("Agent 已应用摘要与主控期望摘要不一致")
 		}
-		if transaction.SmartDNSSHA256 != msg.SmartDNSAppliedSHA256 {
-			return fmt.Errorf("Agent SmartDNS 应用摘要与主控期望摘要不一致")
-		}
+		
 	}
 	transaction.State = "applied"
 	if msg.ApplyState == "failed" {
@@ -130,18 +125,20 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	transaction.ApplyState = msg.ApplyState
 	transaction.RollbackState = msg.RollbackState
 	transaction.AppliedSHA256 = msg.AppliedSHA256
-	transaction.SmartDNSAppliedSHA256 = msg.SmartDNSAppliedSHA256
+	// Legacy SmartDNS receipt fields are accepted on input for rolling upgrades,
+	// but are intentionally cleared from all newly persisted Mihomo-only state.
+	transaction.SmartDNSSHA256 = ""
+	transaction.SmartDNSAppliedSHA256 = ""
+	transaction.SmartDNSHealthKnownAtFailure = false
+	transaction.SmartDNSHealthyAtFailure = false
+	transaction.SmartDNSSourceSHA256 = ""
+	transaction.SmartDNSRoutingSHA256 = ""
+	transaction.SmartDNSHealthKnown = false
+	transaction.SmartDNSHealthy = false
+	transaction.SmartDNSDomesticKnown = false
+	transaction.SmartDNSDomesticListener = false
 	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
 	transaction.ServerReceivedAt = time.Now().Unix()
-	if msg.ApplyState == "failed" {
-		var status map[string]any
-		if json.Unmarshal([]byte(settings["agent_status_"+machineCode]), &status) == nil {
-			if healthy, ok := status["smartdns_dns_healthy"].(bool); ok {
-				transaction.SmartDNSHealthKnownAtFailure = true
-				transaction.SmartDNSHealthyAtFailure = healthy
-			}
-		}
-	}
 	encoded, err := json.Marshal(transaction)
 	if err != nil { return err }
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
@@ -151,13 +148,11 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 		slog.Warn("Agent 配置应用失败", "machine_code", machineCode, "request_id", transaction.ID,
 			"generation", transaction.Generation, "apply_state", transaction.ApplyState, "rollback_state", transaction.RollbackState,
 			"desired_sha256", transaction.DesiredSHA256, "applied_sha256", transaction.AppliedSHA256,
-			"smartdns_sha256", transaction.SmartDNSSHA256, "smartdns_applied_sha256", transaction.SmartDNSAppliedSHA256,
 			"message", transaction.Message)
 	} else {
 		slog.Info("Agent 已确认配置应用", "machine_code", machineCode, "request_id", transaction.ID,
 			"generation", transaction.Generation, "apply_state", transaction.ApplyState, "rollback_state", transaction.RollbackState,
-			"desired_sha256", transaction.DesiredSHA256, "applied_sha256", transaction.AppliedSHA256,
-			"smartdns_sha256", transaction.SmartDNSSHA256, "smartdns_applied_sha256", transaction.SmartDNSAppliedSHA256)
+			"desired_sha256", transaction.DesiredSHA256, "applied_sha256", transaction.AppliedSHA256)
 	}
 	a.publishBrowserEvent(map[string]any{
 		"type": "agent.config.updated", "machine_code": machineCode,
@@ -182,7 +177,7 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 		decoded, err := hex.DecodeString(value)
 		return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
 	}
-	if !validHash(msg.AppliedSHA256, false) || !validHash(msg.SmartDNSAppliedSHA256, true) {
+	if !validHash(msg.AppliedSHA256, false) {
 		return fmt.Errorf("Activated receipt digest 无效")
 	}
 	settings, err := a.store.GetSettings()
@@ -195,9 +190,8 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 		return fmt.Errorf("当前 Agent 没有可激活的配置事务")
 	}
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration ||
-		transaction.DesiredSHA256 != msg.AppliedSHA256 || transaction.SmartDNSSHA256 != msg.SmartDNSAppliedSHA256 ||
-		transaction.ApplyState != "applied" || transaction.AppliedSHA256 != msg.AppliedSHA256 ||
-		transaction.SmartDNSAppliedSHA256 != msg.SmartDNSAppliedSHA256 {
+		transaction.DesiredSHA256 != msg.AppliedSHA256 ||
+		transaction.ApplyState != "applied" || transaction.AppliedSHA256 != msg.AppliedSHA256 {
 		return fmt.Errorf("Activated receipt 与已确认 Apply 快照不匹配")
 	}
 	if transaction.State == "activated" {
@@ -215,10 +209,19 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
 		return fmt.Errorf("持久化 Activated 状态失败: %w", err)
 	}
+	transaction.SmartDNSSHA256 = ""
+	transaction.SmartDNSAppliedSHA256 = ""
+	transaction.SmartDNSHealthKnownAtFailure = false
+	transaction.SmartDNSHealthyAtFailure = false
+	transaction.SmartDNSSourceSHA256 = ""
+	transaction.SmartDNSRoutingSHA256 = ""
+	transaction.SmartDNSHealthKnown = false
+	transaction.SmartDNSHealthy = false
+	transaction.SmartDNSDomesticKnown = false
+	transaction.SmartDNSDomesticListener = false
 	slog.Info("Agent 配置已完成激活", "machine_code", machineCode, "request_id", transaction.ID,
 		"generation", transaction.Generation, "desired_sha256", transaction.DesiredSHA256,
-		"applied_sha256", transaction.AppliedSHA256, "smartdns_sha256", transaction.SmartDNSSHA256,
-		"smartdns_applied_sha256", transaction.SmartDNSAppliedSHA256, "activated_at", transaction.ActivatedAt)
+		"applied_sha256", transaction.AppliedSHA256, "activated_at", transaction.ActivatedAt)
 	a.publishBrowserEvent(map[string]any{
 		"type": "agent.config.updated", "machine_code": machineCode,
 		"generation": transaction.Generation, "request_id": transaction.ID,

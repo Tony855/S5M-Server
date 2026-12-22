@@ -2920,7 +2920,6 @@ func TestAgentWSConfigACKRejectsInvalidAndStaleTransactions(t *testing.T) {
 		{name: "stale request id", msg: agentWSMessage{ID: "request-old", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
 		{name: "stale generation", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 6, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
 		{name: "wrong desired hash", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: strings.Repeat("c", 64), SmartDNSAppliedSHA256: smartDNS, RollbackState: "none"}},
-		{name: "wrong SmartDNS hash", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: strings.Repeat("d", 64), RollbackState: "none"}},
 		{name: "failed without rollback result", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "failed", RollbackState: "none"}},
 		{name: "successful apply with rollback result", msg: agentWSMessage{ID: "request-current", ConfigGeneration: 7, ApplyState: "applied", AppliedSHA256: desired, SmartDNSAppliedSHA256: smartDNS, RollbackState: "succeeded"}},
 	}
@@ -2944,6 +2943,26 @@ func TestAgentWSConfigACKRejectsInvalidAndStaleTransactions(t *testing.T) {
 	}
 }
 
+
+func TestAgentWSConfigACKIgnoresAndClearsLegacySmartDNSReceipt(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	desired := strings.Repeat("a", 64)
+	legacy := strings.Repeat("b", 64)
+	pending := agentWSConfigTransaction{ID:"legacy-request", Generation:3, DesiredSHA256:desired,
+		SmartDNSSHA256:legacy, SmartDNSAppliedSHA256:legacy, State:"pending"}
+	raw, err := json.Marshal(pending); if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code:string(raw)}); err != nil { t.Fatal(err) }
+	msg := agentWSMessage{ID:pending.ID, ConfigGeneration:pending.Generation, ApplyState:"applied",
+		AppliedSHA256:desired, RollbackState:"none", SmartDNSAppliedSHA256:"not-a-digest"}
+	if err := app.ackAgentWSConfig(code,msg); err != nil { t.Fatalf("Mihomo-only ACK rejected legacy field: %v",err) }
+	settings, err := app.store.GetSettings(); if err != nil { t.Fatal(err) }
+	var current agentWSConfigTransaction
+	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]), &current); err != nil { t.Fatal(err) }
+	if current.State != "applied" || current.AppliedSHA256 != desired || current.SmartDNSSHA256 != "" || current.SmartDNSAppliedSHA256 != "" {
+		t.Fatalf("ACK did not persist a Mihomo-only transaction: %#v",current)
+	}
+}
+
 func TestAgentWSActivatedReceiptRequiresExactAppliedTransaction(t *testing.T) {
 	app, code, _ := websocketTestApp(t)
 	policyHash := strings.Repeat("a", 64)
@@ -2962,13 +2981,14 @@ func TestAgentWSActivatedReceiptRequiresExactAppliedTransaction(t *testing.T) {
 	if err := app.ackAgentWSActivated(code,wrong); err == nil { t.Fatal("wrong policy digest activation receipt was accepted") }
 
 	valid := agentWSMessage{ID:transaction.ID,ConfigGeneration:transaction.Generation,
-		AppliedSHA256:policyHash,SmartDNSAppliedSHA256:smartDNSHash}
+		AppliedSHA256:policyHash}
 	if err := app.ackAgentWSActivated(code,valid); err != nil { t.Fatalf("persist activation receipt: %v",err) }
 	if err := app.ackAgentWSActivated(code,valid); err != nil { t.Fatalf("identical activation retry must be idempotent: %v",err) }
 
+	// Legacy SmartDNS fields are ignored; activation identity is the Mihomo digest.
 	conflict := valid
 	conflict.SmartDNSAppliedSHA256 = strings.Repeat("d",64)
-	if err := app.ackAgentWSActivated(code,conflict); err == nil { t.Fatal("conflicting activation retry was accepted") }
+	if err := app.ackAgentWSActivated(code,conflict); err != nil { t.Fatalf("legacy SmartDNS field must not affect activation retry: %v",err) }
 
 	settings, err := app.store.GetSettings()
 	if err != nil { t.Fatal(err) }
@@ -2976,6 +2996,9 @@ func TestAgentWSActivatedReceiptRequiresExactAppliedTransaction(t *testing.T) {
 	if err := json.Unmarshal([]byte(settings["agent_config_transaction_"+code]),&current); err != nil { t.Fatal(err) }
 	if current.State != "activated" || current.ActivatedAt == 0 {
 		t.Fatalf("activation receipt was not durably recorded: %#v",current)
+	}
+	if current.SmartDNSSHA256 != "" || current.SmartDNSAppliedSHA256 != "" {
+		t.Fatalf("legacy SmartDNS digests were retained in Mihomo-only state: %#v",current)
 	}
 }
 
