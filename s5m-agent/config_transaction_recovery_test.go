@@ -320,7 +320,9 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenDirectorySyncFails
 	if readErr != nil || string(got) != "old-smartdns" {
 		t.Fatalf("legacy snapshot bytes were not restored safely: %q err=%v", got, readErr)
 	}
-}func TestConfigTransactionRecoverySubprocessHelper(t *testing.T) {
+}
+
+func TestConfigTransactionRecoverySubprocessHelper(t *testing.T) {
 	if os.Getenv("S5M_TEST_CONFIG_RECOVERY_CHILD") != "1" {
 		return
 	}
