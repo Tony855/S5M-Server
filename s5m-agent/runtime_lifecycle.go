@@ -429,27 +429,34 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	if controllerConfigHash(record.Mihomo.Data) != state.LastKnownGoodSHA256 {
 		return nil
 	}
-	restoredSmartDNSHash := ""
-	if record.SmartDNS.Existed {
-		restoredSmartDNSHash = controllerConfigHash(record.SmartDNS.Data)
-	}
-	if restoredSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
-		return nil
+	// A current Mihomo-only image owns exactly one runtime snapshot. Historical
+	// SmartDNS hashes may still exist in a schema-v2 state during migration, but
+	// they must not block recovery or cause the removed daemon/file to be read.
+	if state.Capability != "mihomo_only" {
+		restoredSmartDNSHash := ""
+		if record.SmartDNS.Existed {
+			restoredSmartDNSHash = controllerConfigHash(record.SmartDNS.Data)
+		}
+		if restoredSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
+			return nil
+		}
 	}
 	currentMihomo, err := os.ReadFile(mihomoConfigPath())
 	if err != nil || controllerConfigHash(currentMihomo) != state.LastKnownGoodSHA256 {
 		return nil
 	}
-	currentSmartDNS, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
-	if err != nil && !os.IsNotExist(err) {
-		return nil
-	}
-	currentSmartDNSHash := ""
-	if len(currentSmartDNS) > 0 {
-		currentSmartDNSHash = controllerConfigHash(currentSmartDNS)
-	}
-	if currentSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
-		return nil
+	if state.Capability != "mihomo_only" {
+		currentSmartDNS, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+		if err != nil && !os.IsNotExist(err) {
+			return nil
+		}
+		currentSmartDNSHash := ""
+		if len(currentSmartDNS) > 0 {
+			currentSmartDNSHash = controllerConfigHash(currentSmartDNS)
+		}
+		if currentSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
+			return nil
+		}
 	}
 
 	state.Mode = agentRuntimeManaged
