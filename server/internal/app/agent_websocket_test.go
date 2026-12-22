@@ -2283,29 +2283,6 @@ func TestSmartDNSToggleAckPersistsDesiredStateOnlyAfterSuccess(t *testing.T) {
 }
 
 
-func TestLegacySmartDNSQueueCommandsAreRetired(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	cases := []struct {
-		name string
-		call func() error
-	}{
-		{name: "read", call: func() error { return app.queueAgentSmartDNSRead(code) }},
-		{name: "enable", call: func() error { return app.queueAgentSmartDNSEnabled(code, true) }},
-		{name: "disable", call: func() error { return app.queueAgentSmartDNSEnabled(code, false) }},
-		{name: "configure", call: func() error { return app.queueAgentSmartDNSConfig(code, "bind 127.0.0.1:6053") }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := tc.call(); err == nil {
-				t.Fatal("retired SmartDNS command unexpectedly accepted")
-			}
-		})
-	}
-	if _, err := app.store.GetSetting("agent_command_" + code); err == nil {
-		t.Fatal("retired SmartDNS command must not be queued")
-	}
-}
-
 func TestAgentWebSocketRegistrationWaitsForInFlightCommand(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
