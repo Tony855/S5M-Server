@@ -259,19 +259,24 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if localData, readErr := configHashSource(); readErr == nil && len(localData) > 0 {
 			localHash = controllerConfigHash(localData)
 		}
+		localSmartDNS, smartDNSReadErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+		if smartDNSReadErr != nil && !os.IsNotExist(smartDNSReadErr) {
+			return recordAgentConfigSyncFailure(fmt.Errorf("读取本地 SmartDNS 配置摘要失败：%w", smartDNSReadErr))
+		}
 		sendActivationReceipt := func(state agentRuntimeLifecycleState) error {
 			if !state.ActivationReceiptPending { return nil }
 			if (state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked) || state.ActivatedGeneration == 0 || state.LastActivatedRequestID == "" || state.PolicySHA256 == "" {
 				return fmt.Errorf("本地 Activated receipt retry state 不完整")
 			}
 			if err := writeAgentWSJSON(conn, map[string]any{"type":"config.activated","id":state.LastActivatedRequestID,
-				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256, }); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
+				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256,
+				"smartdns_applied_sha256":state.LastKnownGoodSmartDNSSHA256}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
 			var ack struct { Type string `json:"type"`; ID string `json:"id"`; ConfigGeneration uint64 `json:"config_generation"`; OK bool `json:"ok"`; Message string `json:"message"` }
 			if err := readAgentWSJSONStrict(conn,&ack,30*time.Second); err != nil { return fmt.Errorf("读取 Activated receipt 确认失败: %w",err) }
 			if ack.Type != "config.activated.acknowledged" || ack.ID != state.LastActivatedRequestID || ack.ConfigGeneration != state.ActivatedGeneration || !ack.OK {
 				return fmt.Errorf("主控端 Activated receipt 确认无效: %s",ack.Message)
 			}
-			if err := acknowledgeAgentManagedActivationReceipt(state.ActivatedGeneration,state.LastActivatedRequestID,state.PolicySHA256); err != nil {
+			if err := acknowledgeAgentManagedActivationReceipt(state.ActivatedGeneration,state.LastActivatedRequestID,state.PolicySHA256,state.LastKnownGoodSmartDNSSHA256); err != nil {
 				return fmt.Errorf("持久化 Activated receipt 确认失败: %w",err)
 			}
 			return nil
@@ -282,11 +287,17 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if err := sendActivationReceipt(lifecycleState); err != nil { return recordAgentConfigSyncFailure(err) }
 		lifecycleState, stateErr = readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
+		// Only compare the local file with Master when the active Managed
+		// generation owns a SmartDNS snapshot. Agent-local SmartDNS bytes are
+		// preserved, but must not prevent config.unchanged for an unmanaged file.
+		localSmartDNSHash := agentManagedSmartDNSObservedDigest(
+			localSmartDNS, lifecycleState.LastKnownGoodSmartDNSSHA256,
+		)
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
 		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" { configRequestID = lifecycleState.PendingRequestID }
 		if err := writeAgentWSJSON(conn, map[string]any{
 			"type": "config.request", "id": configRequestID,
-			"config_sha256": localHash,
+			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
 			"active_config_generation": activatedRuntimeConfigGeneration(lifecycleState),
 			"runtime_mode": string(lifecycleState.Mode),
 		}); err != nil {
@@ -328,6 +339,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				"type": "config.ack", "id": configRequestID,
 				"config_generation": configResponse.ConfigGeneration,
 				"apply_state": applyState, "applied_sha256": appliedHash,
+				"smartdns_applied_sha256": smartDNSAppliedHash,
 				"rollback_state": rollbackState, "message": message,
 			}); err != nil {
 				return fmt.Errorf("发送配置事务 ACK 失败: %w", err)
@@ -355,10 +367,13 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				lifecycleState.Generation != configResponse.ConfigGeneration ||
 				lifecycleState.PendingRequestID != configRequestID ||
 				lifecycleState.PendingPolicySHA256 != configResponse.SHA256 ||
-				 configResponse.ApplyState != "acknowledged" ||
+				lifecycleState.PendingSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
+				configResponse.ApplyState != "acknowledged" ||
 				lifecycleState.AppliedGeneration != configResponse.ConfigGeneration ||
 				lifecycleState.AppliedSHA256 != configResponse.SHA256 ||
-				 configResponse.AppliedSHA256 != configResponse.SHA256 {
+				lifecycleState.AppliedSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
+				configResponse.AppliedSHA256 != configResponse.SHA256 ||
+				configResponse.SmartDNSAppliedSHA256 != configResponse.SmartDNSSHA256 {
 				_ = lockAgentRuntimeLifecycle("Master reports durable ACK but local pending Applied snapshot does not match")
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化 ACK，但本地 Pending/Applied 摘要不匹配，Agent 已锁定"))
 			}
@@ -366,6 +381,13 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if readErr != nil || controllerConfigHash(currentConfig) != configResponse.SHA256 {
 				_ = lockAgentRuntimeLifecycle("Master ACK recovery found active Mihomo bytes do not match")
 				return recordAgentConfigSyncFailure(fmt.Errorf("恢复主控 ACK 时本地 Mihomo 配置摘要不匹配，Agent 已锁定"))
+			}
+			if configResponse.SmartDNSSHA256 != "" {
+				currentSmartDNS, smartErr := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+				if smartErr != nil || controllerConfigHash(currentSmartDNS) != configResponse.SmartDNSSHA256 {
+					_ = lockAgentRuntimeLifecycle("Master ACK recovery found active SmartDNS bytes do not match")
+					return recordAgentConfigSyncFailure(fmt.Errorf("恢复主控 ACK 时本地 SmartDNS 摘要不匹配，Agent 已锁定"))
+				}
 			}
 			if err := acknowledgeAgentManagedPolicy(configResponse.ConfigGeneration, configRequestID, configResponse.SHA256); err != nil {
 				_ = lockAgentRuntimeLifecycle("cannot persist recovered Master acknowledgement")
@@ -389,6 +411,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				lifecycleState.Generation != configResponse.ConfigGeneration ||
 				lifecycleState.PendingRequestID != configRequestID ||
 				lifecycleState.PendingPolicySHA256 != configResponse.SHA256 ||
+				lifecycleState.PendingSmartDNSSHA256 != configResponse.SmartDNSSHA256 ||
 				configResponse.ApplyState != "failed" {
 				_ = lockAgentRuntimeLifecycle("Master failed receipt does not match local pending transaction")
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端失败结果与本地 Pending 事务不匹配，Agent 已锁定"))
@@ -397,7 +420,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			restoredDigest := ""
 			if rollbackVerified && lifecycleState.PendingFrom == agentRuntimeManaged {
 				currentConfig, readErr := configHashSource()
-				if readErr != nil || controllerConfigHash(currentConfig) != lifecycleState.LastKnownGoodSHA256 {
+				currentSmartDNSHash := ""
+				var smartErr error
+				if lifecycleState.LastKnownGoodSmartDNSSHA256 != "" {
+					var currentSmartDNS []byte
+					currentSmartDNS, smartErr = readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
+					if smartErr == nil { currentSmartDNSHash = controllerConfigHash(currentSmartDNS) }
+				}
+				if readErr != nil || smartErr != nil ||
+					controllerConfigHash(currentConfig) != lifecycleState.LastKnownGoodSHA256 ||
+					currentSmartDNSHash != lifecycleState.LastKnownGoodSmartDNSSHA256 {
 					rollbackVerified = false
 				} else {
 					restoredDigest = lifecycleState.LastKnownGoodSHA256
@@ -408,7 +440,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return recordAgentConfigSyncFailure(fmt.Errorf("恢复失败事务回滚状态失败，Agent 已锁定: %w", err))
 			}
 		case "config.unchanged":
-			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256); err != nil {
+			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256, configResponse.SmartDNSSHA256); err != nil {
 				return recordAgentConfigSyncFailure(err)
 			}
 			clearAgentConfigSyncError()
@@ -456,7 +488,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				}
 			}
 			if configResponse.ConfigGeneration > 0 {
-				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash); err != nil {
+				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 			}
@@ -499,7 +531,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					if stateErr != nil {
 						rollbackVerified = false
 					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-						if !appliedHash == lifecycleState.LastKnownGoodSHA256 {
+						if !agentManagedRollbackDigestsMatch(appliedHash, smartDNSObservedHash, lifecycleState.LastKnownGoodSHA256, lifecycleState.LastKnownGoodSmartDNSSHA256) {
 							rollbackVerified = false
 						} else {
 							restoredDigest = appliedHash
@@ -527,7 +559,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				break
 			}
 			if configResponse.ConfigGeneration > 0 {
-				if err := markAgentManagedPolicyApplied(configResponse.ConfigGeneration, configRequestID, configHash); err != nil {
+				if err := markAgentManagedPolicyApplied(configResponse.ConfigGeneration, configRequestID, configHash, smartDNSTargetHash); err != nil {
 					_ = lockAgentRuntimeLifecycle("successful runtime apply could not be durably recorded as Applied")
 					return recordAgentConfigSyncFailure(fmt.Errorf("配置已应用但无法持久化 Applied 状态，Agent 已锁定: %w", err))
 				}
