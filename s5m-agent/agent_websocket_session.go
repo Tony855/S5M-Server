@@ -269,8 +269,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return fmt.Errorf("本地 Activated receipt retry state 不完整")
 			}
 			if err := writeAgentWSJSON(conn, map[string]any{"type":"config.activated","id":state.LastActivatedRequestID,
-				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256,
-				"smartdns_applied_sha256":state.LastKnownGoodSmartDNSSHA256}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
+				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
 			var ack struct { Type string `json:"type"`; ID string `json:"id"`; ConfigGeneration uint64 `json:"config_generation"`; OK bool `json:"ok"`; Message string `json:"message"` }
 			if err := readAgentWSJSONStrict(conn,&ack,30*time.Second); err != nil { return fmt.Errorf("读取 Activated receipt 确认失败: %w",err) }
 			if ack.Type != "config.activated.acknowledged" || ack.ID != state.LastActivatedRequestID || ack.ConfigGeneration != state.ActivatedGeneration || !ack.OK {
@@ -297,7 +296,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" { configRequestID = lifecycleState.PendingRequestID }
 		if err := writeAgentWSJSON(conn, map[string]any{
 			"type": "config.request", "id": configRequestID,
-			"config_sha256": localHash, "smartdns_config_sha256": localSmartDNSHash,
+			"config_sha256": localHash,
 			"active_config_generation": activatedRuntimeConfigGeneration(lifecycleState),
 			"runtime_mode": string(lifecycleState.Mode),
 		}); err != nil {
@@ -339,7 +338,6 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				"type": "config.ack", "id": configRequestID,
 				"config_generation": configResponse.ConfigGeneration,
 				"apply_state": applyState, "applied_sha256": appliedHash,
-				"smartdns_applied_sha256": smartDNSAppliedHash,
 				"rollback_state": rollbackState, "message": message,
 			}); err != nil {
 				return fmt.Errorf("发送配置事务 ACK 失败: %w", err)
