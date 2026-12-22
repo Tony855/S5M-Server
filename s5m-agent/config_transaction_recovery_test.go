@@ -464,6 +464,7 @@ func TestRecoverInterruptedLegacyPerClientJournalDoesNotStartRemovedRuntime(t *t
 	dir, _ := setupConfigTransactionFixture(t)
 	oldConfig := []byte("old per-client SmartDNS config")
 	restartCalls, perClientProbeCalls := 0, 0
+	transactionReloadMihomo = func() error { return nil }
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
 		t.Fatal("legacy SmartDNS journal must not probe the removed shared runtime")
