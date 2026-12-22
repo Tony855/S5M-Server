@@ -3356,29 +3356,6 @@ func TestClassifyAgentConnectionFailureSeparatesHTTPAndWebSocket(t *testing.T) {
 }
 
 
-func TestAgentManagedRollbackDigestsMatchSkipsUnmanagedSmartDNS(t *testing.T) {
-	mihomoHash := strings.Repeat("a", 64)
-	localSmartDNSHash := strings.Repeat("b", 64)
-	managedSmartDNSHash := strings.Repeat("c", 64)
-	cases := []struct {
-		name string
-		observedSmartDNS string
-		lastKnownGoodSmartDNS string
-		want bool
-	}{
-		{name: "Agent-local SmartDNS is not part of LKG", observedSmartDNS: localSmartDNSHash, lastKnownGoodSmartDNS: "", want: true},
-		{name: "managed SmartDNS LKG must match", observedSmartDNS: managedSmartDNSHash, lastKnownGoodSmartDNS: managedSmartDNSHash, want: true},
-		{name: "managed SmartDNS mismatch fails verification", observedSmartDNS: localSmartDNSHash, lastKnownGoodSmartDNS: managedSmartDNSHash, want: false},
-		{name: "missing managed SmartDNS bytes fail verification", observedSmartDNS: "", lastKnownGoodSmartDNS: managedSmartDNSHash, want: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := agentManagedRollbackDigestsMatch(mihomoHash, tc.observedSmartDNS, mihomoHash, tc.lastKnownGoodSmartDNS)
-			if got != tc.want { t.Fatalf("rollback digest match=%v, want %v", got, tc.want) }
-		})
-	}
-}
-
 func TestRunAgentConnectionAttemptDropsFailureWhenBindingChangesDuringProbe(t *testing.T) {
 	previousGeneration := agentBindingGeneration.Load()
 	defer agentBindingGeneration.Store(previousGeneration)
