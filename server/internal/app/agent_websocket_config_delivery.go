@@ -64,36 +64,29 @@ func activeTransactionIngressMatches(payload json.RawMessage, current *SmartDNSA
 	return sameSmartDNSAgentIngressContract(snapshot.IngressContract, current)
 }
 
-// failedAgentWSConfigCanBeSuperseded requires both a verified local rollback
-// and recovery of SmartDNS readiness since the failed receipt. A fresh request
-// ID alone is not enough: while the resolver remains fail-closed/unhealthy,
-// the Server sends a wait response instead of retrying the same failing Apply.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, clientSmartDNSHash, desiredSHA256, smartDNSSHA256 string, smartDNSHealthy bool) bool {
+// failedAgentWSConfigCanBeSuperseded permits a new immutable snapshot only
+// after the previous transaction has a verified rollback and the caller is
+// back at its recorded base generation. Resolver health is not part of the
+// Mihomo-only transaction contract.
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, desiredSHA256 string) bool {
 	rollbackVerified := existing.RollbackState == "succeeded"
 	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
 		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
 	runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
 	generationMatches := existing.BaseGenerationKnown && activeGeneration == existing.BaseGeneration
 	// Legacy transactions did not persist their base generation. They may only
-	// be superseded after a successful rollback when both restored file digests
-	// exactly match the digests reported in the durable failure receipt.
+	// be superseded after a successful rollback when the restored Mihomo digest
+	// exactly matches the durable failure receipt.
 	legacyRollbackMatches := !existing.BaseGenerationKnown && rollbackVerified &&
 		activeGeneration > 0 && activeGeneration < existing.Generation &&
-		existing.AppliedSHA256 != "" && clientHash == existing.AppliedSHA256 &&
-		clientSmartDNSHash == existing.SmartDNSAppliedSHA256
+		existing.AppliedSHA256 != "" && clientHash == existing.AppliedSHA256
 	if existing.State != "failed" || existing.ID == requestID ||
 		(!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
 		!validAgentWSConfigSnapshot(existing) ||
 		(!generationMatches && !legacyRollbackMatches) || !runtimeModeCompatible {
 		return false
 	}
-	desiredChanged := desiredSHA256 != existing.DesiredSHA256 || smartDNSSHA256 != existing.SmartDNSSHA256
-	// Older persisted failed transactions predate the readiness snapshot.
-	// Treat unknown-at-failure as not-ready so a later healthy heartbeat can
-	// recover them once, without reopening a retry loop.
-	smartDNSRecovered := (!existing.SmartDNSHealthKnownAtFailure || !existing.SmartDNSHealthyAtFailure) &&
-		smartDNSHealthy
-	return desiredChanged || smartDNSRecovered
+	return desiredSHA256 != existing.DesiredSHA256
 }
 
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64, runtimeMode string) error {
@@ -287,7 +280,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 	if failedTransaction != nil && !failedAgentWSConfigCanBeSuperseded(
 		*failedTransaction, requestID, clientGeneration, runtimeMode,
-		clientHash, clientSmartDNSHash, hash, "", false,
+		clientHash, hash,
 	) {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
