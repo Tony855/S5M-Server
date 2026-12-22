@@ -420,6 +420,13 @@ func TestAgentRuntimeLifecycleMigratesSchemaV2AndDropsLegacySmartDNSDigests(t *t
 	}
 	data, err := json.Marshal(legacy)
 	if err != nil { t.Fatal(err) }
+	var legacyFields map[string]any
+	if err := json.Unmarshal(data, &legacyFields); err != nil { t.Fatal(err) }
+	legacyFields["last_known_good_smartdns_sha256"] = smartDigest
+	legacyFields["applied_smartdns_sha256"] = smartDigest
+	legacyFields["pending_smartdns_sha256"] = ""
+	data, err = json.Marshal(legacyFields)
+	if err != nil { t.Fatal(err) }
 	if err := os.WriteFile(agentRuntimeLifecycleStatePath(), data, 0600); err != nil { t.Fatal(err) }
 
 	got, err := readAgentRuntimeLifecycleState()
