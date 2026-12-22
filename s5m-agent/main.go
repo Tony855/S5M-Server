@@ -257,6 +257,12 @@ type agentCommand struct {
 	Type    string `json:"type"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
+	// Legacy fields are decode-only so an older pending SmartDNS command can
+	// be acknowledged as unsupported instead of breaking the Agent session.
+	Config          string                              `json:"config"`
+	Enabled         *bool                               `json:"enabled"`
+	MihomoConfig    string                              `json:"mihomo_config"`
+	IngressContract *smartDNSPerClientIngressContract   `json:"ingress_contract,omitempty"`
 }
 
 // processAgentCommandWebSocket polls and acknowledges commands through the authenticated WebSocket protocol.

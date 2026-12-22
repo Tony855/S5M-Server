@@ -31,6 +31,8 @@ type agentCommandJournalEntry struct {
 	State       string `json:"state"`
 	Status      string `json:"status,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// LegacyConfig is accepted only to read old journal records; new writes clear it.
+	LegacyConfig string `json:"config,omitempty"`
 }
 
 var agentCommandJournalMu sync.Mutex
@@ -167,7 +169,7 @@ func readAgentCommandJournal() (agentCommandJournalEntry, error) {
 			return entry, fmt.Errorf("Agent 命令执行记录历史 hash 无效，拒绝读取")
 		}
 	}
-	if len(entry.Message) > 2048 {
+	if len(entry.Message) > 2048 || len(entry.LegacyConfig) > 8<<10 {
 		return entry, fmt.Errorf("Agent 命令执行记录结果超过允许大小，拒绝读取")
 	}
 	return entry, nil
@@ -288,6 +290,7 @@ func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, er
 	}
 	entry.State = "running"
 	entry.Status, entry.Message = "", ""
+	entry.LegacyConfig = ""
 	if err := writeAgentCommandJournal(entry); err != nil {
 		return "failed", "", "", err
 	}
