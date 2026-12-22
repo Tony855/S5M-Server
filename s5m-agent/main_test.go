@@ -2314,66 +2314,37 @@ func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 	}
 }
 
-func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.T) {
-	data, err := os.ReadFile("smartdns/default-config-smartdns.yaml")
-	if err != nil {
-		t.Fatalf("read SmartDNS default config: %v", err)
-	}
+func TestDefaultConfigUsesMihomoDNSWithIndependentBootstrap(t *testing.T) {
+	data, err := os.ReadFile("default-config.yaml")
+	if err != nil { t.Fatalf("read Mihomo default config: %v", err) }
 	var config map[string]interface{}
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		t.Fatalf("parse SmartDNS default config: %v", err)
-	}
+	if err := yaml.Unmarshal(data, &config); err != nil { t.Fatalf("parse Mihomo default config: %v", err) }
 	dns, ok := config["dns"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default DNS section missing: %#v", config["dns"])
+	if !ok { t.Fatalf("Mihomo DNS section missing: %#v", config["dns"]) }
+	if dns["enable"] != true || dns["listen"] != "127.0.0.1:5353" {
+		t.Fatalf("Mihomo DNS listener is not enabled on local endpoint: %#v", dns)
 	}
-	policy, ok := dns["nameserver-policy"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default nameserver-policy missing: %#v", dns["nameserver-policy"])
-	}
-	resolvers, ok := policy["bind.v2net.cc"].([]interface{})
-	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoH resolvers: %#v", policy["bind.v2net.cc"])
-	}
-	mode, ok := dns["fake-ip-filter-mode"].(string)
-	if !ok || mode != "blacklist" {
-		t.Fatalf("SmartDNS default must explicitly use Fake-IP blacklist mode: %#v", dns["fake-ip-filter-mode"])
-	}
-	filters, ok := dns["fake-ip-filter"].([]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default fake-ip-filter missing: %#v", dns["fake-ip-filter"])
-	}
-	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
-		found := false
-		for _, raw := range filters {
-			if raw == required {
-				found = true
-				break
-			}
+	if dns["respect-rules"] != true { t.Fatalf("Mihomo DNS upstreams must respect routing rules: %#v", dns["respect-rules"]) }
+	if _, exists := dns["nameserver-policy"]; exists { t.Fatalf("legacy per-domain DNS policy remains: %#v", dns["nameserver-policy"]) }
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver", "nameserver"} {
+		resolvers, ok := dns[key].([]interface{})
+		if !ok || len(resolvers) == 0 { t.Errorf("Mihomo DNS %s is empty: %#v", key, dns[key]); continue }
+		for _, resolver := range resolvers {
+			if resolver != "223.5.5.5" && resolver != "223.6.6.6" { t.Errorf("unexpected resolver in %s: %#v", key, resolver) }
 		}
-		if !found {
-			t.Errorf("SmartDNS default must exclude controller domain from Fake-IP: %q missing in %#v", required, filters)
-		}
+	}
+	raw := string(data)
+	if strings.Contains(raw, "6053") || strings.Contains(raw, "6054") || strings.Contains(strings.ToLower(raw), "smartdns") {
+		t.Fatal("Mihomo-only default config contains legacy SmartDNS listeners or references")
 	}
 	tun, ok := config["tun"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
-	}
+	if !ok { t.Fatalf("Mihomo TUN section missing: %#v", config["tun"]) }
 	hijack, ok := tun["dns-hijack"].([]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default must hijack system DNS: %#v", tun["dns-hijack"])
-	}
+	if !ok { t.Fatalf("Mihomo must hijack system DNS: %#v", tun["dns-hijack"]) }
 	for _, required := range []string{"any:53", "tcp://any:53"} {
 		found := false
-		for _, raw := range hijack {
-			if raw == required {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("SmartDNS default DNS hijack missing %q: %#v", required, hijack)
-		}
+		for _, item := range hijack { if item == required { found = true; break } }
+		if !found { t.Errorf("Mihomo DNS hijack missing %q: %#v", required, hijack) }
 	}
 }
 
