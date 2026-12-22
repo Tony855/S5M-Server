@@ -61,7 +61,6 @@ func (a *App) ackAgentWSCommand(machineCode, commandID, status, message, config 
 	// Treat Agent-provided command output as untrusted: redact credentials and
 	// local filesystem paths before persisting it or publishing it to the UI.
 	message = sanitizeAgentWebSocketText(message)
-	if len(config) > 8<<10 { return fmt.Errorf("Agent 返回的 SmartDNS 配置超过 8 KiB") }
 	_, matched, err := a.store.AckAgentCommandWithConfig(machineCode, commandID, status, message, config, time.Now().Unix())
 	if err != nil {
 		return fmt.Errorf("原子保存命令结果失败: %w", err)

@@ -1896,62 +1896,6 @@ func TestAgentWebSocketIsClosedImmediatelyAfterAuthorizationRevocation(t *testin
 }
 
 
-func TestSmartDNSControllerCopyChangesOnlyAfterSuccessfulApply(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	const previous = "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver 8.8.8.8"
-	const candidate = "bind 127.0.0.1:6053\nbind-tcp 127.0.0.1:6053\nserver 1.1.1.1"
-	if err := app.store.UpdateSettings(map[string]string{"smartdns_config_" + code: previous}); err != nil {
-		t.Fatalf("seed previous config: %v", err)
-	}
-	failedPayload, err := json.Marshal(map[string]string{"id": "smartdns-failed-apply", "type": "configure_smartdns", "config": candidate})
-	if err != nil { t.Fatalf("marshal failed command: %v", err) }
-	if err := app.store.QueueAgentSmartDNSCommand(code, string(failedPayload)); err != nil {
-		t.Fatalf("queue failed apply: %v", err)
-	}
-	if _, matched, err := app.store.AckAgentCommandWithConfig(code, "smartdns-failed-apply", "failed", "validation failed", "", time.Now().Unix()); err != nil || !matched {
-		t.Fatalf("ack failed apply: matched=%v err=%v", matched, err)
-	}
-	got, err := app.store.GetSetting("smartdns_config_" + code)
-	if err != nil || got != previous {
-		t.Fatalf("failed apply replaced last-known-good config: got=%q err=%v", got, err)
-	}
-
-	successPayload, err := json.Marshal(map[string]string{"id": "smartdns-success-apply", "type": "configure_smartdns", "config": candidate})
-	if err != nil { t.Fatalf("marshal successful command: %v", err) }
-	if err := app.store.QueueAgentSmartDNSCommand(code, string(successPayload)); err != nil {
-		t.Fatalf("queue successful apply: %v", err)
-	}
-	if _, matched, err := app.store.AckAgentCommandWithConfig(code, "smartdns-success-apply", "success", "applied", "", time.Now().Unix()); err != nil || !matched {
-		t.Fatalf("ack successful apply: matched=%v err=%v", matched, err)
-	}
-	got, err = app.store.GetSetting("smartdns_config_" + code)
-	if err != nil || got != candidate {
-		t.Fatalf("successful apply did not update controller config: got=%q err=%v", got, err)
-	}
-}
-
-
-func TestSmartDNSCommandsCannotQueueAfterAgentBindingRevocation(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	if err := app.store.DeleteAgentBinding(code); err != nil {
-		t.Fatalf("revoke Agent binding: %v", err)
-	}
-	if err := app.store.QueueAgentSmartDNSReadCommand(code, `{"id":"read-after-revoke","type":"read_smartdns_config"}`); err == nil {
-		t.Fatal("SmartDNS read command queued after Agent binding revocation")
-	}
-	if err := app.store.QueueAgentSmartDNSCommand(code, `{"id":"apply-after-revoke","type":"configure_smartdns","config":"candidate"}`); err == nil {
-		t.Fatal("SmartDNS apply command queued after Agent binding revocation")
-	}
-	settings, err := app.store.GetSettings()
-	if err != nil {
-		t.Fatalf("read settings: %v", err)
-	}
-	if settings["agent_command_"+code] != "" {
-		t.Fatalf("revoked Agent received a pending command: %#v", settings)
-	}
-}
-
-
 func TestNewAgentCommandIDUsesUniqueHexadecimalIdentifiers(t *testing.T) {
 	seen := make(map[string]struct{}, 256)
 	for i := 0; i < 256; i++ {
@@ -2247,39 +2191,6 @@ func TestAgentWebSocketHandshakeRevalidatesBindingAfterUpgrade(t *testing.T) {
 	if settings["agent_lastseen_"+code] != "" || settings["agent_status_"+code] != "" {
 		t.Fatalf("revoked handshake mutated Agent state: lastseen=%q status=%q", settings["agent_lastseen_"+code], settings["agent_status_"+code])
 	}
-}
-
-
-func TestSmartDNSToggleAckPersistsDesiredStateOnlyAfterSuccess(t *testing.T) {
-	app, code, _ := websocketTestApp(t)
-	payload, err := json.Marshal(map[string]any{
-		"id": "smartdns-toggle-success", "type": "set_smartdns_enabled", "enabled": true,
-		"config": "", "mihomo_config": "dns: {}",
-	})
-	if err != nil { t.Fatal(err) }
-	if err := app.store.QueueAuthorizedAgentCommand(code, string(payload)); err != nil { t.Fatalf("queue toggle: %v", err) }
-	if _, matched, err := app.store.AckAgentCommandWithConfig(code, "smartdns-toggle-success", "failed", "simulated failure", "", time.Now().Unix()); err != nil || !matched {
-		t.Fatalf("failed ACK: matched=%v err=%v", matched, err)
-	}
-	if _, err := app.store.GetSetting("smartdns_enabled_" + code); err == nil {
-		t.Fatal("failed command must not persist desired SmartDNS state")
-	}
-	payload, err = json.Marshal(map[string]any{
-		"id": "smartdns-toggle-success-2", "type": "set_smartdns_enabled", "enabled": true,
-		"config": "", "mihomo_config": "dns: {}",
-	})
-	if err != nil { t.Fatal(err) }
-	if err := app.store.QueueAuthorizedAgentCommand(code, string(payload)); err != nil { t.Fatalf("queue second toggle: %v", err) }
-	if _, matched, err := app.store.AckAgentCommandWithConfig(code, "smartdns-toggle-success-2", "success", "enabled", "", time.Now().Unix()); err != nil || !matched {
-		t.Fatalf("successful ACK: matched=%v err=%v", matched, err)
-	}
-	got, err := app.store.GetSetting("smartdns_enabled_" + code)
-	if err != nil || got != "true" { t.Fatalf("desired state = %q err=%v, want true", got, err) }
-	settings, err := app.store.GetSettings()
-	if err != nil { t.Fatal(err) }
-	var result map[string]any
-	if err := json.Unmarshal([]byte(settings["agent_command_result_"+code]), &result); err != nil { t.Fatal(err) }
-	if result["enabled"] != true { t.Fatalf("command result did not expose enabled state: %#v", result) }
 }
 
 
@@ -2723,62 +2634,6 @@ func TestAgentWebSocketProjectsRouterOSCapabilitiesWithoutMutatingSavedYAML(t *t
 	}
 	acknowledgeConfigSyncForTest(t, conn, unchanged)
 }
-
-func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
-	app, firstCode, _ := websocketTestApp(t)
-	const secondCode = "ws_node_02"
-	if err := app.store.UpdateSettings(map[string]string{
-		"agent_machine_" + secondCode: "ws-dedicated-secret-02",
-		"smartdns_config_" + firstCode: "first-node-config",
-		"smartdns_config_" + secondCode: "second-node-config",
-	}); err != nil {
-		t.Fatalf("seed second Agent instance: %v", err)
-	}
-
-	firstCommand, err := json.Marshal(map[string]any{
-		"id": "smartdns-first-node", "type": "set_smartdns_enabled",
-		"enabled": false, "config": "first-node-config",
-	})
-	if err != nil { t.Fatal(err) }
-	secondCommand, err := json.Marshal(map[string]any{
-		"id": "smartdns-second-node", "type": "set_smartdns_enabled",
-		"enabled": true, "config": "second-node-config",
-	})
-	if err != nil { t.Fatal(err) }
-
-	if err := app.store.QueueAuthorizedAgentCommand(firstCode, string(firstCommand)); err != nil {
-		t.Fatalf("queue first Agent SmartDNS command: %v", err)
-	}
-	if err := app.store.QueueAuthorizedAgentCommand(secondCode, string(secondCommand)); err != nil {
-		t.Fatalf("queue second Agent SmartDNS command: %v", err)
-	}
-
-	settings, err := app.store.GetSettings()
-	if err != nil { t.Fatal(err) }
-	if settings["agent_command_"+firstCode] == "" || settings["agent_command_"+secondCode] == "" {
-		t.Fatalf("each Agent must have its own pending command: %#v", settings)
-	}
-
-	if _, matched, err := app.store.AckAgentCommandWithConfig(firstCode, "smartdns-first-node", "success", "disabled", "", time.Now().Unix()); err != nil || !matched {
-		t.Fatalf("ack first Agent command: matched=%v err=%v", matched, err)
-	}
-	settings, err = app.store.GetSettings()
-	if err != nil { t.Fatal(err) }
-	if settings["smartdns_enabled_"+firstCode] != "false" {
-		t.Fatalf("first Agent desired state not updated independently: %q", settings["smartdns_enabled_"+firstCode])
-	}
-	if settings["smartdns_enabled_"+secondCode] != "" {
-		t.Fatalf("first Agent ACK leaked into second Agent state: %q", settings["smartdns_enabled_"+secondCode])
-	}
-	if settings["agent_command_"+secondCode] == "" {
-		t.Fatal("first Agent ACK unexpectedly cleared second Agent pending command")
-	}
-	if settings["smartdns_config_"+firstCode] != "first-node-config" || settings["smartdns_config_"+secondCode] != "second-node-config" {
-		t.Fatalf("per-Agent SmartDNS configs were mixed: first=%q second=%q", settings["smartdns_config_"+firstCode], settings["smartdns_config_"+secondCode])
-	}
-}
-
-
 
 func TestAgentWSConfigSnapshotRejectsRetiredSmartDNSFields(t *testing.T) {
 	payload, err := json.Marshal(map[string]any{

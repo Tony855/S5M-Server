@@ -104,7 +104,7 @@ func TestAckAgentCommandDoesNotAcceptDuplicateWhenPendingRecordIsMalformed(t *te
 }
 
 
-func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsDesiredState(t *testing.T) {
+func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsResultOnly(t *testing.T) {
 	tests := []struct {
 		name       string
 		status     string
@@ -122,13 +122,12 @@ func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsDesiredState(t *tes
 				t.Fatalf("OpenStore before restart: %v", err)
 			}
 			const machineCode = "restart_node"
-			const commandID = "cmd-restart-smartdns"
-			pending := `{"id":"cmd-restart-smartdns","type":"set_smartdns_enabled","enabled":true}`
+			const commandID = "cmd-restart-agent"
+			pending := `{"id":"cmd-restart-agent","type":"update_mihomo","version":"v1.2.3"}`
 			if err := store.UpdateSettings(map[string]string{
 				"agent_token": "global-token",
 				"agent_machine_" + machineCode: "dedicated-token",
 				"agent_command_" + machineCode: pending,
-				"smartdns_enabled_" + machineCode: "false",
 			}); err != nil {
 				t.Fatalf("persist pending command: %v", err)
 			}
@@ -157,9 +156,6 @@ func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsDesiredState(t *tes
 			if _, exists := settings["agent_command_"+machineCode]; exists {
 				t.Fatal("pending command remained after successful ACK transaction")
 			}
-			if got := settings["smartdns_enabled_"+machineCode]; got != tt.wantState {
-				t.Fatalf("SmartDNS desired state = %q, want %q", got, tt.wantState)
-			}
 			var result map[string]any
 			if err := json.Unmarshal([]byte(settings["agent_command_result_"+machineCode]), &result); err != nil {
 				t.Fatalf("decode persisted ACK result: %v", err)
@@ -172,9 +168,7 @@ func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsDesiredState(t *tes
 }
 
 
-// Inject a persistence error after the ACK transaction has already written the
-// desired SmartDNS state. The pending command, desired state and result must
-// all remain at their pre-transaction values.
+// Inject a persistence error and verify the pending command and result remain atomic.
 func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "ack-atomic-failure.db"))
 	if err != nil {
@@ -184,12 +178,11 @@ func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.
 
 	const machineCode = "ack_atomic_failure"
 	const commandID = "cmd-atomic-failure"
-	const pending = `{"id":"cmd-atomic-failure","type":"set_smartdns_enabled","enabled":true}`
+	const pending = `{"id":"cmd-atomic-failure","type":"update_mihomo","version":"v1.2.3"}`
 	if err := store.UpdateSettings(map[string]string{
 		"agent_token": "global-token",
 		"agent_machine_" + machineCode: "dedicated-token",
 		"agent_command_" + machineCode: pending,
-		"smartdns_enabled_" + machineCode: "false",
 	}); err != nil {
 		t.Fatalf("seed command state: %v", err)
 	}
@@ -239,9 +232,6 @@ func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.
 	}
 	if got := settings["agent_command_"+machineCode]; got != pending {
 		t.Fatalf("pending command changed after rollback: got %q, want %q", got, pending)
-	}
-	if got := settings["smartdns_enabled_"+machineCode]; got != "false" {
-		t.Fatalf("desired SmartDNS state partially committed: got %q, want false", got)
 	}
 	if _, exists := settings["agent_command_result_"+machineCode]; exists {
 		t.Fatal("ACK result was persisted despite transaction failure")
