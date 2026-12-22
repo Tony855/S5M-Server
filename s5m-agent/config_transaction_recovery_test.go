@@ -444,9 +444,8 @@ func TestRecoverInterruptedLegacyPerClientJournalDoesNotStartRemovedRuntime(t *t
 	if err := recoverInterruptedConfigTransaction(); err != nil {
 		t.Fatalf("recover legacy file snapshots without starting removed SmartDNS: %v", err)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "smartdns.conf"))
-	if err != nil || !bytes.Equal(got, oldConfig) {
-		t.Fatalf("legacy SmartDNS snapshot bytes = %q, err=%v; want %q", got, err, oldConfig)
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) {
+		t.Fatalf("legacy SmartDNS config must be discarded during recovery: %v", err)
 	}
 	if restartCalls != 0 || perClientProbeCalls != 0 {
 		t.Fatalf("legacy journal recovery invoked removed runtime: restarts=%d probes=%d", restartCalls, perClientProbeCalls)
