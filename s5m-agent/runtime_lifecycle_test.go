@@ -426,7 +426,7 @@ func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t
 
 	got, err := readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatalf("legacy SmartDNS lifecycle state should migrate: %v", err) }
-	if got.Capability != "no_smartdns" || got.Generation != 12 ||
+	if got.Capability != "mihomo_only" || got.Generation != 12 ||
 		got.AppliedGeneration != 12 || got.AcknowledgedGeneration != 12 ||
 		got.ActivatedGeneration != 12 || got.PolicySHA256 != policyDigest ||
 		got.LastKnownGoodSHA256 != policyDigest ||
@@ -438,7 +438,7 @@ func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t
 	if err != nil { t.Fatal(err) }
 	var persistedState agentRuntimeLifecycleState
 	if err := json.Unmarshal(persisted, &persistedState); err != nil { t.Fatal(err) }
-	if persistedState.Capability != "no_smartdns" {
+	if persistedState.Capability != "mihomo_only" {
 		t.Fatalf("capability migration was not durably persisted: %q", persistedState.Capability)
 	}
 }
