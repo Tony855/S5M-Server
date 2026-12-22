@@ -2368,18 +2368,27 @@ func TestRouteAgentDNSFallbackIfSmartDNSSupportsScalarNameserver(t *testing.T) {
 }
 
 
-func TestBuildConfigForMachineSmartDNSStateOverrideCannotChangeMihomoOnlyDNS(t *testing.T) {
-	store,err:=OpenStore(filepath.Join(t.TempDir(),"mihomo-only-state-override.db")); if err!=nil {t.Fatal(err)}; defer store.db.Close()
-	if err:=store.SetMachineProxyMode("node-a","rule"); err!=nil {t.Fatal(err)}
-	p:=Proxy{Name:"node-proxy",Type:"socks5",Server:"192.0.2.10",Port:1080,MachineCode:"node-a",Enabled:true}; if err:=store.CreateProxy(&p); err!=nil {t.Fatal(err)}
-	if err:=store.UpdateSettings(map[string]string{"smartdns_enabled_node-a":"false"}); err!=nil {t.Fatal(err)}
-	app:=&App{store:store}
-	for _,enabled:=range []*bool{nil,func()*bool{v:=true;return &v}(),func()*bool{v:=false;return &v}()} {
-		got,err:=app.buildConfigForMachineWithSmartDNSOverride("node-a",enabled); if err!=nil {t.Fatal(err)}
-		for _,stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {if strings.Contains(got,stale){t.Fatalf("SmartDNS override affected Mihomo-only output %q:\n%s",stale,got)}}
-		if !strings.Contains(got,"respect-rules: true"){t.Fatalf("Mihomo DNS must obey proxy rules:\n%s",got)}
+func TestBuildConfigForMachineIgnoresRetiredSmartDNSDesiredState(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "mihomo-only-state-override.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.db.Close()
+	if err := store.SetMachineProxyMode("node-a", "rule"); err != nil { t.Fatal(err) }
+	p := Proxy{Name: "node-proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true}
+	if err := store.CreateProxy(&p); err != nil { t.Fatal(err) }
+	app := &App{store: store}
+	var baseline string
+	for i, state := range []string{"false", "true"} {
+		if err := store.UpdateSettings(map[string]string{"smartdns_enabled_node-a": state}); err != nil { t.Fatal(err) }
+		got, err := app.BuildConfigForMachine("node-a")
+		if err != nil { t.Fatal(err) }
+		for _, stale := range []string{"SMARTDNS-PROXY", "PROCESS-NAME,smartdns,", "127.0.0.1:6053", "127.0.0.1:6054"} {
+			if strings.Contains(got, stale) { t.Fatalf("retired SmartDNS state affected Mihomo-only output %q:\n%s", stale, got) }
+		}
+		if !strings.Contains(got, "respect-rules: true") { t.Fatalf("Mihomo DNS must obey proxy rules:\n%s", got) }
+		if i == 0 { baseline = got } else if got != baseline { t.Fatal("legacy SmartDNS desired state changed generated Mihomo config") }
 	}
-	persisted,err:=store.GetSetting("smartdns_enabled_node-a"); if err!=nil||persisted!="false"{t.Fatalf("legacy desired-state key unexpectedly mutated: %q %v",persisted,err)}
+	persisted, err := store.GetSetting("smartdns_enabled_node-a")
+	if err != nil || persisted != "true" { t.Fatalf("legacy desired-state key unexpectedly mutated: %q %v", persisted, err) }
 }
 func TestMergeManagedProxyGroupValuesPrunesDeletedProxyFromExistingPROXYGroup(t *testing.T) {
 	custom := []any{

@@ -13,17 +13,6 @@ func (a *App) BuildConfigForMachine(machineCode string) (string, error) {
 	return a.buildMihomoOnlyConfigForMachine(machineCode)
 }
 
-// Compatibility wrappers for callers compiled against the previous builder
-// signatures. SmartDNS state and per-client resolver modes no longer affect
-// the generated Mihomo document.
-func (a *App) buildConfigForMachineWithSmartDNSOverride(machineCode string, _ *bool) (string, error) {
-	return a.buildMihomoOnlyConfigForMachine(machineCode)
-}
-
-func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode string, _ *bool, _ bool) (string, error) {
-	return a.buildMihomoOnlyConfigForMachine(machineCode)
-}
-
 func (a *App) buildMihomoOnlyConfigForMachine(machineCode string) (string, error) {
 	proxies, err := a.store.ListProxies()
 	if err != nil {

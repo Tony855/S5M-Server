@@ -84,9 +84,6 @@ func indent(s, prefix string) string {
 }
 
 
-// buildConfigForMachineWithSmartDNSOverride evaluates a requested node SmartDNS
-// state without committing that desired state before the Agent acknowledges it.
-
 // The WebSocket publisher may request the pre-rendered Mihomo document only
 // after it has a fresh ingress contract; all other callers remain fail-closed.
 
