@@ -141,7 +141,7 @@ func TestPendingAgentCommandSurvivesStoreRestartAndACKCommitsResultOnly(t *testi
 			}
 			defer restarted.db.Close()
 
-			duplicate, matched, err := restarted.AckAgentCommandWithConfig(machineCode, commandID, tt.status, "result after restart", "", 1234)
+			duplicate, matched, err := restarted.AckAgentCommand(machineCode, commandID, tt.status, "result after restart", 1234)
 			if err != nil {
 				t.Fatalf("ACK after restart: %v", err)
 			}
@@ -216,8 +216,8 @@ func TestAckAgentCommandRollsBackAllWritesWhenResultPersistenceFails(t *testing.
 		t.Fatalf("create failure-injection trigger: %v", err)
 	}
 
-	duplicate, matched, err := store.AckAgentCommandWithConfig(
-		machineCode, commandID, "success", "injected failure", "", 456,
+	duplicate, matched, err := store.AckAgentCommand(
+		machineCode, commandID, "success", "injected failure", 456,
 	)
 	if err == nil {
 		t.Fatal("ACK unexpectedly succeeded despite injected result persistence failure")
@@ -255,7 +255,7 @@ func TestLegacySmartDNSCommandACKDoesNotMutateRetiredSettings(t *testing.T) {
 		"smartdns_config_" + machineCode: oldConfig,
 	}); err != nil { t.Fatalf("seed legacy command: %v", err) }
 
-	duplicate, matched, err := store.AckAgentCommandWithConfig(machineCode, commandID, "success", "legacy ACK", "new resolver config", 1234)
+	duplicate, matched, err := store.AckAgentCommand(machineCode, commandID, "success", "legacy ACK", 1234)
 	if err != nil { t.Fatalf("ACK legacy command: %v", err) }
 	if duplicate || !matched { t.Fatalf("ACK result duplicate=%v matched=%v; want false,true", duplicate, matched) }
 

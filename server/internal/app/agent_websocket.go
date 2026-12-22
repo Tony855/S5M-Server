@@ -338,7 +338,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			case "command.request":
 				err = a.sendAgentWSCommand(conn, machineCode, msg.ID)
 			case "command.ack":
-				err = a.ackAgentWSCommand(machineCode, msg.ID, msg.CommandStatus, msg.Message, msg.Config)
+				err = a.ackAgentWSCommand(machineCode, msg.ID, msg.CommandStatus, msg.Message)
 			}
 			unlockNode()
 			if err != nil {

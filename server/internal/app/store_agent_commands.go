@@ -66,16 +66,12 @@ func (s *Store) InvalidateRestoredSecurityState() error {
 // AckAgentCommand atomically commits a command result and removes only the matching
 // pending command. A retry is accepted only when the persisted result has the same ID.
 // matched=false means the command was replaced or no longer exists.
-func (s *Store) AckAgentCommand(machineCode, commandID, status, message string, updatedAt int64) (bool, bool, error) {
-	return s.AckAgentCommandWithConfig(machineCode, commandID, status, message, "", updatedAt)
-}
-
 func pendingString(values map[string]any, key string) string {
 	value, _ := values[key].(string)
 	return value
 }
 
-func (s *Store) AckAgentCommandWithConfig(machineCode, commandID, status, message, config string, updatedAt int64) (duplicate bool, matched bool, err error) {
+func (s *Store) AckAgentCommand(machineCode, commandID, status, message string, updatedAt int64) (duplicate bool, matched bool, err error) {
 	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return false, false, err
