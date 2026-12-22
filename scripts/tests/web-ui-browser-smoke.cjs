@@ -161,7 +161,7 @@ async function freePort() {
     html.includes('@click="revokeSubscriptionLink"') && html.includes('生成/轮换订阅链接') &&
     appJS.includes('subUrlError'),
     'Device subscription credentials must support explicit generation, rotation, revocation, and visible errors');
-  assert.ok(appJS.includes("page.value === 'device-detail'"), 'Live SmartDNS command updates must refresh the device detail view');
+  assert.ok(appJS.includes("watch(selectedConfigNode") && appJS.includes('loadSettings();'), 'Changing the selected device must refresh its subscription URL');
   assert.ok(appCSS.includes('device-detail-tabs'), 'Device detail tabs must have responsive styling');
   const port = await freePort();
   const server = spawn('python3', [

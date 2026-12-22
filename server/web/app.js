@@ -1872,6 +1872,13 @@ createApp({
       subUrlError.value = code && !subUrl.value ? '当前设备尚未生成订阅链接；请点击“生成/轮换订阅链接”。' : '';
     };
 
+    // A device switch must invalidate late subscription requests and clear the
+    // previous device's URL. Loading settings never rotates a subscription token.
+    watch(selectedConfigNode, () => {
+      subscriptionLoadGeneration++;
+      loadSettings();
+    });
+
     const generateSubscriptionLink = async () => {
       const code = String(selectedConfigNode.value || '').trim();
       if (!code) return showMsg('请先选择设备', 'warning');
