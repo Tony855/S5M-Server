@@ -172,7 +172,7 @@ func TestAgentWebSocketConfigRequestCannotAllocateChangedGenerationWithoutExplic
 	}
 }
 
-func TestAgentWebSocketApplyAuthorizationIsInvalidatedBySmartDNSRoutingChange(t *testing.T) {
+func TestAgentWebSocketApplyAuthorizationIsInvalidatedByNodeConfigChange(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	initial := "allow-lan: true\nmixed-port: 7890\nsecret: initial-secret\ntun:\n  enable: false\ndns:\n  enable: false\n"
 	if err := app.store.SaveNodeConfig(code, initial); err != nil { t.Fatal(err) }
@@ -186,38 +186,31 @@ func TestAgentWebSocketApplyAuthorizationIsInvalidatedBySmartDNSRoutingChange(t 
 	_ = conn.SetReadDeadline(time.Now().Add(3*time.Second))
 	var welcome map[string]any
 	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" { t.Fatalf("welcome=%#v err=%v", welcome, err) }
-	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"routing-snapshot-bootstrap", "config_sha256":""}); err != nil { t.Fatal(err) }
+	if err := conn.WriteJSON(map[string]any{"type":"config.request", "id":"mihomo-bootstrap", "config_sha256":""}); err != nil { t.Fatal(err) }
 	var first map[string]any
 	if err := conn.ReadJSON(&first); err != nil { t.Fatal(err) }
 	if first["type"] != "config.sync" { t.Fatalf("initial bootstrap should sync: %#v", first) }
 	acknowledgeConfigSyncForTest(t, conn, first)
 	generation := uint64(first["config_generation"].(float64))
 
-	routingA := `{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-a","ipv6_proxy_name":"proxy-a"}`
-	routingB := `{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-b","ipv6_proxy_name":"proxy-b"}`
-	routingKey := "smartdns_routing_config_"+code
-	if err := app.store.UpdateSettings(map[string]string{routingKey:routingA}); err != nil { t.Fatal(err) }
 	if err := app.authorizeAgentConfigApply(code); err != nil { t.Fatalf("authorize explicit Apply: %v", err) }
-
-	// Simulate a policy edit after the admin approved the exact routing snapshot
-	// but before the Agent requests its next generation.
-	if err := app.store.UpdateSettings(map[string]string{routingKey:routingB}); err != nil { t.Fatal(err) }
+	changed := strings.Replace(initial, "initial-secret", "changed-secret", 1)
+	if err := app.store.SaveNodeConfig(code, changed); err != nil { t.Fatal(err) }
 	if err := conn.WriteJSON(map[string]any{
-		"type":"config.request", "id":"routing-snapshot-stale-authorization",
+		"type":"config.request", "id":"stale-mihomo-authorization",
 		"config_sha256":first["sha256"], "active_config_generation":generation,
 	}); err != nil { t.Fatal(err) }
 	var response map[string]any
 	if err := conn.ReadJSON(&response); err != nil { t.Fatal(err) }
 	if response["type"] != "config.failed.wait" {
-		t.Fatalf("stale Apply authorization must not publish changed routing policy: %#v", response)
+		t.Fatalf("stale Apply authorization must not publish changed Mihomo policy: %#v", response)
 	}
 	settings, err := app.store.GetSettings()
 	if err != nil { t.Fatal(err) }
 	if settings["agent_config_generation_"+code] != strconv.FormatUint(generation,10) {
-		t.Fatalf("stale routing authorization advanced generation: %#v", settings)
+		t.Fatalf("stale Mihomo authorization advanced generation: %#v", settings)
 	}
 }
-
 func TestAgentWebSocketAcceptsHeartbeatAndPersistsStatus(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
@@ -2475,82 +2468,43 @@ func TestAgentWebSocketConfigRequestDoesNotHoldGlobalLockDuringDatabaseIO(t *tes
 }
 
 
-func TestAgentWebSocketManagedSmartDNSRequiresBothHashes(t *testing.T) {
+func TestAgentWebSocketManagedSmartDNSSettingsAreNotDelivered(t *testing.T) {
 	app, code, token := websocketTestApp(t)
 	configYAML := "allow-lan: true\nmixed-port: 7890\nsecret: test-secret\ntun:\n  enable: true\ndns:\n  enable: true\n"
 	if err := app.store.SaveNodeConfig(code, configYAML); err != nil {
 		t.Fatalf("save node config: %v", err)
 	}
-	smartDNSYAML := "bind :6053\ncache-size 4096\n"
-	if err := app.store.UpdateSettings(map[string]string{"smartdns_config_" + code: smartDNSYAML}); err != nil {
-		t.Fatalf("save managed SmartDNS config: %v", err)
+	// Legacy database settings must not reintroduce a second DNS runtime or
+	// enter the immutable Mihomo configuration transaction.
+	if err := app.store.UpdateSettings(map[string]string{"smartdns_config_" + code: "bind :6053\ncache-size 4096\n"}); err != nil {
+		t.Fatalf("save legacy SmartDNS setting: %v", err)
 	}
-
 	server := httptest.NewServer(http.HandlerFunc(app.handleAgentWebSocket))
 	defer server.Close()
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[len("http"):], header)
-	if err != nil {
-		t.Fatalf("dial authenticated WebSocket: %v", err)
-	}
+	if err != nil { t.Fatalf("dial authenticated WebSocket: %v", err) }
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	var welcome map[string]any
 	if err := conn.ReadJSON(&welcome); err != nil || welcome["type"] != "welcome" {
 		t.Fatalf("read welcome: %#v, err=%v", welcome, err)
 	}
-
-	request := func(id, mihomoHash, smartDNSHash string, activeGeneration uint64) map[string]any {
-		t.Helper()
-		if err := conn.WriteJSON(map[string]any{
-			"type": "config.request", "id": id,
-			"config_sha256": mihomoHash, "smartdns_config_sha256": smartDNSHash,
-			"active_config_generation": activeGeneration,
-		}); err != nil {
-			t.Fatalf("send %s: %v", id, err)
-		}
-		var response map[string]any
-		if err := conn.ReadJSON(&response); err != nil {
-			t.Fatalf("read %s: %v", id, err)
-		}
-		return response
+	if err := conn.WriteJSON(map[string]any{
+		"type":"config.request", "id":"mihomo-only-config", "config_sha256":"",
+		"smartdns_config_sha256": strings.Repeat("a",64),
+	}); err != nil { t.Fatalf("send config request: %v",err) }
+	var response map[string]any
+	if err := conn.ReadJSON(&response); err != nil { t.Fatalf("read config response: %v",err) }
+	if response["type"] != "config.sync" { t.Fatalf("expected config.sync, got %#v",response) }
+	if _, exists := response["smartdns_yaml"]; exists { t.Fatalf("legacy SmartDNS setting leaked into payload: %#v",response) }
+	if _, exists := response["smartdns_sha256"]; exists { t.Fatalf("legacy SmartDNS digest leaked into payload: %#v",response) }
+	payload, ok := response["yaml"].(string)
+	if !ok || strings.Contains(payload,"127.0.0.1:6053") || strings.Contains(payload,"127.0.0.1:6054") {
+		t.Fatalf("Mihomo config contains legacy SmartDNS listener: %q",payload)
 	}
-
-	first := request("managed-config-1", "", "", 0)
-	if first["type"] != "config.sync" || first["smartdns_yaml"] != smartDNSYAML {
-		t.Fatalf("managed SmartDNS payload missing: %#v", first)
-	}
-	smartSum := sha256.Sum256([]byte(smartDNSYAML))
-	smartHash := hex.EncodeToString(smartSum[:])
-	if first["smartdns_sha256"] != smartHash {
-		t.Fatalf("SmartDNS SHA mismatch: got %#v want %s", first["smartdns_sha256"], smartHash)
-	}
-	acknowledgeConfigSyncForTest(t, conn, first)
-	if err := app.authorizeAgentConfigApply(code); err != nil {
-		t.Fatalf("authorize explicit Apply for managed SmartDNS resync: %v", err)
-	}
-	mihomoHash, ok := first["sha256"].(string)
-	if !ok || len(mihomoHash) != 64 {
-		t.Fatalf("invalid Mihomo hash in response: %#v", first["sha256"])
-	}
-
-	// Matching Mihomo alone must not produce unchanged while the managed
-	// SmartDNS document is missing or stale on the Agent.
-	second := request("managed-config-2", mihomoHash, "", uint64(first["config_generation"].(float64)))
-	if second["type"] != "config.sync" || second["smartdns_yaml"] != smartDNSYAML {
-		t.Fatalf("Mihomo-only match incorrectly skipped SmartDNS sync: %#v", second)
-	}
-	acknowledgeConfigSyncForTest(t, conn, second)
-
-	third := request("managed-config-3", mihomoHash, smartHash, uint64(second["config_generation"].(float64)))
-	if third["type"] != "config.unchanged" || third["smartdns_sha256"] != smartHash {
-		t.Fatalf("both matching hashes should be unchanged: %#v", third)
-	}
-	acknowledgeConfigSyncForTest(t, conn, third)
 }
-
-
 func TestDecodeAgentWSMessageRejectsAmbiguousJSONMembers(t *testing.T) {
 	valid := []byte(`{"type":"heartbeat","status":{"nested":[{"name":"one"},{"name":"two"}]}}`)
 	if _, err := decodeAgentWSMessage(valid); err != nil {
