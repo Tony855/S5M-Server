@@ -101,8 +101,7 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	if !validAgentRuntimeSHA256(s.PolicySHA256, true) ||
 		!validAgentRuntimeSHA256(s.LastKnownGoodSHA256, true) ||
 		!validAgentRuntimeSHA256(s.AppliedSHA256, true) ||
-		!validAgentRuntimeSHA256(s.PendingPolicySHA256, true) ||
-		true {
+		!validAgentRuntimeSHA256(s.PendingPolicySHA256, true) {
 		return fmt.Errorf("%w: invalid policy digest", errAgentRuntimeStateCorrupt)
 	}
 	if s.Mode == agentRuntimeManaged && (!s.PolicyActivated || s.Generation == 0 ||
@@ -171,16 +170,18 @@ func readAgentRuntimeLifecycleState() (agentRuntimeLifecycleState, error) {
 	}
 	if err := validateAgentRuntimeLifecycleState(state); err != nil { return agentRuntimeLifecycleState{}, err }
 	currentCapability := currentAgentRuntimeCapability()
+	migrated := version == 2
 	if state.Capability != currentCapability {
-		// One-way migration from either historical SmartDNS image marker to the
-		// single Mihomo-only runtime. Keep generation, ACK, Activated receipt
-		// and LKG data intact; RouterOS remains a distinct platform capability.
+		// One-way migration from historical image markers to the Mihomo-only runtime.
 		if (state.Capability != "smartdns" && state.Capability != "no_smartdns") || currentCapability != "mihomo_only" {
 			return agentRuntimeLifecycleState{}, fmt.Errorf("%w: image capability changed from %s to %s", errAgentRuntimeStateCorrupt, state.Capability, currentCapability)
 		}
 		state.Capability = currentCapability
+		migrated = true
+	}
+	if migrated {
 		if err := writeAgentRuntimeLifecycleState(state); err != nil {
-			return agentRuntimeLifecycleState{}, fmt.Errorf("migrate legacy SmartDNS lifecycle capability marker: %w", err)
+			return agentRuntimeLifecycleState{}, fmt.Errorf("migrate legacy Agent lifecycle state to schema v3: %w", err)
 		}
 	}
 	return state, nil
@@ -295,7 +296,7 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) ||
-		!validAgentRuntimeSHA256(smartDNSDigest, true) {
+		false {
 		return fmt.Errorf("policy transaction request identity or digest is invalid")
 	}
 	if state.Mode == agentRuntimeManagedPending {
@@ -328,8 +329,7 @@ func markAgentManagedPolicyApplied(generation uint64, requestID, policyDigest, s
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending || state.Generation != generation ||
-		state.PendingRequestID != requestID || state.PendingPolicySHA256 != policyDigest ||
-		false {
+		state.PendingRequestID != requestID || state.PendingPolicySHA256 != policyDigest {
 		return fmt.Errorf("Applied transition does not match the pending Agent transaction")
 	}
 	state.AppliedGeneration = generation
@@ -343,8 +343,7 @@ func acknowledgeAgentManagedPolicy(generation uint64, requestID, policyDigest st
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending || state.AppliedGeneration != generation ||
-		state.PendingRequestID != requestID || state.AppliedSHA256 != policyDigest ||
-		false {
+		state.PendingRequestID != requestID || state.AppliedSHA256 != policyDigest {
 		return fmt.Errorf("Master acknowledgement does not match the applied Agent transaction")
 	}
 	state.AcknowledgedGeneration = generation
@@ -406,7 +405,6 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 		state.Mode = agentRuntimeManaged
 		state.AppliedGeneration = state.LastKnownGoodGeneration
 		state.AppliedSHA256 = state.LastKnownGoodSHA256
-		state.AppliedSmartDNSSHA256 = state.LastKnownGoodSmartDNSSHA256
 		state.AcknowledgedGeneration = state.LastKnownGoodGeneration
 		state.ActivatedGeneration = state.LastKnownGoodGeneration
 		state.PolicySHA256 = state.LastKnownGoodSHA256
@@ -416,7 +414,6 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	return writeAgentRuntimeLifecycleState(state)
 }
 
@@ -445,31 +442,9 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	// A current Mihomo-only image owns exactly one runtime snapshot. Historical
 	// SmartDNS hashes may still exist in a schema-v2 state during migration, but
 	// they must not block recovery or cause the removed daemon/file to be read.
-	if state.Capability != "mihomo_only" {
-		restoredSmartDNSHash := ""
-		if record.SmartDNS.Existed {
-			restoredSmartDNSHash = controllerConfigHash(record.SmartDNS.Data)
-		}
-		if restoredSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
-			return nil
-		}
-	}
 	currentMihomo, err := os.ReadFile(mihomoConfigPath())
 	if err != nil || controllerConfigHash(currentMihomo) != state.LastKnownGoodSHA256 {
 		return nil
-	}
-	if state.Capability != "mihomo_only" {
-		currentSmartDNS, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
-		if err != nil && !os.IsNotExist(err) {
-			return nil
-		}
-		currentSmartDNSHash := ""
-		if len(currentSmartDNS) > 0 {
-			currentSmartDNSHash = controllerConfigHash(currentSmartDNS)
-		}
-		if currentSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
-			return nil
-		}
 	}
 
 	state.Mode = agentRuntimeManaged
@@ -479,7 +454,6 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	state.ActivatedGeneration = state.LastKnownGoodGeneration
 	state.PolicySHA256 = state.LastKnownGoodSHA256
 	state.AppliedSHA256 = state.LastKnownGoodSHA256
-	state.AppliedSmartDNSSHA256 = state.LastKnownGoodSmartDNSSHA256
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
