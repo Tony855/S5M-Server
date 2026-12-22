@@ -315,9 +315,8 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenDirectorySyncFails
 	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
 		t.Fatalf("journal must remain until directory sync succeeds: %v", statErr)
 	}
-	got, readErr := os.ReadFile(filepath.Join(dir, "smartdns.conf"))
-	if readErr != nil || string(got) != "old-smartdns" {
-		t.Fatalf("legacy snapshot bytes were not restored safely: %q err=%v", got, readErr)
+	if _, readErr := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(readErr) {
+		t.Fatalf("retired SmartDNS config must remain absent while the recovery journal is retained: %v", readErr)
 	}
 }
 
