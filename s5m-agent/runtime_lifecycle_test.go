@@ -289,7 +289,7 @@ func TestAgentRuntimeLifecycleRejectsCorruptAndSymlinkState(t *testing.T) {
 	if _, err := readAgentRuntimeLifecycleState(); err == nil { t.Fatal("symlink lifecycle state must be rejected") }
 }
 
-func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndDigests(t *testing.T) {
+func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndMihomoDigest(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
 	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
@@ -309,9 +309,7 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndDigests(t *testi
 		{name: "stale generation", generation: 2, policy: policyDigest, smart: smartDNSDigest},
 		{name: "future generation", generation: 4, policy: policyDigest, smart: smartDNSDigest},
 		{name: "wrong policy digest", generation: 3, policy: testRuntimeDigest('c'), smart: smartDNSDigest},
-		{name: "wrong SmartDNS digest", generation: 3, policy: policyDigest, smart: testRuntimeDigest('d')},
-		{name: "missing SmartDNS digest", generation: 3, policy: policyDigest, smart: ""},
-	}
+		}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := validateAgentUnchangedConfigForLifecycle(tc.generation, tc.policy, tc.smart); err == nil {
@@ -392,7 +390,7 @@ func TestAgentManagedSmartDNSDigestExcludesAgentLocalConfig(t *testing.T) {
 }
 
 
-func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t *testing.T) {
+func TestAgentRuntimeLifecycleMigratesSchemaV2AndDropsLegacySmartDNSDigests(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
 	previous := agentSupportsSmartDNS
@@ -402,7 +400,7 @@ func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t
 	policyDigest := testRuntimeDigest('a')
 	smartDigest := testRuntimeDigest('b')
 	legacy := agentRuntimeLifecycleState{
-		SchemaVersion: agentRuntimeStateSchemaVersion,
+		SchemaVersion: 2,
 		Mode: agentRuntimeManaged,
 		EverManaged: true,
 		PolicyActivated: true,
@@ -430,7 +428,6 @@ func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t
 		got.AppliedGeneration != 12 || got.AcknowledgedGeneration != 12 ||
 		got.ActivatedGeneration != 12 || got.PolicySHA256 != policyDigest ||
 		got.LastKnownGoodSHA256 != policyDigest ||
-		got.LastKnownGoodSmartDNSSHA256 != smartDigest ||
 		got.ActivationReceiptPending != true || got.LastActivatedRequestID != "legacy-request-12" {
 		t.Fatalf("capability migration lost lifecycle/LKG state: %+v", got)
 	}
@@ -438,8 +435,13 @@ func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t
 	if err != nil { t.Fatal(err) }
 	var persistedState agentRuntimeLifecycleState
 	if err := json.Unmarshal(persisted, &persistedState); err != nil { t.Fatal(err) }
-	if persistedState.Capability != "mihomo_only" {
-		t.Fatalf("capability migration was not durably persisted: %q", persistedState.Capability)
+	if persistedState.Capability != "mihomo_only" || persistedState.SchemaVersion != 3 {
+		t.Fatalf("schema/capability migration was not durably persisted: %+v", persistedState)
+	}
+	var persistedFields map[string]any
+	if err := json.Unmarshal(persisted, &persistedFields); err != nil { t.Fatal(err) }
+	for _, key := range []string{"last_known_good_smartdns_sha256", "applied_smartdns_sha256", "pending_smartdns_sha256"} {
+		if _, exists := persistedFields[key]; exists { t.Fatalf("schema v3 persisted removed SmartDNS field %q", key) }
 	}
 }
 
