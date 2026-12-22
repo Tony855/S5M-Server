@@ -46,14 +46,14 @@ func TestExecuteAgentCommandWithJournalReplaysCompletedResult(t *testing.T) {
 
 func TestExecuteAgentCommandWithJournalRejectsIDPayloadReuse(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
-	first := agentCommand{ID: "cmd-2", Type: "update_mihomo"}
+	first := agentCommand{ID: "cmd-2", Type: "update_mihomo", Version: "v1.2.3"}
 	_, _, err := executeAgentCommandWithJournal(first, func() (string, error) {
 		return "done", nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reused := agentCommand{ID: "cmd-2", Type: "update_mihomo"}
+	reused := agentCommand{ID: "cmd-2", Type: "update_mihomo", Version: "v1.2.4"}
 	executions := 0
 	status, _, err := executeAgentCommandWithJournal(reused, func() (string, error) {
 		executions++
