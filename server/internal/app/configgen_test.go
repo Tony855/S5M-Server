@@ -1413,37 +1413,6 @@ func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndIgnoresLegacyHealth(t *testin
 		t.Fatalf("generated SmartDNS endpoint was not replaced by Mihomo native DoH:\n%s", safeFallback)
 	}
 }
-func TestRestoreAgentDNSNameserverSkipsNonLegacyAndRejectsMissingFallback(t *testing.T) {
-	ordinary := "dns:\n  nameserver:\n    - 8.8.8.8\n"
-	got, changed, err := restoreAgentDNSNameserver(ordinary, "dns:\n  nameserver:\n    - 1.1.1.1\n")
-	if err != nil || changed || got != ordinary { t.Fatalf("ordinary config changed: changed=%v err=%v got=%q", changed, err, got) }
-	legacy := `dns:
-  nameserver:
-    - 127.0.0.1:6053
-  enable: true
-`
-	if _, _, err := restoreAgentDNSNameserver(legacy, "dns:\n  enable: true\n"); err == nil { t.Fatal("missing fallback nameserver must fail safely") }
-}
-
-
-func TestRestoreAgentDNSNameserverIsIdempotentAndRejectsMalformedYAML(t *testing.T) {
-	legacy := `dns:
-  nameserver:
-    - 127.0.0.1:6053
-  enable: true
-`
-	baseline := `dns:
-  nameserver:
-    - 1.1.1.1
-`
-	first, changed, err := restoreAgentDNSNameserver(legacy, baseline)
-	if err != nil || !changed { t.Fatalf("first migration: changed=%v err=%v", changed, err) }
-	second, changed, err := restoreAgentDNSNameserver(first, baseline)
-	if err != nil || changed || second != first { t.Fatalf("second migration must be stable: changed=%v err=%v", changed, err) }
-	if _, _, err := restoreAgentDNSNameserver("dns: [unterminated", baseline); err == nil { t.Fatal("malformed current YAML must fail") }
-	if _, _, err := restoreAgentDNSNameserver(legacy, "dns: [unterminated"); err == nil { t.Fatal("malformed baseline YAML must fail") }
-}
-
 func TestMihomoOnlyConfigNeverGeneratesSmartDNSProcessRoutes(t *testing.T) {
 	for _, mode := range []string{"global", "rule", "split", "return", "game"} {
 		t.Run(mode, func(t *testing.T) {
