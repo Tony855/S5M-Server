@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +23,6 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	if err := json.Unmarshal(existing.Payload, &snapshot); err != nil {
 		return false
 	}
-	snapshotSmartDNSHash, _ := snapshot["smartdns_sha256"].(string)
 	if existing.BaseGenerationKnown {
 		if existing.BaseGeneration >= existing.Generation {
 			return false
@@ -34,8 +32,7 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	}
 	return snapshot["id"] == existing.ID &&
 		snapshot["config_generation"] == float64(existing.Generation) &&
-		snapshot["sha256"] == existing.DesiredSHA256 &&
-		(existing.SmartDNSSHA256 == "" || snapshotSmartDNSHash == existing.SmartDNSSHA256)
+		snapshot["sha256"] == existing.DesiredSHA256
 }
 
 
@@ -250,8 +247,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 
 	authorizationValid := validAgentConfigApplyAuthorization(
-		generationSettings[agentConfigApplyAuthorizationKey(machineCode)],
-		sourceYAML, "", "", currentGeneration,
+		generationSettings[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, currentGeneration,
 	)
 	bootstrap := currentGeneration == 0 && activeRaw == ""
 	policyReview, err := a.store.AgentPolicyReview(machineCode)
