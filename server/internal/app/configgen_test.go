@@ -1892,39 +1892,21 @@ listeners:
 	}
 }
 
-func TestBuildConfigForMachineFailsClosedForPerClientRouting(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-per-client-fail-closed.db"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
+func TestBuildConfigForMachineIgnoresLegacyPerClientSmartDNSRouting(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "mihomo-only-legacy-routing.db"))
+	if err != nil { t.Fatalf("OpenStore: %v", err) }
 	defer store.db.Close()
-
-	routing, err := json.Marshal(SmartDNSRoutingConfig{
-		Mode: SmartDNSProxyModePerClient,
-		Clients: []SmartDNSClientRoute{{
-			ClientCIDR: "192.168.50.10/32",
-			ProxyName:  "node-a-egress",
-		}},
-	})
-	if err != nil {
-		t.Fatalf("marshal routing config: %v", err)
-	}
 	if err := store.UpdateSettings(map[string]string{
-		"smartdns_routing_config_node-a": string(routing),
-		"agent_machine_node-a":    "token-a",
-	}); err != nil {
-		t.Fatalf("UpdateSettings: %v", err)
+		"smartdns_routing_config_node-a": `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.10/32","proxy_name":"node-a-egress"}]}`,
+		"agent_machine_node-a": "token-a",
+	}); err != nil { t.Fatal(err) }
+	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
+	if err != nil { t.Fatalf("legacy resolver policy must not block Mihomo config generation: %v", err) }
+	for _, stale := range []string{"SMARTDNS-PROXY", "PROCESS-NAME,smartdns,", "127.0.0.1:6053", "127.0.0.1:6054"} {
+		if strings.Contains(got, stale) { t.Fatalf("Mihomo-only config retained %q:\n%s", stale, got) }
 	}
-
-	app := &App{store: store}
-	controller, err := app.BuildConfigForMachine("")
-	if err != nil { t.Fatalf("controller config must ignore node-scoped policy: %v", err) }
-	if strings.Contains(controller, SmartDNSGroupName) { t.Fatal("node-scoped per-client policy leaked into controller config") }
-	if _, err := app.BuildConfigForMachine("node-a"); err == nil || !strings.Contains(err.Error(), "尚未接入隔离 DNS 运行时") {
-		t.Fatalf("node-a must fail closed for per-client routing, got %v", err)
-	}
+	if !strings.Contains(got, "respect-rules: true") { t.Fatalf("Mihomo DNS must obey proxy rules:\n%s", got) }
 }
-
 func TestBuildConfigGeneratesSelectableProxyGroup(t *testing.T) {
 	proxies := []Proxy{
 		{Name: "Mihomo-IPv6-24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "node-a", Enabled: true},
@@ -1999,110 +1981,47 @@ func TestBuildConfigRejectsUnsafeProxyNames(t *testing.T) {
 
 // TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest verifies
 // that the opt-in policy contains only enabled proxies owned by this device.
-func TestBuildConfigForMachineExplicitlyEnablesScopedSmartDNSURLTest(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-default-fallback.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
+func TestBuildConfigForMachineIgnoresLegacySmartDNSRoutingStrategy(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "mihomo-only-routing-strategy.db"))
+	if err != nil { t.Fatal(err) }
 	defer store.db.Close()
 	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
 	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
-	proxies := []Proxy{
-		{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "node-a", Enabled: true},
-		{Name: "24588", Type: "vmess", Server: "192.0.2.11", Port: 24588, MachineCode: "node-a", Enabled: true},
-		{Name: "foreign-node", Type: "vmess", Server: "192.0.2.12", Port: 24589, MachineCode: "node-b", Enabled: true},
-		{Name: "disabled-node", Type: "vmess", Server: "192.0.2.13", Port: 24590, MachineCode: "node-a", Enabled: false},
+	for _, p := range []Proxy{
+		{Name:"24587",Type:"vmess",Server:"192.0.2.10",Port:24587,MachineCode:"node-a",Enabled:true},
+		{Name:"foreign-node",Type:"vmess",Server:"192.0.2.12",Port:24589,MachineCode:"node-b",Enabled:true},
+	} { if err:=store.CreateProxy(&p); err!=nil { t.Fatal(err) } }
+	got,err:=(&App{store:store}).BuildConfigForMachine("node-a")
+	if err!=nil { t.Fatal(err) }
+	for _, stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {
+		if strings.Contains(got,stale) { t.Fatalf("legacy SmartDNS strategy leaked %q:\n%s",stale,got) }
 	}
-	for i := range proxies {
-		p := proxies[i]
-		if err := store.CreateProxy(&p); err != nil { t.Fatalf("CreateProxy(%s): %v", p.Name, err) }
-	}
-	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
-	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatalf("decode config: %v", err) }
-	groups := doc["proxy-groups"].([]any)
-	var smart map[string]any
-	for _, raw := range groups {
-		group := raw.(map[string]any)
-		if group["name"] == SmartDNSGroupName { smart = group }
-	}
-	if smart == nil { t.Fatalf("explicitly enabled SmartDNS url-test group missing: %#v", groups) }
-	if smart["type"] != "url-test" || smart["url"] != "https://www.gstatic.com/generate_204" ||
-		smart["interval"] != 30 || smart["timeout"] != 5000 || smart["lazy"] != false || smart["expected-status"] != 204 || smart["tolerance"] != 50 {
-		t.Fatalf("unexpected automatic latency-test settings: %#v", smart)
-	}
-	members := smart["proxies"].([]any)
-	if len(members) != 2 || members[0] != "24587" || members[1] != "24588" {
-		t.Fatalf("fallback must contain only sorted enabled node-a proxies: %#v", members)
-	}
-	for _, forbidden := range []string{"DIRECT", "foreign-node", "disabled-node"} {
-		for _, member := range members { if member == forbidden { t.Fatalf("fallback contains forbidden member %q: %#v", forbidden, members) } }
-	}
-	found := false
-	for _, raw := range doc["rules"].([]any) {
-		if raw == "PROCESS-NAME,smartdns,"+SmartDNSGroupName { found = true }
-	}
-	if !found { t.Fatalf("return mode must also route SmartDNS through the dedicated fallback group: %#v", doc["rules"]) }
-	manual := false
-	for _, raw := range groups {
-		group := raw.(map[string]any)
-		if group["name"] == "PROXY" && group["type"] == "select" { manual = true }
-	}
-	if !manual { t.Fatalf("ordinary manual PROXY select group was changed or removed: %#v", groups) }
+	if !strings.Contains(got,"MATCH,DIRECT") { t.Fatalf("return-mode business policy changed:\n%s",got) }
 }
-
-// A missing setting is the upgrade path for existing nodes: do not inject
-// SmartDNS process rules or a dedicated proxy group unless an administrator opts in.
-func TestBuildConfigForMachinePreservesLegacySmartDNSRoutingWhenUnset(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-unset-legacy.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
-	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
-	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
-	if strings.Contains(got, SmartDNSGroupName) || strings.Contains(got, "PROCESS-NAME,smartdns,") {
-		t.Fatalf("unset SmartDNS routing setting changed legacy node behavior:\n%s", got)
-	}
-	if !strings.Contains(got, "MATCH,DIRECT") {
-		t.Fatalf("legacy return-mode fallback was unexpectedly changed:\n%s", got)
-	}
+func TestBuildConfigForMachineUsesMihomoDNSWhenLegacySmartDNSSettingUnset(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"mihomo-only-routing-unset.db")); if err!=nil {t.Fatal(err)}; defer store.db.Close()
+	if err:=store.SetMachineProxyMode("node-a","return"); err!=nil {t.Fatal(err)}
+	got,err:=(&App{store:store}).BuildConfigForMachine("node-a"); if err!=nil {t.Fatal(err)}
+	for _,stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {if strings.Contains(got,stale){t.Fatalf("legacy SmartDNS leaked %q:\n%s",stale,got)}}
+	if !strings.Contains(got,"respect-rules: true"){t.Fatalf("Mihomo DNS rule routing missing:\n%s",got)}
 }
-
-// A missing setting preserves legacy routing; an explicitly empty setting also remains an opt-out.
-func TestBuildConfigForMachineExplicitlyDisablesSmartDNSRouting(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-fallback-optout.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
-	p := Proxy{Name: "24587", Type: "vmess", Server: "192.0.2.10", Port: 24587, MachineCode: "node-a", Enabled: true}
-	if err := store.CreateProxy(&p); err != nil { t.Fatal(err) }
-	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": ""}); err != nil { t.Fatal(err) }
-	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
-	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
-	if strings.Contains(got, SmartDNSGroupName) { t.Fatalf("explicit opt-out unexpectedly generated fallback group:\n%s", got) }
-	if strings.Contains(got, "PROCESS-NAME,smartdns,") { t.Fatalf("explicit opt-out changed legacy return-mode process routing:\n%s", got) }
+func TestBuildConfigForMachineIgnoresLegacySmartDNSDisableSetting(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"mihomo-only-routing-disable.db")); if err!=nil {t.Fatal(err)}; defer store.db.Close()
+	if err:=store.SetMachineProxyMode("node-a","return"); err!=nil {t.Fatal(err)}
+	p:=Proxy{Name:"24587",Type:"vmess",Server:"192.0.2.10",Port:24587,MachineCode:"node-a",Enabled:true}; if err:=store.CreateProxy(&p); err!=nil {t.Fatal(err)}
+	if err:=store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a":""}); err!=nil {t.Fatal(err)}
+	got,err:=(&App{store:store}).BuildConfigForMachine("node-a"); if err!=nil {t.Fatal(err)}
+	for _,stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {if strings.Contains(got,stale){t.Fatalf("legacy SmartDNS setting leaked %q:\n%s",stale,got)}}
+	if !strings.Contains(got,"MATCH,DIRECT"){t.Fatalf("return-mode business policy changed:\n%s",got)}
 }
-
-// With SmartDNS routing explicitly enabled but no eligible proxy, reject SmartDNS
-// rather than allowing return-mode MATCH,DIRECT to leak overseas DNS upstreams.
-func TestBuildConfigForMachineRejectsSmartDNSWhenNoEligibleProxy(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-no-proxy.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	if err := store.SetMachineProxyMode("node-a", "return"); err != nil { t.Fatal(err) }
-	if err := store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a": `{"mode":"shared","strategy":"url-test"}`}); err != nil { t.Fatal(err) }
-	p := Proxy{Name: "foreign-only", Type: "vmess", Server: "192.0.2.20", Port: 24587, MachineCode: "node-b", Enabled: true}
-	if err := store.CreateProxy(&p); err != nil { t.Fatal(err) }
-	got, err := (&App{store: store}).BuildConfigForMachine("node-a")
-	if err != nil { t.Fatalf("BuildConfigForMachine: %v", err) }
-	if !strings.Contains(got, "PROCESS-NAME,smartdns,REJECT") {
-		t.Fatalf("SmartDNS must fail closed when no eligible proxy exists:\n%s", got)
-	}
-	if strings.Contains(got, "SMARTDNS-PROXY") { t.Fatalf("empty fallback group must not be generated:\n%s", got) }
+func TestBuildConfigForMachineIgnoresLegacySmartDNSNoProxySetting(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"mihomo-only-no-proxy.db")); if err!=nil {t.Fatal(err)}; defer store.db.Close()
+	if err:=store.SetMachineProxyMode("node-a","return"); err!=nil {t.Fatal(err)}
+	if err:=store.UpdateSettings(map[string]string{"smartdns_routing_config_node-a":`{"mode":"shared","strategy":"url-test"}`}); err!=nil {t.Fatal(err)}
+	p:=Proxy{Name:"foreign-only",Type:"vmess",Server:"192.0.2.20",Port:24587,MachineCode:"node-b",Enabled:true}; if err:=store.CreateProxy(&p); err!=nil {t.Fatal(err)}
+	got,err:=(&App{store:store}).BuildConfigForMachine("node-a"); if err!=nil {t.Fatal(err)}
+	for _,stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {if strings.Contains(got,stale){t.Fatalf("legacy SmartDNS routing leaked %q:\n%s",stale,got)}}
 }
-
-
-// Repeated sync must refresh a previously generated SmartDNS group rather
-// than treating the managed group as an operator-owned name collision.
 func TestMergeManagedProxySectionsRefreshesSmartDNSFallbackMembership(t *testing.T) {
 	custom := `proxies:
   - name: old-node
@@ -2702,35 +2621,19 @@ func TestRouteAgentDNSFallbackIfSmartDNSSupportsScalarNameserver(t *testing.T) {
 }
 
 
-func TestBuildConfigForMachineSmartDNSStateOverride(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-state-override.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	if err := store.SetMachineProxyMode("node-a", "rule"); err != nil { t.Fatal(err) }
-	proxy := Proxy{Name: "node-proxy", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true}
-	if err := store.CreateProxy(&proxy); err != nil { t.Fatal(err) }
-	if err := store.UpdateSettings(map[string]string{"smartdns_enabled_node-a": "false"}); err != nil { t.Fatal(err) }
-	app := &App{store: store}
-
-	enabled := true
-	got, err := app.buildConfigForMachineWithSmartDNSOverride("node-a", &enabled)
-	if err != nil { t.Fatalf("build enabled target config: %v", err) }
-	if !strings.Contains(got, "PROCESS-NAME,smartdns,"+SmartDNSGroupName) || !strings.Contains(got, "name: "+SmartDNSGroupName) {
-		t.Fatalf("enable target config must include the managed SmartDNS proxy group and process route:\n%s", got)
+func TestBuildConfigForMachineSmartDNSStateOverrideCannotChangeMihomoOnlyDNS(t *testing.T) {
+	store,err:=OpenStore(filepath.Join(t.TempDir(),"mihomo-only-state-override.db")); if err!=nil {t.Fatal(err)}; defer store.db.Close()
+	if err:=store.SetMachineProxyMode("node-a","rule"); err!=nil {t.Fatal(err)}
+	p:=Proxy{Name:"node-proxy",Type:"socks5",Server:"192.0.2.10",Port:1080,MachineCode:"node-a",Enabled:true}; if err:=store.CreateProxy(&p); err!=nil {t.Fatal(err)}
+	if err:=store.UpdateSettings(map[string]string{"smartdns_enabled_node-a":"false"}); err!=nil {t.Fatal(err)}
+	app:=&App{store:store}
+	for _,enabled:=range []*bool{nil,func()*bool{v:=true;return &v}(),func()*bool{v:=false;return &v}()} {
+		got,err:=app.buildConfigForMachineWithSmartDNSOverride("node-a",enabled); if err!=nil {t.Fatal(err)}
+		for _,stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {if strings.Contains(got,stale){t.Fatalf("SmartDNS override affected Mihomo-only output %q:\n%s",stale,got)}}
+		if !strings.Contains(got,"respect-rules: true"){t.Fatalf("Mihomo DNS must obey proxy rules:\n%s",got)}
 	}
-	persisted, err := store.GetSetting("smartdns_enabled_node-a")
-	if err != nil || persisted != "false" {
-		t.Fatalf("building target config must not mutate persisted desired state: value=%q err=%v", persisted, err)
-	}
-
-	disabled := false
-	got, err = app.buildConfigForMachineWithSmartDNSOverride("node-a", &disabled)
-	if err != nil { t.Fatalf("build disabled target config: %v", err) }
-	if strings.Contains(got, "PROCESS-NAME,smartdns,"+SmartDNSGroupName) {
-		t.Fatalf("disable target config must not route SmartDNS process through proxy group:\n%s", got)
-	}
+	persisted,err:=store.GetSetting("smartdns_enabled_node-a"); if err!=nil||persisted!="false"{t.Fatalf("legacy desired-state key unexpectedly mutated: %q %v",persisted,err)}
 }
-
 func TestMergeManagedProxyGroupValuesPrunesDeletedProxyFromExistingPROXYGroup(t *testing.T) {
 	custom := []any{
 		map[string]any{
