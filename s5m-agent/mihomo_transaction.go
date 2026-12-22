@@ -24,7 +24,10 @@ type mihomoOnlyRecoveryRecord struct {
 	Controller    transactionRecoveryFile `json:"controller"`
 }
 
-var mihomoOnlyRecoveryMu sync.Mutex
+var (
+	mihomoOnlyRecoveryMu sync.Mutex
+	transactionWriteMihomoOnlyRecoveryRecord = writeMihomoOnlyRecoveryRecord
+)
 
 func mihomoOnlyRecoveryPath() string {
 	return filepath.Join(mihomoHome(), ".s5m-mihomo-transaction.json")
@@ -177,7 +180,7 @@ func applyAgentMihomoConfigTransaction(mihomoYAML, controllerPayload []byte, cen
 		ManagedRoutes: transactionRecoveryFile{Data: oldManaged, Existed: hadManaged},
 		Controller: transactionRecoveryFile{Data: oldController, Existed: hadController},
 	}
-	if err := writeMihomoOnlyRecoveryRecord(journal); err != nil {
+	if err := transactionWriteMihomoOnlyRecoveryRecord(journal); err != nil {
 		return cleanupPrepared(fmt.Errorf("持久化 Mihomo 事务恢复记录失败，拒绝修改运行配置: %w", err))
 	}
 
@@ -185,7 +188,7 @@ func applyAgentMihomoConfigTransaction(mihomoYAML, controllerPayload []byte, cen
 	rollback := func(cause error) error {
 		var rollbackErrs []error
 		journal.Phase = "prepared"
-		if err := writeMihomoOnlyRecoveryRecord(journal); err != nil {
+		if err := transactionWriteMihomoOnlyRecoveryRecord(journal); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("重置 Mihomo 事务恢复阶段失败: %w", err))
 		}
 		if err := atomicWriteFile(mihomoPath+".previous", oldMihomo, 0600); err != nil {
@@ -238,7 +241,7 @@ func applyAgentMihomoConfigTransaction(mihomoYAML, controllerPayload []byte, cen
 		return rollback(fmt.Errorf("提交主控配置哈希失败: %w", err))
 	}
 	journal.Phase = "committed"
-	if err := writeMihomoOnlyRecoveryRecord(journal); err != nil {
+	if err := transactionWriteMihomoOnlyRecoveryRecord(journal); err != nil {
 		return rollback(fmt.Errorf("提交 Mihomo 事务恢复记录失败: %w", err))
 	}
 
