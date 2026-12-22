@@ -35,7 +35,7 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	return snapshot["id"] == existing.ID &&
 		snapshot["config_generation"] == float64(existing.Generation) &&
 		snapshot["sha256"] == existing.DesiredSHA256 &&
-		snapshotSmartDNSHash == existing.SmartDNSSHA256
+		(existing.SmartDNSSHA256 == "" || snapshotSmartDNSHash == existing.SmartDNSSHA256)
 }
 
 
