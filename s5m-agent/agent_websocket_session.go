@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -449,7 +448,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 					if stateErr != nil {
 						rollbackVerified = false
 					} else if lifecycleState.PendingFrom == agentRuntimeManaged {
-						if !appliedHash != lifecycleState.LastKnownGoodSHA256 {
+						if appliedHash != lifecycleState.LastKnownGoodSHA256 {
 							rollbackVerified = false
 						} else {
 							restoredDigest = appliedHash
@@ -535,7 +534,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return fmt.Errorf("WebSocket 命令缺少有效 ID")
 			}
 			cmd := *commandEnvelope.Command
-			commandStatus, message, commandConfig, journalErr := executeAgentCommandWithJournal(cmd, func() (string, string, error) {
+			commandStatus, message, _, journalErr := executeAgentCommandWithJournal(cmd, func() (string, string, error) {
 				var commandErr error
 				message := ""
 				commandConfig := ""
