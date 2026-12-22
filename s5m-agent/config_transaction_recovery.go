@@ -330,42 +330,9 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 			return fmt.Errorf("联合配置事务启动恢复未完成，恢复记录保留: %w", errors.Join(restoreErrors...))
 		}
 
-		if checkRuntime && smartDNSFeatureSupported() {
-			if record.SmartDNS.Existed && smartDNSRuntimeEnabled() {
-				if err := transactionRestartSmartDNS(); err != nil {
-					return fmt.Errorf("重启恢复后的 SmartDNS 失败，恢复记录保留: %w", err)
-				}
-				if hasPerClientSmartDNSDirectives(record.SmartDNS.Data) {
-					// A recovered per-client config has no shared default group;
-					// the loopback shared-mode probe cannot prove it healthy. Reuse
-					// the same fresh host attestation and CIDR-aware probe as the
-					// normal per-client transaction rollback path.
-					attestation, attestationErr := transactionReadSmartDNSHostIngressAttestation()
-					if attestationErr != nil {
-						return fmt.Errorf("读取启动恢复后的 per-client ingress 证明失败，恢复记录保留: %w", attestationErr)
-					}
-					if !transactionWaitSmartDNSPerClientHealthy(record.SmartDNS.Data, attestation, 5*time.Second) {
-						return fmt.Errorf("恢复后的 per-client SmartDNS 未通过 CIDR/UDP/TCP 健康检查，恢复记录保留")
-					}
-				} else if !transactionWaitSmartDNSHealthy(5 * time.Second) {
-					return fmt.Errorf("恢复后的 SmartDNS 未通过 UDP/TCP DNS 健康检查，恢复记录保留")
-				}
-			} else if !record.SmartDNS.Existed {
-				// The transaction may have created and started SmartDNS for the
-				// first time. Restoring an absent prior config is not enough while
-				// the daemon is still serving the uncommitted candidate in memory.
-				if err := transactionStopSmartDNS(); err != nil && transactionSmartDNSProcessRunning() {
-					return fmt.Errorf("恢复到原本不存在的 SmartDNS 配置后停止残留服务失败，恢复记录保留: %w", err)
-				}
-				deadline := time.Now().Add(5 * time.Second)
-				for transactionSmartDNSProcessRunning() && time.Now().Before(deadline) {
-					time.Sleep(100 * time.Millisecond)
-				}
-				if transactionSmartDNSProcessRunning() {
-					return fmt.Errorf("恢复到原本不存在的 SmartDNS 配置后，残留进程未在 5 秒内退出，恢复记录保留")
-				}
-			}
-		}
+		// Legacy v1 journals remain readable and their file snapshots are restored
+		// for deterministic rollback. SmartDNS is retired: recovery never starts,
+		// stops, probes, or waits for that service. Only Mihomo is runtime-checked.
 		if checkRuntime {
 			if err := transactionReloadMihomo(); err != nil {
 				return fmt.Errorf("恢复后的 Mihomo 未通过运行规则验证，恢复记录保留: %w", err)
