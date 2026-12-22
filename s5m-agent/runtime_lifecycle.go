@@ -55,8 +55,7 @@ func agentRuntimeLifecycleStatePath() string {
 
 func currentAgentRuntimeCapability() string {
 	if isRouterOSRuntime() { return "routeros" }
-	if !smartDNSFeatureSupported() { return "no_smartdns" }
-	return "smartdns"
+	return "mihomo_only"
 }
 
 func validAgentRuntimeSHA256(value string, optional bool) bool {
@@ -82,7 +81,7 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	default:
 		return fmt.Errorf("%w: unknown mode %q", errAgentRuntimeStateCorrupt, s.Mode)
 	}
-	if s.Capability != "smartdns" && s.Capability != "no_smartdns" && s.Capability != "routeros" {
+	if s.Capability != "smartdns" && s.Capability != "no_smartdns" && s.Capability != "mihomo_only" && s.Capability != "routeros" {
 		return fmt.Errorf("%w: invalid image capability", errAgentRuntimeStateCorrupt)
 	}
 	if s.PolicyActivated != s.EverManaged {
@@ -156,11 +155,10 @@ func readAgentRuntimeLifecycleState() (agentRuntimeLifecycleState, error) {
 	if err := validateAgentRuntimeLifecycleState(state); err != nil { return agentRuntimeLifecycleState{}, err }
 	currentCapability := currentAgentRuntimeCapability()
 	if state.Capability != currentCapability {
-		// A Mihomo-only image is a one-way runtime reduction from the former
-		// SmartDNS image. Preserve the durable lifecycle generation, ACK,
-		// Activated receipt and LKG digests while migrating only the capability
-		// marker. Never treat RouterOS or any other capability change as safe.
-		if state.Capability != "smartdns" || currentCapability != "no_smartdns" {
+		// One-way migration from either historical SmartDNS image marker to the
+		// single Mihomo-only runtime. Keep generation, ACK, Activated receipt
+		// and LKG data intact; RouterOS remains a distinct platform capability.
+		if (state.Capability != "smartdns" && state.Capability != "no_smartdns") || currentCapability != "mihomo_only" {
 			return agentRuntimeLifecycleState{}, fmt.Errorf("%w: image capability changed from %s to %s", errAgentRuntimeStateCorrupt, state.Capability, currentCapability)
 		}
 		state.Capability = currentCapability
