@@ -41,6 +41,31 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 }
 
 
+// failedAgentWSConfigCanBeSuperseded permits a new immutable snapshot only
+// after the previous transaction has a verified rollback and the caller is
+// back at its recorded base generation. Resolver health is not part of the
+// Mihomo-only transaction contract.
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, desiredSHA256 string) bool {
+	rollbackVerified := existing.RollbackState == "succeeded"
+	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
+		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
+	runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
+	generationMatches := existing.BaseGenerationKnown && activeGeneration == existing.BaseGeneration
+	// Legacy transactions did not persist their base generation. They may only
+	// be superseded after a successful rollback when the restored Mihomo digest
+	// exactly matches the durable failure receipt.
+	legacyRollbackMatches := !existing.BaseGenerationKnown && rollbackVerified &&
+		activeGeneration > 0 && activeGeneration < existing.Generation &&
+		existing.AppliedSHA256 != "" && clientHash == existing.AppliedSHA256
+	if existing.State != "failed" || existing.ID == requestID ||
+		(!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
+		!validAgentWSConfigSnapshot(existing) ||
+		(!generationMatches && !legacyRollbackMatches) || !runtimeModeCompatible {
+		return false
+	}
+	return desiredSHA256 != existing.DesiredSHA256
+}
+
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash string, clientGeneration uint64, runtimeMode string) error {
 	// Mihomo is the only managed runtime. The immutable transaction snapshot,
 	// generation, ACK and Activated receipt remain the recovery boundary.
