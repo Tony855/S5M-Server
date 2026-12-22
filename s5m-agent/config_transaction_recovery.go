@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
-	"time"
 )
 
 const configTransactionRecoveryMaxBytes = 24 << 20
