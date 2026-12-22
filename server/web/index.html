@@ -417,27 +417,27 @@
             <el-button size="small" @click="switchPage('instances')">返回节点设备管理</el-button>
           </div>
           <div class="device-detail-identity">
-            <strong>{{ selectedSmartDNSNode?.note || selectedConfigNode || '未选择设备' }}</strong>
-            <el-tag v-if="selectedSmartDNSNode" :type="selectedSmartDNSNode.online ? 'success' : 'info'" effect="light">{{ selectedSmartDNSNode.online ? 'Agent 在线' : 'Agent 离线' }}</el-tag>
-            <span v-if="selectedSmartDNSNode">{{ selectedConfigNode }} · {{ selectedSmartDNSNode.hostname || '主机未知' }} · {{ selectedSmartDNSNode.os || '系统未知' }}{{ selectedSmartDNSNode.arch ? '/' + selectedSmartDNSNode.arch : '' }}</span>
+            <strong>{{ selectedAgentNode?.note || selectedConfigNode || '未选择设备' }}</strong>
+            <el-tag v-if="selectedAgentNode" :type="selectedAgentNode.online ? 'success' : 'info'" effect="light">{{ selectedAgentNode.online ? 'Agent 在线' : 'Agent 离线' }}</el-tag>
+            <span v-if="selectedAgentNode">{{ selectedConfigNode }} · {{ selectedAgentNode.hostname || '主机未知' }} · {{ selectedAgentNode.os || '系统未知' }}{{ selectedAgentNode.arch ? '/' + selectedAgentNode.arch : '' }}</span>
           </div>
         </div>
         <el-tabs v-model="deviceDetailTab" class="device-detail-tabs">
           <el-tab-pane label="设备概览" name="overview">
             <div class="card-panel">
               <div class="card-title">设备运行状态</div>
-              <div v-if="!selectedSmartDNSNode" class="empty-state">正在读取设备状态…</div>
+              <div v-if="!selectedAgentNode" class="empty-state">正在读取设备状态…</div>
               <template v-else>
                 <div class="device-detail-status-grid">
-                  <div><span>授权状态</span><strong>{{ selectedSmartDNSNode.authorized ? '已授权' : '未授权' }}</strong></div>
-                  <div><span>Agent 连接</span><strong>{{ selectedSmartDNSNode.online ? '在线' : '离线' }}</strong></div>
-                  <div><span>Mihomo</span><strong>{{ selectedSmartDNSNode.online ? (selectedSmartDNSNode.mihomoRunning ? (selectedSmartDNSNode.mihomoApiHealthy ? '运行正常' : 'API 异常') : '未运行/异常') : '状态未知' }}</strong></div>
-                  <div><span>Mihomo 版本</span><strong>{{ selectedSmartDNSNode.mihomoVersion ? 'v' + selectedSmartDNSNode.mihomoVersion : '未上报' }}</strong></div>
+                  <div><span>授权状态</span><strong>{{ selectedAgentNode.authorized ? '已授权' : '未授权' }}</strong></div>
+                  <div><span>Agent 连接</span><strong>{{ selectedAgentNode.online ? '在线' : '离线' }}</strong></div>
+                  <div><span>Mihomo</span><strong>{{ selectedAgentNode.online ? (selectedAgentNode.mihomoRunning ? (selectedAgentNode.mihomoApiHealthy ? '运行正常' : 'API 异常') : '未运行/异常') : '状态未知' }}</strong></div>
+                  <div><span>Mihomo 版本</span><strong>{{ selectedAgentNode.mihomoVersion ? 'v' + selectedAgentNode.mihomoVersion : '未上报' }}</strong></div>
                   <div><span>代理资源</span><strong>{{ getMachineProxyCount(selectedConfigNode) }} 条</strong></div>
-                  <div><span>最后上报</span><strong>{{ selectedSmartDNSNode.updated_at || '暂无记录' }}</strong></div>
+                  <div><span>最后上报</span><strong>{{ selectedAgentNode.updated_at || '暂无记录' }}</strong></div>
                 </div>
-                <div v-if="selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError" class="instance-summary-error device-detail-error">
-                  {{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}
+                <div v-if="selectedAgentNode.runtimeMessage || selectedAgentNode.lastError || selectedAgentNode.telemetryError" class="instance-summary-error device-detail-error">
+                  {{ [selectedAgentNode.runtimeMessage, selectedAgentNode.lastError, selectedAgentNode.telemetryError].filter(Boolean).join('；') }}
                 </div>
               </template>
             </div>
@@ -498,8 +498,8 @@
         <div class="card-panel node-yaml-panel">
           <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <span>节点独立配置</span>
-            <el-tag v-if="selectedConfigNode" :type="selectedSmartDNSNode && selectedSmartDNSNode.online ? 'success' : 'info'" effect="light">
-              {{ selectedSmartDNSNode && selectedSmartDNSNode.online ? '节点在线' : '节点离线 / 状态未知' }}
+            <el-tag v-if="selectedConfigNode" :type="selectedAgentNode && selectedAgentNode.online ? 'success' : 'info'" effect="light">
+              {{ selectedAgentNode && selectedAgentNode.online ? '节点在线' : '节点离线 / 状态未知' }}
             </el-tag>
           </div>
           <p class="import-note">当前编辑的是本设备专属 Mihomo YAML。代理管理自动维护本设备的 proxies / proxy-groups / rules；其他自定义配置保持独立。</p>
@@ -523,9 +523,9 @@
               <p class="section-hint" style="margin:8px 0 0;">控制当前节点 Mihomo TUN 接口。RouterOS 容器默认保持关闭，除非设备能力已单独验证。</p>
             </div>
           </div>
-          <details id="node-config-yaml-details" class="smartdns-section" style="margin-top:16px;">
+          <details id="node-config-yaml-details" class="node-config-section" style="margin-top:16px;">
             <summary><span>高级配置 · 完整 Mihomo YAML</span><small>代理规则、DNS 策略、路由、端口及自定义字段</small></summary>
-            <div class="smartdns-section-body">
+            <div class="node-config-section-body">
               <p class="section-hint">这里是当前节点完整配置的原文编辑区。手动修改不会自动保存；请检查 YAML 格式，再点击下方保存。自动同步代理规则时会尽量保留其他自定义设置。</p>
               <el-input class="node-yaml-editor" aria-label="当前节点完整 Mihomo YAML 配置" v-model="configYaml" @input="syncConfigQuickSettingsFromYaml" type="textarea" :rows="24" :disabled="!selectedConfigNode" placeholder="选择节点后自动加载其专属 Mihomo YAML..." />
             </div>
@@ -535,11 +535,11 @@
             <el-button type="primary" style="flex:1;min-width:180px;" @click="applyNodeConfig" :loading="applyingConfig" :disabled="!selectedConfigNode || !configYaml.trim() || savingConfig">校验并应用配置</el-button>
           </div>
           <p class="section-hint" style="margin-top:10px;">保存只更新主控端节点配置，不会授权 Agent 创建新配置代次。需要推送到 Agent 时，必须点击“校验并应用配置”；授权仅绑定本次保存的配置。每个机器码独立保存，未保存配置的节点不会回退到全局 YAML。</p>
-          <div v-if="selectedSmartDNSNode && (selectedSmartDNSNode.runtimeMessage || selectedSmartDNSNode.lastError || selectedSmartDNSNode.telemetryError)" class="instance-summary-error device-detail-error" role="status" aria-label="当前设备运行诊断">{{ [selectedSmartDNSNode.runtimeMessage, selectedSmartDNSNode.lastError, selectedSmartDNSNode.telemetryError].filter(Boolean).join('；') }}</div>
+          <div v-if="selectedAgentNode && (selectedAgentNode.runtimeMessage || selectedAgentNode.lastError || selectedAgentNode.telemetryError)" class="instance-summary-error device-detail-error" role="status" aria-label="当前设备运行诊断">{{ [selectedAgentNode.runtimeMessage, selectedAgentNode.lastError, selectedAgentNode.telemetryError].filter(Boolean).join('；') }}</div>
           <p class="section-hint">设备运行与配置同步诊断集中显示在本页。离线设备的同步命令会等待 Agent 重新连接，排队成功不代表 Agent 已应用。</p>
-          <details class="smartdns-section" style="margin-top:10px;">
+          <details class="node-config-section" style="margin-top:10px;">
             <summary><span>同步说明与故障恢复</span><small>仅在代理规则同步失败时使用</small></summary>
-            <div class="smartdns-section-body">
+            <div class="node-config-section-body">
               <p class="import-note">重试操作会为所有已授权节点重新生成代理相关规则，并保留各节点 YAML 中其他自定义设置。它不是 YAML 保存按钮，也不会把当前节点配置复制到其他节点。</p>
             </div>
           </details>
