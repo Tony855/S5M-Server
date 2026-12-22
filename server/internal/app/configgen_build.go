@@ -52,12 +52,6 @@ func (a *App) buildMihomoOnlyConfigForMachine(machineCode string) (string, error
 	if err != nil {
 		return "", err
 	}
-	// Drop generated SmartDNS-only process/bootstrap routing regardless of
-	// stale capability telemetry or old desired-state settings.
-	yml, err = removeGeneratedSmartDNSProcessRules(yml)
-	if err != nil {
-		return "", fmt.Errorf("清理旧 DNS 进程路由失败: %w", err)
-	}
 	if strings.TrimSpace(machineCode) != "" {
 		yml, err = normalizeAgentProxyConfig(yml)
 		if err != nil {
