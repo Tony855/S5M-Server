@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -36,56 +35,6 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 		snapshot["sha256"] == existing.DesiredSHA256
 }
 
-
-// sameSmartDNSAgentIngressContract compares only stable ingress identity. The
-// generation and content digests are assigned after the unchanged decision;
-// including them here would make every per-client heartbeat look different.
-func sameSmartDNSAgentIngressContract(previous, current *SmartDNSAgentIngressContract) bool {
-	if previous == nil || current == nil {
-		return previous == nil && current == nil
-	}
-	return previous.Version == current.Version &&
-		previous.Ready == current.Ready &&
-		previous.IPv4Address == current.IPv4Address &&
-		previous.IPv6Address == current.IPv6Address &&
-		reflect.DeepEqual(previous.ClientCIDRs, current.ClientCIDRs) &&
-		reflect.DeepEqual(previous.Mappings, current.Mappings)
-}
-
-func activeTransactionIngressMatches(payload json.RawMessage, current *SmartDNSAgentIngressContract) bool {
-	var snapshot struct {
-		IngressContract *SmartDNSAgentIngressContract `json:"ingress_contract"`
-	}
-	if len(payload) == 0 || json.Unmarshal(payload, &snapshot) != nil {
-		return false
-	}
-	return sameSmartDNSAgentIngressContract(snapshot.IngressContract, current)
-}
-
-// failedAgentWSConfigCanBeSuperseded permits a new immutable snapshot only
-// after the previous transaction has a verified rollback and the caller is
-// back at its recorded base generation. Resolver health is not part of the
-// Mihomo-only transaction contract.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, desiredSHA256 string) bool {
-	rollbackVerified := existing.RollbackState == "succeeded"
-	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
-		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
-	runtimeModeCompatible := runtimeMode == "" || runtimeMode == "managed" || runtimeMode == "bootstrap_direct"
-	generationMatches := existing.BaseGenerationKnown && activeGeneration == existing.BaseGeneration
-	// Legacy transactions did not persist their base generation. They may only
-	// be superseded after a successful rollback when the restored Mihomo digest
-	// exactly matches the durable failure receipt.
-	legacyRollbackMatches := !existing.BaseGenerationKnown && rollbackVerified &&
-		activeGeneration > 0 && activeGeneration < existing.Generation &&
-		existing.AppliedSHA256 != "" && clientHash == existing.AppliedSHA256
-	if existing.State != "failed" || existing.ID == requestID ||
-		(!rollbackVerified && !recoveredFromPreparedJournal) || existing.Generation == 0 ||
-		!validAgentWSConfigSnapshot(existing) ||
-		(!generationMatches && !legacyRollbackMatches) || !runtimeModeCompatible {
-		return false
-	}
-	return desiredSHA256 != existing.DesiredSHA256
-}
 
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash string, clientGeneration uint64, runtimeMode string) error {
 	// Mihomo is the only managed runtime. The immutable transaction snapshot,
@@ -236,7 +185,6 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		active.State == "activated" && active.ApplyState == "applied" &&
 		active.Generation == currentGeneration &&
 		active.DesiredSHA256 == hash && active.AppliedSHA256 == hash &&
-		active.SmartDNSSHA256 == "" && active.SmartDNSAppliedSHA256 == "" &&
 		active.SourceYAMLSHA256 == sourceHash &&
 		validAgentWSConfigSnapshot(active)
 	if currentGeneration > 0 && clientGeneration == currentGeneration &&

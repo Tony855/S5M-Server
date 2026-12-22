@@ -98,38 +98,6 @@ func sendPendingHostEgressAck(conn *websocket.Conn, verified hostEgressVerifiedA
 	return nil
 }
 
-// agentManagedSmartDNSTargetDigest binds only a controller-managed SmartDNS
-// snapshot to the Managed policy generation. An Agent-local SmartDNS config is
-// intentionally preserved when the controller omits the optional snapshot, but
-// it is not part of the controller's desired digest and must not be ACKed as such.
-func agentManagedSmartDNSTargetDigest(managedYAML, managedSHA256 string, featureSupported bool) string {
-	if !featureSupported || strings.TrimSpace(managedYAML) == "" {
-		return ""
-	}
-	return strings.TrimSpace(managedSHA256)
-}
-
-// agentManagedSmartDNSObservedDigest reports local bytes only when the active
-// Managed generation owns a SmartDNS snapshot. An Agent-local file is preserved
-// but excluded from the controller's unchanged comparison.
-func agentManagedSmartDNSObservedDigest(localConfig []byte, lastKnownGoodManagedDigest string) string {
-	if strings.TrimSpace(lastKnownGoodManagedDigest) == "" || len(localConfig) == 0 {
-		return ""
-	}
-	return controllerConfigHash(localConfig)
-}
-
-// agentManagedRollbackDigestsMatch verifies the active Mihomo LKG digest and,
-// when one exists, the SmartDNS digest tracked by the Managed lifecycle. An
-// empty SmartDNS LKG digest means SmartDNS is Agent-local/unmanaged and must not
-// participate in the rollback comparison.
-func agentManagedRollbackDigestsMatch(appliedHash, observedSmartDNSHash, lastKnownGoodHash, lastKnownGoodSmartDNSHash string) bool {
-	if appliedHash != lastKnownGoodHash {
-		return false
-	}
-	return lastKnownGoodSmartDNSHash == "" || observedSmartDNSHash == lastKnownGoodSmartDNSHash
-}
-
 func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
 	if err != nil || base.Host == "" {
@@ -294,13 +262,9 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			ID      string `json:"id"`
 			SHA256         string `json:"sha256"`
 			YAML           string `json:"yaml"`
-			SmartDNSSHA256 string `json:"smartdns_sha256"`
-			SmartDNSYAML   string `json:"smartdns_yaml"`
-			IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
 			ConfigGeneration uint64 `json:"config_generation"`
 			ApplyState string `json:"apply_state"`
 			AppliedSHA256 string `json:"applied_sha256"`
-			SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256"`
 			RollbackState string `json:"rollback_state"`
 			Message        string `json:"message"`
 		}
@@ -422,9 +386,6 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				// Keep strict verification, and expose hashes/size rather than the YAML
 				// body so operators can diagnose stale Agent builds or payload mutation.
 				return recordAgentConfigSyncFailure(fmt.Errorf("WebSocket 配置 SHA-256 不匹配，拒绝应用（收到=%s，计算=%s，字节数=%d）", strings.TrimSpace(configResponse.SHA256), configHash, len(configResponse.YAML)))
-			}
-			if configResponse.IngressContract != nil {
-				return recordAgentConfigSyncFailure(fmt.Errorf("Mihomo-only Agent refuses legacy SmartDNS ingress contracts"))
 			}
 			if configResponse.ConfigGeneration > 0 {
 				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash, ""); err != nil {
