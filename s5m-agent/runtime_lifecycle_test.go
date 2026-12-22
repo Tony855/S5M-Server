@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -387,5 +388,77 @@ func TestAgentManagedSmartDNSDigestExcludesAgentLocalConfig(t *testing.T) {
 	}
 	if got := agentManagedSmartDNSTargetDigest(managed, managedDigest, false); got != "" {
 		t.Fatalf("unsupported SmartDNS capability must not bind a Managed digest, got %q", got)
+	}
+}
+
+
+func TestAgentRuntimeLifecycleMigratesLegacySmartDNSCapabilityWithoutLosingLKG(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	previous := agentSupportsSmartDNS
+	agentSupportsSmartDNS = "false"
+	t.Cleanup(func() { agentSupportsSmartDNS = previous })
+
+	policyDigest := testRuntimeDigest('a')
+	smartDigest := testRuntimeDigest('b')
+	legacy := agentRuntimeLifecycleState{
+		SchemaVersion: agentRuntimeStateSchemaVersion,
+		Mode: agentRuntimeManaged,
+		EverManaged: true,
+		PolicyActivated: true,
+		Generation: 12,
+		AppliedGeneration: 12,
+		AcknowledgedGeneration: 12,
+		ActivatedGeneration: 12,
+		PolicySHA256: policyDigest,
+		LastKnownGoodSHA256: policyDigest,
+		LastKnownGoodSmartDNSSHA256: smartDigest,
+		LastKnownGoodGeneration: 12,
+		AppliedSHA256: policyDigest,
+		AppliedSmartDNSSHA256: smartDigest,
+		LastActivatedRequestID: "legacy-request-12",
+		ActivationReceiptPending: true,
+		Capability: "smartdns",
+	}
+	data, err := json.Marshal(legacy)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(agentRuntimeLifecycleStatePath(), data, 0600); err != nil { t.Fatal(err) }
+
+	got, err := readAgentRuntimeLifecycleState()
+	if err != nil { t.Fatalf("legacy SmartDNS lifecycle state should migrate: %v", err) }
+	if got.Capability != "no_smartdns" || got.Generation != 12 ||
+		got.AppliedGeneration != 12 || got.AcknowledgedGeneration != 12 ||
+		got.ActivatedGeneration != 12 || got.PolicySHA256 != policyDigest ||
+		got.LastKnownGoodSHA256 != policyDigest ||
+		got.LastKnownGoodSmartDNSSHA256 != smartDigest ||
+		got.ActivationReceiptPending != true || got.LastActivatedRequestID != "legacy-request-12" {
+		t.Fatalf("capability migration lost lifecycle/LKG state: %+v", got)
+	}
+	persisted, err := os.ReadFile(agentRuntimeLifecycleStatePath())
+	if err != nil { t.Fatal(err) }
+	var persistedState agentRuntimeLifecycleState
+	if err := json.Unmarshal(persisted, &persistedState); err != nil { t.Fatal(err) }
+	if persistedState.Capability != "no_smartdns" {
+		t.Fatalf("capability migration was not durably persisted: %q", persistedState.Capability)
+	}
+}
+
+func TestAgentRuntimeLifecycleRejectsUnrelatedCapabilityChange(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIHOMO_HOME", dir)
+	previous := agentSupportsSmartDNS
+	agentSupportsSmartDNS = "false"
+	t.Cleanup(func() { agentSupportsSmartDNS = previous })
+
+	state := agentRuntimeLifecycleState{
+		SchemaVersion: agentRuntimeStateSchemaVersion,
+		Mode: agentRuntimeBootstrapDirect,
+		Capability: "routeros",
+	}
+	data, err := json.Marshal(state)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(agentRuntimeLifecycleStatePath(), data, 0600); err != nil { t.Fatal(err) }
+	if _, err := readAgentRuntimeLifecycleState(); err == nil {
+		t.Fatal("unrelated RouterOS capability change must remain rejected")
 	}
 }
