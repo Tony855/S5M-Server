@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -1890,23 +1891,16 @@ func TestValidateNewPasswordPolicy(t *testing.T) {
 }
 
 
-func TestMachineSmartDNSRoutingEndpointsAreRetired(t *testing.T) {
+func TestMachineSmartDNSRoutingEndpointsAreUnregistered(t *testing.T) {
 	app, _, _ := websocketTestApp(t)
-	for _, tc := range []struct {
-		name string
-		method string
-		handler func(http.ResponseWriter, *http.Request)
-	}{
-		{"read", http.MethodGet, app.handleGetMachineSmartDNSRouting},
-		{"write", http.MethodPut, app.handleSetMachineSmartDNSRouting},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(tc.method, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(`{"config":"{}"}`))
-			req.SetPathValue("code", "node-a")
+	handler := app.Router(fstest.MapFS{})
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		t.Run(method, func(t *testing.T) {
+			req := httptest.NewRequest(method, "/api/v1/nodes/node-a/smartdns-routing", strings.NewReader(`{"config":"{}"}`))
 			rec := httptest.NewRecorder()
-			tc.handler(rec, req)
-			if rec.Code != http.StatusGone {
-				t.Fatalf("retired SmartDNS endpoint status=%d body=%s", rec.Code, rec.Body.String())
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("retired SmartDNS route status=%d body=%s; want unregistered 404", rec.Code, rec.Body.String())
 			}
 		})
 	}
