@@ -286,12 +286,6 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if err := sendActivationReceipt(lifecycleState); err != nil { return recordAgentConfigSyncFailure(err) }
 		lifecycleState, stateErr = readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
-		// Only compare the local file with Master when the active Managed
-		// generation owns a SmartDNS snapshot. Agent-local SmartDNS bytes are
-		// preserved, but must not prevent config.unchanged for an unmanaged file.
-		localSmartDNSHash := agentManagedSmartDNSObservedDigest(
-			localSmartDNS, lifecycleState.LastKnownGoodSmartDNSSHA256,
-		)
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
 		if lifecycleState.Mode == agentRuntimeManagedPending && lifecycleState.PendingRequestID != "" { configRequestID = lifecycleState.PendingRequestID }
 		if err := writeAgentWSJSON(conn, map[string]any{
