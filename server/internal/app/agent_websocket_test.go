@@ -2803,20 +2803,20 @@ func TestSmartDNSEnableCommandsAreIsolatedPerAgentInstance(t *testing.T) {
 
 
 
-func TestAgentWSConfigSnapshotAcceptsLegacySmartDNSFieldAfterMihomoMigration(t *testing.T) {
+func TestAgentWSConfigSnapshotRejectsRetiredSmartDNSFields(t *testing.T) {
 	payload, err := json.Marshal(map[string]any{
-		"id":"legacy-snapshot", "config_generation":uint64(4),
-		"sha256":strings.Repeat("a",64), "smartdns_sha256":strings.Repeat("b",64),
+		"id": "legacy-snapshot", "config_generation": uint64(4),
+		"sha256": strings.Repeat("a", 64), "smartdns_sha256": strings.Repeat("b", 64),
 	})
-	if err != nil { t.Fatal(err) }
-	transaction := agentWSConfigTransaction{ID:"legacy-snapshot", Generation:4,
-		DesiredSHA256:strings.Repeat("a",64), Payload:payload}
-	if !validAgentWSConfigSnapshot(transaction) {
-		t.Fatal("legacy immutable snapshot must remain recoverable after SmartDNS receipt state is cleared")
+	if err != nil {
+		t.Fatal(err)
 	}
-	transaction.SmartDNSSHA256 = strings.Repeat("c",64)
-	if !validAgentWSConfigSnapshot(transaction) {
-		t.Fatal("Mihomo-only snapshot validity must not depend on a retired SmartDNS digest")
+	transaction := agentWSConfigTransaction{
+		ID: "legacy-snapshot", Generation: 4,
+		DesiredSHA256: strings.Repeat("a", 64), Payload: payload,
+	}
+	if validAgentWSConfigSnapshot(transaction) {
+		t.Fatal("Mihomo-only transaction snapshots must reject retired SmartDNS digest fields")
 	}
 }
 
