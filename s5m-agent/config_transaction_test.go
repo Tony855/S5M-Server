@@ -245,8 +245,8 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 	if restarts != 0 {
 		t.Fatalf("fallback-only transaction must not restart unchanged SmartDNS during rollback, got %d", restarts)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "config.yaml.previous")); err != nil {
-		t.Fatalf("Mihomo rollback copy should remain available after failed transaction: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml.previous")); !os.IsNotExist(err) {
+		t.Fatalf("successful rollback must clean the Mihomo backup, stat error=%v", err)
 	}
 }
 
@@ -838,8 +838,8 @@ func TestConfigTransactionRestoresMihomoAndManagedRoutesWhenControllerHashCommit
 			t.Fatalf("%s not restored after controller commit failure: got=%q err=%v want=%q", name, got, readErr, want)
 		}
 	}
-	if _, statErr := os.Stat(filepath.Join(dir, "config.yaml.previous")); statErr != nil {
-		t.Fatalf("Mihomo recovery sidecar should remain available after rollback: %v", statErr)
+	if _, statErr := os.Stat(filepath.Join(dir, "config.yaml.previous")); !os.IsNotExist(statErr) {
+		t.Fatalf("successful rollback must clean the Mihomo recovery sidecar, stat error=%v", statErr)
 	}
 }
 
