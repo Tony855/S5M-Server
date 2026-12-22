@@ -18,7 +18,6 @@ import (
 
 func TestExecuteAgentCommandWithJournalReplaysCompletedResult(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
-	enabled := false
 	cmd := agentCommand{ID: "cmd-1", Type: "update_mihomo"}
 	executions := 0
 	run := func() (string, error) {
@@ -54,7 +53,6 @@ func TestExecuteAgentCommandWithJournalRejectsIDPayloadReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled := true
 	reused := agentCommand{ID: "cmd-2", Type: "update_mihomo"}
 	executions := 0
 	status, _, err := executeAgentCommandWithJournal(reused, func() (string, error) {
@@ -257,7 +255,6 @@ func TestExecuteAgentCommandWithJournalDoesNotRunWhenJournalIsUnavailable(t *tes
 
 func TestExecuteAgentCommandWithJournalConcurrentDuplicateDeliveryExecutesOnce(t *testing.T) {
 	t.Setenv("MIHOMO_HOME", t.TempDir())
-	enabled := true
 	cmd := agentCommand{ID: "cmd-concurrent-replay", Type: "update_mihomo"}
 
 	const deliveries = 64
@@ -329,7 +326,7 @@ func TestExecuteAgentCommandWithJournalDoesNotOverwriteInterruptedCommand(t *tes
 	sum := sha256.Sum256(payload)
 	if err := writeAgentCommandJournal(agentCommandJournalEntry{ID:first.ID, PayloadHash:hex.EncodeToString(sum[:]), State:"running"}); err != nil { t.Fatal(err) }
 	executions := 0
-	status, _, err := executeAgentCommandWithJournal(agentCommand{ID:"cmd-next", Type:"update_mihomo"}, func() (string,string,error) { executions++; return "bad","",nil })
+	status, _, err := executeAgentCommandWithJournal(agentCommand{ID:"cmd-next", Type:"update_mihomo"}, func() (string,error) { executions++; return "bad",nil })
 	if err == nil || status != "failed" || executions != 0 { t.Fatalf("new command overwrote running journal: status=%q executions=%d err=%v",status,executions,err) }
 	entry, readErr := readAgentCommandJournal()
 	if readErr != nil || entry.ID != first.ID || entry.State != "running" { t.Fatalf("running journal changed: entry=%+v err=%v",entry,readErr) }
@@ -339,11 +336,11 @@ func TestExecuteAgentCommandWithJournalRejectsHistoricalIDPayloadReuse(t *testin
 	t.Setenv("MIHOMO_HOME", t.TempDir())
 	first := agentCommand{ID:"cmd-history", Type:"update_mihomo"}
 	second := agentCommand{ID:"cmd-later", Type:"update_mihomo"}
-	if _,_,_,err:=executeAgentCommandWithJournal(first,func()(string,string,error){return "done","",nil}); err!=nil { t.Fatal(err) }
-	if _,_,_,err:=executeAgentCommandWithJournal(second,func()(string,string,error){return "done","",nil}); err!=nil { t.Fatal(err) }
+	if _,_,err:=executeAgentCommandWithJournal(first,func()(string,error){return "done",nil}); err!=nil { t.Fatal(err) }
+	if _,_,err:=executeAgentCommandWithJournal(second,func()(string,error){return "done",nil}); err!=nil { t.Fatal(err) }
 	reused := agentCommand{ID:first.ID,Type:"restart"}
 	executions:=0
-	status,_,_,err:=executeAgentCommandWithJournal(reused,func()(string,string,error){executions++;return "bad","",nil})
+	status,_,err:=executeAgentCommandWithJournal(reused,func()(string,error){executions++;return "bad",nil})
 	if err==nil || status!="failed" || executions!=0 { t.Fatalf("historical ID payload reuse was not rejected: status=%q executions=%d err=%v",status,executions,err) }
 }
 
@@ -391,7 +388,6 @@ func TestCommandJournalCrashHelper(t *testing.T) {
 	}
 	marker := os.Getenv("S5M_COMMAND_JOURNAL_CRASH_MARKER")
 	stage := os.Getenv("S5M_COMMAND_JOURNAL_CRASH_STAGE")
-	enabled := true
 	cmd := agentCommand{ID: "cmd-crash-" + stage, Type: "update_mihomo"}
 	_, _, err := executeAgentCommandWithJournal(cmd, func() (string, error) {
 		if writeErr := os.WriteFile(marker, []byte("enabled"), 0600); writeErr != nil {
@@ -440,13 +436,12 @@ func TestCommandJournalRecoversAfterProcessDiesBetweenSideEffectAndCompletion(t 
 		t.Fatalf("side effect marker = %q, err=%v", got, err)
 	}
 
-	enabled := true
 	cmd := agentCommand{ID: "cmd-crash-after-side-effect", Type: "update_mihomo"}
 	executions := 0
 	applyDesiredState := func() (string, error) {
 		executions++
 		if err := os.WriteFile(marker, []byte("enabled"), 0600); err != nil {
-			return "", "", err
+			return "", err
 		}
 		return "desired state reconciled", nil
 	}
@@ -489,7 +484,6 @@ func TestCommandJournalReplaysCompletedResultAfterProcessDiesBeforeACK(t *testin
 	if err != nil || entry.State != "completed" || entry.Status != "success" {
 		t.Fatalf("journal after lost ACK = %+v, err=%v", entry, err)
 	}
-	enabled := true
 	cmd := agentCommand{ID: "cmd-crash-after-completed", Type: "update_mihomo"}
 	executions := 0
 	status, message, err := executeAgentCommandWithJournal(cmd, func() (string, error) {
