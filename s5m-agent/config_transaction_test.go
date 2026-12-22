@@ -260,7 +260,7 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), []byte("candidate-smartdns"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
 		t.Fatalf("expected fail-closed rejection of SmartDNS payload, got %v", err)
 	}
 	for name, want := range map[string][]byte{
@@ -275,7 +275,7 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	if reloadCalls != 0 || healthCalls != 0 || restartCalls != 0 {
 		t.Fatalf("rejected SmartDNS payload caused runtime side effects: reload=%d health=%d restart=%d", reloadCalls, healthCalls, restartCalls)
 	}
-	if _, statErr := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
+	if _, statErr := os.Lstat(mihomoOnlyRecoveryPath()); !os.IsNotExist(statErr) {
 		t.Fatalf("rejected payload must not create a recovery journal: %v", statErr)
 	}
 }
@@ -288,13 +288,13 @@ func TestConfigTransactionRejectsSmartDNSMutationWithoutChangingStoppedRuntime(t
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { t.Fatal("removed SmartDNS runtime must never be probed"); return false }
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
 		t.Fatalf("expected fail-closed rejection, got %v", err)
 	}
 	if got := configTransactionRollbackState(err); got != "not_reported" {
 		t.Fatalf("rejected pre-transaction payload must not claim a rollback, got %q", got)
 	}
-	if _, statErr := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(mihomoOnlyRecoveryPath()); !os.IsNotExist(statErr) {
 		t.Fatalf("rejected payload must not strand a recovery journal: %v", statErr)
 	}
 }
@@ -306,7 +306,7 @@ func TestConfigTransactionRejectsSmartDNSMutationWithoutRestartAttempt(t *testin
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return false }
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
 		t.Fatalf("expected fail-closed rejection, got %v", err)
 	}
 	if restartCalls != 0 || healthCalls != 0 {
@@ -388,7 +388,7 @@ func TestConfigTransactionCleansPreparedBackupsWhenLaterSnapshotFails(t *testing
 	}
 
 	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), nil, false, "")
-	if err == nil || !strings.Contains(err.Error(), "保存 managed CIDR 事务回滚点失败") {
+	if err == nil || !strings.Contains(err.Error(), "保存 managed CIDR 回滚快照失败") {
 		t.Fatalf("expected managed CIDR snapshot failure, got %v", err)
 	}
 	if mergeCalls != 0 {
@@ -845,10 +845,10 @@ func TestConfigTransactionRestoresMihomoAndManagedRoutesWhenControllerHashCommit
 
 func TestConfigTransactionDoesNotMutateWhenRecoveryJournalCannotBePrepared(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	oldWriter := transactionWriteRecoveryRecord
-	t.Cleanup(func() { transactionWriteRecoveryRecord = oldWriter })
+	oldWriter := transactionWriteMihomoOnlyRecoveryRecord
+	t.Cleanup(func() { transactionWriteMihomoOnlyRecoveryRecord = oldWriter })
 	journalErr := errors.New("injected recovery journal fsync failure")
-	transactionWriteRecoveryRecord = func(configTransactionRecoveryRecord) error { return journalErr }
+	transactionWriteMihomoOnlyRecoveryRecord = func(mihomoOnlyRecoveryRecord) error { return journalErr }
 	mergeCalls := 0
 	transactionMergeMihomo = func([]byte, string) (bool, error) { mergeCalls++; return true, nil }
 
@@ -870,21 +870,21 @@ func TestConfigTransactionDoesNotMutateWhenRecoveryJournalCannotBePrepared(t *te
 			t.Fatalf("%s changed before journal preparation: got=%q err=%v want=%q", name, got, readErr, want)
 		}
 	}
-	if _, statErr := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
+	if _, statErr := os.Lstat(mihomoOnlyRecoveryPath()); !os.IsNotExist(statErr) {
 		t.Fatalf("failed journal preparation must not leave an active journal: %v", statErr)
 	}
 }
 
 func TestConfigTransactionRollsBackWhenCommitMarkerCannotBePersisted(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	oldWriter := transactionWriteRecoveryRecord
-	t.Cleanup(func() { transactionWriteRecoveryRecord = oldWriter })
+	oldWriter := transactionWriteMihomoOnlyRecoveryRecord
+	t.Cleanup(func() { transactionWriteMihomoOnlyRecoveryRecord = oldWriter })
 	commitErr := errors.New("injected commit-marker directory fsync failure")
-	transactionWriteRecoveryRecord = func(record configTransactionRecoveryRecord) error {
+	transactionWriteMihomoOnlyRecoveryRecord = func(record mihomoOnlyRecoveryRecord) error {
 		if record.Phase == "committed" {
 			return commitErr
 		}
-		return writeConfigTransactionRecoveryRecord(record)
+		return writeMihomoOnlyRecoveryRecord(record)
 	}
 	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) {
 		if err := atomicWriteFile(mihomoConfigPath(), []byte("candidate-mihomo"), 0600); err != nil {
@@ -921,7 +921,7 @@ func TestConfigTransactionRollsBackWhenCommitMarkerCannotBePersisted(t *testing.
 	if reloadCalls != 2 {
 		t.Fatalf("expected candidate and rollback reloads, got %d", reloadCalls)
 	}
-	if _, statErr := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
+	if _, statErr := os.Lstat(mihomoOnlyRecoveryPath()); !os.IsNotExist(statErr) {
 		t.Fatalf("successful rollback must clear recovery journal: %v", statErr)
 	}
 }
@@ -1012,7 +1012,7 @@ func TestPerClientSmartDNSTransactionIsRejectedBeforeIngressOrRuntimeWork(t *tes
 	transactionWaitSmartDNSPerClientHealthy = func([]byte, smartDNSHostIngressAttestation, time.Duration) bool { perClientHealthCalls++; return true }
 
 	err := applyAgentConfigTransaction([]byte("candidate-mihomo"), []byte("candidate-smartdns"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "不包含 SmartDNS") {
+	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
 		t.Fatalf("expected Mihomo-only runtime to reject per-client SmartDNS payload, got %v", err)
 	}
 	_ = postApplyCalls
