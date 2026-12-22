@@ -320,7 +320,15 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			switch msg.Type {
 			case "config.request":
-				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
+				// Keep request receipt time independent from heartbeat last-seen.
+				// Persist before serving the request so dashboard freshness and
+				// operational audit remain durable across reconnects.
+				err = a.store.UpdateSettings(map[string]string{
+					"agent_config_requested_at_" + machineCode: strconv.FormatInt(time.Now().UnixMilli(), 10),
+				})
+				if err == nil {
+					err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
+				}
 			case "config.ack":
 				err = a.ackAgentWSConfig(machineCode, msg)
 			case "config.activated":
