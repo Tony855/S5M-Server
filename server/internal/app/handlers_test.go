@@ -1851,20 +1851,6 @@ func TestValidateProxyRejectsWhitespaceInServer(t *testing.T) {
 	}
 }
 
-func TestValidateSmartDNSUpstreamStrategies(t *testing.T) {
-	proxies := []Proxy{{Name:"node-a-proxy",MachineCode:"node-a",Enabled:true}}
-	for _, strategy := range []string{"", SmartDNSStrategyFallback, SmartDNSStrategyURLTest, SmartDNSStrategySelect} {
-		raw := `{"mode":"shared","strategy":"`+strategy+`","ipv4_proxy_name":"node-a-proxy","ipv6_proxy_name":"node-a-proxy"}`
-		got, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a")
-		if err != nil { t.Fatalf("strategy %q rejected: %v",strategy,err) }
-		var cfg SmartDNSRoutingConfig
-		if err := json.Unmarshal([]byte(got), &cfg); err != nil { t.Fatal(err) }
-		want := strategy
-		if want == "" { want = SmartDNSDefaultStrategy }
-		if cfg.Mode != SmartDNSProxyModeShared || cfg.Strategy != want { t.Fatalf("normalized config=%#v want strategy %q",cfg,want) }
-	}
-}
-
 func TestHandleUpdateSettingsRejectsLegacyGlobalPerClientKey(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "settings-global-per-client-rejected.db"))
 	if err != nil { t.Fatal(err) }
@@ -1903,60 +1889,6 @@ func TestValidateNewPasswordPolicy(t *testing.T) {
 	}
 }
 
-
-func TestValidateSmartDNSRoutingConfigUsesOnlyDeviceOwnedProxies(t *testing.T) {
-	proxies := []Proxy{
-		{Name:"proxy-a", MachineCode:"node-a", Enabled:true},
-		{Name:"proxy-unbound", MachineCode:"", Enabled:true},
-		{Name:"proxy-b", MachineCode:"node-b", Enabled:true},
-	}
-	for _, strategy := range []string{"fallback", "url-test", "select"} {
-		raw := `{"mode":"shared","strategy":"`+strategy+`","ipv4_proxy_name":"proxy-a","ipv6_proxy_name":"proxy-a"}`
-		if _, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a"); err != nil {
-			t.Fatalf("node A should accept %s with its own proxy: %v", strategy, err)
-		}
-	}
-	for _, unavailable := range [][]Proxy{
-		{{Name:"proxy-b",MachineCode:"node-b",Enabled:true}},
-		{{Name:"proxy-unbound",MachineCode:"",Enabled:true}},
-		{{Name:"disabled",MachineCode:"node-a",Enabled:false}},
-	} {
-		if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-a","ipv6_proxy_name":"proxy-a"}`, unavailable, "node-a"); err == nil {
-			t.Fatalf("node A accepted a proxy not enabled and owned by node A: %#v", unavailable)
-		}
-	}
-	if _, err := validateSmartDNSRoutingConfig("", proxies, "node-a"); err == nil {
-		t.Fatal("empty routing config must not silently restore legacy/shared DoT egress")
-	}
-	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback","ipv4_proxy_name":"proxy-a"}`, proxies, "node-a"); err == nil {
-		t.Fatal("missing IPv6 DoT proxy must be rejected")
-	}
-	if _, err := validateSmartDNSRoutingConfig(`{"mode":"shared","strategy":"fallback","ipv6_proxy_name":"proxy-a"}`, proxies, "node-a"); err == nil {
-		t.Fatal("missing IPv4 DoT proxy must be rejected")
-	}
-}
-
-
-func TestValidateSmartDNSRoutingConfigAcceptsPerClientFamilyEgress(t *testing.T) {
-	proxies := []Proxy{
-		{Name: "node-a-v4", MachineCode: "node-a", Enabled: true},
-		{Name: "node-a-v6", MachineCode: "node-a", Enabled: true},
-		{Name: "foreign", MachineCode: "node-b", Enabled: true},
-	}
-	raw := `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.10/32","ipv4_proxy_name":"node-a-v4","ipv6_proxy_name":"node-a-v6","ipv4_listen_port":16000,"ipv6_listen_port":26000}]}`
-	got, err := validateSmartDNSRoutingConfig(raw, proxies, "node-a")
-	if err != nil { t.Fatalf("valid per-client family routing rejected: %v", err) }
-	var cfg SmartDNSRoutingConfig
-	if err := json.Unmarshal([]byte(got), &cfg); err != nil { t.Fatal(err) }
-	if cfg.Mode != SmartDNSProxyModePerClient || len(cfg.Clients) != 1 ||
-		cfg.Clients[0].IPv4ProxyName != "node-a-v4" || cfg.Clients[0].IPv6ProxyName != "node-a-v6" {
-		t.Fatalf("per-client family routing was not preserved: %#v", cfg)
-	}
-	bad := `{"mode":"per_client","clients":[{"client_cidr":"192.168.50.10/32","ipv4_proxy_name":"node-a-v4","ipv6_proxy_name":"foreign"}]}`
-	if _, err := validateSmartDNSRoutingConfig(bad, proxies, "node-a"); err == nil {
-		t.Fatal("per-client route accepted a proxy owned by another node")
-	}
-}
 
 func TestMachineSmartDNSRoutingEndpointsAreRetired(t *testing.T) {
 	app, _, _ := websocketTestApp(t)

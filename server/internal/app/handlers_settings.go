@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
+
+
 	"net/http"
 	"regexp"
 	"strings"
@@ -128,46 +128,6 @@ func (a *App) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "设置已保存，已重新生成并保存已授权节点配置；在线 Agent 将在下次拉取时应用"})
-}
-
-func validateSmartDNSRoutingConfig(raw string, proxies []Proxy, machineCode string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" { return "", fmt.Errorf("必须分别指定 IPv4 DoT 和 IPv6 DoT 出口节点；不允许使用共享出口回退") }
-	var cfg SmartDNSRoutingConfig
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil { return "", fmt.Errorf("SmartDNS 路由设置必须是有效 JSON: %w", err) }
-	if cfg.Mode != SmartDNSProxyModeShared && cfg.Mode != SmartDNSProxyModePerClient {
-		return "", fmt.Errorf("SmartDNS 模式必须是 shared 或 per_client；留空可恢复旧行为")
-	}
-	if cfg.Strategy == "" { cfg.Strategy = SmartDNSDefaultStrategy }
-	cfg.IPv4ProxyName = strings.TrimSpace(cfg.IPv4ProxyName)
-	cfg.IPv6ProxyName = strings.TrimSpace(cfg.IPv6ProxyName)
-	if cfg.Mode == SmartDNSProxyModeShared && cfg.IPv4ProxyName == "" {
-		return "", fmt.Errorf("必须指定 IPv4 DoT 专用代理节点")
-	}
-	if cfg.Mode == SmartDNSProxyModeShared && cfg.IPv6ProxyName == "" {
-		return "", fmt.Errorf("必须指定 IPv6 DoT 专用代理节点")
-	}
-	// Per-client route publication remains guarded separately by the fresh
-	// host-ingress attestation and the joint Master/Agent mapping-v2 contract.
-	// Accepting a saved policy here never authorizes an unproven runtime bind.
-	if cfg.Strategy != SmartDNSStrategyFallback && cfg.Strategy != SmartDNSStrategyURLTest && cfg.Strategy != SmartDNSStrategySelect {
-		return "", fmt.Errorf("SmartDNS 策略必须是 fallback、url-test 或 select")
-	}
-	refs := make([]SmartDNSProxyRef, 0, len(proxies))
-	for _, p := range proxies {
-		machine := strings.TrimSpace(p.MachineCode)
-		if machineCode != "" && machine == strings.TrimSpace(machineCode) {
-			refs = append(refs, SmartDNSProxyRef{Name:p.Name, Enabled:p.Enabled})
-		}
-	}
-	plan, err := BuildSmartDNSRoutingPlan(cfg, refs)
-	if err != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", err) }
-	if cfg.Mode == SmartDNSProxyModePerClient {
-		cfg.Clients = plan.Clients
-	}
-	normalized, err := json.Marshal(cfg)
-	if err != nil { return "", err }
-	return string(normalized), nil
 }
 
 func (a *App) handleGetMachineSmartDNSRouting(w http.ResponseWriter, r *http.Request) {
