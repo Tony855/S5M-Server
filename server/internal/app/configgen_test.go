@@ -1421,52 +1421,6 @@ func TestApplyAgentRuntimeDNSAlwaysUsesMihomoNativeResolvers(t *testing.T) {
 		})
 	}
 }
-func TestAgentHasHealthySmartDNSRequiresFreshProcessAndDNSProbe(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-capability.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	app := &App{store: store}
-	now := time.Now().Unix()
-	healthy := map[string]any{
-		"smartdns_available": true, "smartdns_domestic_listener": true, "smartdns_running": true,
-		"smartdns_dns_healthy": true, "received_at": now,
-	}
-	stale := map[string]any{
-		"smartdns_available": true, "smartdns_domestic_listener": true, "smartdns_running": true,
-		"smartdns_dns_healthy": true, "received_at": now - int64(agentWSHeartbeatTTL.Seconds()) - 1,
-	}
-	future := map[string]any{
-		"smartdns_available": true, "smartdns_domestic_listener": true, "smartdns_running": true,
-		"smartdns_dns_healthy": true, "received_at": now + 120,
-	}
-	cases := []struct{name string; status map[string]any; want bool}{
-		{"missing", nil, false},
-		{"binary only", map[string]any{"smartdns_available": true, "received_at": now}, false},
-		{"running without probe", map[string]any{"smartdns_available": true, "smartdns_running": true, "received_at": now}, false},
-		{"healthy and fresh", healthy, true},
-		{"legacy healthy without domestic telemetry", map[string]any{"smartdns_available": true, "smartdns_running": true, "smartdns_dns_healthy": true, "received_at": now}, true},
-		{"primary-only healthy with domestic disabled", map[string]any{"smartdns_available": true, "smartdns_domestic_listener": false, "smartdns_running": true, "smartdns_dns_healthy": true, "received_at": now}, true},
-		{"healthy but stale", stale, false},
-		{"future timestamp", future, false},
-		{"missing heartbeat timestamp", map[string]any{"smartdns_available": true, "smartdns_running": true, "smartdns_dns_healthy": true}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			raw := ""
-			if tc.status != nil {
-				data, marshalErr := json.Marshal(tc.status)
-				if marshalErr != nil { t.Fatal(marshalErr) }
-				raw = string(data)
-			}
-			if err := store.UpdateSettings(map[string]string{"agent_status_node-a": raw}); err != nil { t.Fatal(err) }
-			if got := app.agentHasHealthySmartDNS("node-a"); got != tc.want {
-				t.Fatalf("agentHasHealthySmartDNS() = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-
 func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndIgnoresLegacyHealth(t *testing.T) {
 	source := "dns:\n  enable: true\n  nameserver:\n    - 1.1.1.1\n    - 8.8.8.8\n  default-nameserver:\n    - 223.5.5.5\n"
 	for _, healthy := range []bool{true, false} {
@@ -2437,37 +2391,6 @@ func TestRouteAgentDNSViaSmartDNSRestoresDomesticPolicyAfterFallback(t *testing.
 }
 
 
-func TestAgentHasHealthySmartDNSHonorsDesiredStateAndFreshEnableAck(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-desired-state.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	app := &App{store: store}
-	now := time.Now().Unix()
-	staleDisabled := map[string]any{
-		"smartdns_available": true, "smartdns_enabled": false,
-		"smartdns_running": false, "smartdns_dns_healthy": false,
-		"received_at": now - 10,
-	}
-	statusJSON, _ := json.Marshal(staleDisabled)
-	resultJSON, _ := json.Marshal(map[string]any{
-		"type": "set_smartdns_enabled", "status": "success",
-		"enabled": true, "updated_at": now,
-	})
-	if err := store.UpdateSettings(map[string]string{
-		"agent_status_node-a": string(statusJSON),
-		"smartdns_enabled_node-a": "true",
-		"agent_command_result_node-a": string(resultJSON),
-	}); err != nil { t.Fatal(err) }
-	if !app.agentHasHealthySmartDNS("node-a") {
-		t.Fatal("fresh successful enable ACK should bridge the stale pre-enable heartbeat")
-	}
-	if err := store.UpdateSettings(map[string]string{"smartdns_enabled_node-a": "false"}); err != nil { t.Fatal(err) }
-	if app.agentHasHealthySmartDNS("node-a") {
-		t.Fatal("explicitly disabled node must never use stale healthy SmartDNS telemetry")
-	}
-}
-
-
 func TestApplyAgentRuntimeDNSNeverRestoresLegacySmartDNSPolicy(t *testing.T) {
 	input := `dns:
   nameserver:
@@ -2482,21 +2405,6 @@ func TestApplyAgentRuntimeDNSNeverRestoresLegacySmartDNSPolicy(t *testing.T) {
 		t.Fatalf("Mihomo native DoH upstream was not preserved: %s", got)
 	}
 }
-func TestAgentHasDomesticSmartDNSRequiresCapabilityOrFreshEnableAck(t *testing.T) {
-	store, err := OpenStore(filepath.Join(t.TempDir(), "smartdns-domestic-capability.db"))
-	if err != nil { t.Fatalf("OpenStore: %v", err) }
-	defer store.db.Close()
-	app := &App{store: store}
-	now := time.Now().Unix()
-	legacyStatus, _ := json.Marshal(map[string]any{"received_at": now, "smartdns_available": true, "smartdns_running": true, "smartdns_dns_healthy": true})
-	if err := store.UpdateSettings(map[string]string{"agent_status_node-a": string(legacyStatus)}); err != nil { t.Fatal(err) }
-	if domestic, reported := app.agentSmartDNSDomesticListenerStatus("node-a"); reported || domestic { t.Fatal("legacy Agent without domestic capability must retain primary-only SmartDNS routing") }
-	result, _ := json.Marshal(map[string]any{"type":"set_smartdns_enabled","status":"success","enabled":true,"updated_at":now})
-	if err := store.UpdateSettings(map[string]string{"smartdns_enabled_node-a":"true","agent_command_result_node-a":string(result)}); err != nil { t.Fatal(err) }
-	if domestic, reported := app.agentSmartDNSDomesticListenerStatus("node-a"); !reported || !domestic { t.Fatal("fresh verified enable ACK should activate domestic SmartDNS policy") }
-}
-
-
 func TestApplyAgentRuntimeDNSPreservesDomesticDoHWithoutSmartDNS(t *testing.T) {
 	input := `dns:
   nameserver:

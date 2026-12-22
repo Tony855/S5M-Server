@@ -1,98 +1,14 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 // agentHasHealthySmartDNS reports whether the authenticated Agent heartbeat
 // confirms that the combined image has a working local SmartDNS resolver.
-func (a *App) agentHasHealthySmartDNS(machineCode string) bool {
-	if strings.TrimSpace(machineCode) == "" {
-		return false
-	}
-	// A successful explicit disable takes precedence over stale healthy telemetry.
-	if desired, err := a.store.GetSetting("smartdns_enabled_" + machineCode); err == nil && desired == "false" {
-		return false
-	}
-	value, err := a.store.GetSetting("agent_status_" + machineCode)
-	if err != nil || strings.TrimSpace(value) == "" {
-		return false
-	}
-	var status map[string]any
-	if err := json.Unmarshal([]byte(value), &status); err != nil {
-		return false
-	}
-	// A just-ACKed enable command already completed local UDP/TCP DNS probes.
-	// Trust that verified result until a newer heartbeat supersedes it, avoiding
-	// a stale "disabled" heartbeat reverting the just-applied Mihomo config.
-	if desired, err := a.store.GetSetting("smartdns_enabled_" + machineCode); err == nil {
-		if desired == "false" { return false }
-		if desired == "true" {
-			var result map[string]any
-			if raw, readErr := a.store.GetSetting("agent_command_result_" + machineCode); readErr == nil &&
-				json.Unmarshal([]byte(raw), &result) == nil &&
-				result["type"] == "set_smartdns_enabled" && result["status"] == "success" && result["enabled"] == true {
-				if updatedAt, ok := result["updated_at"].(float64); ok && updatedAt > 0 && updatedAt <= 9.0e15 {
-					commandAge := time.Since(time.Unix(int64(updatedAt), 0))
-					receivedAt, _ := status["received_at"].(float64)
-					if commandAge >= -30*time.Second && commandAge <= agentWSHeartbeatTTL && updatedAt >= receivedAt {
-						return true
-					}
-				}
-			}
-		}
-	}
-	// A stale healthy heartbeat must never keep the local SmartDNS endpoint
-	// selected after an Agent disconnects or stops reporting health. Use the
-	// server-stamped received_at field, not agent_lastseen (config requests also
-	// update agent_lastseen and therefore cannot prove a fresh health report).
-	receivedAt, ok := status["received_at"].(float64)
-	if !ok || receivedAt <= 0 || receivedAt > 9.0e15 {
-		return false
-	}
-	age := time.Since(time.Unix(int64(receivedAt), 0))
-	if age > agentWSHeartbeatTTL || age < -30*time.Second {
-		return false
-	}
-	// Primary SmartDNS health remains usable for legacy/custom configs that
-	// intentionally lack the optional domestic listener. The separate
-	// domestic capability check controls whether 6054 is injected.
-	return status["smartdns_available"] == true &&
-		status["smartdns_running"] == true &&
-		status["smartdns_dns_healthy"] == true
-}
-
-func (a *App) agentSmartDNSDomesticListenerStatus(machineCode string) (bool, bool) {
-	if strings.TrimSpace(machineCode) == "" { return false, false }
-	value, err := a.store.GetSetting("agent_status_" + machineCode)
-	if err == nil && strings.TrimSpace(value) != "" {
-		var status map[string]any
-		if json.Unmarshal([]byte(value), &status) == nil {
-			if domestic, reported := status["smartdns_domestic_listener"].(bool); reported {
-				return domestic, true
-			}
-		}
-	}
-	// A successful enable ACK proves that the Agent validated and probed both listeners.
-	if desired, err := a.store.GetSetting("smartdns_enabled_" + machineCode); err == nil && desired == "true" {
-		var result map[string]any
-		if raw, readErr := a.store.GetSetting("agent_command_result_" + machineCode); readErr == nil &&
-			json.Unmarshal([]byte(raw), &result) == nil &&
-			result["type"] == "set_smartdns_enabled" && result["status"] == "success" && result["enabled"] == true {
-			if updatedAt, ok := result["updated_at"].(float64); ok && updatedAt > 0 && updatedAt <= 9.0e15 {
-				commandAge := time.Since(time.Unix(int64(updatedAt), 0))
-				if commandAge >= -30*time.Second && commandAge <= agentWSHeartbeatTTL { return true, true }
-			}
-		}
-	}
-	return false, false
-}
-
 // applyAgentRuntimeDNS derives the outgoing Agent config without mutating its persisted source.
 func applyAgentRuntimeDNS(yml string, _ bool, _ ...bool) (string, error) {
 	// SmartDNS is no longer a runtime capability. Always remove its generated
