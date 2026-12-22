@@ -3072,9 +3072,9 @@ func TestDecodeAgentWSJSONStrictRejectsUnknownCommandInstructionFields(t *testin
 		ID      string        `json:"id"`
 		Command *agentCommand `json:"command"`
 	}
-	data := []byte(`{"type":"command.deliver","id":"poll-1","command":{"id":"cmd-1","type":"configure_smartdns","config":"bind 127.0.0.1:6053","unexpected_runtime_override":true}}`)
+	data := []byte(`{"type":"command.deliver","id":"poll-1","command":{"id":"cmd-1","type":"configure_smartdns","config":"bind 127.0.0.1:6053"}}`)
 	if err := decodeAgentWSJSONStrict(data, &envelope); err == nil {
-		t.Fatal("strict WebSocket decoder accepted an unknown command instruction field")
+		t.Fatal("strict WebSocket decoder accepted a retired SmartDNS command payload")
 	}
 }
 

@@ -342,7 +342,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		case "config.failed.wait":
 			// Master has durably recorded the previous failed Apply and rollback.
 			// Keep the Agent in its prior lifecycle mode and expose the warning,
-			// but do not replay the same unhealthy SmartDNS transaction in a loop.
+			// but do not replay the same failed Mihomo transaction in a loop.
 			setAgentConfigSyncError("主控端暂缓重试配置事务: " + safeMihomoValidationDiagnostic([]byte(configResponse.Message)))
 		case "config.failed":
 			lifecycleState, stateErr := readAgentRuntimeLifecycleState()

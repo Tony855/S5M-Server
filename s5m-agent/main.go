@@ -257,10 +257,6 @@ type agentCommand struct {
 	Type    string `json:"type"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
-	Config       string `json:"config"`
-	Enabled      *bool  `json:"enabled"`
-	MihomoConfig string `json:"mihomo_config"`
-	IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
 }
 
 // processAgentCommandWebSocket polls and acknowledges commands through the authenticated WebSocket protocol.
@@ -328,13 +324,10 @@ func processAgentCommandWebSocket(cfg Config) error {
 	}
 	cmd := *envelope.Command
 	var runErr error
-	var data []byte
 	message := ""
 	switch cmd.Type {
 	case "update_mihomo":
 		message, runErr = updateMihomoKernel(cmd)
-	case "read_smartdns_config", "configure_smartdns", "set_smartdns_enabled":
-		runErr = fmt.Errorf("SmartDNS 功能已移除；Agent 仅支持 Mihomo 原生 DNS")
 	default:
 		runErr = fmt.Errorf("不支持的 Agent 命令类型: %s", cmd.Type)
 	}
@@ -349,7 +342,7 @@ func processAgentCommandWebSocket(cfg Config) error {
 	// The command may take longer than the initial connection deadlines (for
 	// example, downloading and restarting Mihomo). Refresh the deadline for the
 	// ACK write instead of reusing the deadline set before command execution.
-	if err := writeAgentWSJSON(conn, map[string]any{"type": "command.ack", "id": cmd.ID, "command_status": status, "message": message, "config": string(data)}); err != nil {
+	if err := writeAgentWSJSON(conn, map[string]any{"type": "command.ack", "id": cmd.ID, "command_status": status, "message": message}); err != nil {
 		return fmt.Errorf("命令已执行但 WebSocket ACK 发送失败，主控端可能重新投递: %w", err)
 	}
 	var ack struct {
