@@ -327,7 +327,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 					"agent_config_requested_at_" + machineCode: strconv.FormatInt(time.Now().UnixMilli(), 10),
 				})
 				if err == nil {
-					err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
+					err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
 				}
 			case "config.ack":
 				err = a.ackAgentWSConfig(machineCode, msg)

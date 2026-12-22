@@ -89,7 +89,7 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 	return desiredSHA256 != existing.DesiredSHA256
 }
 
-func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash, clientSmartDNSHash string, clientGeneration uint64, runtimeMode string) error {
+func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash string, clientGeneration uint64, runtimeMode string) error {
 	// Mihomo is the only managed runtime. The immutable transaction snapshot,
 	// generation, ACK and Activated receipt remain the recovery boundary.
 	persisted, err := a.store.GetSettings()
