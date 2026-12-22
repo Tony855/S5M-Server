@@ -218,7 +218,7 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 	transactionRestartSmartDNS = func() error { restarts++; return nil }
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { return true }
 
-	err := applyAgentConfigTransaction([]byte("desired-controller"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), nil, false, "")
 	if err == nil {
 		t.Fatal("expected injected Mihomo reload failure")
 	}
@@ -278,7 +278,7 @@ func TestConfigTransactionRestoresSmartDNSAndManagedCIDRsWhenDNSHealthFails(t *t
 	restarts := 0
 	transactionRestartSmartDNS = func() error { restarts++; return nil }
 
-	err := applyAgentConfigTransaction([]byte("desired-controller"), []byte("candidate-smartdns"), true, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), []byte("candidate-smartdns"), true, "")
 	if err == nil {
 		t.Fatal("expected injected SmartDNS health-check failure")
 	}
@@ -334,7 +334,7 @@ func TestConfigTransactionPreservesPreexistingStoppedSmartDNSOnRollback(t *testi
 		return false
 	}
 
-	err := applyAgentConfigTransaction([]byte("controller-candidate"), []byte("smartdns-candidate"), true, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
 	if err == nil || !strings.Contains(err.Error(), "UDP/TCP DNS 健康检查失败") {
 		t.Fatalf("transaction must still report the candidate as not ready, got %v", err)
 	}
@@ -365,7 +365,7 @@ func TestConfigTransactionReportsSmartDNSRollbackRestartFailure(t *testing.T) {
 		return errors.New("injected SmartDNS restart failure")
 	}
 
-	err := applyAgentConfigTransaction([]byte("controller-candidate"), []byte("smartdns-candidate"), true, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
 	if err == nil {
 		t.Fatal("expected rollback restart failure to be returned")
 	}
@@ -399,7 +399,7 @@ func TestConfigTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testi
 		return removeTransactionBackup(path)
 	}
 
-	err := applyAgentConfigTransaction([]byte("controller-candidate"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), nil, false, "")
 	if err != nil {
 		t.Fatalf("healthy joint commit must not be reported as failed solely because cleanup failed: %v", err)
 	}
@@ -461,7 +461,7 @@ func TestConfigTransactionCleansPreparedBackupsWhenLaterSnapshotFails(t *testing
 		return false, nil
 	}
 
-	err := applyAgentConfigTransaction([]byte("controller-candidate"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), nil, false, "")
 	if err == nil || !strings.Contains(err.Error(), "保存 managed CIDR 事务回滚点失败") {
 		t.Fatalf("expected managed CIDR snapshot failure, got %v", err)
 	}
@@ -492,7 +492,7 @@ func TestConfigTransactionRestoresPartialMihomoMutationWhenMergeReturnsError(t *
 	transactionRestartSmartDNS = func() error { return nil }
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { return true }
 
-	err := applyAgentConfigTransaction([]byte("candidate-controller"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7892\n"), nil, false, "")
 	if err == nil || !strings.Contains(err.Error(), "应用 Mihomo 配置失败") {
 		t.Fatalf("expected merge failure, got %v", err)
 	}
@@ -533,10 +533,10 @@ func TestConfigTransactionsSerializeBothConfigurationLocks(t *testing.T) {
 	transactionWriteControllerConfig = func([]byte) error { return nil }
 
 	firstDone := make(chan error, 1)
-	go func() { firstDone <- applyAgentConfigTransaction([]byte("first"), nil, false, "") }()
+	go func() { firstDone <- applyAgentConfigTransaction([]byte("mixed-port: 7893\n"), nil, false, "") }()
 	<-firstEntered
 	secondDone := make(chan error, 1)
-	go func() { secondDone <- applyAgentConfigTransaction([]byte("second"), nil, false, "") }()
+	go func() { secondDone <- applyAgentConfigTransaction([]byte("mixed-port: 7894\n"), nil, false, "") }()
 
 	select {
 	case <-secondEntered:
@@ -625,7 +625,7 @@ func TestFallbackTransitionDoesNotRequireHealthyOldSmartDNS(t *testing.T) {
 	waitCalls, restartCalls := 0, 0
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { waitCalls++; return false }
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	if err := applyAgentConfigTransactionWithFallbackProbe([]byte("fallback-mihomo"), nil, false, "", true); err != nil {
+	if err := applyAgentConfigTransactionWithFallbackProbe([]byte("mixed-port: 7895\n"), nil, false, "", true); err != nil {
 		t.Fatalf("fallback transition must not depend on old SmartDNS health: %v", err)
 	}
 	if waitCalls != 0 || restartCalls != 0 {
@@ -645,7 +645,7 @@ func TestConfigTransactionSkipsSmartDNSHealthWhenExplicitlyDisabled(t *testing.T
 	waitCalls, restartCalls := 0, 0
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { waitCalls++; return false }
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	if err := applyAgentConfigTransaction([]byte("fallback-mihomo"), nil, false, ""); err != nil {
+	if err := applyAgentConfigTransaction([]byte("mixed-port: 7895\n"), nil, false, ""); err != nil {
 		t.Fatalf("disabled SmartDNS must not block Mihomo fallback config transaction: %v", err)
 	}
 	if waitCalls != 0 || restartCalls != 0 {
@@ -669,7 +669,7 @@ func TestConfigTransactionRollsBackWhenFallbackDNSProbeFails(t *testing.T) {
 	transactionWriteControllerConfig = func([]byte) error { return nil }
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { t.Fatal("disabled SmartDNS must not be probed"); return false }
 	transactionRestartSmartDNS = func() error { t.Fatal("disabled SmartDNS must not be restarted during rollback"); return nil }
-	err := applyAgentConfigTransactionWithFallbackProbe([]byte("fallback-yaml"), nil, false, "", true)
+	err := applyAgentConfigTransactionWithFallbackProbe([]byte("mixed-port: 7896\n"), nil, false, "", true)
 	if err == nil || !strings.Contains(err.Error(), "备用 DNS") { t.Fatalf("expected fallback DNS probe failure, got %v", err) }
 	got, readErr := os.ReadFile(filepath.Join(dir, "config.yaml"))
 	if readErr != nil || string(got) != "old-mihomo" { t.Fatalf("failed fallback probe must restore old Mihomo config: %q err=%v", got, readErr) }
@@ -908,7 +908,7 @@ func TestConfigTransactionRestoresAllSnapshotsWhenControllerHashCommitPartiallyF
 		return controllerErr
 	}
 
-	err := applyAgentConfigTransaction([]byte("candidate-controller-payload"), []byte("candidate-smartdns"), true, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7897\n"), []byte("candidate-smartdns"), true, "")
 	if !errors.Is(err, controllerErr) {
 		t.Fatalf("expected controller commit failure to be preserved, got %v", err)
 	}
@@ -943,7 +943,7 @@ func TestConfigTransactionDoesNotMutateWhenRecoveryJournalCannotBePrepared(t *te
 	mergeCalls := 0
 	transactionMergeMihomo = func([]byte, string) (bool, error) { mergeCalls++; return true, nil }
 
-	err := applyAgentConfigTransaction([]byte("candidate-controller"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7892\n"), nil, false, "")
 	if !errors.Is(err, journalErr) {
 		t.Fatalf("expected recovery journal error, got %v", err)
 	}
@@ -994,7 +994,7 @@ func TestConfigTransactionRollsBackWhenCommitMarkerCannotBePersisted(t *testing.
 	transactionRestartSmartDNS = func() error { return nil }
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool { return true }
 
-	err := applyAgentConfigTransaction([]byte("candidate-controller"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7892\n"), nil, false, "")
 	if !errors.Is(err, commitErr) {
 		t.Fatalf("expected commit-marker error, got %v", err)
 	}
@@ -1206,7 +1206,7 @@ func TestConfigTransactionSkipsMihomoReloadWhenMergeIsUnchanged(t *testing.T) {
 	transactionReloadMihomo = func() error { reloadCalls++; return nil }
 	transactionWriteControllerConfig = func([]byte) error { return nil }
 
-	if err := applyAgentConfigTransaction([]byte("same-controller-config"), nil, false, ""); err != nil {
+	if err := applyAgentConfigTransaction([]byte("mixed-port: 7898\n"), nil, false, ""); err != nil {
 		t.Fatalf("unchanged config transaction: %v", err)
 	}
 	if reloadCalls != 0 {
@@ -1221,7 +1221,7 @@ func TestConfigTransactionReloadsMihomoWhenMergeChangesConfig(t *testing.T) {
 	transactionReloadMihomo = func() error { reloadCalls++; return nil }
 	transactionWriteControllerConfig = func([]byte) error { return nil }
 
-	if err := applyAgentConfigTransaction([]byte("new-controller-config"), nil, false, ""); err != nil {
+	if err := applyAgentConfigTransaction([]byte("mixed-port: 7899\n"), nil, false, ""); err != nil {
 		t.Fatalf("changed config transaction: %v", err)
 	}
 	if reloadCalls != 1 {

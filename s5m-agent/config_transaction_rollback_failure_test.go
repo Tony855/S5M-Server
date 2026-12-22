@@ -43,7 +43,7 @@ func TestConfigTransactionRetainsJournalWhenManagedRouteRollbackFails(t *testing
 		return restoreFileSnapshot(path, data, existed)
 	}
 
-	err := applyAgentConfigTransaction([]byte("candidate-controller"), nil, false, "")
+	err := applyAgentConfigTransaction([]byte("mixed-port: 7892\n"), nil, false, "")
 	if err == nil {
 		t.Fatal("expected rollback restoration failure")
 	}
