@@ -74,7 +74,7 @@ func TestConfigTransactionRetainsJournalWhenManagedRouteRollbackFails(t *testing
 	if readErr != nil || !bytes.Equal(managed, []byte("[\"198.51.100.77/32\"]")) {
 		t.Fatalf("injected managed-route failure should leave candidate state observable for recovery: got=%q err=%v", managed, readErr)
 	}
-	journalPath := configTransactionRecoveryPath()
+	journalPath := mihomoOnlyRecoveryPath()
 	if _, statErr := os.Stat(journalPath); statErr != nil {
 		t.Fatalf("failed rollback must retain recovery journal: %v", statErr)
 	}
