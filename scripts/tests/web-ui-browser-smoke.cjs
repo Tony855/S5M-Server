@@ -91,9 +91,11 @@ async function freePort() {
   assert.ok(html.includes('index="proxies">代理资源管理</el-menu-item>'), 'Primary navigation must use the proxy resource label');
   assert.ok(html.includes('index="instances">节点设备管理</el-menu-item>'), 'Primary navigation must use the node device label');
   assert.doesNotMatch(html, /index="config">配置管理/, 'Standalone configuration navigation must be removed');
-  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理']) {
+  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置']) {
     assert.ok(html.includes('label="' + label + '"'), 'Device detail tab must exist: ' + label);
   }
+  assert.doesNotMatch(html, /label="SmartDNS 管理"|name="smartdns"/,
+    'Retired SmartDNS tab must not be rendered');
   assert.doesNotMatch(html, /label="配置同步与诊断"|name="diagnostics"/,
     'Duplicate diagnostics tab must be removed');
   const overviewStart = html.indexOf('<el-tab-pane label="设备概览"');

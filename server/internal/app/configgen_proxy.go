@@ -134,7 +134,7 @@ func buildConfigFromProxiesWithMode(proxies []Proxy, machineCode, secret, routin
 			rules = append(rules, fmt.Sprintf("DOMAIN,%s,DIRECT", controllerHost))
 		}
 	}
-	// Mihomo's own DoH bootstrap stays independent from SmartDNS and uses literal-IP DNS.
+	// Mihomo's own DoH bootstrap uses literal-IP DNS and has no external resolver dependency.
 	if len(outs) > 0 && routingMode != "global" && routingMode != "return" {
 		for _, domain := range []string{"dns.alidns.com", "doh.pub", "dns.cloudflare.com", "dns.google"} {
 			rules = append(rules, fmt.Sprintf("DOMAIN-SUFFIX,%s,PROXY", domain))
