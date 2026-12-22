@@ -498,7 +498,9 @@ func TestRecoverInterruptedLegacyPerClientJournalDoesNotStartRemovedRuntime(t *t
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
 		t.Fatalf("journal should be removed after safe file recovery: %v", err)
 	}
-}func TestReadConfigTransactionRecoveryRecordRejectsUnknownFields(t *testing.T) {
+}
+
+func TestReadConfigTransactionRecoveryRecordRejectsUnknownFields(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
 	journal := []byte(`{"version":1,"phase":"prepared","unexpected_runtime_override":true}`)
