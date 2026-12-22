@@ -3060,8 +3060,12 @@ func TestAgentWSConfigACKRecordsFailureAndAllowsOnlyIdenticalRetry(t *testing.T)
 	if current.State != "failed" || current.ApplyState != "failed" || current.RollbackState != "succeeded" {
 		t.Fatalf("failed transaction was not durably recorded: %#v", current)
 	}
-	if !current.SmartDNSHealthKnownAtFailure || current.SmartDNSHealthyAtFailure {
-		t.Fatalf("failed transaction must retain the observed unhealthy SmartDNS readiness: %#v", current)
+	if current.SmartDNSSHA256 != "" || current.SmartDNSAppliedSHA256 != "" ||
+		current.SmartDNSHealthKnownAtFailure || current.SmartDNSHealthyAtFailure ||
+		current.SmartDNSSourceSHA256 != "" || current.SmartDNSRoutingSHA256 != "" ||
+		current.SmartDNSHealthKnown || current.SmartDNSHealthy ||
+		current.SmartDNSDomesticKnown || current.SmartDNSDomesticListener {
+		t.Fatalf("failed Mihomo-only transaction must not persist legacy SmartDNS receipts: %#v", current)
 	}
 }
 
