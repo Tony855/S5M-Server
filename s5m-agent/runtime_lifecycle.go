@@ -206,7 +206,7 @@ func initializeAgentRuntimeLifecycleState() error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err == nil { return nil }
 	if !os.IsNotExist(err) { return fmt.Errorf("refusing to replace invalid Agent runtime state: %w", err) }
-	_, bindingErr := readSmartDNSFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
+	_, bindingErr := readTransactionFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
 	if bindingErr != nil && !os.IsNotExist(bindingErr) {
 		return fmt.Errorf("cannot establish clean unbound installation: %w", bindingErr)
 	}
