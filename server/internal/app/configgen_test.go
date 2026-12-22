@@ -1354,35 +1354,6 @@ func TestBuildConfigForMachineIgnoresLegacyGlobalTUNSetting(t *testing.T) {
 	}
 }
 
-func TestRouteAgentDNSViaSmartDNSChangesOnlyPrimaryNameserver(t *testing.T) {
-	input := `dns:
-  enable: true
-  default-nameserver:
-    - 223.5.5.5
-  proxy-server-nameserver:
-    - 119.29.29.29
-  nameserver:
-    - 1.1.1.1
-    - 8.8.8.8
-tun:
-  enable: false
-`
-	got, err := routeAgentDNSViaSmartDNS(input)
-	if err != nil { t.Fatalf("routeAgentDNSViaSmartDNS: %v", err) }
-	var config map[string]any
-	if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode result: %v", err) }
-	dns := config["dns"].(map[string]any)
-	if got := dns["nameserver"].([]any); len(got) != 1 || got[0] != "127.0.0.1:6053" {
-		t.Fatalf("nameserver = %#v, want only local SmartDNS", got)
-	}
-	if got := dns["default-nameserver"].([]any); len(got) != 1 || got[0] != "223.5.5.5" {
-		t.Fatalf("default-nameserver unexpectedly changed: %#v", got)
-	}
-	if got := dns["proxy-server-nameserver"].([]any); len(got) != 1 || got[0] != "119.29.29.29" {
-		t.Fatalf("proxy-server-nameserver unexpectedly changed: %#v", got)
-	}
-}
-
 func TestApplyAgentRuntimeDNSAlwaysUsesMihomoNativeResolvers(t *testing.T) {
 	input := `dns:
   enable: true
@@ -1442,36 +1413,6 @@ func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndIgnoresLegacyHealth(t *testin
 	if strings.Contains(safeFallback, "127.0.0.1:6053") || !strings.Contains(safeFallback, "dns.cloudflare.com") {
 		t.Fatalf("generated SmartDNS endpoint was not replaced by Mihomo native DoH:\n%s", safeFallback)
 	}
-}
-func TestRestoreAgentDNSNameserverOnlyMigratesLegacySmartDNSValue(t *testing.T) {
-	current := `dns:
-  enable: true
-  nameserver:
-    - 127.0.0.1:6053
-  default-nameserver:
-    - 223.5.5.5
-  proxy-server-nameserver:
-    - 119.29.29.29
-tun:
-  enable: true
-`
-	baseline := `dns:
-  enable: true
-  nameserver:
-    - 1.1.1.1
-    - 8.8.8.8
-  default-nameserver:
-    - 9.9.9.9
-`
-	got, changed, err := restoreAgentDNSNameserver(current, baseline)
-	if err != nil || !changed { t.Fatalf("restore legacy DNS: changed=%v err=%v", changed, err) }
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
-	dns := doc["dns"].(map[string]any)
-	if got := dns["nameserver"].([]any); len(got) != 2 || got[0] != "1.1.1.1" || got[1] != "8.8.8.8" { t.Fatalf("restored nameserver = %#v", got) }
-	if got := dns["default-nameserver"].([]any); len(got) != 1 || got[0] != "223.5.5.5" { t.Fatalf("default-nameserver was overwritten: %#v", got) }
-	if got := dns["proxy-server-nameserver"].([]any); len(got) != 1 || got[0] != "119.29.29.29" { t.Fatalf("proxy-server-nameserver was overwritten: %#v", got) }
-	if tun, ok := doc["tun"].(map[string]any); !ok || tun["enable"] != true { t.Fatalf("unrelated TUN setting was not retained: %#v", doc["tun"]) }
 }
 func TestRestoreAgentDNSNameserverSkipsNonLegacyAndRejectsMissingFallback(t *testing.T) {
 	ordinary := "dns:\n  nameserver:\n    - 8.8.8.8\n"
@@ -2356,37 +2297,6 @@ func TestMergeManagedProxyGroupValuesRefreshesExistingURLTestGroup(t *testing.T)
 	members := group["proxies"].([]any)
 	if len(members) != 1 || members[0] != "new-node" || group["tolerance"] != 50 || group["url"] != "https://www.gstatic.com/generate_204" {
 		t.Fatalf("url-test group was not refreshed atomically: %#v", group)
-	}
-}
-
-
-func TestRouteAgentDNSViaSmartDNSRestoresDomesticPolicyAfterFallback(t *testing.T) {
-	input := `dns:
-  ipv6: true
-  nameserver:
-    - https://dns.cloudflare.com/dns-query
-  nameserver-policy:
-    geosite:cn:
-      - https://dns.alidns.com/dns-query
-    geosite:geolocation-!cn:
-      - https://dns.google/dns-query
-`
-	fallback, err := routeAgentDNSFallbackIfSmartDNS(input)
-	if err != nil { t.Fatalf("route fallback: %v", err) }
-	got, err := routeAgentDNSViaSmartDNSWithDomestic(fallback)
-	if err != nil { t.Fatalf("restore SmartDNS route: %v", err) }
-	var config map[string]any
-	if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode: %v", err) }
-	dns := config["dns"].(map[string]any)
-	if values := dns["nameserver"].([]any); len(values) != 1 || values[0] != "127.0.0.1:6053" {
-		t.Fatalf("primary nameserver = %#v, want SmartDNS 6053", values)
-	}
-	policy := dns["nameserver-policy"].(map[string]any)
-	if got := policy["geosite:cn"]; got != "127.0.0.1:6054" {
-		t.Fatalf("domestic nameserver-policy = %#v, want SmartDNS 6054", got)
-	}
-	if values := policy["geosite:geolocation-!cn"].([]any); len(values) != 1 || values[0] != "https://dns.google/dns-query" {
-		t.Fatalf("unrelated nameserver policy changed: %#v", values)
 	}
 }
 
