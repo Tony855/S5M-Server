@@ -252,7 +252,7 @@ func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, er
 	hash := hex.EncodeToString(sum[:])
 	entry, err := readAgentCommandJournal()
 	if err != nil {
-		return "failed", "", "", err
+		return "failed", "", err
 	}
 	if entry.ID == cmd.ID {
 		if entry.PayloadHash != hash {
@@ -276,7 +276,7 @@ func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, er
 				// The original result may have been evicted from the single-result
 				// slot, but the ID/hash tombstone still prevents stale redelivery
 				// from repeating its side effects.
-				return "failed", "检测到已完成旧命令的重复投递，已阻止再次执行", "", nil
+				return "failed", "检测到已完成旧命令的重复投递，已阻止再次执行", nil
 			}
 		}
 		if entry.ID != "" {
