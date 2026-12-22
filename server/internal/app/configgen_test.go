@@ -378,11 +378,10 @@ tun:
 	}
 }
 
-func TestNormalizeAgentProxyConfigRoutesChinaDomainsToDomesticDoH(t *testing.T) {
+func TestNormalizeAgentProxyConfigDoesNotInjectSmartDNSDomesticPolicy(t *testing.T) {
 	input := `secret: test-secret
 dns:
   nameserver-policy:
-    "geosite:cn": 9.9.9.9
     "+.internal": 10.0.0.1
 `
 	got, err := normalizeAgentProxyConfig(input)
@@ -391,8 +390,8 @@ dns:
 	if err := yaml.Unmarshal([]byte(got), &root); err != nil { t.Fatal(err) }
 	dns := root["dns"].(map[string]any)
 	policy := dns["nameserver-policy"].(map[string]any)
-	if policy["geosite:cn"] != "127.0.0.1:6054" {
-		t.Fatalf("geosite:cn policy = %#v, want domestic SmartDNS listener; YAML:\n%s", policy["geosite:cn"], got)
+	if _, exists := policy["geosite:cn"]; exists {
+		t.Fatalf("normalization must not inject a SmartDNS-only domestic resolver policy: %#v", policy)
 	}
 	if policy["+.internal"] != "udp://10.0.0.1#REJECT" {
 		t.Fatalf("custom nameserver policy was not preserved: %#v", policy)
@@ -456,7 +455,7 @@ func TestBuildConfigForMachineExposesOnlyAgentMixedProxyListener(t *testing.T) {
 	if strings.Contains(agentYAML, "DOMAIN-SUFFIX,v2net.cc,DIRECT") {
 		t.Fatalf("generated Agent config must not add a broad controller-domain DIRECT bypass:\n%s", agentYAML)
 	}
-	for _, want := range []string{"allow-lan: false", "external-controller: 127.0.0.1:8088", "listen: 127.0.0.1:5353", "enable: true", "127.0.0.1:6053"} {
+	for _, want := range []string{"allow-lan: false", "external-controller: 127.0.0.1:8088", "listen: 127.0.0.1:5353", "enable: true", "https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"} {
 		if !strings.Contains(agentYAML, want) {
 			t.Errorf("Agent initial config missing %q:\n%s", want, agentYAML)
 		}

@@ -40,12 +40,12 @@ dns:
     # Mihomo DoH/DoT requests must obey the generated proxy rules.
     respect-rules: true
     nameserver:
-        - 127.0.0.1:6053
+        - https://dns.cloudflare.com/dns-query
+        - https://dns.google/dns-query
     nameserver-policy:
         "bind.v2net.cc":
             - tls://223.5.5.5
             - tls://223.6.6.6
-        "geosite:cn": 127.0.0.1:6054
     fallback:
         - https://dns.cloudflare.com/dns-query
         - https://dns.google/dns-query
