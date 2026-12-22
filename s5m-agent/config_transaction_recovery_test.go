@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-	"strings"
 )
 
 func writeRecoveryFixtureFile(t *testing.T, path string, data []byte) {
@@ -745,7 +744,7 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenMihomoReloadFails(
 
 
 func TestRecoverInterruptedConfigTransactionDoesNotRestartRemovedRuntime(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
+	setupConfigTransactionFixture(t)
 	oldRestart, oldHealth, oldReload := transactionRestartSmartDNS, transactionWaitSmartDNSHealthy, transactionReloadMihomo
 	restartCalls, healthCalls, mihomoReloadCalls := 0, 0, 0
 	transactionRestartSmartDNS = func() error { restartCalls++; return errors.New("must not restart retired runtime") }
@@ -766,7 +765,7 @@ func TestRecoverInterruptedConfigTransactionDoesNotRestartRemovedRuntime(t *test
 	if err != nil || string(got) != "previous-smartdns" { t.Fatalf("legacy file snapshot restore = %q err=%v", got, err) }
 }
 func TestRecoverInterruptedConfigTransactionDoesNotProbeRemovedRuntime(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
+	setupConfigTransactionFixture(t)
 	oldRestart, oldHealth, oldReload := transactionRestartSmartDNS, transactionWaitSmartDNSHealthy, transactionReloadMihomo
 	restartCalls, healthCalls, mihomoReloadCalls := 0, 0, 0
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
