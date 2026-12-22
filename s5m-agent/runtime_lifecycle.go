@@ -154,8 +154,19 @@ func readAgentRuntimeLifecycleState() (agentRuntimeLifecycleState, error) {
 		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: %v", errAgentRuntimeStateCorrupt, err)
 	}
 	if err := validateAgentRuntimeLifecycleState(state); err != nil { return agentRuntimeLifecycleState{}, err }
-	if state.Capability != currentAgentRuntimeCapability() {
-		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: image capability changed from %s to %s", errAgentRuntimeStateCorrupt, state.Capability, currentAgentRuntimeCapability())
+	currentCapability := currentAgentRuntimeCapability()
+	if state.Capability != currentCapability {
+		// A Mihomo-only image is a one-way runtime reduction from the former
+		// SmartDNS image. Preserve the durable lifecycle generation, ACK,
+		// Activated receipt and LKG digests while migrating only the capability
+		// marker. Never treat RouterOS or any other capability change as safe.
+		if state.Capability != "smartdns" || currentCapability != "no_smartdns" {
+			return agentRuntimeLifecycleState{}, fmt.Errorf("%w: image capability changed from %s to %s", errAgentRuntimeStateCorrupt, state.Capability, currentCapability)
+		}
+		state.Capability = currentCapability
+		if err := writeAgentRuntimeLifecycleState(state); err != nil {
+			return agentRuntimeLifecycleState{}, fmt.Errorf("migrate legacy SmartDNS lifecycle capability marker: %w", err)
+		}
 	}
 	return state, nil
 }
