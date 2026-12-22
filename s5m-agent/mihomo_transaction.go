@@ -94,6 +94,9 @@ func readMihomoOnlyRecoveryRecord() (mihomoOnlyRecoveryRecord, error) {
 	if record.Version != 1 || (record.Phase != "prepared" && record.Phase != "committed") {
 		return record, fmt.Errorf("Mihomo 配置事务恢复记录版本或阶段无效")
 	}
+	if !record.Mihomo.Existed {
+		return record, fmt.Errorf("Mihomo 回滚快照必须包含事务前的有效配置文件")
+	}
 	for name, snapshot := range map[string]transactionRecoveryFile{
 		"Mihomo": record.Mihomo, "managed routes": record.ManagedRoutes, "controller": record.Controller,
 	} {
