@@ -2815,8 +2815,8 @@ func TestAgentWSConfigSnapshotAcceptsLegacySmartDNSFieldAfterMihomoMigration(t *
 		t.Fatal("legacy immutable snapshot must remain recoverable after SmartDNS receipt state is cleared")
 	}
 	transaction.SmartDNSSHA256 = strings.Repeat("c",64)
-	if validAgentWSConfigSnapshot(transaction) {
-		t.Fatal("a still-managed legacy SmartDNS digest mismatch must remain rejected")
+	if !validAgentWSConfigSnapshot(transaction) {
+		t.Fatal("Mihomo-only snapshot validity must not depend on a retired SmartDNS digest")
 	}
 }
 
