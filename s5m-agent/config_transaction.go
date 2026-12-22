@@ -189,17 +189,15 @@ func waitForSmartDNSProcessStopped(timeout time.Duration) bool {
 // Mihomo runtime rules and SmartDNS DNS probes have passed.
 func applyAgentConfigTransaction(mihomoYAML, smartDNSConfig []byte, updateSmartDNS bool, centralURL string) error {
 	controllerPayload := mihomoYAML
-	if !smartDNSFeatureSupported() {
-		if updateSmartDNS {
-			return fmt.Errorf("当前 Agent 镜像不包含 SmartDNS，拒绝应用 SmartDNS 配置")
-		}
-		var err error
-		mihomoYAML, err = normalizeNoSmartDNSYAML(mihomoYAML)
-		if err != nil { return fmt.Errorf("清理主控下发配置中的 SmartDNS DNS 引用失败: %w", err) }
+	if updateSmartDNS || len(smartDNSConfig) != 0 {
+		return fmt.Errorf("Mihomo-only Agent refuses SmartDNS payloads and updates")
 	}
-	return applyAgentConfigTransactionWithControllerPayload(mihomoYAML, smartDNSConfig, updateSmartDNS, centralURL, false, controllerPayload, false)
+	normalized, err := normalizeNoSmartDNSYAML(mihomoYAML)
+	if err != nil {
+		return fmt.Errorf("清理遗留 SmartDNS DNS 引用失败: %w", err)
+	}
+	return applyAgentMihomoConfigTransaction(normalized, controllerPayload, centralURL)
 }
-
 func applyAgentConfigTransactionWithFallbackProbe(mihomoYAML, smartDNSConfig []byte, updateSmartDNS bool, centralURL string, verifyFallbackDNS bool) error {
 	return applyAgentConfigTransactionWithControllerPayload(mihomoYAML, smartDNSConfig, updateSmartDNS, centralURL, verifyFallbackDNS, mihomoYAML, true)
 }
