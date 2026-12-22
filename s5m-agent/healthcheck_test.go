@@ -57,7 +57,7 @@ func runMihomoHealthcheckFixture(t *testing.T, agentConfig, mihomo, dnsFail, aaa
 		"wget": "#!/bin/sh\nprintf '%s\\n' \"$MOCK_AGENT_CONFIG\"\n",
 		"sha256sum": "#!/bin/sh\ncase \"$1\" in */Country.mmdb) printf '%s  %s\\n' \"$MOCK_MMDB_SHA\" \"$1\" ;; *) printf '%s  %s\\n' \"$MOCK_GEOSITE_SHA\" \"$1\" ;; esac\n",
 		"pidof": "#!/bin/sh\n[ \"$1\" = mihomo ] && [ \"$MOCK_MIHOMO\" = 1 ]\n",
-		"dig": "#!/bin/sh\n[ \"$MOCK_DNS_FAIL\" != 1 ] || exit 1\nlast=\nfor arg in \"$@\"; do last=\"$arg\"; done\ncase \"$last\" in AAAA) printf ';; ->>HEADER<<- opcode: QUERY, status: %s\\n' \"$MOCK_AAAA_STATUS\" ;; *) printf '192.0.2.1\\n' ;; esac\n",
+		"dig": "#!/bin/sh\n[ \"$MOCK_DNS_FAIL\" != 1 ] || exit 0\nlast=\nfor arg in \"$@\"; do last=\"$arg\"; done\ncase \"$last\" in AAAA) printf ';; ->>HEADER<<- opcode: QUERY, status: %s\\n' \"$MOCK_AAAA_STATUS\" ;; *) printf '192.0.2.1\\n' ;; esac\n",
 	}
 	for name, body := range stubs {
 		if err := os.WriteFile(filepath.Join(binDir, name), []byte(body), 0700); err != nil { t.Fatal(err) }
