@@ -284,6 +284,9 @@ func recoverInterruptedConfigTransactionBeforeServices() error {
 }
 
 func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) error {
+	if err := recoverInterruptedMihomoOnlyTransaction(checkRuntime); err != nil {
+		return err
+	}
 	configTransactionRecoveryMu.Lock()
 	defer configTransactionRecoveryMu.Unlock()
 
