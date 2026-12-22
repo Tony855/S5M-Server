@@ -278,7 +278,9 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	if _, statErr := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
 		t.Fatalf("rejected payload must not create a recovery journal: %v", statErr)
 	}
-}func TestConfigTransactionRejectsSmartDNSMutationWithoutChangingStoppedRuntime(t *testing.T) {
+}
+
+func TestConfigTransactionRejectsSmartDNSMutationWithoutChangingStoppedRuntime(t *testing.T) {
 	_, _ = setupConfigTransactionFixture(t)
 	transactionSmartDNSProcessRunning = func() bool { return false }
 	transactionRestartSmartDNS = func() error { t.Fatal("removed SmartDNS runtime must never be restarted"); return nil }
@@ -295,7 +297,9 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	if _, statErr := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(statErr) {
 		t.Fatalf("rejected payload must not strand a recovery journal: %v", statErr)
 	}
-}func TestConfigTransactionRejectsSmartDNSMutationWithoutRestartAttempt(t *testing.T) {
+}
+
+func TestConfigTransactionRejectsSmartDNSMutationWithoutRestartAttempt(t *testing.T) {
 	_, _ = setupConfigTransactionFixture(t)
 	restartCalls, healthCalls := 0, 0
 	transactionRestartSmartDNS = func() error { restartCalls++; return errors.New("unexpected legacy restart") }
@@ -311,7 +315,9 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	if got := configTransactionRollbackState(err); got != "not_reported" {
 		t.Fatalf("no transaction was started, rollback state must be not_reported, got %q", got)
 	}
-}func TestMihomoOnlyTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testing.T) {
+}
+
+func TestMihomoOnlyTransactionKeepsBackupWhenCleanupFailsAfterHealthyCommit(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
 	transactionMergeMihomo = func([]byte, string) (bool, error) { return false, nil }
 	transactionReloadMihomo = func() error { return nil }
@@ -347,7 +353,9 @@ func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
 	if _, err := os.Lstat(journalPath); !os.IsNotExist(err) {
 		t.Fatalf("startup cleanup should remove committed Mihomo journal: %v", err)
 	}
-}func TestSnapshotFileForTransactionPropagatesStaleBackupRemovalFailure(t *testing.T) {
+}
+
+func TestSnapshotFileForTransactionPropagatesStaleBackupRemovalFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "missing.json")
 	backupDir := path + ".previous"
@@ -1014,7 +1022,9 @@ func TestPerClientSmartDNSTransactionIsRejectedBeforeIngressOrRuntimeWork(t *tes
 	if got := configTransactionRollbackState(err); got != "not_reported" {
 		t.Fatalf("rejected payload must not report a rollback, got %q", got)
 	}
-}func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
+}
+
+func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
 	t.Setenv("S5M_ROUTEROS", "1")
 	applyCalled := false
 	err := applyAgentConfigTransactionWithSmartDNSApply(
