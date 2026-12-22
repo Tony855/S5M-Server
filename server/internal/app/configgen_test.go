@@ -1661,7 +1661,8 @@ func TestGeneratedAgentConfigScopesBootstrapPolicyToConfiguredControllerHost(t *
 	policy := dns["nameserver-policy"].(map[string]any)
 	if _, ok := policy["control.example.net"]; !ok { t.Fatalf("configured controller hostname lacks exact bootstrap policy: %#v", policy) }
 	if _, ok := policy["+.v2net.cc"]; ok { t.Fatalf("broad v2net.cc bootstrap policy must not exist: %#v", policy) }
-	if len(policy) != 2 { t.Fatalf("unexpected DNS policy keys: %#v", policy) }
+	if len(policy) != 1 { t.Fatalf("Mihomo-only bootstrap must contain only the exact controller-host policy, got: %#v", policy) }
+	if _, ok := policy["geosite:cn"]; ok { t.Fatalf("Mihomo-only DNS must not retain the removed SmartDNS domestic policy: %#v", policy) }
 }
 
 func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
@@ -1685,8 +1686,8 @@ func TestGeneratedAgentConfigKeepsControllerDNSBootstrapPolicy(t *testing.T) {
 	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
 		t.Fatalf("controller domain must use independent DoH bootstrap resolvers: %#v", policy["bind.v2net.cc"])
 	}
-	if policy["geosite:cn"] != "127.0.0.1:6054" {
-		t.Fatalf("controller bootstrap must preserve the domestic SmartDNS policy: %#v", policy["geosite:cn"])
+	if _, exists := policy["geosite:cn"]; exists {
+		t.Fatalf("Mihomo-only controller bootstrap must not reference the removed SmartDNS listener: %#v", policy["geosite:cn"])
 	}
 	if dns["fake-ip-filter-mode"] != "blacklist" {
 		t.Fatalf("generated controller config must exclude v2net hosts from Fake-IP: %#v", dns["fake-ip-filter-mode"])
