@@ -23,6 +23,11 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	if err := json.Unmarshal(existing.Payload, &snapshot); err != nil {
 		return false
 	}
+	for _, retired := range []string{"smartdns_sha256", "smartdns_yaml", "ingress_contract"} {
+		if _, exists := snapshot[retired]; exists {
+			return false
+		}
+	}
 	if existing.BaseGenerationKnown {
 		if existing.BaseGeneration >= existing.Generation {
 			return false
