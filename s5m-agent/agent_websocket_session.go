@@ -318,7 +318,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			return recordAgentConfigSyncFailure(err)
 		}
 
-		sendConfigACK := func(applyState, appliedHash, smartDNSAppliedHash, rollbackState, message string) error {
+		sendConfigACK := func(applyState, appliedHash, rollbackState, message string) error {
 			if configResponse.ConfigGeneration == 0 {
 				return nil // Compatibility with legacy controllers that do not issue generations.
 			}
@@ -359,7 +359,6 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				lifecycleState.AppliedSHA256 != configResponse.SHA256 ||
 
 				configResponse.AppliedSHA256 != configResponse.SHA256 ||
-				configResponse.SmartDNSAppliedSHA256 != configResponse.SmartDNSSHA256 {
 				_ = lockAgentRuntimeLifecycle("Master reports durable ACK but local pending Applied snapshot does not match")
 				return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化 ACK，但本地 Pending/Applied 摘要不匹配，Agent 已锁定"))
 			}
@@ -414,7 +413,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return recordAgentConfigSyncFailure(err)
 			}
 			clearAgentConfigSyncError()
-			if err := sendConfigACK("unchanged", configResponse.SHA256, "", "none", "本地 Mihomo 配置摘要与主控期望一致"); err != nil {
+			if err := sendConfigACK("unchanged", configResponse.SHA256, "none", "本地 Mihomo 配置摘要与主控期望一致"); err != nil {
 				return recordAgentConfigSyncFailure(err)
 			}
 		case "config.sync":
@@ -468,7 +467,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				// Persist the failed receipt at Master before clearing local Pending.
 				// If the socket drops, the durable request ID remains available and
 				// the exact snapshot is redelivered; the same generation is never lost.
-				if err := sendConfigACK("failed", appliedHash, "", rollbackState, safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
+				if err := sendConfigACK("failed", appliedHash, rollbackState, safeMihomoValidationDiagnostic([]byte(applyErr.Error()))); err != nil {
 					return recordAgentConfigSyncFailure(err)
 				}
 				if configResponse.ConfigGeneration > 0 {
@@ -486,7 +485,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				}
 			}
 			clearAgentConfigSyncError()
-			if err := sendConfigACK("applied", configHash, "", "none", "Mihomo-only 配置事务已完成健康检查并提交"); err != nil {
+			if err := sendConfigACK("applied", configHash, "none", "Mihomo-only 配置事务已完成健康检查并提交"); err != nil {
 				// Keep the durable Pending/Applied state. A reconnect must not silently
 				// issue another generation or claim Managed before Master ACK.
 				return recordAgentConfigSyncFailure(err)
