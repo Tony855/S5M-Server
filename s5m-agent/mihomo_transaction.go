@@ -297,6 +297,17 @@ func recoverInterruptedMihomoOnlyTransaction(checkRuntime bool) error {
 		}
 		fmt.Println("检测到未完成的 Mihomo 配置事务，已恢复上一次有效配置")
 	}
+	if record.Phase == "prepared" {
+		legacyProjection := configTransactionRecoveryRecord{
+			Version: 1, Phase: "prepared",
+			Mihomo: record.Mihomo, ManagedRoutes: record.ManagedRoutes, Controller: record.Controller,
+		}
+		// Keep the durable journal and snapshots until the lifecycle state has
+		// also been reconciled. A failed LKG recovery must remain retryable.
+		if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(legacyProjection); err != nil {
+			return fmt.Errorf("Mihomo 配置事务已恢复，但 Agent lifecycle LKG 恢复失败，恢复记录保留: %w", err)
+		}
+	}
 	for _, path := range []string{mihomoPath, managedPath, controllerPath} {
 		if err := transactionRemoveBackup(path); err != nil {
 			return fmt.Errorf("清理 Mihomo 事务备份失败（恢复记录保留）: %w", err)
@@ -304,15 +315,6 @@ func recoverInterruptedMihomoOnlyTransaction(checkRuntime bool) error {
 	}
 	if err := removeMihomoOnlyRecoveryRecord(); err != nil {
 		return fmt.Errorf("清理 Mihomo 事务恢复记录失败: %w", err)
-	}
-	if record.Phase == "prepared" {
-		legacyProjection := configTransactionRecoveryRecord{
-			Version: 1, Phase: "prepared",
-			Mihomo: record.Mihomo, ManagedRoutes: record.ManagedRoutes, Controller: record.Controller,
-		}
-		if err := recoverLockedAgentRuntimeAfterConfigTransactionRecovery(legacyProjection); err != nil {
-			return fmt.Errorf("Mihomo 配置事务已恢复，但 Agent lifecycle LKG 恢复失败: %w", err)
-		}
 	}
 	return nil
 }
