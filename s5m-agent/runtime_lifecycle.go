@@ -295,8 +295,7 @@ func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, s
 func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
-	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) ||
-		false {
+	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) {
 		return fmt.Errorf("policy transaction request identity or digest is invalid")
 	}
 	if state.Mode == agentRuntimeManagedPending {
@@ -420,7 +419,7 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 // recoverLockedAgentRuntimeAfterConfigTransactionRecovery returns a previously
 // Managed Agent to its exact LKG only after startup recovery has restored the
 // prepared transaction's file snapshots and those snapshots match the durable
-// LKG digest pair. This narrowly repairs a lock caused by an interrupted
+// Mihomo LKG digest. This narrowly repairs a lock caused by an interrupted
 // rollback; unrelated Locked states without a recovered prepared journal stay
 // Locked.
 func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransactionRecoveryRecord) error {
@@ -457,7 +456,6 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	return writeAgentRuntimeLifecycleState(state)
 }
 
@@ -468,7 +466,6 @@ func lockAgentRuntimeLifecycle(reason string) error {
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	if reason == "" { reason = "unspecified" }
 	_ = reason
 	return writeAgentRuntimeLifecycleState(state)
