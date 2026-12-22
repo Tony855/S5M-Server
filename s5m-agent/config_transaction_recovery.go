@@ -275,9 +275,8 @@ func recoverInterruptedConfigTransaction() error {
 }
 
 // recoverInterruptedConfigTransactionBeforeServices is invoked by s6 cont-init
-// before Mihomo/SmartDNS long-running services are started. It restores files
-// durably; the supervised services will then start directly from the recovered
-// configuration, so no runtime reload/restart is needed here.
+// before Mihomo starts. It restores the Mihomo-only state durably so the
+// supervised runtime starts directly from the recovered configuration.
 func recoverInterruptedConfigTransactionBeforeServices() error {
 	return recoverInterruptedConfigTransactionWithRuntimeChecks(false)
 }
@@ -303,13 +302,15 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 	controllerPath := controllerConfigPath()
 
 	if record.Phase == "prepared" {
-		smartDNSConfigMu.Lock()
-		defer smartDNSConfigMu.Unlock()
 		mihomoConfigApplyMu.Lock()
 		defer mihomoConfigApplyMu.Unlock()
 
 		var restoreErrors []error
-		var durabilityWarnings []error
+		// A v1 journal may contain a SmartDNS snapshot, but that runtime and its
+		// config are retired. Discard the legacy file instead of resurrecting it.
+		if err := transactionRestoreFileSnapshot(smartPath, nil, false); err != nil {
+			restoreErrors = append(restoreErrors, fmt.Errorf("删除退役 SmartDNS 配置失败: %w", err))
+		}
 		if err := transactionRestoreFileSnapshot(mihomoPath, record.Mihomo.Data, record.Mihomo.Existed); err != nil {
 			restoreErrors = append(restoreErrors, fmt.Errorf("恢复 Mihomo 配置失败: %w", err))
 		}
@@ -318,12 +319,6 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 		}
 		if err := transactionRestoreFileSnapshot(controllerPath, record.Controller.Data, record.Controller.Existed); err != nil {
 			restoreErrors = append(restoreErrors, fmt.Errorf("恢复主控配置哈希失败: %w", err))
-		}
-		restoredSmartDNS, smartErr := restoreSmartDNSConfigVerified(smartPath, record.SmartDNS.Data, record.SmartDNS.Existed)
-		if !restoredSmartDNS {
-			restoreErrors = append(restoreErrors, fmt.Errorf("恢复 SmartDNS 配置失败: %w", smartErr))
-		} else if smartErr != nil {
-			durabilityWarnings = append(durabilityWarnings, fmt.Errorf("SmartDNS 配置内容已恢复但目录持久化未确认: %w", smartErr))
 		}
 		if len(restoreErrors) > 0 {
 			return fmt.Errorf("联合配置事务启动恢复未完成，恢复记录保留: %w", errors.Join(restoreErrors...))
@@ -336,9 +331,6 @@ func recoverInterruptedConfigTransactionWithRuntimeChecks(checkRuntime bool) err
 			if err := transactionReloadMihomo(); err != nil {
 				return fmt.Errorf("恢复后的 Mihomo 未通过运行规则验证，恢复记录保留: %w", err)
 			}
-		}
-		if len(durabilityWarnings) > 0 {
-			return fmt.Errorf("联合配置已恢复，但持久化确认失败，保留恢复记录等待重试: %w", errors.Join(durabilityWarnings...))
 		}
 		fmt.Println("检测到未完成的联合配置事务，已恢复上一次有效配置")
 	}

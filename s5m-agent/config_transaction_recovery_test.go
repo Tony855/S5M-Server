@@ -45,8 +45,8 @@ func TestRecoverInterruptedConfigTransactionRestoresAllSnapshots(t *testing.T) {
 	if err := recoverInterruptedConfigTransaction(); err != nil {
 		t.Fatalf("recover interrupted transaction: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed: %v", err) }
 	for name, want := range map[string][]byte{
-		"smartdns.conf": []byte("old-smartdns"),
 		"config.yaml": []byte("old-mihomo"),
 		"controller-route-cidrs.json": []byte("old-routes"),
 		"controller-config.yaml": []byte("old-controller-hash"),
@@ -185,8 +185,8 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenControllerRestoreF
 	if !errors.Is(err, restoreErr) {
 		t.Fatalf("expected controller restore failure, got %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed: %v", err) }
 	for name, want := range map[string]string{
-		"smartdns.conf": "previous-smartdns",
 		"config.yaml": "previous-mihomo",
 		"controller-route-cidrs.json": "previous-routes",
 		"controller-config.yaml": "candidate-controller",
@@ -267,9 +267,9 @@ func TestPreServiceRecoveryRestoresFilesWithoutRuntimeReload(t *testing.T) {
 	if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil {
 		t.Fatalf("pre-service recovery: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed: %v", err) }
 	for name, want := range map[string]string{
 		"config.yaml": "old-mihomo",
-		"smartdns.conf": "old-smartdns",
 		"controller-route-cidrs.json": "old-routes",
 		"controller-config.yaml": "old-controller-hash",
 	} {
@@ -358,8 +358,8 @@ func TestConfigTransactionRecoverySurvivesAgentProcessRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new Agent process failed recovery: %v; output=%s", err, output)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed after process recovery: %v", err) }
 	for name, want := range map[string]string{
-		"smartdns.conf": "pre-crash-smartdns",
 		"config.yaml": "pre-crash-mihomo",
 		"controller-route-cidrs.json": "pre-crash-routes",
 		"controller-config.yaml": "pre-crash-controller",
@@ -761,8 +761,7 @@ func TestRecoverInterruptedConfigTransactionDoesNotRestartRemovedRuntime(t *test
 	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatalf("Mihomo-only legacy recovery failed: %v", err) }
 	if restartCalls != 0 || healthCalls != 0 || mihomoReloadCalls != 1 { t.Fatalf("runtime calls restart=%d health=%d Mihomo=%d; want 0/0/1", restartCalls, healthCalls, mihomoReloadCalls) }
 	if _, err := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(err) { t.Fatalf("journal should be removed: %v", err) }
-	got, err := os.ReadFile(smartDNSConfigPath)
-	if err != nil || string(got) != "previous-smartdns" { t.Fatalf("legacy file snapshot restore = %q err=%v", got, err) }
+	if _, err := os.Lstat(smartDNSConfigPath); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config must not be restored: %v", err) }
 }
 func TestRecoverInterruptedConfigTransactionDoesNotProbeRemovedRuntime(t *testing.T) {
 	setupConfigTransactionFixture(t)
@@ -782,6 +781,5 @@ func TestRecoverInterruptedConfigTransactionDoesNotProbeRemovedRuntime(t *testin
 	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatalf("Mihomo-only legacy recovery failed: %v", err) }
 	if restartCalls != 0 || healthCalls != 0 || mihomoReloadCalls != 1 { t.Fatalf("runtime calls restart=%d health=%d Mihomo=%d; want 0/0/1", restartCalls, healthCalls, mihomoReloadCalls) }
 	if _, err := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(err) { t.Fatalf("journal should be removed: %v", err) }
-	got, err := os.ReadFile(smartDNSConfigPath)
-	if err != nil || string(got) != "previous-smartdns" { t.Fatalf("legacy file snapshot restore = %q err=%v", got, err) }
+	if _, err := os.Lstat(smartDNSConfigPath); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config must not be restored: %v", err) }
 }
