@@ -292,7 +292,7 @@ func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, er
 	entry.Status, entry.Message = "", ""
 	entry.LegacyConfig = ""
 	if err := writeAgentCommandJournal(entry); err != nil {
-		return "failed", "", "", err
+		return "failed", "", err
 	}
 
 	message, executeErr := execute()
