@@ -47,7 +47,6 @@ proxy-groups:
   - name: PROXY
     type: select
     proxies: [edge-node]
-rules: []
 dns:
   enable: true
   respect-rules: true
@@ -96,6 +95,7 @@ proxy-groups:
   - name: PROXY
     type: select
     proxies: [edge-node]
+rules: []
 dns:
   enable: true
   respect-rules: true
