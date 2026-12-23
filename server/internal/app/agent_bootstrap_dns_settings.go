@@ -2,8 +2,11 @@ package app
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -64,8 +67,8 @@ func decodeAgentBootstrapDNSSettings(raw string) (agentBootstrapDNSSettings, err
 	if err := decoder.Decode(&config); err != nil {
 		return config, fmt.Errorf("Bootstrap DNS 设置 JSON 无效: %w", err)
 	}
-	if decoder.Decode(new(any)) == nil {
-		return config, fmt.Errorf("Bootstrap DNS 设置包含尾随 JSON 数据")
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return config, fmt.Errorf("Bootstrap DNS 设置包含尾随数据")
 	}
 	if err := validateAgentBootstrapDNSSettings(config); err != nil {
 		return config, err
@@ -118,7 +121,7 @@ func (a *App) authorizedMachineSettings(machineCode string) (map[string]string, 
 
 func (a *App) handleGetAgentBootstrapDNSSettings(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(r.PathValue("code"))
-	settings, err := a.authorizedMachineSettings(code)
+	_, err := a.authorizedMachineSettings(code)
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "不存在或未授权") {
@@ -185,7 +188,6 @@ func (a *App) handleSaveAgentBootstrapDNSSettings(w http.ResponseWriter, r *http
 		writeErr(w, http.StatusInternalServerError, "保存 Bootstrap DNS 设置失败")
 		return
 	}
-	_ = settings
 	writeJSON(w, http.StatusOK, map[string]string{
 		"message": "本设备 Bootstrap DNS 已保存；请在 Mihomo 配置页点击“校验并应用配置”后才会下发。",
 	})
