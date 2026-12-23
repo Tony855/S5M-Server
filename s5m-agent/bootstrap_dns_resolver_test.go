@@ -106,3 +106,54 @@ func TestBootstrapDNSPendingRejectsRollbackAndConflictingGeneration(t *testing.T
 	conflict := validBootstrapDNSFixture(10, "9.9.9.9", "dns.quad9.net")
 	if err := stageAgentBootstrapDNSConfig(conflict); err == nil { t.Fatal("same generation with a different digest must be rejected") }
 }
+
+
+func TestBootstrapDNSPromotionIsIdempotentAfterCrash(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	candidate := validBootstrapDNSFixture(12, "1.1.1.1", "cloudflare-dns.com")
+	if err := stageAgentBootstrapDNSConfig(candidate); err != nil {
+		t.Fatalf("stage candidate: %v", err)
+	}
+	if err := promoteAgentBootstrapDNSPending(candidate.Generation, candidate.SHA256); err != nil {
+		t.Fatalf("first promotion: %v", err)
+	}
+	if err := promoteAgentBootstrapDNSPending(candidate.Generation, candidate.SHA256); err != nil {
+		t.Fatalf("replayed promotion after pending cleanup must be idempotent: %v", err)
+	}
+}
+
+func TestBootstrapDNSFailedTransactionDiscardsOnlyPendingCandidate(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	active := validBootstrapDNSFixture(20, "1.1.1.1", "cloudflare-dns.com")
+	if err := atomicWriteFile(bootstrapDNSConfigPath(), marshalBootstrapDNSFixture(t, active), 0600); err != nil {
+		t.Fatal(err)
+	}
+	candidate := validBootstrapDNSFixture(21, "8.8.8.8", "dns.google")
+	if err := stageAgentBootstrapDNSConfig(candidate); err != nil {
+		t.Fatal(err)
+	}
+	if err := discardPendingAgentBootstrapDNSConfig(candidate.Generation, candidate.SHA256); err != nil {
+		t.Fatalf("discard failed candidate: %v", err)
+	}
+	got, err := readAgentBootstrapDNSConfig()
+	if err != nil || got.Generation != active.Generation || got.SHA256 != active.SHA256 {
+		t.Fatalf("failed transaction changed active LKG: %#v err=%v", got, err)
+	}
+	if _, err := os.Lstat(bootstrapDNSPendingConfigPath()); !os.IsNotExist(err) {
+		t.Fatalf("pending candidate remains after rollback: %v", err)
+	}
+}
+
+func TestBootstrapDNSDiscardRejectsDifferentGeneration(t *testing.T) {
+	t.Setenv("MIHOMO_HOME", t.TempDir())
+	candidate := validBootstrapDNSFixture(31, "8.8.8.8", "dns.google")
+	if err := stageAgentBootstrapDNSConfig(candidate); err != nil {
+		t.Fatal(err)
+	}
+	if err := discardPendingAgentBootstrapDNSConfig(30, candidate.SHA256); err == nil {
+		t.Fatal("rollback for a different generation must be rejected")
+	}
+	if _, err := readPendingAgentBootstrapDNSConfig(); err != nil {
+		t.Fatalf("mismatched rollback must preserve pending candidate: %v", err)
+	}
+}
