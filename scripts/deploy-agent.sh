@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-CONFIG_FILE="${CONFIG_FILE:-/etc/default/s5m-agent-smartdns}"
+CONFIG_FILE="${CONFIG_FILE:-/etc/default/s5m-agent}"
+LEGACY_CONFIG_FILE="/etc/default/s5m-agent-smartdns"
+if [[ ! -e "$CONFIG_FILE" && -f "$LEGACY_CONFIG_FILE" ]]; then CONFIG_FILE="$LEGACY_CONFIG_FILE"; fi
 
 log() { printf '[S5M-Agent] %s\n' "$*"; }
 die() { printf '[S5M-Agent][ERROR] %s\n' "$*" >&2; exit 1; }
 
 # Resolve the pulled tag/digest to its immutable local image ID before touching
 # the existing container. docker run must use this ID, not a mutable tag.
-prepare_ingress_attestation_dir() {
-  local path="/run/s5m-agent-ingress"
-  [[ ! -L "$path" ]] || die "宿主机 ingress attestation 目录不能是符号链接：$path"
-  [[ ! -e "$path" || -d "$path" ]] || die "宿主机 ingress attestation 路径不是目录：$path"
-  install -d -o root -g root -m 0755 "$path"
-  [[ -d "$path" && ! -L "$path" ]] || die "无法安全创建 ingress attestation 目录：$path"
-}
 
 validate_data_dir_path() {
   local path="$DATA_DIR" current="" component
@@ -73,8 +68,6 @@ DATA_DIR="/opt/s5m-agent/data"
 RESTART_POLICY="unless-stopped"
 ENABLE_TUN="1"
 # Optional source-preserving routed DNS ingress. Disabled by default.
-ENABLE_PER_CLIENT_INGRESS="0"
-ENABLE_PER_CLIENT_INGRESS_IPV6="0"
 EXTRA_ENV_FILE=""
 PULL_IMAGE="1"
 CONFIG
@@ -86,6 +79,11 @@ chmod 600 "$CONFIG_FILE"
 
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
+
+if [[ "${ENABLE_PER_CLIENT_INGRESS:-0}" == "1" || "${ENABLE_PER_CLIENT_INGRESS_IPV6:-0}" == "1" ]]; then
+  die "Per-client DNS ingress 已从 Mihomo-only Agent 移除；请删除旧配置中的 ENABLE_PER_CLIENT_INGRESS 选项。"
+fi
+unset ENABLE_PER_CLIENT_INGRESS ENABLE_PER_CLIENT_INGRESS_IPV6
 # Load the shared OCI identity policy. Standalone downloads bootstrap the helper
 # atomically; an invalid or unsafe helper always aborts before container changes.
 identity_die() { printf '[S5M-Agent][ERROR] %s\n' "$*" >&2; exit 1; }
@@ -145,8 +143,6 @@ PROXY_BIND_IP="${PROXY_BIND_IP:-$BIND_IP}"
 DATA_DIR="${DATA_DIR:-/opt/s5m-agent/data}"
 RESTART_POLICY="${RESTART_POLICY:-unless-stopped}"
 ENABLE_TUN="${ENABLE_TUN:-1}"
-ENABLE_PER_CLIENT_INGRESS="${ENABLE_PER_CLIENT_INGRESS:-0}"
-ENABLE_PER_CLIENT_INGRESS_IPV6="${ENABLE_PER_CLIENT_INGRESS_IPV6:-0}"
 EXTRA_ENV_FILE="${EXTRA_ENV_FILE:-}"
 PULL_IMAGE="${PULL_IMAGE:-1}"
 WIPE_DATA="${WIPE_DATA:-0}"
@@ -168,10 +164,6 @@ valid_port "$PROXY_PORT" PROXY_PORT
 [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS_IPV6 只能是 0 或 1。"
 if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
   die "ENABLE_PER_CLIENT_INGRESS_IPV6=1 requires ENABLE_PER_CLIENT_INGRESS=1."
-fi
-if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-  ingress_help="$(docker network connect --help 2>&1)"
-  [[ "$ingress_help" == *"--gw-priority"* ]] || die "当前 Docker CLI 不支持 network connect --gw-priority，拒绝启用 routed ingress。"
 fi
 if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
   python3 - /etc/s5m-agent-ingress/network.json <<'PY'
@@ -245,7 +237,6 @@ fi
 
 if [[ ! -d "$DATA_DIR" ]]; then install -d -m 0700 "$DATA_DIR" || die "无法创建 Agent 数据目录。"; fi
 # An empty attestation directory is fail-closed; it does not provision or open DNS ingress.
-prepare_ingress_attestation_dir
 if [[ "$PULL_IMAGE" == "1" ]]; then
   log "拉取镜像：$IMAGE"
   docker pull "$IMAGE"
@@ -263,7 +254,7 @@ WEB_BIND_ADDR="$WEB_BIND_IP"
 PROXY_BIND_ADDR="$PROXY_BIND_IP"
 [[ "$PROXY_BIND_IP" == *:* ]] && PROXY_BIND_ADDR="[$PROXY_BIND_IP]"
 args=(run -d --name "$CONTAINER_NAME" --restart "$RESTART_POLICY")
-args+=(-e "S5M_HOSTNAME=$S5M_HOSTNAME" -v "$DATA_DIR:/data" -v "/run/s5m-agent-ingress:/run/s5m-agent-ingress:ro")
+args+=(-e "S5M_HOSTNAME=$S5M_HOSTNAME" -v "$DATA_DIR:/data")
 [[ -n "$EXTRA_ENV_FILE" ]] && args+=(--env-file "$EXTRA_ENV_FILE")
 (( WEB_PORT > 0 )) && args+=(-p "$WEB_BIND_ADDR:$WEB_PORT:80/tcp")
 (( PROXY_PORT > 0 )) && args+=(-p "$PROXY_BIND_ADDR:$PROXY_PORT:7890/tcp")
@@ -302,26 +293,6 @@ stop_existing_container_checked() {
 
 # Explicit per-client opt-in is a deployment gate, not a best-effort hint.
 # Keep the previous container until the routed endpoint is actually attached.
-provision_per_client_ingress() {
-  [[ "${ENABLE_PER_CLIENT_INGRESS}" == "1" ]] || return 0
-  local helper="${1:-/usr/local/libexec/s5m-agent-ingress/network-lifecycle.py}"
-  local network_config="${2:-/etc/s5m-agent-ingress/network.json}"
-  local firewall_config="${3:-/etc/s5m-agent-ingress/config.json}"
-  local previous_container="${4:-}"
-  local -a provision_args=(provision --config "$network_config" --firewall-config "$firewall_config")
-  if [[ ! -x "$helper" || ! -f "$network_config" || ! -f "$firewall_config" ]]; then
-    log "错误：per-client ingress 已显式启用，但 host controller/network/firewall 配置不完整。"
-    return 1
-  fi
-  if [[ -n "$previous_container" ]]; then
-    provision_args+=(--previous-container "$previous_container")
-  fi
-  if ! "$helper" "${provision_args[@]}"; then
-    log "错误：routed Docker ingress provisioning 失败。"
-    return 1
-  fi
-  log "Routed DNS ingress network attached; firewall/physical proof gates remain enforced."
-}
 
 prepare_agent_data_dir() {
   if [[ "$WIPE_DATA" == "1" ]]; then
@@ -393,26 +364,8 @@ deployment_failed() {
   local message="$1" had_previous="$HAD_OLD"
   docker logs --tail 100 "$CONTAINER_NAME" 2>/dev/null || true
   if restore_previous; then
-    # Recreate a fresh host attestation after the failed candidate was removed.
-    # This also clears stale proof after a first-install failure with no backup.
-    if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" &&
-          -x /usr/local/libexec/s5m-agent-ingress/controller.py &&
-          -f /etc/s5m-agent-ingress/config.json ]]; then
-      if /usr/local/libexec/s5m-agent-ingress/controller.py apply; then
-        # If the previous container was detached during handoff, attach it only
-        # after its original name/ID has been restored and the firewall proof refreshed.
-        if [[ "$had_previous" == "1" &&
-              -x /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py &&
-              -f /etc/s5m-agent-ingress/network.json ]]; then
-          /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py provision \
-            --config /etc/s5m-agent-ingress/network.json \
-            --firewall-config /etc/s5m-agent-ingress/config.json ||
-            log "错误：旧容器已恢复，但 routed ingress endpoint 重新挂载失败；per-client 保持 fail-closed。"
-        fi
-      else
-        log "错误：旧容器回滚后无法刷新 host ingress attestation；per-client 保持 fail-closed。"
-      fi
-    fi
+    :
+
   else
     log "错误：旧容器回滚未完成；保留回滚副本供人工恢复。"
   fi
@@ -420,10 +373,6 @@ deployment_failed() {
   die "$message"
 }
 
-validate_ingress_port_publication() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || return 0
-  s5m_validate_ingress_port_publication "$CONTAINER_NAME" "$ENABLE_PER_CLIENT_INGRESS_IPV6"
-}
 # A clean, unbound Agent keeps running for registration while Docker HEALTHCHECK reports not-ready.
 # A first install or deliberate data reset is a normal registration state; DNS remains fail-closed.
 # The container must attest the pinned MMDB independently of Docker health.
@@ -582,21 +531,11 @@ if ! docker "${args[@]}"; then
   deployment_failed "新容器创建失败，已回滚旧容器（如存在）。"
 fi
 NEW_STARTED=1
-if ! validate_ingress_port_publication; then
-  deployment_failed "per-client DNS ingress 端口映射不安全，已回滚旧容器。"
-fi
 
 wait_for_agent_container_startup
 
 handle_agent_business_readiness
 
-# If per-client ingress was explicitly requested, do not discard the rollback
-# container until the routed network lifecycle has completed successfully.
-previous_container=""
-if (( HAD_OLD )); then previous_container="$BACKUP_NAME"; fi
-if ! provision_per_client_ingress "" "" "" "$previous_container"; then
-  deployment_failed "per-client ingress 未能完成安全 provisioning；已回滚新容器。"
-fi
 
 DEPLOY_OK=1
 ROLLBACK_ARMED=0
@@ -620,9 +559,6 @@ docker port "$CONTAINER_NAME" || true
 printf '\n===== 最近日志 =====\n'
 docker logs --tail 40 "$CONTAINER_NAME" || true
 printf '\n配置文件：%s\n数据目录：%s\n' "$CONFIG_FILE" "$DATA_DIR"
-if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-  log "Per-client DNS ingress 端口仅绑定宿主机 loopback；配置仍需上游路由器静态路由和真实 LAN UDP/TCP 源地址验收。"
-fi
 if (( REGISTRATION_PENDING )); then
   log "Agent 注册模式运行中：等待绑定主控；代理路由与 Mihomo DNS 完整验收尚未通过，DNS 保持 fail-closed。"
 elif (( DEPLOYMENT_READINESS_DEGRADED )); then
