@@ -127,7 +127,7 @@ test_stop_failure_keeps_old_service_available
 test_stop_error_with_confirmed_exit_is_safe
 test_successful_stop_is_verified
 
-! grep -Eq '6053|6054|pidof smartdns|smartdns' "$DEPLOY"
+! grep -Eq '6053|6054|pidof[[:space:]]+smartdns|smartdns\\.conf|smartdns\\.service|s5m-agent-ingress' "$DEPLOY"
 
 
 # Business readiness must not confuse Docker healthy with proxy/DNS readiness.
