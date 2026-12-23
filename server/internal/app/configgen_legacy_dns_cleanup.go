@@ -31,8 +31,8 @@ func legacyDNSFallbackResolverNodes(domestic bool) []*yaml.Node {
 	return nodes
 }
 
-// removeLegacyAgentDNSResolverReferences removes every reference to the local SmartDNS
-// listeners, including the domestic nameserver-policy endpoint. A fallback of
+// removeLegacyAgentDNSResolverReferences removes retired local resolver references,
+// including the domestic nameserver-policy endpoint. A fallback of
 // dns.nameserver alone is insufficient because nameserver-policy takes
 // precedence for matching domains such as geosite:cn.
 func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
@@ -131,13 +131,3 @@ func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
 	return string(out), nil
 }
 
-// restoreAgentDNSNameserver restores only dns.nameserver from a freshly generated baseline.
-// It is intentionally limited to the legacy SmartDNS-only value so operator DNS
-// settings are never overwritten during ordinary config delivery.
-// removeSmartDNSFallback disables Mihomo's parallel fallback pool while SmartDNS
-// is healthy. SmartDNS owns DNS answer selection and caching in this mode; leaving
-// fallback/fallback-filter active creates a second independent answer path and can
-// bypass the configured SmartDNS upstream policy. The unhealthy-runtime path
-// deliberately keeps its independent resolvers and does not call this helper.
-// routeAgentDNSViaSmartDNS changes only the ordinary nameserver list. Bootstrap
-// and proxy-server DNS stay on literal IP resolvers to avoid resolver loops.

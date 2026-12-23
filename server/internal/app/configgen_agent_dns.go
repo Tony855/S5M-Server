@@ -7,15 +7,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// agentHasHealthySmartDNS reports whether the authenticated Agent heartbeat
-// confirms that the combined image has a working local SmartDNS resolver.
 // applyAgentNativeDNSPolicy derives the outgoing Agent config without mutating its persisted source.
 func applyAgentNativeDNSPolicy(yml string, _ bool, _ ...bool) (string, error) {
-	// SmartDNS is no longer a runtime capability. Always remove its generated
-	// loopback listeners and routing exceptions, regardless of stale heartbeat
-	// fields or legacy desired-state settings. Mihomo owns DNS resolution and
-	// sends its configured encrypted upstreams through the proxy rules.
-	result, err := routeAgentDNSFallbackIfSmartDNS(yml)
+	// Always remove retired loopback resolver references from persisted YAML.
+	// Mihomo owns DNS resolution and routes encrypted upstreams through proxies.
+	result, err := removeLegacyAgentDNSResolverReferences(yml)
 	if err != nil {
 		return "", err
 	}

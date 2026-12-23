@@ -17,8 +17,8 @@ var mihomoBuiltinPolicies = map[string]bool{
 // operator-owned sections have been merged. Mihomo's syntax checker catches
 // malformed YAML, but it does not provide the policy guarantees required here:
 // unique names, resolvable group members, acyclic group nesting, valid rule
-// targets, and an isolated fail-closed SmartDNS egress route.
-func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
+// targets and validates the native Mihomo DNS upstream inventory.
+func validateMihomoProxyGraph(document string, _ bool) error {
 	var root map[string]any
 	if err := yaml.Unmarshal([]byte(document), &root); err != nil {
 		return fmt.Errorf("解析 Mihomo 代理图失败: %w", err)
@@ -203,116 +203,23 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 		}
 		return false
 	}
-	if groups["SMARTDNS-PROXY"] != nil && reachesDirect("SMARTDNS-PROXY", make(map[string]bool)) {
-		return fmt.Errorf("SMARTDNS-PROXY 不能直接或间接包含 DIRECT 出口")
-	}
-
 	rules, ok := root["rules"].([]any)
 	if !ok {
 		return fmt.Errorf("Mihomo rules 必须是数组")
 	}
 	matchCount := 0
 	matchIndex := -1
-	smartDNSCount := 0
-	smartDNSIndex := -1
-	familyRouteIndexes := make(map[string]int, 2)
-	bootstrapRouteIndexes := make(map[string]int, 2)
-	bootstrapSOCKSRouteIndex := -1
-	bootstrapSOCKSTarget := ""
-	bootstrapDirectIndexes := make(map[string]int, 6)
 	for i, raw := range rules {
 		rule, ok := raw.(string)
-		if !ok || strings.TrimSpace(rule) == "" {
-			return fmt.Errorf("rules[%d] 必须是非空字符串", i)
-		}
-		trimmedRule := strings.TrimSpace(rule)
-		if strings.HasPrefix(strings.ToUpper(trimmedRule), "IN-PORT,7891,") {
-			parts := strings.Split(trimmedRule, ",")
-			if len(parts) != 3 || strings.TrimSpace(parts[2]) == "" || bootstrapSOCKSRouteIndex >= 0 {
-				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口规则缺失、无效或重复")
-			}
-			bootstrapSOCKSRouteIndex = i
-			bootstrapSOCKSTarget = strings.TrimSpace(parts[2])
-			if strings.EqualFold(bootstrapSOCKSTarget, "DIRECT") ||
-				(mihomoBuiltinPolicies[strings.ToUpper(bootstrapSOCKSTarget)] && !strings.EqualFold(bootstrapSOCKSTarget, "REJECT") && !strings.EqualFold(bootstrapSOCKSTarget, "REJECT-DROP")) {
-				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口不能使用不安全策略 %q", bootstrapSOCKSTarget)
-			}
-			if !validTarget(bootstrapSOCKSTarget) {
-				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口引用了不存在的代理 %q", bootstrapSOCKSTarget)
-			}
-			if groups[bootstrapSOCKSTarget] != nil && reachesDirect(bootstrapSOCKSTarget, make(map[string]bool)) {
-				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口 %q 可直接或间接到达 DIRECT", bootstrapSOCKSTarget)
-			}
-		}
-		if network, target, ok := parseSmartDNSBootstrapRouteRule(rule); ok {
-			if _, exists := bootstrapRouteIndexes[network]; exists { return fmt.Errorf("SmartDNS Bootstrap %s/53 路由规则重复", network) }
-			bootstrapRouteIndexes[network] = i
-			if strings.EqualFold(target, "DIRECT") { return fmt.Errorf("SmartDNS Bootstrap %s/53 出口不能使用 DIRECT", network) }
-			if mihomoBuiltinPolicies[strings.ToUpper(target)] && !strings.EqualFold(target, "REJECT") && !strings.EqualFold(target, "REJECT-DROP") {
-				return fmt.Errorf("SmartDNS Bootstrap %s/53 出口不能使用不安全的内置策略 %q", network, target)
-			}
-			if !validTarget(target) { return fmt.Errorf("SmartDNS Bootstrap %s/53 出口引用了不存在的代理 %q", network, target) }
-			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) { return fmt.Errorf("SmartDNS Bootstrap %s/53 出口 %q 可直接或间接到达 DIRECT", network, target) }
-		}
-		for _, required := range smartDNSBootstrapDirectRules() {
-			if strings.EqualFold(trimmedRule, required) {
-				if _, exists := bootstrapDirectIndexes[required]; exists {
-					return fmt.Errorf("SmartDNS DNS bootstrap 直连规则重复: %q", required)
-				}
-				bootstrapDirectIndexes[required] = i
-			}
-		}
-		parts := strings.Split(trimmedRule, ",")
-		if family, target, ok := parseSmartDNSFamilyRouteRule(rule); ok {
-			if _, exists := familyRouteIndexes[family]; exists {
-				return fmt.Errorf("SmartDNS %s DoH 出口规则重复", family)
-			}
-			familyRouteIndexes[family] = i
-			if strings.EqualFold(target, "DIRECT") ||
-				(mihomoBuiltinPolicies[strings.ToUpper(target)] &&
-					!strings.EqualFold(target, "REJECT") &&
-					!strings.EqualFold(target, "REJECT-DROP")) {
-				return fmt.Errorf("SmartDNS %s DoH 出口不能使用不安全的内置策略 %q", family, target)
-			}
-			if !validTarget(target) {
-				return fmt.Errorf("SmartDNS %s DoH 出口引用了不存在的代理 %q", family, target)
-			}
-			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
-				return fmt.Errorf("SmartDNS %s DoH 出口 %q 可直接或间接到达 DIRECT", family, target)
-			}
-		}
+		if !ok || strings.TrimSpace(rule) == "" { return fmt.Errorf("rules[%d] 必须是非空字符串", i) }
+		parts := strings.Split(strings.TrimSpace(rule), ",")
 		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
-		if kind == "MATCH" {
-			matchCount++
-			matchIndex = i
-		}
-		if kind == "PROCESS-NAME" && len(parts) >= 3 && strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns") {
-			smartDNSCount++
-			smartDNSIndex = i
-			target := strings.TrimSpace(parts[2])
-			if strings.EqualFold(target, "DIRECT") {
-				return fmt.Errorf("SmartDNS 进程路由不能指向 DIRECT")
-			}
-			if mihomoBuiltinPolicies[strings.ToUpper(target)] &&
-				!strings.EqualFold(target, "REJECT") && !strings.EqualFold(target, "REJECT-DROP") {
-				return fmt.Errorf("SmartDNS 进程路由不能使用可能继续匹配或绕过代理的内置策略 %q", target)
-			}
-			if !validTarget(target) {
-				return fmt.Errorf("SmartDNS 进程路由引用了不存在的出口 %q", target)
-			}
-			if groups[target] != nil && reachesDirect(target, make(map[string]bool)) {
-				return fmt.Errorf("SmartDNS 进程路由目标 %q 可直接或间接到达 DIRECT", target)
-			}
-		}
+		if kind == "MATCH" { matchCount++; matchIndex = i }
 		targetIndex := mihomoRuleTargetIndex(parts)
-		if targetIndex < 0 || targetIndex >= len(parts) {
-			return fmt.Errorf("rules[%d] 缺少有效策略目标", i)
-		}
+		if targetIndex < 0 || targetIndex >= len(parts) { return fmt.Errorf("rules[%d] 缺少有效策略目标", i) }
 		target := strings.TrimSpace(parts[targetIndex])
 		if kind == "SUB-RULE" {
-			if _, exists := subRules[target]; !exists {
-				return fmt.Errorf("rules[%d] 引用了不存在的 sub-rule %q", i, target)
-			}
+			if _, exists := subRules[target]; !exists { return fmt.Errorf("rules[%d] 引用了不存在的 sub-rule %q", i, target) }
 		} else if target != "" && !validTarget(target) {
 			return fmt.Errorf("rules[%d] 引用了不存在的策略或代理组 %q", i, target)
 		}
@@ -358,96 +265,6 @@ func validateMihomoProxyGraph(document string, requireSmartDNS bool) error {
 
 	if matchCount != 1 || matchIndex != len(rules)-1 {
 		return fmt.Errorf("rules 必须且只能在末尾包含一条 MATCH 终止规则")
-	}
-	if len(familyRouteIndexes) > 0 && smartDNSCount == 0 {
-		return fmt.Errorf("SmartDNS IPv4/IPv6 DoH 出口规则必须配有进程级 fail-closed fallback")
-	}
-	for family, index := range familyRouteIndexes {
-		if index >= smartDNSIndex {
-			return fmt.Errorf("SmartDNS %s DoH 出口规则必须位于进程级 fallback 之前", family)
-		}
-	}
-	if smartDNSCount > 0 {
-		// Only the exact controller bypasses and validated family-specific DoH
-		// rules may precede the SmartDNS process fallback. Any business rule (GEOIP, DOMAIN-SUFFIX, SRC-IP-CIDR, etc.)
-		// ahead of it could shadow DNS egress and inherit a DIRECT policy.
-		seenControllerHost := false
-		for i := 0; i < smartDNSIndex; i++ {
-			preRule := strings.Split(strings.TrimSpace(rules[i].(string)), ",")
-			kind := strings.ToUpper(strings.TrimSpace(preRule[0]))
-			target := ""
-			if len(preRule) >= 3 {
-				target = strings.TrimSpace(preRule[2])
-			}
-			// Only a single exact hostname or host-address bypass may precede
-			// SmartDNS. DOMAIN-SUFFIX is intentionally forbidden: even the
-			// controller's parent domain would create a broad DIRECT escape.
-			if _, _, ok := parseSmartDNSFamilyRouteRule(rules[i].(string)); ok {
-				continue
-			}
-			if isSmartDNSBootstrapRouteRule(rules[i].(string)) || isSmartDNSBootstrapDirectRule(rules[i].(string)) {
-				continue
-			}
-			if kind == "DOMAIN" && len(preRule) == 3 &&
-				strings.TrimSpace(preRule[1]) != "" &&
-				!strings.ContainsAny(strings.TrimSpace(preRule[1]), "*+/ ") &&
-				strings.EqualFold(target, "DIRECT") && !seenControllerHost {
-				seenControllerHost = true
-				continue
-			}
-			if (kind == "IP-CIDR" || kind == "IP-CIDR6") && len(preRule) == 4 &&
-				strings.EqualFold(target, "DIRECT") && strings.EqualFold(strings.TrimSpace(preRule[3]), "no-resolve") && !seenControllerHost {
-				prefix, parseErr := netip.ParsePrefix(strings.TrimSpace(preRule[1]))
-				if parseErr == nil && prefix.Bits() == prefix.Addr().BitLen() {
-					seenControllerHost = true
-					continue
-				}
-			}
-			return fmt.Errorf("SmartDNS 进程路由之前存在非控制端例外规则 %q，可能覆盖 DNS 出口策略", strings.TrimSpace(rules[i].(string)))
-		}
-	}
-	if smartDNSCount > 0 {
-		if bootstrapSOCKSRouteIndex < 0 {
-			return fmt.Errorf("SmartDNS 启用时必须包含 IN-PORT,7891 专用 SOCKS 代理出口规则")
-		}
-		if bootstrapSOCKSRouteIndex >= smartDNSIndex {
-			return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口规则必须位于进程兜底之前")
-		}
-		for required, directIndex := range bootstrapDirectIndexes {
-			if bootstrapSOCKSRouteIndex >= directIndex {
-				return fmt.Errorf("SmartDNS 专用 SOCKS 7891 出口规则必须位于 DNS 直连例外之前: %q", required)
-			}
-		}
-		_ = bootstrapSOCKSTarget
-		for _, network := range []string{"udp", "tcp"} {
-			index, exists := bootstrapRouteIndexes[network]
-			if !exists { return fmt.Errorf("SmartDNS 启用时必须包含 %s/53 Bootstrap 强制出口规则", strings.ToUpper(network)) }
-			if index >= smartDNSIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于进程兜底之前", strings.ToUpper(network)) }
-			for family, familyIndex := range familyRouteIndexes {
-				if index >= familyIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于 %s DoH 专用路由之前", strings.ToUpper(network), family) }
-			}
-			for required, directIndex := range bootstrapDirectIndexes {
-				if index >= directIndex { return fmt.Errorf("SmartDNS Bootstrap %s/53 规则必须位于全局 DNS 直连例外之前: %q", strings.ToUpper(network), required) }
-			}
-		}
-		for family, familyIndex := range familyRouteIndexes {
-			for required, directIndex := range bootstrapDirectIndexes {
-				if directIndex >= familyIndex { return fmt.Errorf("SmartDNS 全局 DNS 直连例外必须位于 %s DoH 专用路由之前: %q", family, required) }
-			}
-		}
-		for _, required := range smartDNSBootstrapDirectRules() {
-			if index, exists := bootstrapDirectIndexes[required]; exists && index >= smartDNSIndex {
-				return fmt.Errorf("SmartDNS DNS 直连例外必须位于进程兜底之前: %q", required)
-			}
-		}
-	}
-	if requireSmartDNS {
-		if smartDNSCount != 1 {
-			return fmt.Errorf("SmartDNS 启用时必须且只能有一条 PROCESS-NAME,smartdns 路由，实际为 %d 条", smartDNSCount)
-		}
-		if smartDNSIndex < 0 || smartDNSIndex >= matchIndex {
-			return fmt.Errorf("SmartDNS 进程路由必须位于最终 MATCH 规则之前")
-		}
 	}
 	// Validate the endpoint inventory alongside the proxy graph. This keeps
 	// malformed or insecure remote downloads out of every generated candidate.
