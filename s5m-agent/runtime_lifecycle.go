@@ -33,10 +33,14 @@ type agentRuntimeLifecycleState struct {
 	ActivatedGeneration uint64 `json:"activated_generation"`
 	PolicySHA256 string `json:"policy_sha256"`
 	LastKnownGoodSHA256 string `json:"last_known_good_sha256"`
+	// Deprecated in-memory compatibility only; schema v3 never persists SmartDNS digests.
+	LastKnownGoodSmartDNSSHA256 string `json:"-"`
 	LastKnownGoodGeneration uint64 `json:"last_known_good_generation"`
 	AppliedSHA256 string `json:"applied_sha256,omitempty"`
+	AppliedSmartDNSSHA256 string `json:"-"`
 	PendingRequestID string `json:"pending_request_id,omitempty"`
 	PendingPolicySHA256 string `json:"pending_policy_sha256,omitempty"`
+	PendingSmartDNSSHA256 string `json:"-"`
 	PendingFrom agentRuntimeMode `json:"pending_from,omitempty"`
 	LastActivatedRequestID string `json:"last_activated_request_id,omitempty"`
 	ActivationReceiptPending bool `json:"activation_receipt_pending,omitempty"`
