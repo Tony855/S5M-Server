@@ -39,13 +39,11 @@ type agentWSMessage struct {
 	ConfigHash              string         `json:"config_sha256,omitempty"`
 	ActiveConfigGeneration uint64         `json:"active_config_generation"`
 	RuntimeMode             string         `json:"runtime_mode,omitempty"`
-	SmartDNSHash            string         `json:"smartdns_config_sha256,omitempty"`
 	CommandStatus           string         `json:"command_status,omitempty"`
 	Message                 string         `json:"message,omitempty"`
 	Config                  string         `json:"config,omitempty"`
 	ConfigGeneration        uint64         `json:"config_generation,omitempty"`
 	AppliedSHA256           string         `json:"applied_sha256,omitempty"`
-	SmartDNSAppliedSHA256   string         `json:"smartdns_applied_sha256,omitempty"`
 	ApplyState              string         `json:"apply_state,omitempty"`
 	RollbackState           string         `json:"rollback_state,omitempty"`
 	HostEgressTransactionID string         `json:"host_egress_transaction_id,omitempty"`

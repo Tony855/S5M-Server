@@ -19,21 +19,6 @@ type agentWSConfigTransaction struct {
 	BaseGeneration uint64 `json:"base_generation,omitempty"`
 	BaseGenerationKnown bool `json:"base_generation_known,omitempty"`
 	DesiredSHA256  string `json:"desired_sha256"`
-	SmartDNSSHA256 string `json:"smartdns_sha256,omitempty"`
-	State          string `json:"state"`
-	ApplyState     string `json:"apply_state,omitempty"`
-	RollbackState  string `json:"rollback_state,omitempty"`
-	AppliedSHA256  string `json:"applied_sha256,omitempty"`
-	SmartDNSAppliedSHA256 string `json:"smartdns_applied_sha256,omitempty"`
-	SmartDNSHealthKnownAtFailure bool `json:"smartdns_health_known_at_failure,omitempty"`
-	SmartDNSHealthyAtFailure bool `json:"smartdns_healthy_at_failure,omitempty"`
-	SourceYAMLSHA256 string `json:"source_yaml_sha256,omitempty"`
-	SmartDNSSourceSHA256 string `json:"smartdns_source_sha256,omitempty"`
-	SmartDNSRoutingSHA256 string `json:"smartdns_routing_sha256,omitempty"`
-	SmartDNSHealthKnown bool `json:"smartdns_health_known,omitempty"`
-	SmartDNSHealthy bool `json:"smartdns_healthy,omitempty"`
-	SmartDNSDomesticKnown bool `json:"smartdns_domestic_known,omitempty"`
-	SmartDNSDomesticListener bool `json:"smartdns_domestic_listener,omitempty"`
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
 	ActivatedAt int64 `json:"activated_at,omitempty"`
@@ -51,19 +36,6 @@ type agentWSConfigTransaction struct {
 	HostEgressObservedAt int64 `json:"host_egress_observed_at,omitempty"`
 	HostEgressExpiresAt int64 `json:"host_egress_expires_at,omitempty"`
 	HostEgressReceivedAt int64 `json:"host_egress_received_at,omitempty"`
-}
-
-func clearLegacyAgentWSConfigSmartDNSState(transaction *agentWSConfigTransaction) {
-	transaction.SmartDNSSHA256 = ""
-	transaction.SmartDNSAppliedSHA256 = ""
-	transaction.SmartDNSHealthKnownAtFailure = false
-	transaction.SmartDNSHealthyAtFailure = false
-	transaction.SmartDNSSourceSHA256 = ""
-	transaction.SmartDNSRoutingSHA256 = ""
-	transaction.SmartDNSHealthKnown = false
-	transaction.SmartDNSHealthy = false
-	transaction.SmartDNSDomesticKnown = false
-	transaction.SmartDNSDomesticListener = false
 }
 
 func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
@@ -103,7 +75,6 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 			msg.RollbackState != "none" {
 			return fmt.Errorf("配置未变更确认与当前已应用 generation 或摘要不匹配")
 		}
-		clearLegacyAgentWSConfigSmartDNSState(&transaction)
 		encoded, err := json.Marshal(transaction)
 		if err != nil { return err }
 		if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
@@ -144,9 +115,6 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	transaction.ApplyState = msg.ApplyState
 	transaction.RollbackState = msg.RollbackState
 	transaction.AppliedSHA256 = msg.AppliedSHA256
-	// Legacy SmartDNS receipt fields remain readable during rolling upgrades,
-	// but are cleared from all newly persisted Mihomo-only state.
-	clearLegacyAgentWSConfigSmartDNSState(&transaction)
 	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
 	transaction.ServerReceivedAt = time.Now().Unix()
 	encoded, err := json.Marshal(transaction)
@@ -205,7 +173,6 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 		return fmt.Errorf("Activated receipt 与已确认 Apply 快照不匹配")
 	}
 	if transaction.State == "activated" {
-		clearLegacyAgentWSConfigSmartDNSState(&transaction)
 		encoded, err := json.Marshal(transaction)
 		if err != nil { return err }
 		if err := a.store.UpdateSettings(map[string]string{key: string(encoded)}); err != nil {
@@ -218,7 +185,6 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	}
 	transaction.State = "activated"
 	transaction.ActivatedAt = time.Now().Unix()
-	clearLegacyAgentWSConfigSmartDNSState(&transaction)
 	encoded, err := json.Marshal(transaction)
 	if err != nil {
 		return err
