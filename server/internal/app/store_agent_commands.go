@@ -38,20 +38,8 @@ func (s *Store) queueAuthorizedAgentCommand(machineCode, commandJSON string) err
 }
 
 // QueueAuthorizedAgentCommand atomically verifies the Agent binding and inserts
-// any supported Agent command. It shares the same revocation-safe transaction as
-// SmartDNS commands so all command types enforce the same authorization boundary.
+// an authorized Agent command under the same revocation-safe transaction.
 func (s *Store) QueueAuthorizedAgentCommand(machineCode, commandJSON string) error {
-	return s.queueAuthorizedAgentCommand(machineCode, commandJSON)
-}
-
-// QueueAgentSmartDNSCommand queues a config candidate without changing the
-// last-known-good controller copy; ACK success performs that update.
-func (s *Store) QueueAgentSmartDNSCommand(machineCode, commandJSON string) error {
-	return s.queueAuthorizedAgentCommand(machineCode, commandJSON)
-}
-
-// QueueAgentSmartDNSReadCommand atomically verifies the binding and queues a read.
-func (s *Store) QueueAgentSmartDNSReadCommand(machineCode, commandJSON string) error {
 	return s.queueAuthorizedAgentCommand(machineCode, commandJSON)
 }
 
@@ -78,16 +66,12 @@ func (s *Store) InvalidateRestoredSecurityState() error {
 // AckAgentCommand atomically commits a command result and removes only the matching
 // pending command. A retry is accepted only when the persisted result has the same ID.
 // matched=false means the command was replaced or no longer exists.
-func (s *Store) AckAgentCommand(machineCode, commandID, status, message string, updatedAt int64) (bool, bool, error) {
-	return s.AckAgentCommandWithConfig(machineCode, commandID, status, message, "", updatedAt)
-}
-
 func pendingString(values map[string]any, key string) string {
 	value, _ := values[key].(string)
 	return value
 }
 
-func (s *Store) AckAgentCommandWithConfig(machineCode, commandID, status, message, config string, updatedAt int64) (duplicate bool, matched bool, err error) {
+func (s *Store) AckAgentCommand(machineCode, commandID, status, message string, updatedAt int64) (duplicate bool, matched bool, err error) {
 	tx, _, err := s.db.BeginBusinessWrite(context.Background(), nil)
 	if err != nil {
 		return false, false, err
@@ -121,45 +105,13 @@ func (s *Store) AckAgentCommandWithConfig(machineCode, commandID, status, messag
 	var pending map[string]any
 	if raw != "" && json.Unmarshal([]byte(raw), &pending) == nil && pendingString(pending, "id") == commandID {
 		pendingType := pendingString(pending, "type")
-		if pendingType == "read_smartdns_config" && status == "success" {
-			if validationErr := validateAgentSmartDNSConfigSnapshot(config); validationErr != nil {
-				// Complete the command as failed, but never overwrite the last-known-good snapshot.
-				status = "failed"
-				message = "Agent returned an invalid SmartDNS configuration snapshot: " + validationErr.Error()
-				config = ""
-			}
-		}
 		resultFields := map[string]any{
 			"id": commandID, "type": pendingType, "status": status,
 			"message": message, "updated_at": updatedAt,
 		}
-		if pendingType == "set_smartdns_enabled" && status == "success" {
-			enabled, ok := pending["enabled"].(bool)
-			if !ok { return false, false, fmt.Errorf("invalid SmartDNS enabled command state") }
-			resultFields["enabled"] = enabled
-			value := "false"
-			if enabled { value = "true" }
-			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, "smartdns_enabled_"+machineCode, value); err != nil {
-				return false, false, err
-			}
-		}
 		result, marshalErr := json.Marshal(resultFields)
 		if marshalErr != nil { return false, false, marshalErr }
 
-		if (pendingType == "read_smartdns_config" || pendingType == "configure_smartdns") && status == "success" {
-			// Read commands return the on-disk config; configure commands carry
-			// the exact candidate in the pending record. Persist only after success.
-			savedConfig := config
-			if pendingType == "configure_smartdns" {
-				savedConfig = pendingString(pending, "config")
-			}
-			if len(savedConfig) == 0 || len(savedConfig) > 8<<10 {
-				return false, false, fmt.Errorf("invalid SmartDNS config payload")
-			}
-			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, "smartdns_config_"+machineCode, savedConfig); err != nil {
-				return false, false, err
-			}
-		}
 		if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES(?,?)
 			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, resultKey, string(result)); err != nil {
 			return false, false, err

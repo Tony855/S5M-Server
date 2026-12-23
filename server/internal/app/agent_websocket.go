@@ -39,13 +39,11 @@ type agentWSMessage struct {
 	ConfigHash              string         `json:"config_sha256,omitempty"`
 	ActiveConfigGeneration uint64         `json:"active_config_generation"`
 	RuntimeMode             string         `json:"runtime_mode,omitempty"`
-	SmartDNSHash            string         `json:"smartdns_config_sha256,omitempty"`
 	CommandStatus           string         `json:"command_status,omitempty"`
 	Message                 string         `json:"message,omitempty"`
 	Config                  string         `json:"config,omitempty"`
 	ConfigGeneration        uint64         `json:"config_generation,omitempty"`
 	AppliedSHA256           string         `json:"applied_sha256,omitempty"`
-	SmartDNSAppliedSHA256   string         `json:"smartdns_applied_sha256,omitempty"`
 	ApplyState              string         `json:"apply_state,omitempty"`
 	RollbackState           string         `json:"rollback_state,omitempty"`
 	HostEgressTransactionID string         `json:"host_egress_transaction_id,omitempty"`
@@ -320,7 +318,15 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			switch msg.Type {
 			case "config.request":
-				err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.SmartDNSHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
+				// Keep request receipt time independent from heartbeat last-seen.
+				// Persist before serving the request so dashboard freshness and
+				// operational audit remain durable across reconnects.
+				err = a.store.UpdateSettings(map[string]string{
+					"agent_config_requested_at_" + machineCode: strconv.FormatInt(time.Now().UnixMilli(), 10),
+				})
+				if err == nil {
+					err = a.sendAgentWSConfig(conn, machineCode, msg.ID, msg.ConfigHash, msg.ActiveConfigGeneration, msg.RuntimeMode)
+				}
 			case "config.ack":
 				err = a.ackAgentWSConfig(machineCode, msg)
 			case "config.activated":
@@ -330,7 +336,7 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 			case "command.request":
 				err = a.sendAgentWSCommand(conn, machineCode, msg.ID)
 			case "command.ack":
-				err = a.ackAgentWSCommand(machineCode, msg.ID, msg.CommandStatus, msg.Message, msg.Config)
+				err = a.ackAgentWSCommand(machineCode, msg.ID, msg.CommandStatus, msg.Message)
 			}
 			unlockNode()
 			if err != nil {

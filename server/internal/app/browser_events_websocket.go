@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -383,40 +382,6 @@ func (a *App) handleBrowserEventsWebSocket(w http.ResponseWriter, r *http.Reques
 				if errText, ok := payload["error"].(string); ok { reply["error"] = errText }
 			}
 			_ = client.writeJSON(reply)
-		case "smartdns.config.get":
-			code := strings.TrimSpace(message.MachineCode)
-			if !regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$").MatchString(code) {
-				_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": false, "error": "机器码格式无效"})
-				continue
-			}
-			settings, err := a.store.GetSettings()
-			if err != nil {
-				_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": false, "error": "读取 Agent 授权失败"})
-				continue
-			}
-			token := settings["agent_machine_"+code]
-			if token == "" || token == settings["agent_token"] {
-				_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": false, "error": "目标 Agent 未授权"})
-				continue
-			}
-			value, err := a.store.GetSetting("smartdns_config_" + code)
-			if err != nil && err != sql.ErrNoRows {
-				_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": false, "error": "读取 SmartDNS 配置失败"})
-				continue
-			}
-			_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": true, "data": map[string]string{"config": value, "source": "controller_saved_copy"}})
-		case "smartdns.config.read":
-			if err := a.queueAgentSmartDNSRead(message.MachineCode); err != nil {
-				_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":false,"error":err.Error()})
-			} else {
-				_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":true,"message":"已请求 Agent 回传当前磁盘配置，请稍后刷新"})
-			}
-		case "smartdns.config.apply":
-			if err := a.queueAgentSmartDNSConfig(message.MachineCode, message.Config); err != nil {
-				_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":false,"error":err.Error()})
-				continue
-			}
-			_ = client.writeJSON(map[string]any{"type":"request.result","request_id":message.RequestID,"ok":true,"message":"SmartDNS 配置已排队，等待 Agent 应用"})
 		case "agent.mihomo.update":
 			if err := a.queueAgentMihomoUpdate(message.MachineCode, message.Version, message.SHA256); err != nil {
 				_ = client.writeJSON(map[string]any{"type": "request.result", "request_id": message.RequestID, "ok": false, "error": err.Error()})

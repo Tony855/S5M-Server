@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -74,11 +73,23 @@ func safeAgentRegistrationFailure(status int, body []byte) string {
 // HTTP is intentionally not used as a fallback: a failed session is retried by the
 // Agent reconnect loop so the controller has one authoritative runtime channel.
 func reportHeartbeat(cfg Config, status map[string]any) error {
+	status = mihomoOnlyHeartbeatStatus(status)
 	return reportHeartbeatWebSocket(cfg, status)
 }
 
 // fetchAgentConfigWebSocket fetches this machine's configuration without HTTP polling.
 // A config hash allows the controller to avoid retransmitting unchanged YAML.
+// mihomoOnlyHeartbeatStatus removes stale SmartDNS telemetry from legacy
+// local status collectors before it crosses the Agent protocol boundary.
+func mihomoOnlyHeartbeatStatus(status map[string]any) map[string]any {
+	clean := make(map[string]any, len(status))
+	for key, value := range status {
+		if strings.HasPrefix(strings.ToLower(key), "smartdns_") { continue }
+		clean[key] = value
+	}
+	return clean
+}
+
 func fetchAgentConfigWebSocket(cfg Config, localHash string) ([]byte, bool, error) {
 	base, err := url.Parse(strings.TrimRight(cfg.CentralURL, "/"))
 	if err != nil || base.Host == "" {
@@ -246,10 +257,11 @@ type agentCommand struct {
 	Type    string `json:"type"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
-	Config       string `json:"config"`
-	Enabled      *bool  `json:"enabled"`
-	MihomoConfig string `json:"mihomo_config"`
-	IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
+	// Legacy fields are decode-only so an older pending SmartDNS command can
+	// be acknowledged as unsupported instead of breaking the Agent session.
+	Config          string                              `json:"config"`
+	Enabled         *bool                               `json:"enabled"`
+	MihomoConfig    string                              `json:"mihomo_config"`
 }
 
 // processAgentCommandWebSocket polls and acknowledges commands through the authenticated WebSocket protocol.
@@ -317,53 +329,10 @@ func processAgentCommandWebSocket(cfg Config) error {
 	}
 	cmd := *envelope.Command
 	var runErr error
-	var data []byte
 	message := ""
 	switch cmd.Type {
 	case "update_mihomo":
 		message, runErr = updateMihomoKernel(cmd)
-	case "read_smartdns_config":
-		if !smartDNSFeatureSupported() {
-			runErr = fmt.Errorf("当前 Agent 镜像不包含 SmartDNS")
-		} else {
-			data, runErr = readSmartDNSConfig()
-			if runErr == nil { message = "已读取 Agent 当前 SmartDNS 配置" }
-		}
-	case "configure_smartdns":
-		if !smartDNSFeatureSupported() {
-			runErr = fmt.Errorf("当前 Agent 镜像不包含 SmartDNS")
-		} else if hasPerClientSmartDNSDirectives([]byte(cmd.Config)) {
-			runErr = fmt.Errorf("per-client SmartDNS 必须通过带 ingress contract 的联合事务应用")
-		} else if cmd.IngressContract != nil {
-			runErr = fmt.Errorf("shared SmartDNS 命令不应携带 per-client ingress contract")
-		} else {
-			mihomoConfig, configErr := configHashSource()
-			if configErr != nil { runErr = configErr } else {
-				runErr = applyAgentConfigTransaction(mihomoConfig, []byte(cmd.Config), true, cfg.CentralURL)
-			}
-			if runErr == nil { message = "SmartDNS/Mihomo 联合配置已应用并通过健康检查" }
-		}
-	case "set_smartdns_enabled":
-		if !smartDNSFeatureSupported() {
-			runErr = fmt.Errorf("当前 Agent 镜像不包含 SmartDNS")
-		} else if cmd.Enabled == nil {
-			runErr = fmt.Errorf("SmartDNS 启停命令缺少明确的 enabled 布尔值")
-		} else if hasPerClientSmartDNSDirectives([]byte(cmd.Config)) {
-			if !*cmd.Enabled {
-				runErr = applyAgentSmartDNSEnabled(false, []byte(cmd.MihomoConfig), []byte(cmd.Config), cfg.CentralURL)
-			} else if cmd.IngressContract == nil {
-				runErr = fmt.Errorf("per-client SmartDNS 启用命令缺少 ingress contract，拒绝操作")
-			} else {
-				runErr = applyAgentSmartDNSEnabledWithIngress(true, []byte(cmd.MihomoConfig), []byte(cmd.Config), cfg.CentralURL, *cmd.IngressContract)
-			}
-		} else if cmd.IngressContract != nil {
-			runErr = fmt.Errorf("shared SmartDNS 启停命令不应携带 per-client ingress contract")
-		} else {
-			runErr = applyAgentSmartDNSEnabled(*cmd.Enabled, []byte(cmd.MihomoConfig), []byte(cmd.Config), cfg.CentralURL)
-		}
-		if runErr == nil {
-			if *cmd.Enabled { message = "SmartDNS 已启动，DNS 健康检查通过，Mihomo 已切换到 SmartDNS" } else { message = "Mihomo 已切换并验证备用 DNS，SmartDNS 进程已停止" }
-		}
 	default:
 		runErr = fmt.Errorf("不支持的 Agent 命令类型: %s", cmd.Type)
 	}
@@ -378,7 +347,7 @@ func processAgentCommandWebSocket(cfg Config) error {
 	// The command may take longer than the initial connection deadlines (for
 	// example, downloading and restarting Mihomo). Refresh the deadline for the
 	// ACK write instead of reusing the deadline set before command execution.
-	if err := writeAgentWSJSON(conn, map[string]any{"type": "command.ack", "id": cmd.ID, "command_status": status, "message": message, "config": string(data)}); err != nil {
+	if err := writeAgentWSJSON(conn, map[string]any{"type": "command.ack", "id": cmd.ID, "command_status": status, "message": message}); err != nil {
 		return fmt.Errorf("命令已执行但 WebSocket ACK 发送失败，主控端可能重新投递: %w", err)
 	}
 	var ack struct {
@@ -943,46 +912,17 @@ func serveAgentRegistrationPage(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, "/app/index.html")
 }
 
-func validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart() error {
- data, err := os.ReadFile(mihomoConfigPath())
- if err != nil { return fmt.Errorf("读取 Mihomo 配置失败: %w", err) }
- return validateSmartDNSUpstreamRouteForDeployment(data)
-}
-
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--migrate-no-smartdns-config-before-services" {
+		if err := migrateNoSmartDNSConfigForImage(mihomoConfigPath()); err != nil {
+			fmt.Fprintf(os.Stderr, "迁移旧 Mihomo DNS 配置失败，拒绝启动: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--check-controller-dns" {
 		if err := checkAgentControlPlaneDNS(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-before-service" {
-		if err := validateSmartDNSUpstreamRouteBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS upstream route guard rejected startup: %v\\n", err)
-			if errors.Is(err, errSmartDNSUpstreamRouteNotReady) { os.Exit(2) }
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) == 2 && os.Args[1] == "--probe-smartdns-upstream-before-service" {
-		if err := probeSmartDNSUpstreamRouteBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS active proxy egress probe rejected startup: %v\\n", err)
-			if errors.Is(err, errSmartDNSUpstreamRouteNotReady) { os.Exit(2) }
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-upstream-for-deployment" {
-  if err := validateSmartDNSUpstreamRouteForDeploymentBeforeServiceStart(); err != nil {
-   fmt.Fprintf(os.Stderr, "SmartDNS deployment route guard rejected readiness: %v\\n", err)
-   os.Exit(1)
-  }
-  return
- }
-	if len(os.Args) == 2 && os.Args[1] == "--validate-smartdns-ingress-before-service" {
-		if err := validateSmartDNSIngressBeforeServiceStart(); err != nil {
-			fmt.Fprintf(os.Stderr, "SmartDNS ingress service guard rejected startup: %v\n", err)
 			os.Exit(1)
 		}
 		return
@@ -1034,13 +974,6 @@ func main() {
 		}
 		if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil {
 			fmt.Fprintf(os.Stderr, "Agent 联合配置事务启动前恢复失败: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) == 3 && os.Args[1] == "--migrate-no-smartdns-dns" {
-		if err := migrateNoSmartDNSConfigForImage(os.Args[2]); err != nil {
-			fmt.Fprintf(os.Stderr, "No-SmartDNS DNS migration failed: %v\n", err)
 			os.Exit(1)
 		}
 		return

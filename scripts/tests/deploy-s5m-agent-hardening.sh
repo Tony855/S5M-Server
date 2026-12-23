@@ -23,6 +23,6 @@ def check(value, expected):
     result = subprocess.run(['python3', '-', value], input=validator, text=True, capture_output=True)
     assert (result.returncode == 0) == expected, (value, result.stderr)
 for value in ('127.0.0.1:7890:7890/tcp', '[::1]:7890:7890/udp', '0.0.0.0:80:80/tcp', '443:443/tcp'): check(value, True)
-for value in ('0.0.0.0:7890:7890/tcp', '7890:7890/tcp', '127.0.0.1:7890:99999/tcp', '127.0.0.1:6055:6055/tcp', 'bad:80:80/tcp'): check(value, False)
+for value in ('0.0.0.0:7890:7890/tcp', '7890:7890/tcp', '127.0.0.1:7890:99999/tcp', '127.0.0.1:6053:6053/tcp', '127.0.0.1:6054:6054/tcp', '127.0.0.1:6055:6055/tcp', 'bad:80:80/tcp'): check(value, False)
 print('deploy-s5m-agent hardening tests passed')
 PY

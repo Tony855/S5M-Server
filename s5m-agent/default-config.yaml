@@ -1,4 +1,4 @@
-# Standalone S5M Agent + Mihomo image: no SmartDNS dependency.
+# S5M Agent default Mihomo DNS configuration.
 allow-lan: false
 mode: rule
 log-level: info
@@ -28,40 +28,23 @@ dns:
     - '+.v2net.cc'
     - "bind.v2net.cc"
     - "geosite:private"
-  # Bootstrap resolvers are encrypted and independent of the proxy being built.
+  # Bootstrap resolvers are independent of the proxy being built.
   default-nameserver:
-    - tls://223.5.5.5
-    - tls://223.6.6.6
+    - 223.5.5.5
+    - 223.6.6.6
   proxy-server-nameserver:
-    - tls://223.5.5.5
-    - tls://223.6.6.6
-  # DNS upstream sockets follow Mihomo routing rules, preventing direct DNS egress.
+    - 223.5.5.5
+    - 223.6.6.6
+  # DNS upstream sockets follow Mihomo routing rules.
   respect-rules: true
   nameserver:
-    - https://dns.cloudflare.com/dns-query
-    - https://dns.google/dns-query
-  nameserver-policy:
-    # Resolve the controller domain through independent DoT bootstrap DNS.
-    "bind.v2net.cc":
-      - tls://223.5.5.5
-      - tls://223.6.6.6
-    "+.v2net.cc":
-      - tls://223.5.5.5
-      - tls://223.6.6.6
-    "geosite:cn":
-      - tls://223.5.5.5
-      - tls://223.6.6.6
-  fallback:
-    - https://dns.cloudflare.com/dns-query
-    - https://dns.google/dns-query
-  fallback-filter:
-    geoip: true
-    geoip-code: CN
+    - 223.5.5.5
+    - 223.6.6.6
 proxies: []
 proxy-groups: []
 rules:
   - DOMAIN,bind.v2net.cc,DIRECT
-  # Permit only the literal-IP DoT bootstrap endpoints required for v2net.cc.
+  # Permit only the literal-IP bootstrap DNS endpoints required for v2net.cc.
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT

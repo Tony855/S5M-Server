@@ -3,7 +3,6 @@ package app
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -11,14 +10,10 @@ import (
 )
 
 func (a *App) BuildConfigForMachine(machineCode string) (string, error) {
-	return a.buildConfigForMachineWithSmartDNSOverride(machineCode, nil)
+	return a.buildMihomoOnlyConfigForMachine(machineCode)
 }
 
-func (a *App) buildConfigForMachineWithSmartDNSOverride(machineCode string, smartDNSEnabled *bool) (string, error) {
-	return a.buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode, smartDNSEnabled, false)
-}
-
-func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode string, smartDNSEnabled *bool, allowPerClient bool) (string, error) {
+func (a *App) buildMihomoOnlyConfigForMachine(machineCode string) (string, error) {
 	proxies, err := a.store.ListProxies()
 	if err != nil {
 		return "", err
@@ -35,123 +30,30 @@ func (a *App) buildConfigForMachineWithSmartDNSOverrideAndPerClient(machineCode 
 	if err != nil {
 		return "", fmt.Errorf("读取 Mihomo 设置失败: %w", err)
 	}
-	if smartDNSEnabled != nil && strings.TrimSpace(machineCode) != "" {
-		settings["smartdns_enabled_"+machineCode] = fmt.Sprint(*smartDNSEnabled)
-	}
 	mode := "rule"
 	if strings.TrimSpace(machineCode) != "" {
 		mode, err = a.store.GetMachineProxyMode(machineCode)
-		if err != nil { return "", fmt.Errorf("读取机器代理模式失败: %w", err) }
+		if err != nil {
+			return "", fmt.Errorf("读取机器代理模式失败: %w", err)
+		}
 	}
-	controllerHost := controllerHostFromSettings(settings)
-	yml, err := buildConfigFromProxiesWithMode(proxies, machineCode, secret, mode, controllerHost)
+	yml, err := buildConfigFromProxiesWithMode(proxies, machineCode, secret, mode, controllerHostFromSettings(settings))
 	if err != nil {
 		return "", err
 	}
-	// An explicit negative capability report identifies the no-SmartDNS image.
-	// Older Agents omit this field, so absence remains backward compatible.
-	noSmartDNSAgent := false
-	if strings.TrimSpace(machineCode) != "" {
-		var status map[string]any
-		if raw := strings.TrimSpace(settings["agent_status_"+machineCode]); raw != "" &&
-			json.Unmarshal([]byte(raw), &status) == nil {
-			if available, reported := status["smartdns_available"].(bool); reported && !available {
-				noSmartDNSAgent = true
-			}
-		}
-	}
-	// Capability, desired state, and routing strategy are per Agent. An explicit node disable wins
-	// over any stale global strategy or healthy heartbeat.
-	nodeSmartDNSDisabled := strings.TrimSpace(machineCode) != "" &&
-		strings.EqualFold(strings.TrimSpace(settings["smartdns_enabled_"+machineCode]), "false")
-		if strings.TrimSpace(machineCode) == "" || nodeSmartDNSDisabled || noSmartDNSAgent {
-			yml, err = removeGeneratedSmartDNSProcessRules(yml)
-			if err != nil { return "", err }
-		}
-	routingKey := "smartdns_routing_config_" + strings.TrimSpace(machineCode)
-	rawRouting, routingSettingExists := settings[routingKey]
-	applySharedFallback := false
-	var routing SmartDNSRoutingConfig
-	if routingSettingExists && strings.TrimSpace(rawRouting) != "" {
-		if err := json.Unmarshal([]byte(rawRouting), &routing); err != nil {
-			return "", fmt.Errorf("SmartDNS 路由设置 JSON 无效: %w", err)
-		}
-		if strings.EqualFold(strings.TrimSpace(routing.Mode), SmartDNSProxyModePerClient) && !allowPerClient {
-			return "", fmt.Errorf("按客户端独立出口尚未接入隔离 DNS 运行时或通过 Agent ingress 合同发布，拒绝生成普通配置")
-		}
-		applySharedFallback = strings.TrimSpace(machineCode) != "" && !nodeSmartDNSDisabled && !noSmartDNSAgent
-	} else if strings.TrimSpace(machineCode) != "" &&
-		strings.EqualFold(strings.TrimSpace(settings["smartdns_enabled_"+machineCode]), "true") && !noSmartDNSAgent {
-		routing = SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy}
-		applySharedFallback = true
-	}
-	if applySharedFallback {
-		routing.Mode = strings.ToLower(strings.TrimSpace(routing.Mode))
-		routing.Strategy = strings.ToLower(strings.TrimSpace(routing.Strategy))
-		if routing.Mode == "" {
-			routing = SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy}
-		}
-		if routing.Mode == SmartDNSProxyModePerClient && !allowPerClient {
-			return "", fmt.Errorf("按客户端独立出口尚未接入隔离 DNS 运行时或通过 Agent ingress 合同发布，拒绝生成普通配置")
-		}
-		refs := make([]SmartDNSProxyRef, 0, len(proxies))
-		for _, p := range proxies {
-			machine := strings.TrimSpace(p.MachineCode)
-			if machineCode != "" && machine == strings.TrimSpace(machineCode) {
-				refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled})
-			}
-		}
-		hasEnabledProxy := false
-		for _, ref := range refs { if ref.Enabled { hasEnabledProxy = true; break } }
-		if routing.Mode == SmartDNSProxyModeShared {
-			if !hasEnabledProxy {
-				// No eligible outbound means SmartDNS must be rejected, never sent direct.
-				yml, err = applySmartDNSSharedFallback(yml, SmartDNSRoutingPlan{
-					Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy,
-				})
-			} else {
-				plan, planErr := BuildSmartDNSRoutingPlan(routing, refs)
-				if planErr != nil { return "", fmt.Errorf("SmartDNS 路由计划无效: %w", planErr) }
-				yml, err = applySmartDNSSharedFallback(yml, plan)
-			}
-			if err != nil { return "", err }
-		} else {
-			if _, planErr := BuildSmartDNSRoutingPlan(routing, refs); planErr != nil {
-				return "", fmt.Errorf("SmartDNS 路由计划无效: %w", planErr)
-			}
-		}
-	}
-	// Controller configs keep their separate listener; Agent configs expose no explicit proxy listener.
 	if strings.TrimSpace(machineCode) != "" {
 		yml, err = normalizeAgentProxyConfig(yml)
 		if err != nil {
 			return "", err
 		}
-		if noSmartDNSAgent || nodeSmartDNSDisabled {
-			// An unavailable daemon or an explicit node-level disable must never
-			// receive loopback DNS endpoints; switch to normal Mihomo upstreams.
-			yml, err = routeAgentDNSFallbackIfSmartDNS(yml)
-			if err != nil { return "", fmt.Errorf("清理不可用 SmartDNS Agent 的 DNS 配置失败: %w", err) }
+		yml, err = applyAgentNativeDNSPolicy(yml, false)
+		if err != nil {
+			return "", fmt.Errorf("生成 Mihomo 原生 DNS 配置失败: %w", err)
 		}
-		// Pin every public Agent DNS query upstream to the managed proxy group.
-		// With no eligible proxy, REJECT keeps DNS fail-closed; business-mode
-		// MATCH,DIRECT rules must never decide the DNS transport path.
-		yml, err = setAgentDNSRespectRules(yml)
-		if err != nil { return "", fmt.Errorf("设置 Agent DNS 规则路由失败: %w", err) }
 	}
-	// Validate the complete proxy graph only after all managed routing and
-	// Agent-specific DNS transformations have been applied. Shared SmartDNS must
-	// have one explicit non-DIRECT process route; per-client routing is validated
-	// by its separate ingress/listener contract before publication.
-	requireSmartDNSRoute := strings.TrimSpace(machineCode) != "" &&
-		!nodeSmartDNSDisabled && !noSmartDNSAgent && applySharedFallback &&
-		strings.EqualFold(strings.TrimSpace(routing.Mode), SmartDNSProxyModeShared)
-	if err := validateMihomoProxyGraph(yml, requireSmartDNSRoute); err != nil {
+	if err := validateMihomoProxyGraph(yml, false); err != nil {
 		return "", fmt.Errorf("Mihomo 代理图安全校验失败: %w", err)
 	}
-	// SmartDNS is applied only to the runtime WebSocket payload. Never persist
-	// the Agent-local 127.0.0.1:6053 resolver into the operator's source YAML.
-	// TUN and DNS remain owned by each node's saved YAML configuration.
 	return yml, nil
 }
 

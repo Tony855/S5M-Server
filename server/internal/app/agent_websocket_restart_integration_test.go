@@ -130,8 +130,8 @@ func TestAgentCommandSurvivesMasterRestartAndWebSocketDisconnect(t *testing.T) {
 	if err := secondConn.WriteJSON(map[string]any{
 		"type": "command.ack",
 		"id": commandID,
-		"command_status": "success",
-		"message": "SmartDNS enabled after Master restart",
+		"command_status": "failed",
+		"message": "legacy SmartDNS command is unsupported",
 	}); err != nil {
 		t.Fatalf("send command ACK after restart: %v", err)
 	}
@@ -154,10 +154,10 @@ func TestAgentCommandSurvivesMasterRestartAndWebSocketDisconnect(t *testing.T) {
 	if err := json.Unmarshal([]byte(settings["agent_command_result_"+machineCode]), &result); err != nil {
 		t.Fatalf("decode final command result: %v", err)
 	}
-	if result["id"] != commandID || result["status"] != "success" {
+	if result["id"] != commandID || result["status"] != "failed" {
 		t.Fatalf("final durable ACK result = %#v", result)
 	}
-	if got := settings["smartdns_enabled_"+machineCode]; got != "true" {
-		t.Fatalf("persisted SmartDNS desired state = %q, want true", got)
+	if got := settings["smartdns_enabled_"+machineCode]; got != "" {
+		t.Fatalf("legacy SmartDNS desired state was unexpectedly persisted: %q", got)
 	}
 }

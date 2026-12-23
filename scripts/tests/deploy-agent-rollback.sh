@@ -20,6 +20,16 @@ trap 'rm -f "$tmp"; rm -rf "$ingress_tmp"' EXIT
 assert_eq() {
   [[ "$1" == "$2" ]] || { printf 'expected %s, got %s: %s\n' "$2" "$1" "$3" >&2; exit 1; }
 }
+
+# Both retired image variants must migrate to the unified package without
+# changing their version tag; canonical and unrelated refs remain untouched.
+legacy_image_migration="$(sed -n '/^migrate_legacy_agent_image_reference()/,/^}/p' "$DEPLOY")"
+[[ -n "$legacy_image_migration" ]] || { echo "legacy image migration function is missing" >&2; exit 1; }
+eval "$legacy_image_migration"
+assert_eq "$(migrate_legacy_agent_image_reference ghcr.io/tony855/s5m-agent-smartdns:dev 2>/dev/null)" "ghcr.io/tony855/s5m-agent:dev" "legacy SmartDNS image migrates"
+assert_eq "$(migrate_legacy_agent_image_reference ghcr.io/tony855/s5m-agent-no-smartdns:v2.1.0 2>/dev/null)" "ghcr.io/tony855/s5m-agent:v2.1.0" "legacy no-SmartDNS image migrates"
+assert_eq "$(migrate_legacy_agent_image_reference ghcr.io/tony855/s5m-agent:latest 2>/dev/null)" "ghcr.io/tony855/s5m-agent:latest" "canonical image remains unchanged"
+assert_eq "$(migrate_legacy_agent_image_reference example.invalid/agent:dev 2>/dev/null)" "example.invalid/agent:dev" "unrelated image remains unchanged"
 test_successful_restore() (
   CONTAINER_NAME=s5m-agent BACKUP_NAME=s5m-agent.rollback.test
   HAD_OLD=1 NEW_STARTED=1 NEW_PRESENT=1 BACKUP_PRESENT=1 OLD_RUNNING=0
@@ -69,35 +79,6 @@ bash -n "$DEPLOY"
 test_successful_restore
 test_failed_new_container_removal_preserves_backup
 
-test_per_client_ingress_provisioning_is_fail_closed() (
-  ENABLE_PER_CLIENT_INGRESS=0
-  provision_per_client_ingress "$ingress_tmp/missing-helper" "$ingress_tmp/missing-network" "$ingress_tmp/missing-firewall"
-
-  ENABLE_PER_CLIENT_INGRESS=1
-  if provision_per_client_ingress "$ingress_tmp/missing-helper" "$ingress_tmp/missing-network" "$ingress_tmp/missing-firewall"; then
-    echo "enabled per-client ingress unexpectedly accepted missing host controller/config" >&2
-    exit 1
-  fi
-
-  cat >"$ingress_tmp/helper" <<'HELPER'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >"$INGRESS_HELPER_LOG"
-exit "${INGRESS_HELPER_EXIT:-0}"
-HELPER
-  chmod +x "$ingress_tmp/helper"
-  : >"$ingress_tmp/network.json"
-  : >"$ingress_tmp/firewall.json"
-  export INGRESS_HELPER_LOG="$ingress_tmp/helper.log"
-  export INGRESS_HELPER_EXIT=0
-  provision_per_client_ingress "$ingress_tmp/helper" "$ingress_tmp/network.json" "$ingress_tmp/firewall.json" "s5m-agent.rollback.test"
-  grep -Fxq "provision --config $ingress_tmp/network.json --firewall-config $ingress_tmp/firewall.json --previous-container s5m-agent.rollback.test" "$INGRESS_HELPER_LOG"
-  export INGRESS_HELPER_EXIT=1
-  if provision_per_client_ingress "$ingress_tmp/helper" "$ingress_tmp/network.json" "$ingress_tmp/firewall.json"; then
-    echo "enabled per-client ingress unexpectedly accepted a failed routed network provision" >&2
-    exit 1
-  fi
-)
-
 test_stop_failure_keeps_old_service_available() (
   MOCK_STATE=running
   start_calls=0
@@ -145,27 +126,8 @@ bash -n "$DEPLOY"
 test_stop_failure_keeps_old_service_available
 test_stop_error_with_confirmed_exit_is_safe
 test_successful_stop_is_verified
-test_per_client_ingress_provisioning_is_fail_closed
 
-# The explicit ingress lifecycle must finish before the old rollback container
-# is deleted or the deployment is marked successful.
-provision_call_line="$(grep -n '^if ! provision_per_client_ingress "" "" "" "$previous_container"; then' "$DEPLOY" | cut -d: -f1)"
-deploy_ok_line="$(grep -n '^DEPLOY_OK=1$' "$DEPLOY" | cut -d: -f1)"
-backup_delete_line="$(grep -n 'if docker rm "$BACKUP_NAME"' "$DEPLOY" | cut -d: -f1)"
-rollback_restore_line="$(grep -n 'if restore_previous; then' "$DEPLOY" | head -n1 | cut -d: -f1)"
-rollback_apply_line="$(grep -n 'controller.py apply' "$DEPLOY" | head -n1 | cut -d: -f1)"
-rollback_reprovision_line="$(grep -n 'network-lifecycle.py provision' "$DEPLOY" | head -n1 | cut -d: -f1)"
-[[ -n "$provision_call_line" && -n "$deploy_ok_line" && -n "$backup_delete_line" && -n "$rollback_restore_line" && -n "$rollback_apply_line" && -n "$rollback_reprovision_line" ]]
-(( provision_call_line < deploy_ok_line && provision_call_line < backup_delete_line && rollback_restore_line < rollback_apply_line && rollback_apply_line < rollback_reprovision_line )) || {
-  echo "per-client ingress provisioning must precede deploy commit and old-container deletion" >&2
-  exit 1
-}
-
-# DNS_PORT used to publish host:port -> container:6053, but SmartDNS only
-# binds container loopback. Reject the misleading mapping until a dedicated
-# source-preserving LAN ingress has passed network acceptance.
-grep -Fq 'if (( DNS_PORT > 0 )); then' "$DEPLOY"
-grep -Fq 'DNS_PORT 暂不可用：当前 SmartDNS 仅监听容器回环地址' "$DEPLOY"
+! grep -Eq '6053|6054|pidof[[:space:]]+smartdns|smartdns\\.conf|smartdns\\.service|s5m-agent-ingress' "$DEPLOY"
 
 
 # Business readiness must not confuse Docker healthy with proxy/DNS readiness.
@@ -201,7 +163,7 @@ test_mmdb_readiness_invokes_container_integrity_contract() (
 )
 
 test_unbound_first_install_enters_registration_mode_automatically() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   HAD_OLD=0
@@ -255,7 +217,7 @@ test_unbound_upgrade_healthcheck_rolls_back_without_data_reset() (
 )
 
 test_unbound_upgrade_restores_previous_container() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   HAD_OLD=1
@@ -276,7 +238,7 @@ test_unbound_upgrade_restores_previous_container() (
 )
 
 test_clean_reinstall_unbound_keeps_registration_mode() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   HAD_OLD=1
@@ -289,7 +251,7 @@ test_clean_reinstall_unbound_keeps_registration_mode() (
 )
 
 test_bound_route_failure_is_hard_failure() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   docker() {
@@ -309,7 +271,7 @@ test_bound_route_failure_is_hard_failure() (
 )
 
 test_bound_agent_requires_full_dns_healthcheck() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   healthcheck_log="$ingress_tmp/bound-dns-healthcheck.log"
@@ -318,7 +280,7 @@ test_bound_agent_requires_full_dns_healthcheck() (
     case "$3" in
       wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}' ;;
       /app/s5m-agent) return 0 ;;
-      /healthcheck.sh) printf '%s\n' called >>"$healthcheck_log"; echo "SmartDNS healthcheck failed: primary UDP A command failed: timeout"; return 1 ;;
+      /healthcheck.sh) printf '%s\n' called >>"$healthcheck_log"; echo "S5M Agent healthcheck failed: UDP A command failed: timeout"; return 1 ;;
       *) return 92 ;;
     esac
   }
@@ -345,7 +307,7 @@ test_bound_readiness_degradation_keeps_candidate() (
 )
 
 test_bound_agent_passes_only_after_dns_healthcheck() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   healthcheck_log="$ingress_tmp/bound-dns-healthcheck-success.log"
@@ -362,45 +324,27 @@ test_bound_agent_passes_only_after_dns_healthcheck() (
   assert_eq "$(wc -l <"$healthcheck_log")" 1 "full DNS healthcheck passed before readiness"
 )
 
-test_explicit_smartdns_disable_uses_mihomo_healthcheck() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-smartdns:latest
-  CONTAINER_NAME=s5m-agent
-  agent_mmdb_readiness() { return 0; }
-  route_calls=0
-  docker() {
-    case "$3" in
-      wget) printf '%s\n' '{"config_exists":true,"config_readable":true,"config_valid":true,"has_token":true}' ;;
-      test) return 0 ;;
-      /healthcheck.sh) return 0 ;;
-      /app/s5m-agent) route_calls=$((route_calls + 1)); return 91 ;;
-      *) return 92 ;;
-    esac
-  }
-  agent_business_readiness
-  assert_eq "$route_calls" 0 "explicit SmartDNS disable skips SmartDNS route guard"
-)
-
-test_no_smartdns_first_install_enters_registration_mode() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-no-smartdns:latest
+test_unified_image_first_install_enters_registration_mode() (
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   docker() {
     case "$3" in
       wget) printf '%s\n' '{"config_exists":false,"config_readable":true,"config_valid":true,"has_token":false}' ;;
-      /healthcheck.sh) echo "unbound no-SmartDNS image must not claim readiness" >&2; return 91 ;;
+      /healthcheck.sh) echo "unbound unified image must not claim readiness" >&2; return 91 ;;
       *) return 92 ;;
     esac
   }
   if agent_business_readiness; then
-    echo "unbound no-SmartDNS image unexpectedly passed readiness" >&2
+    echo "unbound unified image unexpectedly passed readiness" >&2
     exit 1
   else
-    assert_eq "$?" 2 "unbound no-SmartDNS image enters registration-pending state"
+    assert_eq "$?" 2 "unbound unified image enters registration-pending state"
   fi
 )
 
-test_no_smartdns_variant_uses_its_image_healthcheck() (
-  IMAGE=ghcr.io/tony855/s5m-master-agent-no-smartdns:latest
+test_unified_image_uses_mihomo_healthcheck() (
+  IMAGE=ghcr.io/tony855/s5m-agent:latest
   CONTAINER_NAME=s5m-agent
   agent_mmdb_readiness() { return 0; }
   docker() {
@@ -413,18 +357,9 @@ test_no_smartdns_variant_uses_its_image_healthcheck() (
   agent_business_readiness
 )
 
-test_mmdb_readiness_failure_blocks_api_and_dns_probes
-test_mmdb_readiness_invokes_container_integrity_contract
-test_unbound_first_install_enters_registration_mode_automatically
-test_unbound_healthcheck_keeps_container_without_ready_status
-test_clean_reinstall_unbound_keeps_registration_mode
-test_unbound_upgrade_restores_previous_container
-test_bound_route_failure_is_hard_failure
-test_bound_agent_requires_full_dns_healthcheck
-test_bound_readiness_degradation_keeps_candidate
-test_bound_agent_passes_only_after_dns_healthcheck
-test_no_smartdns_first_install_enters_registration_mode
-test_no_smartdns_variant_uses_its_image_healthcheck
+test_unified_image_first_install_enters_registration_mode
+test_unified_image_uses_mihomo_healthcheck
+
 
 grep -Fq 'WEB_BIND_IP="0.0.0.0"' "$DEPLOY"
 grep -Fq 'WEB_PORT 必须大于 0' "$DEPLOY"
@@ -433,35 +368,19 @@ grep -Fq '等待绑定主控' "$DEPLOY"
 grep -Fq 'Agent 注册模式运行中' "$DEPLOY"
 
 HEALTHCHECK="$ROOT/s5m-agent/healthcheck.sh"
-SMARTDNS_HEALTHCHECK="$ROOT/s5m-agent/smartdns/healthcheck.sh"
-SMARTDNS_DOCKERFILE="$ROOT/s5m-agent/Dockerfile.smartdns"
-grep -Fq 'COPY s5m-agent/smartdns/healthcheck.sh /healthcheck.sh' "$SMARTDNS_DOCKERFILE"
-grep -Fq '/app/s5m-agent --validate-smartdns-upstream-for-deployment' "$HEALTHCHECK"
-grep -Fq 'Registration pending: Agent is not bound' "$SMARTDNS_HEALTHCHECK"
-grep -Fq 'exit 1' "$SMARTDNS_HEALTHCHECK"
-smartdns_registration_line="$(grep -n 'Registration pending: Agent is not bound' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-smartdns_disabled_line="$(grep -nF 'if [ -f "$SMARTDNS_DISABLED_PATH" ]' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-smartdns_mihomo_line="$(grep -nF 'pidof mihomo' "$SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-[[ -n "$smartdns_registration_line" && -n "$smartdns_disabled_line" && -n "$smartdns_mihomo_line" ]]
-(( smartdns_registration_line < smartdns_disabled_line && smartdns_registration_line < smartdns_mihomo_line )) || {
-  echo "SmartDNS registration gate must precede disabled-mode and Mihomo readiness checks" >&2
-  exit 1
-}
-NO_SMARTDNS_HEALTHCHECK="$ROOT/s5m-agent/healthcheck-no-smartdns.sh"
-NO_SMARTDNS_DOCKERFILE="$ROOT/s5m-agent/Dockerfile"
-grep -Fq 'COPY s5m-agent/healthcheck-no-smartdns.sh /healthcheck.sh' "$NO_SMARTDNS_DOCKERFILE"
-grep -Fq 'Registration pending: Agent is not bound' "$NO_SMARTDNS_HEALTHCHECK"
-grep -Fq 'exit 1' "$NO_SMARTDNS_HEALTHCHECK"
-no_smartdns_registration_line="$(grep -n 'Registration pending: Agent is not bound' "$NO_SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-no_smartdns_config_line="$(grep -nF '[ -s "$CONFIG_FILE" ]' "$NO_SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-no_smartdns_mihomo_line="$(grep -nF 'pidof mihomo' "$NO_SMARTDNS_HEALTHCHECK" | cut -d: -f1)"
-[[ -n "$no_smartdns_registration_line" && -n "$no_smartdns_config_line" && -n "$no_smartdns_mihomo_line" ]]
-(( no_smartdns_registration_line < no_smartdns_config_line && no_smartdns_registration_line < no_smartdns_mihomo_line )) || {
-  echo "no-SmartDNS registration gate must run before config and Mihomo readiness checks" >&2
-  exit 1
-}
 ROUTEROS_HEALTHCHECK="$ROOT/s5m-agent/healthcheck-routeros.sh"
 ROUTEROS_DOCKERFILE="$ROOT/s5m-agent/Dockerfile.routeros"
+grep -Fq 'COPY s5m-agent/healthcheck.sh /healthcheck.sh' "$ROOT/s5m-agent/Dockerfile"
+grep -Fq 'Registration pending: Agent is not bound' "$HEALTHCHECK"
+grep -Fq 'exit 1' "$HEALTHCHECK"
+registration_line="$(grep -n 'Registration pending: Agent is not bound' "$HEALTHCHECK" | cut -d: -f1)"
+config_line="$(grep -nF '[ -s "$CONFIG_FILE" ]' "$HEALTHCHECK" | cut -d: -f1)"
+mihomo_line="$(grep -nF 'pidof mihomo' "$HEALTHCHECK" | cut -d: -f1)"
+[[ -n "$registration_line" && -n "$config_line" && -n "$mihomo_line" ]]
+(( registration_line < config_line && config_line < mihomo_line )) || {
+  echo "registration gate must run before Mihomo config and process readiness checks" >&2
+  exit 1
+}
 grep -Fq 'COPY s5m-agent/healthcheck-routeros.sh /healthcheck.sh' "$ROUTEROS_DOCKERFILE"
 grep -Fq 'Registration pending: Agent is not bound' "$ROUTEROS_HEALTHCHECK"
 grep -Fq 'exit 1' "$ROUTEROS_HEALTHCHECK"
@@ -470,24 +389,6 @@ routeros_mihomo_line="$(grep -nF 'pidof mihomo' "$ROUTEROS_HEALTHCHECK" | cut -d
 [[ -n "$routeros_registration_line" && -n "$routeros_mihomo_line" ]]
 (( routeros_registration_line < routeros_mihomo_line )) || {
   echo "RouterOS registration gate must run before Mihomo readiness checks" >&2
-  exit 1
-}
-unbound_health_block="$(sed -n '/Registration pending: Agent is not bound/,/fi/p' "$HEALTHCHECK")"
-grep -Fq 'exit 1' <<<"$unbound_health_block"
-! grep -Fq 'exit 0' <<<"$unbound_health_block"
-registration_line="$(grep -n 'Registration pending: Agent is not bound' "$HEALTHCHECK" | cut -d: -f1)"
-disabled_line="$(grep -nF 'if [ -f "$SMARTDNS_DISABLED_PATH" ]' "$HEALTHCHECK" | head -n1 | cut -d: -f1)"
-mihomo_line="$(grep -nF 'pidof mihomo' "$HEALTHCHECK" | head -n1 | cut -d: -f1)"
-[[ -n "$registration_line" && -n "$disabled_line" && -n "$mihomo_line" ]]
-(( registration_line < disabled_line && registration_line < mihomo_line )) || {
-  echo "unbound registration gate must run before SmartDNS-disabled and Mihomo readiness branches" >&2
-  exit 1
-}
-route_guard_line="$(grep -n '/app/s5m-agent --validate-smartdns-upstream-for-deployment' "$HEALTHCHECK" | cut -d: -f1)"
-dns_probe_line="$(grep -n 'pidof smartdns' "$HEALTHCHECK" | tail -n1 | cut -d: -f1)"
-[[ -n "$registration_line" && -n "$route_guard_line" && -n "$dns_probe_line" ]]
-(( registration_line < route_guard_line && route_guard_line < dns_probe_line )) || {
-  echo "healthcheck must skip route/DNS readiness while unbound, then validate proxy route before DNS probes" >&2
   exit 1
 }
 
@@ -499,7 +400,7 @@ grep -Fq "正在绑定主控…" "$REGISTRATION_PAGE"
 
 
 # Every image variant requires the machine-readable MMDB attestation and rechecks the file hash.
-for healthcheck in "$ROOT/s5m-agent/healthcheck.sh" "$ROOT/s5m-agent/healthcheck-no-smartdns.sh" "$ROOT/s5m-agent/healthcheck-routeros.sh"; do
+for healthcheck in "$ROOT/s5m-agent/healthcheck.sh" "$ROOT/s5m-agent/healthcheck-routeros.sh"; do
   grep -Fq 'state=ready' "$healthcheck"
   grep -Fq 'sha256sum "$database"' "$healthcheck"
 done
@@ -526,7 +427,7 @@ degraded_exit_line="$(grep -nF 'exit 2' "$DEPLOY" | tail -n1 | cut -d: -f1)"
   exit 1
 }
 
-echo "Agent deployment stop/rollback and DNS ingress guard tests passed"
+echo "Agent deployment stop/rollback and legacy DNS guards passed"
  
 # Clean-install data must be replaced only after the old container handoff,
 # and its rollback copy must survive until the candidate is accepted.

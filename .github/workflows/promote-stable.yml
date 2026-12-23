@@ -55,34 +55,24 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.S5MGHCR }}
 
-      - name: Verify both immutable multi-architecture images
+      - name: Verify immutable multi-architecture Agent image
         env:
           VERSION: ${{ steps.release.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
-          done
+          image="ghcr.io/tony855/s5m-agent"
+          docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
 
-      - name: Move both stable image aliases
+      - name: Move stable Agent image alias
         env:
           VERSION: ${{ steps.release.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools create --tag "${image}:stable" "${image}:${VERSION}"
-          done
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools inspect "${image}:stable" >/dev/null
-          done
+          image="ghcr.io/tony855/s5m-agent"
+          docker buildx imagetools create --tag "${image}:stable" "${image}:${VERSION}"
+          docker buildx imagetools inspect "${image}:stable" >/dev/null
 
       - name: Mark selected GitHub Release as latest
         env:

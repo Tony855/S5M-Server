@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # /root/deploy-s5m-agent.sh
-# 交互式管理 s5m-agent（SmartDNS + Mihomo）容器
+# 交互式管理 s5m-agent（Mihomo-only）容器
 #   用法:
 #     ./deploy-s5m-agent.sh          # 进入交互菜单
 #     ./deploy-s5m-agent.sh deploy   # 直接执行自动部署（兼容原脚本行为）
@@ -13,8 +13,8 @@ HELPER_DIR="${SCRIPT_DIR}/lib"
 HELPER_FILE="${HELPER_DIR}/agent-image-export.sh"
 
 # Git blob IDs pin downloaded helpers to the reviewed repository contents.
-AGENT_EXPORT_HELPER_BLOB_SHA="e12aa5a81b9458a7d847377634561d8c495e0662"
-IDENTITY_HELPER_BLOB_SHA="444ab7f9efa9da939b82ef0cd570e3f5d9fa04fe"
+AGENT_EXPORT_HELPER_BLOB_SHA="794eb6c8a1a814922e2274692fe850ba9ee0a07c"
+IDENTITY_HELPER_BLOB_SHA="2c1f014e61e73cda248eafd160368a4abe7a26fc"
 s5m_verify_git_blob_sha() {
   local file="$1" expected="$2" actual
   actual="$(python3 - "$file" <<'PYHASH'
@@ -102,14 +102,10 @@ source "${HELPER_FILE}"
 
 # ================= 默认配置 =================
 CONTAINER_NAME="s5m-agent"
-SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"
-NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
-IMAGE="${SMARTDNS_IMAGE}"
+IMAGE="ghcr.io/tony855/s5m-agent:latest"
 DATA_DIR="/opt/s5m-agent/data"
 TZ_VAL="Asia/Shanghai"
 RESTART_POLICY="unless-stopped"
-ENABLE_PER_CLIENT_INGRESS="0"
-ENABLE_PER_CLIENT_INGRESS_IPV6="0"
 HOST_EGRESS_ATTESTATION_MOUNT=()
 
 # 端口映射（数组内成对出现：参数 值 参数 值 ...）
@@ -166,6 +162,12 @@ if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
   source "${CONFIG_FILE}"
 fi
 
+if [[ "${ENABLE_PER_CLIENT_INGRESS:-0}" == "1" || "${ENABLE_PER_CLIENT_INGRESS_IPV6:-0}" == "1" ]]; then
+  err "Per-client DNS ingress 已从 Mihomo-only Agent 移除；请删除旧配置中的 ENABLE_PER_CLIENT_INGRESS 选项"
+  exit 2
+fi
+unset ENABLE_PER_CLIENT_INGRESS ENABLE_PER_CLIENT_INGRESS_IPV6
+
 # Report the host OS name rather than Docker's generated container hostname.
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
 
@@ -180,15 +182,13 @@ for port_index in "${!PORT_MAP[@]}"; do
   fi
 done
 
-# Migrate the retired generic package name to the canonical no-SmartDNS
-# package. The old generic package was the no-SmartDNS build; preserve its
-# tag so operators do not silently jump release channels.
+# Migrate both retired runtime variants to the single canonical Agent package.
 LEGACY_IMAGE_MIGRATED="false"
-if [[ "${IMAGE}" =~ ^ghcr\.io/tony855/s5m-agent:([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
-  LEGACY_IMAGE_TAG="${BASH_REMATCH[1]}"
-  IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:${LEGACY_IMAGE_TAG}"
+if [[ "${IMAGE}" =~ ^ghcr\.io/tony855/s5m-agent-(smartdns|no-smartdns):([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$ ]]; then
+  LEGACY_IMAGE_TAG="${BASH_REMATCH[2]}"
+  IMAGE="ghcr.io/tony855/s5m-agent:${LEGACY_IMAGE_TAG}"
   LEGACY_IMAGE_MIGRATED="true"
-  printf '[S5M-Agent][WARN] 检测到已废弃镜像名，已迁移为：%s\n' "${IMAGE}" >&2
+  printf '[S5M-Agent][WARN] 已将旧版双运行时镜像迁移为统一镜像：%s\n' "${IMAGE}" >&2
 fi
 
 # Enforce canonical GHCR package and OCI source/revision before deployment.
@@ -262,15 +262,6 @@ WIPE_DATA="$(normalize_data_wipe_flag "$WIPE_DATA")" || exit 2
 
 # Resolve the pulled image reference to a content-addressed local image ID.
 # The configured IMAGE remains unchanged for subsequent update/pull operations.
-prepare_ingress_attestation_dir() {
-  local path="/run/s5m-agent-ingress"
-  if [[ -L "$path" || ( -e "$path" && ! -d "$path" ) ]]; then
-    err "宿主机 ingress attestation 路径不安全：$path"
-    return 1
-  fi
-  install -d -o root -g root -m 0755 -- "$path" || return 1
-  [[ -d "$path" && ! -L "$path" ]] || { err "无法安全创建 ingress attestation 目录：$path"; return 1; }
-}
 
 
 prepare_host_egress_attestation_mount() {
@@ -441,10 +432,6 @@ ports_display() {
     [[ "${p}" == "-p" ]] && continue
     out+=("${p}")
   done
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    out+=("127.0.0.1::6055/udp" "127.0.0.1::6055/tcp")
-    :
-  fi
   if [[ ${#out[@]} -eq 0 ]]; then
     echo "（无）"
   else
@@ -537,8 +524,6 @@ save_config() {
     printf 'DATA_DIR=%q\n' "$DATA_DIR"
     printf 'TZ_VAL=%q\n' "$TZ_VAL"
     printf 'RESTART_POLICY=%q\n' "$RESTART_POLICY"
-    printf 'ENABLE_PER_CLIENT_INGRESS=%q\n' "$ENABLE_PER_CLIENT_INGRESS"
-    printf 'ENABLE_PER_CLIENT_INGRESS_IPV6=%q\n' "$ENABLE_PER_CLIENT_INGRESS_IPV6"
     write_config_array PORT_MAP
     write_config_array DEVICE_MAP
     write_config_array CAP_ADD
@@ -581,24 +566,14 @@ if address:
  try: ipaddress.ip_address(address)
  except ValueError: raise SystemExit(f"宿主机绑定地址无效：{v}")
 if cp==7890 and address not in ('127.0.0.1','::1'): raise SystemExit(f"Mihomo 7890 仅允许绑定回环地址：{v}")
-if cp==6055: raise SystemExit(f"禁止直接发布受管 ingress 端口 6055：{v}")
+if cp in (6053, 6054, 6055): raise SystemExit(f"禁止发布已退役 DNS 端口 {cp}：{v}")
 PYPORT
     then return 1; fi
   done
 }
 
 # ---------- 验证 ----------
-validate_ingress_options() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "0" || "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || { err "ENABLE_PER_CLIENT_INGRESS 必须是 0 或 1"; return 1; }
-  [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || { err "ENABLE_PER_CLIENT_INGRESS_IPV6 必须是 0 或 1"; return 1; }
-  if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
-    err "ENABLE_PER_CLIENT_INGRESS_IPV6=1 需要同时启用 ENABLE_PER_CLIENT_INGRESS"
-    return 1
-  fi
-  if [[ "$IMAGE" == ghcr.io/tony855/s5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    err "当前选择的是无 SmartDNS 镜像，不能启用 per-client DNS ingress"
-    return 1
-  fi
+validate_port_map_security() {
   local spec
   for spec in "${PORT_MAP[@]}"; do
     [[ "$spec" == "-p" ]] && continue
@@ -609,80 +584,19 @@ validate_ingress_options() {
       fi
       warn "管理 Web 端口将直接绑定公网/所有宿主机接口；HTTP 无 TLS，请确认访问控制和防火墙已配置"
     fi
-    if [[ "$spec" =~ :6055(/|$) ]]; then
-      err "禁止在 PORT_MAP 中手工映射 6055；请使用 ENABLE_PER_CLIENT_INGRESS 以确保仅 loopback/routed-only 映射"
+    if [[ "$spec" =~ :605[345](/|$) ]]; then
+      err "6053/6054/6055 均为已退役 DNS 端口，禁止发布"
       return 1
     fi
   done
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    local ingress_help
-    ingress_help="$(docker network connect --help 2>&1)" || true
-    [[ "$ingress_help" == *"--gw-priority"* ]] || { err "当前 Docker CLI 不支持 network connect --gw-priority"; return 1; }
-  fi
-  if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
-    python3 - /etc/s5m-agent-ingress/network.json <<'PY'
-import ipaddress, json, os, stat, subprocess, sys
-path = sys.argv[1]
-try:
-    st = os.stat(path, follow_symlinks=False)
-    if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o077:
-        raise ValueError("network.json must be root-owned mode 0600 or stricter")
-    with open(path, encoding="utf-8") as stream:
-        cfg = json.load(stream)
-    if not all(cfg.get(key) for key in ("ipv6_subnet", "ipv6_gateway", "ipv6_address")):
-        raise ValueError("network.json must define the IPv6 subnet, gateway and ingress address")
-    if not any(ipaddress.ip_network(item, strict=True).version == 6 for item in cfg.get("client_cidrs", [])):
-        raise ValueError("network.json must include at least one IPv6 client CIDR")
-    bridge = json.loads(subprocess.check_output(["docker", "network", "inspect", "bridge"], text=True))[0]
-    if not any(":" in item.get("Subnet", "") and item.get("Gateway") for item in bridge.get("IPAM", {}).get("Config", [])):
-        raise ValueError("Docker default bridge must have an IPv6 gateway to preserve IPv6 egress")
-    addresses = json.loads(subprocess.check_output(["ip", "-j", "addr", "show", "dev", cfg["interface"]], text=True))
-    if not any(item.get("family") == "inet6" and item.get("scope") == "global" for dev in addresses for item in dev.get("addr_info", [])):
-        raise ValueError("trusted host interface must have a global IPv6 address")
-except Exception as exc:
-    print(f"IPv6 ingress preflight failed: {exc}", file=sys.stderr)
-    raise SystemExit(1)
-PY
-    [[ "$?" == "0" ]] || { err "IPv6 routed ingress prerequisites are not satisfied"; return 1; }
-  fi
 }
 
-validate_ingress_port_publication() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || return 0
-  s5m_validate_ingress_port_publication "$CONTAINER_NAME" "$ENABLE_PER_CLIENT_INGRESS_IPV6"
-}
+
 # Per-client ingress is an explicit deployment contract. Do not discard the
 # previous container until the routed Docker endpoint is attached successfully.
-provision_per_client_ingress() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || return 0
-  local helper="${1:-/usr/local/libexec/s5m-agent-ingress/network-lifecycle.py}"
-  local network_config="${2:-/etc/s5m-agent-ingress/network.json}"
-  local firewall_config="${3:-/etc/s5m-agent-ingress/config.json}"
-  local previous_container="${4:-}"
-  local -a provision_args=(provision --config "$network_config" --firewall-config "$firewall_config")
-  if [[ ! -x "$helper" || ! -f "$network_config" || ! -f "$firewall_config" ]]; then
-    err "per-client ingress 已启用，但缺少 host controller/network/firewall 配置"
-    return 1
-  fi
-  if [[ -n "$previous_container" ]]; then
-    provision_args+=(--previous-container "$previous_container")
-  fi
-  if ! "$helper" "${provision_args[@]}"; then
-    err "routed Docker ingress provisioning 失败"
-    return 1
-  fi
-  log "Routed DNS ingress network attached; firewall/physical proof gates remain enforced."
-}
 
 # Report the actual ingress mode instead of treating the disabled no-op as a
 # successful provisioning operation.
-report_per_client_ingress_result() {
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    log "per-client ingress provisioning 已执行且返回成功；防火墙/物理路径证明仍由独立门禁验收。"
-  else
-    warn "per-client ingress 未启用，本次跳过 provisioning；这不代表 ingress 已配置或验收通过。"
-  fi
-}
 
 DEPLOYMENT_REGISTRATION_PENDING=0
 DEPLOYMENT_READINESS_DEGRADED=0
@@ -719,18 +633,12 @@ verify_container() {
             warn "Agent 已进入注册等待模式：注册页面可用，DNS 尚未就绪；保留容器，不触发回滚"
             break
             ;;
-          'Registration pending: no usable SmartDNS proxy egress; DNS is NOT ready')
+          'Registration pending: no usable Mihomo proxy egress; DNS is NOT ready'|\
+          'Mihomo DNS healthcheck failed: '*|'S5M Agent healthcheck failed: UDP A '*|'S5M Agent healthcheck failed: TCP A '*|'S5M Agent healthcheck failed: domestic UDP A '*|'S5M Agent healthcheck failed: domestic TCP A '*|'S5M Agent healthcheck failed: UDP AAAA '*|'S5M Agent healthcheck failed: TCP AAAA '*)
             DEPLOYMENT_READINESS_DEGRADED=1
-            DEPLOYMENT_DEGRADED_REASON="proxy egress unavailable"
-            warn "Agent 已绑定 Master，但当前没有可用代理出口。"
-            warn "容器保持运行，不执行自动回滚。请检查代理节点、代理组及路由配置。"
-            break
-            ;;
-          'SmartDNS healthcheck failed: primary '*|'SmartDNS healthcheck failed: domestic '*|'SmartDNS healthcheck failed: Mihomo '*|'SmartDNS healthcheck failed: fallback '*)
-            DEPLOYMENT_READINESS_DEGRADED=1
-            DEPLOYMENT_DEGRADED_REASON="DNS readiness failed"
-            warn "Agent 已绑定 Master，但 DNS readiness 检查未通过。"
-            warn "容器保持运行，不执行自动回滚。请检查 SmartDNS、DNS 上游及解析链路。"
+            DEPLOYMENT_DEGRADED_REASON="Mihomo DNS readiness failed"
+            warn "Agent 已绑定 Master，但 Mihomo DNS readiness 检查未通过。"
+            warn "容器保持运行，不执行自动回滚；请检查 Mihomo DNS 配置和上游连通性。"
             break
             ;;
           *)
@@ -755,15 +663,11 @@ verify_container() {
     return 1
   fi
 
-  if ! validate_ingress_port_publication; then
-    err "per-client DNS 6055 端口映射不安全"
-    return 1
-  fi
 
   log "当前状态："
   docker ps --filter "name=^/${CONTAINER_NAME}$" || true
   if [[ "${DEPLOYMENT_REGISTRATION_PENDING}" == "1" ]]; then
-    warn "部署已完成，但仍在等待绑定主控；Docker health=unhealthy 是预期状态，DNS 不可用且 SmartDNS 保持 fail-closed"
+    warn "部署已完成，但仍在等待绑定主控；Docker health=unhealthy 是预期状态，DNS 不可用且 Mihomo DNS 保持未就绪"
   elif [[ "${DEPLOYMENT_READINESS_DEGRADED}" == "1" ]]; then
     warn "容器部署完成，但业务 readiness 降级：${DEPLOYMENT_DEGRADED_REASON}；容器保留，后续可重新检测恢复"
   else
@@ -778,8 +682,8 @@ verify_container() {
   log "TUN 相关日志（若有）："
   docker logs "${CONTAINER_NAME}" 2>&1 | grep -iE 'tun|error|fatal' | tail -10 || true
   log "监听端口："
-  ss -lntup 2>/dev/null | grep -E ':(80|7890|6053)\b' || echo "  （无匹配，稍后再查看）"
-  log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及路由验证决定；per-client ingress 状态将在部署事务完成后单独报告。数据目录：${DATA_DIR}"
+  ss -lntup 2>/dev/null | grep -E ':(80|7890)\b' || echo "  （无匹配，稍后再查看）"
+  log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及 Mihomo 路由验证决定。数据目录：${DATA_DIR}"
   return 0
 }
 
@@ -801,37 +705,17 @@ s5m_image_version() {
 }
 
 LATEST_RELEASE_VERSION=""
-pull_latest_release_image_pair() {
-  local smartdns_latest no_smartdns_latest smartdns_version no_smartdns_version
-  smartdns_latest="ghcr.io/tony855/s5m-agent-smartdns:latest"
-  no_smartdns_latest="ghcr.io/tony855/s5m-agent-no-smartdns:latest"
-
-  log "直接从 GHCR 拉取 SmartDNS 稳定版：$smartdns_latest"
-  docker pull "$smartdns_latest" || { err "GHCR SmartDNS latest 镜像拉取失败"; return 1; }
-  s5m_validate_image_identity "$smartdns_latest" smartdns || { err "SmartDNS 镜像 OCI 身份校验失败"; return 1; }
-  smartdns_version="$(s5m_image_version "$smartdns_latest")" || return 1
-
-  log "直接从 GHCR 拉取无 SmartDNS 稳定版：$no_smartdns_latest"
-  docker pull "$no_smartdns_latest" || { err "GHCR 无 SmartDNS latest 镜像拉取失败"; return 1; }
-  s5m_validate_image_identity "$no_smartdns_latest" no-smartdns || { err "无 SmartDNS 镜像 OCI 身份校验失败"; return 1; }
-  no_smartdns_version="$(s5m_image_version "$no_smartdns_latest")" || return 1
-
-  if [[ "$smartdns_version" != "$no_smartdns_version" ]]; then
-    err "GHCR latest image versions do not match: SmartDNS=${smartdns_version}, no-SmartDNS=${no_smartdns_version}"
-    return 1
-  fi
-
-  # Create local immutable version aliases only after both images passed checks.
-  docker tag "$smartdns_latest" "ghcr.io/tony855/s5m-agent-smartdns:$smartdns_version" || {
-    err "无法为 SmartDNS 镜像创建固定版本标签"
+pull_latest_release_image() {
+  local latest="ghcr.io/tony855/s5m-agent:latest"
+  log "直接从 GHCR 拉取统一 Agent 稳定版：$latest"
+  docker pull "$latest" || { err "GHCR latest 镜像拉取失败"; return 1; }
+  s5m_validate_image_identity "$latest" any || { err "统一 Agent 镜像 OCI 身份校验失败"; return 1; }
+  LATEST_RELEASE_VERSION="$(s5m_image_version "$latest")" || return 1
+  docker tag "$latest" "ghcr.io/tony855/s5m-agent:$LATEST_RELEASE_VERSION" || {
+    err "无法为统一 Agent 镜像创建固定版本标签"
     return 1
   }
-  docker tag "$no_smartdns_latest" "ghcr.io/tony855/s5m-agent-no-smartdns:$no_smartdns_version" || {
-    err "无法为无 SmartDNS 镜像创建固定版本标签"
-    return 1
-  }
-  LATEST_RELEASE_VERSION="$smartdns_version"
-  log "GHCR 两个镜像均已验证为稳定正式版 v$LATEST_RELEASE_VERSION"
+  log "统一 Agent 镜像已验证为稳定正式版 v$LATEST_RELEASE_VERSION"
 }
 
 # A failed docker stop must never be treated as success. Verify the
@@ -1057,7 +941,6 @@ do_recreate() {
   # Validate port and path settings before touching the running container.
   validate_port_map || { err "端口映射校验失败，旧容器保持不变"; return 1; }
   validate_data_dir_path || return 1
-  prepare_ingress_attestation_dir || return 1
   prepare_host_egress_attestation_mount || return 1
 
   # Confirm destructive intent before touching the current container or data.
@@ -1068,9 +951,8 @@ do_recreate() {
     check_host_tun || warn "宿主机 TUN 不可用，Mihomo 的 TUN 模式可能无法启动（其余功能不受影响）"
   fi
 
-  # Validate all ingress publication and router-family prerequisites before
-  # pulling or stopping the existing service.
-  validate_ingress_options || return 1
+  # Validate all published ports before pulling or stopping the existing service.
+  validate_port_map_security || return 1
   # Validate ports and pull the candidate image while the current service is
   # still running. Registry/network failure must never take the old Agent offline.
   if ! check_port_conflict; then
@@ -1080,17 +962,12 @@ do_recreate() {
   # Resolve the moving "latest" alias to an immutable version before deployment.
   # Resolve moving GHCR latest directly from the image's OCI metadata.
   # Explicit version pins remain untouched.
-  if [[ "${IMAGE}" == ghcr.io/tony855/s5m-agent-smartdns:latest ||
-        "${IMAGE}" == ghcr.io/tony855/s5m-agent-no-smartdns:latest ]]; then
-    local latest_ref latest_version latest_variant
+  if [[ "${IMAGE}" == ghcr.io/tony855/s5m-agent:latest ]]; then
+    local latest_ref latest_version
     latest_ref="${IMAGE}"
-    case "${IMAGE}" in
-      ghcr.io/tony855/s5m-agent-smartdns:latest) latest_variant="smartdns" ;;
-      ghcr.io/tony855/s5m-agent-no-smartdns:latest) latest_variant="no-smartdns" ;;
-    esac
     log "直接从 GHCR 拉取最新稳定镜像：${latest_ref}"
     docker pull "${latest_ref}" || { err "GHCR latest 镜像拉取失败；现有容器和数据保持不变"; return 1; }
-    s5m_validate_image_identity "${latest_ref}" "${latest_variant}" || {
+    s5m_validate_image_identity "${latest_ref}" any || {
       err "GHCR latest 镜像身份校验失败；现有容器和数据保持不变"
       return 1
     }
@@ -1220,23 +1097,16 @@ do_recreate() {
     fi
   fi
 
-  local -a effective_port_map=("${PORT_MAP[@]}")
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    effective_port_map+=("-p" "127.0.0.1::6055/udp" "-p" "127.0.0.1::6055/tcp")
-    if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
-      effective_port_map+=("-p" "[::1]::6055/udp" "-p" "[::1]::6055/tcp")
-    fi
-  fi
+
 
   log "启动新容器 ${CONTAINER_NAME}"
   if ! docker run -d \
       --name "${CONTAINER_NAME}" \
       --restart "${RESTART_POLICY}" \
-      "${effective_port_map[@]}" \
+      "${PORT_MAP[@]}" \
       "${DEVICE_MAP[@]}" \
       "${CAP_ADD[@]}" \
       -v "${DATA_DIR}:/data" \
-      -v "/run/s5m-agent-ingress:/run/s5m-agent-ingress:ro" \
       "${HOST_EGRESS_ATTESTATION_MOUNT[@]}" \
       -e TZ="${TZ_VAL}" \
       -e "S5M_HOSTNAME=${S5M_HOSTNAME}" \
@@ -1257,30 +1127,6 @@ do_recreate() {
     return 1
   fi
 
-  if ! provision_per_client_ingress "" "" "" "$backup_container"; then
-    err "per-client ingress provisioning 未完成，正在回滚新容器"
-    docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-    if rollback_recreate "${wipe_data}" "${wipe_backup_path}" "${backup_container}"; then
-      if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" &&
-            -x /usr/local/libexec/s5m-agent-ingress/controller.py &&
-            -f /etc/s5m-agent-ingress/config.json ]]; then
-        if /usr/local/libexec/s5m-agent-ingress/controller.py apply; then
-          if [[ -n "${backup_container}" && -x /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py &&
-                -f /etc/s5m-agent-ingress/network.json ]]; then
-            /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py provision \
-              --config /etc/s5m-agent-ingress/network.json \
-              --firewall-config /etc/s5m-agent-ingress/config.json ||
-              warn "旧容器已恢复，但 routed ingress endpoint 重新挂载失败；per-client 保持 fail-closed。"
-          fi
-        else
-          warn "旧容器回滚后无法刷新 host ingress attestation；per-client 保持 fail-closed。"
-        fi
-      fi
-    fi
-    return 1
-  fi
-
-  report_per_client_ingress_result
 
   if [[ -n "${wipe_backup_path}" ]]; then
     prune_wipe_backups
@@ -1428,69 +1274,26 @@ display_image_reference() {
 
 # ---------- 交互式镜像选择 ----------
 change_image() {
-  echo "请选择官方 Agent 镜像类型："
-  echo "  1) 带 SmartDNS"
-  echo "  2) 不带 SmartDNS"
-  read -rp "选择 [1/2，默认保持当前配置]: " input
-  [[ -z "${input}" ]] && { warn "保持当前镜像不变"; return; }
-
-  local repository variant default_tag tag_input candidate previous_image="$IMAGE" previous_ingress="$ENABLE_PER_CLIENT_INGRESS" previous_ingress_ipv6="$ENABLE_PER_CLIENT_INGRESS_IPV6"
-  case "${input}" in
-    1)
-      repository="ghcr.io/tony855/s5m-agent-smartdns"
-      variant="smartdns"
-      default_tag="latest"
-      ;;
-    2)
-      repository="ghcr.io/tony855/s5m-agent-no-smartdns"
-      variant="no-smartdns"
-      default_tag="latest"
-      ;;
-    *)
-      warn "无效选择；只允许使用上述两个官方镜像"
-      return 1
-      ;;
-  esac
-
-  echo "可选标签：latest（最新稳定正式版）、1.2.3（指定正式版）、1.2（稳定次版本）、1.2.3-rc.1（预发布版）"
+  local repository="ghcr.io/tony855/s5m-agent" default_tag="latest" tag_input candidate previous_image="$IMAGE"
+  echo "当前使用统一 Mihomo-only Agent 镜像：$repository"
   read -rp "输入镜像标签 [${default_tag}]: " tag_input
   tag_input="${tag_input:-${default_tag}}"
   if [[ ! "${tag_input}" =~ ^(latest|[0-9]+\.[0-9]+\.[0-9]+(-((alpha|beta|rc)\.[0-9]+))?|[0-9]+\.[0-9]+)$ ]]; then
     err "镜像标签格式无效：${tag_input}"
-    err "正式版本请使用 1.2.3，预发布版本请使用 1.2.3-rc.1"
     return 1
   fi
   candidate="${repository}:${tag_input}"
-
   if [[ "${tag_input}" == "latest" ]]; then
-    # latest is a paired release channel: validate both variants together,
-    # then select the requested variant at the same immutable version.
-    if ! pull_latest_release_image_pair; then
-      err "GHCR 最新稳定正式版双镜像拉取/验证失败；当前配置保持不变"
-      return 1
-    fi
+    pull_latest_release_image || { err "GHCR 统一镜像拉取/验证失败；当前配置保持不变"; return 1; }
     candidate="${repository}:${LATEST_RELEASE_VERSION}"
   else
-    log "拉取官方 ${variant} 镜像：${candidate}"
-    if ! docker pull "${candidate}"; then
-      err "镜像标签不存在或拉取失败：${candidate}"
-      err "请先确认 GHCR 中存在该版本标签"
-      err "当前运行容器、镜像选择和持久化数据均保持不变"
-      return 1
-    fi
+    log "拉取官方统一 Agent 镜像：${candidate}"
+    docker pull "${candidate}" || { err "镜像标签不存在或拉取失败：${candidate}"; return 1; }
   fi
-  if ! s5m_validate_image_identity "${candidate}" "${variant}"; then
-    err "镜像身份校验失败，当前配置保持不变"
-    return 1
-  fi
-
+  s5m_validate_image_identity "${candidate}" any || { err "镜像身份校验失败，当前配置保持不变"; return 1; }
   IMAGE="${candidate}"
-  if [[ "${variant}" == "no-smartdns" ]]; then
-    ENABLE_PER_CLIENT_INGRESS="0"
-    ENABLE_PER_CLIENT_INGRESS_IPV6="0"
-  fi
-  save_config || { IMAGE="$previous_image"; ENABLE_PER_CLIENT_INGRESS="$previous_ingress"; ENABLE_PER_CLIENT_INGRESS_IPV6="$previous_ingress_ipv6"; err "配置保存失败；已恢复原镜像和 ingress 配置"; return 1; }
-  log "镜像选择已保存：${IMAGE}"
+  save_config || { IMAGE="${previous_image}"; err "配置保存失败；已恢复原镜像选择"; return 1; }
+  log "统一 Agent 镜像选择已保存：${IMAGE}"
   warn "当前运行中的容器不会自动更新；请在拉取并校验镜像后，选择「安装 / 更新」应用新镜像，Agent 数据目录将保留"
 }
 
@@ -1626,11 +1429,7 @@ exec_deploy_auto() {
   echo "  docker logs -f ${CONTAINER_NAME}"
   echo "  docker restart ${CONTAINER_NAME}"
   echo "  docker inspect ${CONTAINER_NAME} --format '{{.State.Health.Status}}'"
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    echo
-    echo "Per-client DNS ingress 的 routed network provision 已自动尝试；请确认上方结果。"
-    echo "仍需配置上游路由器静态路由并完成真实 LAN UDP/TCP 源地址验收。"
-  fi
+
   echo
   echo "提示：不带参数运行本脚本可进入交互式管理菜单"
 }

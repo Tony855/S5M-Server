@@ -17,7 +17,7 @@ grep -Fq 'mv -f "$tmp" "$TARGET"' "$BOOTSTRAP"
 grep -Fq 'sync' "$BOOTSTRAP"
 grep -Fq '"$MIHOMO_BIN" -t -d "$MIHOMO_HOME" -f "$MIHOMO_HOME/config.yaml"' "$BOOTSTRAP"
 
-for dockerfile in Dockerfile Dockerfile.smartdns Dockerfile.routeros; do
+for dockerfile in Dockerfile Dockerfile.routeros; do
   path="$ROOT/s5m-agent/$dockerfile"
   [[ -f "$path" ]]
   grep -Fq 'AS mmdb-fetch' "$path"
@@ -43,7 +43,6 @@ done
 
 grep -Fq 'COPY s5m-agent/cont-init.d/18-mmdb-bootstrap /etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile.routeros"
 grep -Fq '/etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile"
-grep -Fq '/etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile.smartdns"
 grep -Fq '/etc/cont-init.d/18-mmdb-bootstrap' "$ROOT/s5m-agent/Dockerfile.routeros"
 
 

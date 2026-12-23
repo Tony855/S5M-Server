@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-	"strings"
 )
 
 func writeRecoveryFixtureFile(t *testing.T, path string, data []byte) {
@@ -46,8 +45,8 @@ func TestRecoverInterruptedConfigTransactionRestoresAllSnapshots(t *testing.T) {
 	if err := recoverInterruptedConfigTransaction(); err != nil {
 		t.Fatalf("recover interrupted transaction: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed: %v", err) }
 	for name, want := range map[string][]byte{
-		"smartdns.conf": []byte("old-smartdns"),
 		"config.yaml": []byte("old-mihomo"),
 		"controller-route-cidrs.json": []byte("old-routes"),
 		"controller-config.yaml": []byte("old-controller-hash"),
@@ -186,8 +185,8 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenControllerRestoreF
 	if !errors.Is(err, restoreErr) {
 		t.Fatalf("expected controller restore failure, got %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed: %v", err) }
 	for name, want := range map[string]string{
-		"smartdns.conf": "previous-smartdns",
 		"config.yaml": "previous-mihomo",
 		"controller-route-cidrs.json": "previous-routes",
 		"controller-config.yaml": "candidate-controller",
@@ -268,9 +267,9 @@ func TestPreServiceRecoveryRestoresFilesWithoutRuntimeReload(t *testing.T) {
 	if err := recoverInterruptedConfigTransactionBeforeServices(); err != nil {
 		t.Fatalf("pre-service recovery: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed: %v", err) }
 	for name, want := range map[string]string{
 		"config.yaml": "old-mihomo",
-		"smartdns.conf": "old-smartdns",
 		"controller-route-cidrs.json": "old-routes",
 		"controller-config.yaml": "old-controller-hash",
 	} {
@@ -284,23 +283,20 @@ func TestPreServiceRecoveryRestoresFilesWithoutRuntimeReload(t *testing.T) {
 	}
 }
 
-func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSDirectorySyncFails(t *testing.T) {
+func TestRecoverInterruptedConfigTransactionRetainsJournalWhenDirectorySyncFails(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	oldSync := smartDNSDirectorySync
+	oldSync := transactionSyncRecoveryDirectory
 	oldReload := transactionReloadMihomo
 	oldRestart := transactionRestartSmartDNS
-	oldWait := transactionWaitSmartDNSHealthy
 	t.Cleanup(func() {
-		smartDNSDirectorySync = oldSync
+		transactionSyncRecoveryDirectory = oldSync
 		transactionReloadMihomo = oldReload
 		transactionRestartSmartDNS = oldRestart
-		transactionWaitSmartDNSHealthy = oldWait
 	})
-	syncErr := errors.New("injected SmartDNS directory fsync failure")
-	smartDNSDirectorySync = func(string) error { return syncErr }
+	syncErr := errors.New("injected recovery journal directory fsync failure")
+	transactionSyncRecoveryDirectory = func(string) error { return syncErr }
 	restartCalls := 0
 	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { return true }
 	transactionReloadMihomo = func() error { return nil }
 
 	record := configTransactionRecoveryRecord{
@@ -311,26 +307,18 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSDirectoryS
 		Controller: transactionRecoveryFile{Data: []byte("old-controller-hash"), Existed: true},
 	}
 	writeRecoveryFixtureFile(t, filepath.Join(dir, "smartdns.conf"), []byte("candidate-smartdns"))
-	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
-		t.Fatal(err)
-	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
 
 	err := recoverInterruptedConfigTransaction()
-	if !errors.Is(err, syncErr) {
-		t.Fatalf("expected durability warning, got %v", err)
-	}
-	if restartCalls != 1 {
-		t.Fatalf("restored SmartDNS bytes must be restarted and health-checked, calls=%d", restartCalls)
-	}
+	if !errors.Is(err, syncErr) { t.Fatalf("expected journal durability warning, got %v", err) }
+	if restartCalls != 0 { t.Fatalf("Mihomo-only recovery must not restart removed SmartDNS, calls=%d", restartCalls) }
 	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
 		t.Fatalf("journal must remain until directory sync succeeds: %v", statErr)
 	}
-	got, readErr := os.ReadFile(filepath.Join(dir, "smartdns.conf"))
-	if readErr != nil || string(got) != "old-smartdns" {
-		t.Fatalf("SmartDNS bytes were not restored: %q err=%v", got, readErr)
+	if _, readErr := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(readErr) {
+		t.Fatalf("retired SmartDNS config must remain absent while the recovery journal is retained: %v", readErr)
 	}
 }
-
 
 func TestConfigTransactionRecoverySubprocessHelper(t *testing.T) {
 	if os.Getenv("S5M_TEST_CONFIG_RECOVERY_CHILD") != "1" {
@@ -369,8 +357,8 @@ func TestConfigTransactionRecoverySurvivesAgentProcessRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new Agent process failed recovery: %v; output=%s", err, output)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config should be removed after process recovery: %v", err) }
 	for name, want := range map[string]string{
-		"smartdns.conf": "pre-crash-smartdns",
 		"config.yaml": "pre-crash-mihomo",
 		"controller-route-cidrs.json": "pre-crash-routes",
 		"controller-config.yaml": "pre-crash-controller",
@@ -386,124 +374,65 @@ func TestConfigTransactionRecoverySurvivesAgentProcessRestart(t *testing.T) {
 }
 
 
-func TestRecoverInterruptedConfigTransactionStopsSmartDNSWhenNoPriorConfigExisted(t *testing.T) {
-	if !smartDNSFeatureSupported() {
-		t.Skip("SmartDNS runtime is not included in this Agent build")
-	}
+func TestRecoverInterruptedConfigTransactionDoesNotStartOrStopRemovedRuntimeWhenNoPriorConfigExisted(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	oldStop := transactionStopSmartDNS
-	oldRunning := transactionSmartDNSProcessRunning
-	oldReload := transactionReloadMihomo
-	t.Cleanup(func() {
-		transactionStopSmartDNS = oldStop
-		transactionSmartDNSProcessRunning = oldRunning
-		transactionReloadMihomo = oldReload
-	})
-	running := true
-	stopCalls := 0
-	transactionStopSmartDNS = func() error {
-		stopCalls++
-		running = false
-		return nil
-	}
-	transactionSmartDNSProcessRunning = func() bool { return running }
+	oldStop, oldRunning, oldReload := transactionStopSmartDNS, transactionSmartDNSProcessRunning, transactionReloadMihomo
+	stopCalls, processChecks := 0, 0
+	transactionStopSmartDNS = func() error { stopCalls++; return errors.New("must not stop retired runtime") }
+	transactionSmartDNSProcessRunning = func() bool { processChecks++; return true }
 	transactionReloadMihomo = func() error { return nil }
-
+	t.Cleanup(func() { transactionStopSmartDNS = oldStop; transactionSmartDNSProcessRunning = oldRunning; transactionReloadMihomo = oldReload })
 	writeRecoveryFixtureFile(t, filepath.Join(dir, "smartdns.conf"), []byte("uncommitted-smartdns"))
 	record := configTransactionRecoveryRecord{
-		Version: 1, Phase: "prepared",
-		SmartDNS: transactionRecoveryFile{Existed: false},
+		Version: 1, Phase: "prepared", SmartDNS: transactionRecoveryFile{Existed: false},
 		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
 		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
 		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
 	}
-	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
-		t.Fatal(err)
-	}
-	if err := recoverInterruptedConfigTransaction(); err != nil {
-		t.Fatalf("recover interrupted first-time SmartDNS transaction: %v", err)
-	}
-	if stopCalls != 1 || running {
-		t.Fatalf("SmartDNS stop calls=%d running=%v; want one stop and no process", stopCalls, running)
-	}
-	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) {
-		t.Fatalf("uncommitted SmartDNS config should be absent after recovery: %v", err)
-	}
-	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
-		t.Fatalf("recovery journal should be removed after runtime reconciliation: %v", err)
-	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatalf("recover legacy journal: %v", err) }
+	if stopCalls != 0 || processChecks != 0 { t.Fatalf("retired SmartDNS runtime was touched: stop=%d process_checks=%d", stopCalls, processChecks) }
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) { t.Fatalf("legacy absent snapshot should remove candidate file: %v", err) }
+	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) { t.Fatalf("recovery journal should be removed: %v", err) }
 }
-
-func TestRecoverInterruptedConfigTransactionRetainsJournalIfResidualSmartDNSCannotStop(t *testing.T) {
-	if !smartDNSFeatureSupported() { t.Skip("SmartDNS runtime is not included in this Agent build") }
+func TestRecoverInterruptedConfigTransactionIgnoresRemovedRuntimeStopState(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	oldStop := transactionStopSmartDNS
-	oldRunning := transactionSmartDNSProcessRunning
-	oldReload := transactionReloadMihomo
-	t.Cleanup(func() {
-		transactionStopSmartDNS = oldStop
-		transactionSmartDNSProcessRunning = oldRunning
-		transactionReloadMihomo = oldReload
-	})
-	stopErr := errors.New("injected s6 stop failure")
-	transactionStopSmartDNS = func() error { return stopErr }
-	transactionSmartDNSProcessRunning = func() bool { return true }
+	oldStop, oldRunning, oldReload := transactionStopSmartDNS, transactionSmartDNSProcessRunning, transactionReloadMihomo
+	stopCalls, processChecks := 0, 0
+	transactionStopSmartDNS = func() error { stopCalls++; return errors.New("injected legacy stop failure") }
+	transactionSmartDNSProcessRunning = func() bool { processChecks++; return true }
 	transactionReloadMihomo = func() error { return nil }
-
+	t.Cleanup(func() { transactionStopSmartDNS = oldStop; transactionSmartDNSProcessRunning = oldRunning; transactionReloadMihomo = oldReload })
 	writeRecoveryFixtureFile(t, filepath.Join(dir, "smartdns.conf"), []byte("uncommitted-smartdns"))
 	record := configTransactionRecoveryRecord{
-		Version: 1, Phase: "prepared",
-		SmartDNS: transactionRecoveryFile{Existed: false},
+		Version: 1, Phase: "prepared", SmartDNS: transactionRecoveryFile{Existed: false},
 		Mihomo: transactionRecoveryFile{Data: []byte("old-mihomo"), Existed: true},
 		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
 		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
 	}
-	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
-		t.Fatal(err)
-	}
-	if err := recoverInterruptedConfigTransaction(); err == nil {
-		t.Fatal("expected failure while residual SmartDNS process remains active")
-	}
-	if _, err := os.Stat(configTransactionRecoveryPath()); err != nil {
-		t.Fatalf("recovery journal must remain for retry: %v", err)
-	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatalf("legacy recovery must not depend on removed runtime: %v", err) }
+	if stopCalls != 0 || processChecks != 0 { t.Fatalf("retired SmartDNS runtime was touched: stop=%d process_checks=%d", stopCalls, processChecks) }
+	if _, err := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(err) { t.Fatalf("journal should be removed after Mihomo recovery: %v", err) }
 }
-
-
-func TestRecoverInterruptedPerClientTransactionUsesIngressAwareHealthProbe(t *testing.T) {
+func TestRecoverInterruptedLegacyPerClientJournalDoesNotStartRemovedRuntime(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
-	oldDisabledPath := smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(dir, "smartdns.disabled")
-	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
-
-	oldConfig := []byte("proxy-server socks5://127.0.0.1:15000 -name s5m-smartdns-15000\\n")
-	writeRecoveryFixtureFile(t, filepath.Join(dir, "smartdns.conf"), []byte("uncommitted-smartdns"))
+	oldConfig := []byte("old per-client SmartDNS config")
 	restartCalls, perClientProbeCalls := 0, 0
-	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
 	transactionReloadMihomo = func() error { return nil }
+	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
 	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
-		t.Fatal("per-client recovery must not use the shared loopback health probe")
+		t.Fatal("legacy SmartDNS journal must not probe the removed shared runtime")
 		return false
 	}
 	transactionReadSmartDNSHostIngressAttestation = func() (smartDNSHostIngressAttestation, error) {
-		return smartDNSHostIngressAttestation{
-			Version: 1, UpdatedAt: time.Now().Unix(), Interface: "eth1",
-			IPv4Address: "172.31.10.2", ClientCIDRs: []string{"192.168.50.0/24"},
-			SourceIPPreserved: true, FirewallReady: true, FirewallPersistent: true,
-			UDPReady: true, TCPReady: true,
-		}, nil
-	}
-	transactionWaitSmartDNSPerClientHealthy = func(data []byte, attestation smartDNSHostIngressAttestation, timeout time.Duration) bool {
 		perClientProbeCalls++
-		if !bytes.Equal(data, oldConfig) {
-			t.Fatalf("recovery probe received %q, want restored config %q", data, oldConfig)
-		}
-		if attestation.IPv4Address != "172.31.10.2" || timeout != 5*time.Second {
-			t.Fatalf("recovery probe received wrong attestation/timeout: %#v %s", attestation, timeout)
-		}
+		return smartDNSHostIngressAttestation{}, nil
+	}
+	transactionWaitSmartDNSPerClientHealthy = func([]byte, smartDNSHostIngressAttestation, time.Duration) bool {
+		perClientProbeCalls++
 		return true
 	}
-
 	record := configTransactionRecoveryRecord{
 		Version: 1, Phase: "prepared",
 		SmartDNS: transactionRecoveryFile{Data: oldConfig, Existed: true},
@@ -511,24 +440,20 @@ func TestRecoverInterruptedPerClientTransactionUsesIngressAwareHealthProbe(t *te
 		ManagedRoutes: transactionRecoveryFile{Data: []byte("old-routes"), Existed: true},
 		Controller: transactionRecoveryFile{Data: []byte("old-controller"), Existed: true},
 	}
-	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
-		t.Fatal(err)
-	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
 	if err := recoverInterruptedConfigTransaction(); err != nil {
-		t.Fatalf("recover per-client transaction: %v", err)
+		t.Fatalf("recover legacy file snapshots without starting removed SmartDNS: %v", err)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "smartdns.conf"))
-	if err != nil || !bytes.Equal(got, oldConfig) {
-		t.Fatalf("recovered per-client SmartDNS config = %q, err=%v; want %q", got, err, oldConfig)
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) {
+		t.Fatalf("legacy SmartDNS config must be discarded during recovery: %v", err)
 	}
-	if restartCalls != 1 || perClientProbeCalls != 1 {
-		t.Fatalf("per-client recovery must restart and run the contract-aware probe: restarts=%d probes=%d", restartCalls, perClientProbeCalls)
+	if restartCalls != 0 || perClientProbeCalls != 0 {
+		t.Fatalf("legacy journal recovery invoked removed runtime: restarts=%d probes=%d", restartCalls, perClientProbeCalls)
 	}
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
-		t.Fatalf("journal should be removed only after successful per-client recovery: %v", err)
+		t.Fatalf("journal should be removed after safe file recovery: %v", err)
 	}
 }
-
 
 func TestReadConfigTransactionRecoveryRecordRejectsUnknownFields(t *testing.T) {
 	dir := t.TempDir()
@@ -816,108 +741,43 @@ func TestRecoverInterruptedConfigTransactionRetainsJournalWhenMihomoReloadFails(
 }
 
 
-func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSRestartFails(t *testing.T) {
-	if !smartDNSFeatureSupported() {
-		t.Skip("SmartDNS runtime is not included in this Agent build")
-	}
-	dir, _ := setupConfigTransactionFixture(t)
-	oldDisabledPath := smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(dir, "smartdns.disabled")
-	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
-
-	restartErr := errors.New("injected SmartDNS restart failure")
+func TestRecoverInterruptedConfigTransactionDoesNotRestartRemovedRuntime(t *testing.T) {
+	setupConfigTransactionFixture(t)
+	oldRestart, oldHealth, oldReload := transactionRestartSmartDNS, transactionWaitSmartDNSHealthy, transactionReloadMihomo
 	restartCalls, healthCalls, mihomoReloadCalls := 0, 0, 0
-	transactionRestartSmartDNS = func() error {
-		restartCalls++
-		return restartErr
-	}
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool {
-		healthCalls++
-		return true
-	}
-	transactionReloadMihomo = func() error {
-		mihomoReloadCalls++
-		return nil
-	}
-
+	transactionRestartSmartDNS = func() error { restartCalls++; return errors.New("must not restart retired runtime") }
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return false }
+	transactionReloadMihomo = func() error { mihomoReloadCalls++; return nil }
+	t.Cleanup(func() { transactionRestartSmartDNS = oldRestart; transactionWaitSmartDNSHealthy = oldHealth; transactionReloadMihomo = oldReload })
 	record := configTransactionRecoveryRecord{
-		Version: 1, Phase: "prepared",
-		SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
+		Version: 1, Phase: "prepared", SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
 		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
 		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
 		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
 	}
-	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
-		t.Fatal(err)
-	}
-
-	err := recoverInterruptedConfigTransaction()
-	if !errors.Is(err, restartErr) {
-		t.Fatalf("expected SmartDNS restart failure, got %v", err)
-	}
-	if restartCalls != 1 || healthCalls != 0 || mihomoReloadCalls != 0 {
-		t.Fatalf("runtime checks after failed SmartDNS restart = restart:%d health:%d Mihomo:%d; want 1/0/0",
-			restartCalls, healthCalls, mihomoReloadCalls)
-	}
-	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
-		t.Fatalf("journal must remain after SmartDNS restart failure: %v", statErr)
-	}
-	got, readErr := os.ReadFile(smartDNSConfigPath)
-	if readErr != nil || string(got) != "previous-smartdns" {
-		t.Fatalf("SmartDNS snapshot was not restored: %q err=%v", got, readErr)
-	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatalf("Mihomo-only legacy recovery failed: %v", err) }
+	if restartCalls != 0 || healthCalls != 0 || mihomoReloadCalls != 1 { t.Fatalf("runtime calls restart=%d health=%d Mihomo=%d; want 0/0/1", restartCalls, healthCalls, mihomoReloadCalls) }
+	if _, err := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(err) { t.Fatalf("journal should be removed: %v", err) }
+	if _, err := os.Lstat(smartDNSConfigPath); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config must not be restored: %v", err) }
 }
-
-func TestRecoverInterruptedConfigTransactionRetainsJournalWhenSmartDNSHealthFails(t *testing.T) {
-	if !smartDNSFeatureSupported() {
-		t.Skip("SmartDNS runtime is not included in this Agent build")
-	}
-	dir, _ := setupConfigTransactionFixture(t)
-	oldDisabledPath := smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(dir, "smartdns.disabled")
-	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
-
+func TestRecoverInterruptedConfigTransactionDoesNotProbeRemovedRuntime(t *testing.T) {
+	setupConfigTransactionFixture(t)
+	oldRestart, oldHealth, oldReload := transactionRestartSmartDNS, transactionWaitSmartDNSHealthy, transactionReloadMihomo
 	restartCalls, healthCalls, mihomoReloadCalls := 0, 0, 0
-	transactionRestartSmartDNS = func() error {
-		restartCalls++
-		return nil
-	}
-	transactionWaitSmartDNSHealthy = func(timeout time.Duration) bool {
-		healthCalls++
-		if timeout != 5*time.Second {
-			t.Fatalf("SmartDNS health timeout = %s; want 5s", timeout)
-		}
-		return false
-	}
-	transactionReloadMihomo = func() error {
-		mihomoReloadCalls++
-		return nil
-	}
-
+	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
+	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return false }
+	transactionReloadMihomo = func() error { mihomoReloadCalls++; return nil }
+	t.Cleanup(func() { transactionRestartSmartDNS = oldRestart; transactionWaitSmartDNSHealthy = oldHealth; transactionReloadMihomo = oldReload })
 	record := configTransactionRecoveryRecord{
-		Version: 1, Phase: "prepared",
-		SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
+		Version: 1, Phase: "prepared", SmartDNS: transactionRecoveryFile{Data: []byte("previous-smartdns"), Existed: true},
 		Mihomo: transactionRecoveryFile{Data: []byte("previous-mihomo"), Existed: true},
 		ManagedRoutes: transactionRecoveryFile{Data: []byte("previous-routes"), Existed: true},
 		Controller: transactionRecoveryFile{Data: []byte("previous-controller"), Existed: true},
 	}
-	if err := writeConfigTransactionRecoveryRecord(record); err != nil {
-		t.Fatal(err)
-	}
-
-	err := recoverInterruptedConfigTransaction()
-	if err == nil || !strings.Contains(err.Error(), "恢复后的 SmartDNS 未通过 UDP/TCP DNS 健康检查") {
-		t.Fatalf("expected restored SmartDNS health failure, got %v", err)
-	}
-	if restartCalls != 1 || healthCalls != 1 || mihomoReloadCalls != 0 {
-		t.Fatalf("runtime checks after failed SmartDNS health = restart:%d health:%d Mihomo:%d; want 1/1/0",
-			restartCalls, healthCalls, mihomoReloadCalls)
-	}
-	if _, statErr := os.Stat(configTransactionRecoveryPath()); statErr != nil {
-		t.Fatalf("journal must remain after SmartDNS health failure: %v", statErr)
-	}
-	got, readErr := os.ReadFile(smartDNSConfigPath)
-	if readErr != nil || string(got) != "previous-smartdns" {
-		t.Fatalf("SmartDNS snapshot was not restored: %q err=%v", got, readErr)
-	}
+	if err := writeConfigTransactionRecoveryRecord(record); err != nil { t.Fatal(err) }
+	if err := recoverInterruptedConfigTransaction(); err != nil { t.Fatalf("Mihomo-only legacy recovery failed: %v", err) }
+	if restartCalls != 0 || healthCalls != 0 || mihomoReloadCalls != 1 { t.Fatalf("runtime calls restart=%d health=%d Mihomo=%d; want 0/0/1", restartCalls, healthCalls, mihomoReloadCalls) }
+	if _, err := os.Stat(configTransactionRecoveryPath()); !os.IsNotExist(err) { t.Fatalf("journal should be removed: %v", err) }
+	if _, err := os.Lstat(smartDNSConfigPath); !os.IsNotExist(err) { t.Fatalf("retired SmartDNS config must not be restored: %v", err) }
 }

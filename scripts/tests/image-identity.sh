@@ -17,16 +17,15 @@ docker() {
   esac
 }
 
-s5m_validate_image_identity ghcr.io/tony855/s5m-agent-smartdns:latest smartdns
-s5m_validate_image_identity ghcr.io/tony855/s5m-agent-no-smartdns:v1.4.1 no-smartdns
-if s5m_validate_image_identity ghcr.io/tony855/s5m-agent:latest >/dev/null 2>&1; then
-  echo "Legacy ambiguous GHCR package was accepted" >&2; exit 1
-fi
-if s5m_validate_image_identity ghcr.io/tony855/s5m-agent-smartdns:latest no-smartdns >/dev/null 2>&1; then
-  echo "Wrong image variant was accepted" >&2; exit 1
-fi
+s5m_validate_image_identity ghcr.io/tony855/s5m-agent:latest
+s5m_validate_image_identity ghcr.io/tony855/s5m-agent:v1.4.1
+for retired_image in ghcr.io/tony855/s5m-agent-smartdns:v1.4.1 ghcr.io/tony855/s5m-agent-no-smartdns:v1.4.1 ghcr.io/tony855/s5m-master-agent-smartdns:latest; do
+  if s5m_validate_image_identity "$retired_image" >/dev/null 2>&1; then
+    echo "Retired GHCR package was accepted: $retired_image" >&2; exit 1
+  fi
+done
 for mode in wrong-source missing-revision malformed-revision; do
-  if MOCK_IDENTITY="$mode" s5m_validate_image_identity ghcr.io/tony855/s5m-agent-smartdns:latest >/dev/null 2>&1; then
+  if MOCK_IDENTITY="$mode" s5m_validate_image_identity ghcr.io/tony855/s5m-agent:latest >/dev/null 2>&1; then
     echo "Invalid OCI identity was accepted: $mode" >&2; exit 1
   fi
 done
@@ -43,11 +42,10 @@ grep -Fq 'https://github.com/Tony855/S5M-Server' "$ROOT/scripts/lib/image-identi
 grep -Fq 'if [[ ! -f "${IDENTITY_HELPER_FILE}" ]] || ! s5m_verify_git_blob_sha' "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq "grep -Fq 's5m_resolve_image_id()'" "$ROOT/scripts/deploy-s5m-agent.sh"
 grep -Fq 's5m_verify_git_blob_sha "${IDENTITY_HELPER_FILE}" "$IDENTITY_HELPER_BLOB_SHA"' "$ROOT/scripts/deploy-s5m-agent.sh"
-grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
-grep -Fq 'NO_SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-no-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
-grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-agent.sh"
-grep -Fq 's5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-s5m-agent.sh"
-grep -Fq 's5m-agent-no-smartdns:* && "$ENABLE_PER_CLIENT_INGRESS" == "1"' "$ROOT/scripts/deploy-agent.sh"
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"
+grep -Fq 'IMAGE="ghcr.io/tony855/s5m-agent:latest"' "$ROOT/scripts/deploy-agent.sh"
+grep -Fq 's5m-agent:latest' "$ROOT/scripts/deploy-s5m-agent.sh"
+grep -Fq 's5m-agent:latest' "$ROOT/scripts/deploy-agent.sh"
 # Exercise the standalone helper bootstrap used by both downloaded entry points.
 bootstrap_tmp="$(mktemp -d)"
 trap 'rm -rf "$bootstrap_tmp"' EXIT
@@ -112,4 +110,4 @@ awk '
   source "$existing/loader.sh"
   declare -F s5m_validate_image_identity >/dev/null
 )
-echo "Official GHCR image source, revision and variant validation tests passed."
+echo "Official unified GHCR image source and revision validation tests passed."

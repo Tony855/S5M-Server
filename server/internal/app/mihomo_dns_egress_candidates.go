@@ -40,16 +40,16 @@ func isPublicUnicastAddress(address netip.Addr) bool {
 func collectBootstrapDNSEndpoints(out *[]MihomoEgressCandidate, value any, source string) error {
 	switch v := value.(type) {
 	case string:
-		host, port, transport, err := candidateHostPort(v, 853)
+		host, port, transport, err := candidateHostPort(v, 53)
 		if err != nil {
 			return fmt.Errorf("%s: %w", source, err)
 		}
 		ip, parseErr := netip.ParseAddr(host)
-		if transport != "tls" || parseErr != nil || !isPublicUnicastAddress(ip) {
-			return fmt.Errorf("%s entries must be public global-unicast literal-IP DoT endpoints", source)
+		if (transport != "udp" && transport != "tcp" && transport != "tls") || parseErr != nil || !isPublicUnicastAddress(ip) {
+			return fmt.Errorf("%s entries must use public global-unicast literal-IP UDP/TCP or DoT endpoints", source)
 		}
 		*out = append(*out, MihomoEgressCandidate{Host: host, Port: port, Transport: transport,
-			Purpose: "dns-bootstrap-dot", Source: source, DirectAllowlist: true})
+			Purpose: "dns-bootstrap-" + map[string]string{"tls": "dot", "udp": "udp", "tcp": "tcp"}[transport], Source: source, DirectAllowlist: true})
 	case []any:
 		for i, item := range v {
 			if err := collectBootstrapDNSEndpoints(out, item, fmt.Sprintf("%s[%d]", source, i)); err != nil {

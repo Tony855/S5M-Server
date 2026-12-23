@@ -28,4 +28,4 @@ for file in "${!expected[@]}"; do
   fi
 done
 
-echo "All Agent and SmartDNS Dockerfiles use verified multi-architecture Alpine manifest digests."
+echo "All active Agent Dockerfiles use verified multi-architecture Alpine manifest digests."

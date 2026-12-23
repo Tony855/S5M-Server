@@ -24,27 +24,26 @@ start = match.end()
 next_job = re.search(r"(?m)^  [A-Za-z0-9_-]+:[ ]*$", jobs_text[start:])
 end = start + next_job.start() if next_job else len(jobs_text)
 block = jobs_text[start:end]
-group = re.search(r"(?m)^    concurrency:[ \t]*\n      group:[ \t]*(.*?)[ \t]*$", block)
+group = re.search(r"(?m)^    concurrency:[ \\t]*\\n      group:[ \\t]*(.*?)[ \\t]*$", block)
 if not group:
     raise SystemExit(f"FAIL: {path}: job {job} has no job-level concurrency group")
 if group.group(1) != expected:
-    raise SystemExit(
-        f"FAIL: {path}: job {job} uses {group.group(1)!r}, expected {expected!r}"
-    )
+    raise SystemExit(f"FAIL: {path}: job {job} uses {group.group(1)!r}, expected {expected!r}")
 print(f"PASS: {path} job {job} shares {expected}")
 PY
 }
 
-# Official Agent image publication and stable-tag promotion live only in the
-# versioned release workflow. All writers must share one repository-wide lock.
 check_job_group .github/workflows/release.yml publish
-check_job_group .github/workflows/release.yml publish-no-smartdns
 check_job_group .github/workflows/release.yml promote-stable-tags
 
-# Keep the independently published package identities explicit and non-overlapping.
-grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-agent-smartdns' .github/workflows/release.yml
-grep -Fqx '  NO_SMARTDNS_IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns' .github/workflows/release.yml
-grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-smartdns' .github/workflows/smartdns-image.yml
+release_workflow="$repo_root/.github/workflows/release.yml"
+grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-agent' "$release_workflow"
+grep -Fq 'file: s5m-agent/Dockerfile' "$release_workflow"
+! grep -Eq 's5m-agent-(smartdns|no-smartdns)' "$release_workflow"
+! grep -Eq 'publish-no-smartdns|test-no-smartdns|test-amd64:|test-arm64:' "$release_workflow"
+grep -Fq 'platforms: linux/amd64,linux/arm64' "$release_workflow"
+grep -Fq '  test-routeros:' "$release_workflow"
+grep -Fq '  IMAGE_NAME: ghcr.io/tony855/s5m-smartdns' "$repo_root/.github/workflows/smartdns-image.yml"
 
-echo "PASS: official Agent GHCR writers and stable-tag promotion share one lock"
-echo "PASS: Agent variants and standalone SmartDNS retain their canonical package names"
+echo "PASS: unified Agent GHCR publication is serialized and publishes one Mihomo-only package"
+echo "PASS: RouterOS artifacts and independent SmartDNS package workflow remain separate"

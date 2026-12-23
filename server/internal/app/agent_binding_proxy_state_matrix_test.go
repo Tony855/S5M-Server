@@ -25,9 +25,7 @@ func TestAgentBindingAndProxyConfigurationStateMatrix(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app, machineCode, token := websocketTestApp(t)
-			settings := map[string]string{
-				"smartdns_enabled_" + machineCode: "true",
-			}
+			settings := map[string]string{}
 			if !tt.bound {
 				// Revoke only the per-device credential. Keep the generated
 				// JWT in the request to prove that a stale token is rejected.
@@ -73,23 +71,20 @@ func TestAgentBindingAndProxyConfigurationStateMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BuildConfigForMachine: %v", err)
 			}
+			if strings.Contains(strings.ToLower(generated), "smartdns") ||
+				strings.Contains(generated, "127.0.0.1:6053") ||
+				strings.Contains(generated, "127.0.0.1:6054") {
+				t.Fatalf("Mihomo-only config must not depend on a SmartDNS process or listener:\\n%s", generated)
+			}
+			if !strings.Contains(generated, "respect-rules: true") {
+				t.Fatalf("Mihomo DNS upstreams must obey proxy routing rules:\\n%s", generated)
+			}
 			if tt.proxyConfigured {
 				if !strings.Contains(generated, "matrix-device-proxy") {
 					t.Fatalf("device-owned proxy missing from generated config:\\n%s", generated)
 				}
-				if !strings.Contains(generated, "PROCESS-NAME,smartdns,SMARTDNS-PROXY") {
-					t.Fatalf("SmartDNS is not explicitly routed through the device proxy:\\n%s", generated)
-				}
-			} else {
-				if strings.Contains(generated, "matrix-device-proxy") {
-					t.Fatalf("config unexpectedly contains a proxy for an empty device inventory:\\n%s", generated)
-				}
-				if !strings.Contains(generated, "PROCESS-NAME,smartdns,REJECT") {
-					t.Fatalf("SmartDNS without an enabled device proxy must fail closed:\\n%s", generated)
-				}
-				if strings.Contains(generated, "PROCESS-NAME,smartdns,DIRECT") {
-					t.Fatalf("SmartDNS without an enabled device proxy fell back to DIRECT:\\n%s", generated)
-				}
+			} else if strings.Contains(generated, "matrix-device-proxy") {
+				t.Fatalf("config unexpectedly contains a proxy for an empty device inventory:\\n%s", generated)
 			}
 		})
 	}

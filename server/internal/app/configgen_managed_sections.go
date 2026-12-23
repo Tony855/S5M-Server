@@ -313,22 +313,7 @@ func mergeManagedProxyGroupValues(customValue, generatedValue any) ([]any, error
 				}
 				continue
 			}
-			if name == SmartDNSGroupName {
-				// The fallback group is generated on every sync. Replace a prior
-				// managed instance so membership tracks current enabled machine nodes,
-				// but never overwrite an operator-owned group with a different shape.
-				managed := false
-				for i, existing := range merged {
-					current, ok := existing.(map[string]any)
-					if !ok || current["name"] != SmartDNSGroupName { continue }
-					managed = (current["type"] == "fallback" || current["type"] == "url-test") &&
-						(current["url"] == "https://ipv6.google.com/generate_204" || current["url"] == "https://www.gstatic.com/generate_204")
-					if !managed { break }
-					merged[i] = raw
-					break
-				}
-				if managed { continue }
-			}
+
 			return nil, fmt.Errorf("proxy-group 名称冲突: %q", name)
 		}
 		seen[name] = true
@@ -377,12 +362,11 @@ func mergeManagedRuleValues(customValue, generatedValue any) ([]any, error) {
 		rule = strings.TrimSpace(rule)
 		upper := strings.ToUpper(rule)
 		parts := strings.Split(rule, ",")
-		isSmartDNSProcessRule := len(parts) >= 2 &&
+		isLegacyAgentProcessRule := len(parts) >= 2 &&
 			strings.EqualFold(strings.TrimSpace(parts[0]), "PROCESS-NAME") &&
 			strings.EqualFold(strings.TrimSpace(parts[1]), "smartdns")
-		if strings.HasPrefix(upper, "MATCH,") || isSmartDNSProcessRule || seen[rule] {
-			// The generated SmartDNS process route is authoritative. Do not
-			// append stale custom rules such as PROCESS-NAME,smartdns,REJECT.
+		if strings.HasPrefix(upper, "MATCH,") || isLegacyAgentProcessRule || seen[rule] {
+			// Drop stale process routes from old Agent configurations before merge.
 			continue
 		}
 		merged = append(merged, rule)

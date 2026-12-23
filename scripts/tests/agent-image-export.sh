@@ -10,11 +10,7 @@ export S5M_OFFICIAL_IMAGE_SOURCE
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export MOCK_IMAGE_ID="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-if grep -Fq 'SMARTDNS_IMAGE="ghcr.io/tony855/s5m-agent-smartdns:latest"' "$ROOT/scripts/deploy-s5m-agent.sh"; then
-  export MOCK_TAG="ghcr.io/tony855/s5m-agent-smartdns:v1.0.0"
-else
-  export MOCK_TAG="ghcr.io/tony855/s5m-master-agent-smartdns:v1.0.0"
-fi
+export MOCK_TAG="ghcr.io/tony855/s5m-agent:v1.0.0"
 export MOCK_ARCH="amd64"
 export MOCK_SIZE="1024"
 export MOCK_SOURCE="$S5M_OFFICIAL_IMAGE_SOURCE"

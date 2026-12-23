@@ -12,22 +12,26 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var agentSupportsSmartDNS = "true"
-
-func smartDNSFeatureSupported() bool { return agentSupportsSmartDNS != "false" }
-
-// migrateNoSmartDNSConfigForImage is the image-aware startup entry point.
-// The migration is destructive to SmartDNS resolver references and must only
-// run in the image variant compiled without SmartDNS support.
-func migrateNoSmartDNSConfigForImage(path string) error {
-	if smartDNSFeatureSupported() {
-		return nil
+// smartDNSConfigPath is retained solely to locate and remove the legacy
+// SmartDNS file during an upgrade from older Agent images.
+func legacySmartDNSConfigPathFromEnv() string {
+	if path := strings.TrimSpace(os.Getenv("SMARTDNS_CONFIG_PATH")); path != "" {
+		return filepath.Clean(path)
 	}
+	return filepath.Join(mihomoHome(), "smartdns.conf")
+}
+
+var smartDNSConfigPath = legacySmartDNSConfigPathFromEnv()
+
+
+// migrateNoSmartDNSConfigForImage is the unified-image startup entry point.
+// All Agent images are Mihomo-only, so legacy resolver references are always
+// sanitized before the runtime configuration is consumed.
+func migrateNoSmartDNSConfigForImage(path string) error {
 	return migrateNoSmartDNSConfig(path)
 }
 
 func normalizeNoSmartDNSYAML(data []byte) ([]byte, error) {
-	if smartDNSFeatureSupported() { return data, nil }
 	tmp, err := os.CreateTemp("", "s5m-no-smartdns-config-*.yaml")
 	if err != nil { return nil, err }
 	path := tmp.Name()

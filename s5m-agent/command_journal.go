@@ -31,7 +31,8 @@ type agentCommandJournalEntry struct {
 	State       string `json:"state"`
 	Status      string `json:"status,omitempty"`
 	Message     string `json:"message,omitempty"`
-	Config      string `json:"config,omitempty"`
+	// LegacyConfig is accepted only to read old journal records; new writes clear it.
+	LegacyConfig string `json:"config,omitempty"`
 }
 
 var agentCommandJournalMu sync.Mutex
@@ -168,7 +169,7 @@ func readAgentCommandJournal() (agentCommandJournalEntry, error) {
 			return entry, fmt.Errorf("Agent 命令执行记录历史 hash 无效，拒绝读取")
 		}
 	}
-	if len(entry.Message) > 2048 || len(entry.Config) > 8<<10 {
+	if len(entry.Message) > 2048 || len(entry.LegacyConfig) > 8<<10 {
 		return entry, fmt.Errorf("Agent 命令执行记录结果超过允许大小，拒绝读取")
 	}
 	return entry, nil
@@ -233,49 +234,49 @@ func writeAgentCommandJournal(entry agentCommandJournalEntry) error {
 // executeAgentCommandWithJournal records intent before side effects and the final
 // result before ACK. A crash in "running" is reconciled by rerunning the
 // idempotent desired-state operation; a completed command replays its saved ACK.
-func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, string, error)) (status, message, config string, err error) {
+func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, error)) (status, message string, err error) {
 	agentCommandJournalMu.Lock()
 	defer agentCommandJournalMu.Unlock()
 
 	if strings.TrimSpace(cmd.ID) == "" || len(cmd.ID) > 256 || strings.TrimSpace(cmd.Type) == "" {
-		return "failed", "", "", fmt.Errorf("Agent 命令缺少有效 ID 或类型")
+		return "failed", "", fmt.Errorf("Agent 命令缺少有效 ID 或类型")
 	}
 	if execute == nil {
-		return "failed", "", "", fmt.Errorf("Agent 命令执行函数为空")
+		return "failed", "", fmt.Errorf("Agent 命令执行函数为空")
 	}
 	payload, err := json.Marshal(cmd)
 	if err != nil {
-		return "failed", "", "", fmt.Errorf("编码 Agent 命令失败: %w", err)
+		return "failed", "", fmt.Errorf("编码 Agent 命令失败: %w", err)
 	}
 	sum := sha256.Sum256(payload)
 	hash := hex.EncodeToString(sum[:])
 	entry, err := readAgentCommandJournal()
 	if err != nil {
-		return "failed", "", "", err
+		return "failed", "", err
 	}
 	if entry.ID == cmd.ID {
 		if entry.PayloadHash != hash {
-			return "failed", "", "", fmt.Errorf("命令 ID 重复但命令内容不一致，拒绝执行")
+			return "failed", "", fmt.Errorf("命令 ID 重复但命令内容不一致，拒绝执行")
 		}
 		if entry.State == "completed" {
-			return entry.Status, entry.Message, entry.Config, nil
+			return entry.Status, entry.Message, nil
 		}
 	} else {
 		// A different command must never overwrite an interrupted running
 		// command. The Master allows only one pending command per Agent, so
 		// seeing this state means recovery/reconciliation is required first.
 		if entry.ID != "" && entry.State == "running" {
-			return "failed", "", "", fmt.Errorf("上一条 Agent 命令仍处于未完成状态，拒绝覆盖执行记录")
+			return "failed", "", fmt.Errorf("上一条 Agent 命令仍处于未完成状态，拒绝覆盖执行记录")
 		}
 		for _, seen := range entry.History {
 			if seen.ID == cmd.ID {
 				if seen.PayloadHash != hash {
-					return "failed", "", "", fmt.Errorf("历史命令 ID 重复但命令内容不一致，拒绝执行")
+					return "failed", "", fmt.Errorf("历史命令 ID 重复但命令内容不一致，拒绝执行")
 				}
 				// The original result may have been evicted from the single-result
 				// slot, but the ID/hash tombstone still prevents stale redelivery
 				// from repeating its side effects.
-				return "failed", "检测到已完成旧命令的重复投递，已阻止再次执行", "", nil
+				return "failed", "检测到已完成旧命令的重复投递，已阻止再次执行", nil
 			}
 		}
 		if entry.ID != "" {
@@ -285,15 +286,16 @@ func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, st
 			}
 		}
 		entry.ID, entry.PayloadHash = cmd.ID, hash
-		entry.State, entry.Status, entry.Message, entry.Config = "running", "", "", ""
+		entry.State, entry.Status, entry.Message = "running", "", ""
 	}
 	entry.State = "running"
-	entry.Status, entry.Message, entry.Config = "", "", ""
+	entry.Status, entry.Message = "", ""
+	entry.LegacyConfig = ""
 	if err := writeAgentCommandJournal(entry); err != nil {
-		return "failed", "", "", err
+		return "failed", "", err
 	}
 
-	message, config, executeErr := execute()
+	message, executeErr := execute()
 	status = "success"
 	if executeErr != nil {
 		status = "failed"
@@ -302,14 +304,9 @@ func executeAgentCommandWithJournal(cmd agentCommand, execute func() (string, st
 	if len(message) > 2048 {
 		message = message[:2048]
 	}
-	if len(config) > 8<<10 {
-		status = "failed"
-		message = "Agent 返回配置超过 8 KiB，未保存命令成功结果"
-		config = ""
-	}
-	entry.State, entry.Status, entry.Message, entry.Config = "completed", status, message, config
+	entry.State, entry.Status, entry.Message = "completed", status, message
 	if err := writeAgentCommandJournal(entry); err != nil {
-		return "failed", "", "", fmt.Errorf("命令结果已产生，但持久化执行结果失败，拒绝发送 ACK: %w", err)
+		return "failed", "", fmt.Errorf("命令结果已产生，但持久化执行结果失败，拒绝发送 ACK: %w", err)
 	}
-	return status, message, config, nil
+	return status, message, nil
 }

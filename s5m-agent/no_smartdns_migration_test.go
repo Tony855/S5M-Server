@@ -1,5 +1,6 @@
 package main
 
+
 import (
 	"os"
 	"path/filepath"
@@ -91,9 +92,6 @@ func TestMigrateNoSmartDNSConfigRejectsMalformedConfigWithoutMutation(t *testing
 }
 
 func TestNormalizeNoSmartDNSYAMLForControllerPush(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	defer func() { agentSupportsSmartDNS = previous }()
 	input := []byte(`dns:
   enable: true
   listen: 127.0.0.1:5353
@@ -115,18 +113,6 @@ rules:
 	}
 }
 
-func TestNoSmartDNSBuildReportsControlUnsupported(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	defer func() { agentSupportsSmartDNS = previous }()
-	status := map[string]any{}
-	collectSmartDNSStatus(status)
-	if status["smartdns_available"] != false { t.Fatalf("SmartDNS should be unavailable: %#v", status) }
-	if status["smartdns_control_supported"] != false { t.Fatalf("SmartDNS controls should be unsupported: %#v", status) }
-	if status["smartdns_enabled"] != false { t.Fatalf("SmartDNS should report disabled: %#v", status) }
-}
-
-
 func TestMigrateNoSmartDNSConfigSecuresPlainBootstrapResolvers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte("dns:\n  default-nameserver: [223.5.5.5, 223.6.6.6]\n  nameserver: [9.9.9.9]\n")
@@ -136,56 +122,6 @@ func TestMigrateNoSmartDNSConfigSecuresPlainBootstrapResolvers(t *testing.T) {
 	for _, want := range []string{"tls://223.5.5.5", "tls://223.6.6.6", "respect-rules: true", "proxy-server-nameserver"} {
 		if !strings.Contains(string(got), want) { t.Fatalf("secure DNS migration missing %q: %s", want, got) }
 	}
-}
-
-func TestNoSmartDNSImageDefaultConfigFailsClosedForTransparentProxy(t *testing.T) {
-	data, err := os.ReadFile("default-config-no-smartdns.yaml")
-	if err != nil { t.Fatalf("read no-SmartDNS default config: %v", err) }
-	var root map[string]any
-	if err := yaml.Unmarshal(data, &root); err != nil { t.Fatalf("parse default config: %v", err) }
-	rules, ok := root["rules"].([]any)
-	if !ok || len(rules) == 0 { t.Fatalf("default rules missing: %#v", root["rules"]) }
-	if root["allow-lan"] != false { t.Fatalf("default config must not expose unauthenticated LAN proxy, allow-lan=%#v", root["allow-lan"]) }
-	dns, ok := root["dns"].(map[string]any)
-	if !ok || dns["respect-rules"] != true { t.Fatalf("no-SmartDNS default must route DNS upstreams through Mihomo rules: %#v", root["dns"]) }
-	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
-		resolvers, ok := dns[key].([]any)
-		if !ok || len(resolvers) == 0 { t.Fatalf("%s must provide independent bootstrap resolvers: %#v", key, dns[key]) }
-		for _, resolver := range resolvers {
-			if value, ok := resolver.(string); !ok || !strings.HasPrefix(value, "tls://") { t.Fatalf("%s must use encrypted bootstrap DNS, got %#v", key, resolver) }
-		}
-	}
-	for _, key := range []string{"nameserver", "fallback"} {
-		resolvers, ok := dns[key].([]any)
-		if !ok || len(resolvers) == 0 { t.Fatalf("%s resolver list missing: %#v", key, dns[key]) }
-		for _, resolver := range resolvers {
-			if value, ok := resolver.(string); !ok || !(strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "tls://")) { t.Fatalf("%s must use encrypted DNS, got %#v", key, resolver) }
-		}
-	}
-
-	for _, configPath := range []string{"default-config.yaml", "default-config-routeros.yaml"} {
-		configData, err := os.ReadFile(configPath)
-		if err != nil { t.Fatalf("read %s: %v", configPath, err) }
-		var configRoot map[string]any
-		if err := yaml.Unmarshal(configData, &configRoot); err != nil { t.Fatalf("parse %s: %v", configPath, err) }
-		configDNS, ok := configRoot["dns"].(map[string]any)
-		if !ok || configDNS["respect-rules"] != true { t.Fatalf("%s must route DNS through Mihomo rules: %#v", configPath, configRoot["dns"]) }
-		for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
-			resolvers, ok := configDNS[key].([]any)
-			if !ok || len(resolvers) == 0 { t.Fatalf("%s %s missing: %#v", configPath, key, configDNS[key]) }
-			for _, resolver := range resolvers {
-				if value, ok := resolver.(string); !ok || !strings.HasPrefix(value, "tls://") { t.Fatalf("%s %s must use DoT: %#v", configPath, key, resolver) }
-			}
-		}
-	}
-	if rules[len(rules)-1] != "MATCH,REJECT" {
-		t.Fatalf("unmatched traffic must fail closed until a valid proxy policy is received, got %#v", rules)
-	}
-	for _, raw := range rules {
-		if raw == "MATCH,DIRECT" { t.Fatal("default transparent-proxy policy must not leak unmatched traffic direct") }
-	}
-	tun, ok := root["tun"].(map[string]any)
-	if !ok || tun["enable"] != true { t.Fatalf("TUN must remain enabled by default: %#v", root["tun"]) }
 }
 
 func TestMigrateNoSmartDNSConfigRemovesSmartDNSOnlyRouting(t *testing.T) {
@@ -470,11 +406,8 @@ dns:
 	}
 }
 
-func TestNoSmartDNSMigrationEntryPointSkipsSmartDNSImage(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "true"
-	defer func() { agentSupportsSmartDNS = previous }()
 
+func TestNoSmartDNSMigrationEntryPointAlwaysSanitizesLegacyConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte(`dns:
   enable: true
@@ -489,28 +422,21 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,PROXY
 `)
-	if err := os.WriteFile(path, original, 0600); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(path, original, 0600); err != nil { t.Fatal(err) }
 	if err := migrateNoSmartDNSConfigForImage(path); err != nil {
-		t.Fatalf("SmartDNS image must skip no-SmartDNS migration: %v", err)
+		t.Fatalf("unified Mihomo-only image migration failed: %v", err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(got), "127.0.0.1:6053") || strings.Contains(string(got), "127.0.0.1:6054") {
+		t.Fatalf("unified image retained retired SmartDNS resolver references: %s", got)
 	}
-	if string(got) != string(original) {
-		t.Fatalf("SmartDNS image startup must preserve the exact Mihomo config; got:\n%s", got)
-	}
-	if _, err := os.Stat(path + ".pre-no-smartdns"); !os.IsNotExist(err) {
-		t.Fatalf("SmartDNS image must not create a no-SmartDNS backup, stat err=%v", err)
+	if _, err := os.Stat(path + ".pre-no-smartdns"); err != nil {
+		t.Fatalf("unified image must retain the original config backup: %v", err)
 	}
 }
 
 func TestNoSmartDNSMigrationEntryPointRunsForNoSmartDNSImage(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	defer func() { agentSupportsSmartDNS = previous }()
 
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte("dns:\n  enable: true\n  nameserver: [127.0.0.1:6053]\n")

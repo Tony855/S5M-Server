@@ -91,9 +91,11 @@ async function freePort() {
   assert.ok(html.includes('index="proxies">代理资源管理</el-menu-item>'), 'Primary navigation must use the proxy resource label');
   assert.ok(html.includes('index="instances">节点设备管理</el-menu-item>'), 'Primary navigation must use the node device label');
   assert.doesNotMatch(html, /index="config">配置管理/, 'Standalone configuration navigation must be removed');
-  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置', 'SmartDNS 管理']) {
+  for (const label of ['设备概览', '代理管理', 'Mihomo 配置', 'DNS 配置']) {
     assert.ok(html.includes('label="' + label + '"'), 'Device detail tab must exist: ' + label);
   }
+  assert.doesNotMatch(html, /label="SmartDNS 管理"|name="smartdns"/,
+    'Retired SmartDNS tab must not be rendered');
   assert.doesNotMatch(html, /label="配置同步与诊断"|name="diagnostics"/,
     'Duplicate diagnostics tab must be removed');
   const overviewStart = html.indexOf('<el-tab-pane label="设备概览"');
@@ -159,7 +161,7 @@ async function freePort() {
     html.includes('@click="revokeSubscriptionLink"') && html.includes('生成/轮换订阅链接') &&
     appJS.includes('subUrlError'),
     'Device subscription credentials must support explicit generation, rotation, revocation, and visible errors');
-  assert.ok(appJS.includes("page.value === 'device-detail'"), 'Live SmartDNS command updates must refresh the device detail view');
+  assert.ok(appJS.includes("watch(selectedConfigNode") && appJS.includes('loadSettings();'), 'Changing the selected device must refresh its subscription URL');
   assert.ok(appCSS.includes('device-detail-tabs'), 'Device detail tabs must have responsive styling');
   const port = await freePort();
   const server = spawn('python3', [

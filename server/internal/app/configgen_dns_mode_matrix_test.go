@@ -90,10 +90,6 @@ func TestNoSmartDNSBusinessModeMatrixKeepsBusinessRulesIndependent(t *testing.T)
 			if err != nil {
 				t.Fatalf("build baseline business config: %v", err)
 			}
-			expected, err = removeGeneratedSmartDNSProcessRules(expected)
-			if err != nil {
-				t.Fatalf("remove optional SmartDNS process rule from baseline: %v", err)
-			}
 			var actualDoc, expectedDoc map[string]any
 			if err := yaml.Unmarshal([]byte(got), &actualDoc); err != nil {
 				t.Fatalf("decode generated config: %v", err)

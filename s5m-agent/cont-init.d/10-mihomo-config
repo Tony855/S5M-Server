@@ -116,4 +116,7 @@ fi
 # services will start from these restored bytes after cont-init completes.
 S5M_AGENT_BINARY="${S5M_AGENT_BINARY:-/app/s5m-agent}"
 "$S5M_AGENT_BINARY" --recover-config-transaction-before-services
+# Migrate persistent Mihomo DNS settings left by the retired SmartDNS runtime.
+# Recovery runs first so this one-time rewrite never mutates an uncommitted candidate.
+"$S5M_AGENT_BINARY" --migrate-no-smartdns-config-before-services
 "$S5M_AGENT_BINARY" --ensure-v2net-dns-bootstrap-before-services

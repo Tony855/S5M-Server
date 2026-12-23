@@ -42,8 +42,7 @@ s5m_export_agent_image() {
   save_ref="$image_id"
   while IFS= read -r tag; do
     case "$tag" in
-      ghcr.io/tony855/s5m-master-agent-smartdns:*|ghcr.io/tony855/s5m-master-agent-no-smartdns:*|\
-      ghcr.io/tony855/s5m-agent-smartdns:*|ghcr.io/tony855/s5m-agent-no-smartdns:*) ;;
+      ghcr.io/tony855/s5m-agent:*) ;;
       *) continue ;;
     esac
     if [[ "$(docker image inspect --format '{{.Id}}' "$tag" 2>/dev/null)" == "$image_id" ]]; then

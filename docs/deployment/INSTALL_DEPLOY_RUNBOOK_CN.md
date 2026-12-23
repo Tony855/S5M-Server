@@ -11,7 +11,7 @@ S5M-Server 主控负责：
 - 节点配置生成、版本管理、配置下发及管理命令；
 - PostgreSQL 数据存储、数据库迁移、备份与恢复。
 
-主控端**不负责**运行或安装 Mihomo、SmartDNS、TUN、DNS 劫持、透明代理或代理流量转发。这些运行时能力属于 Agent 节点。主控不需要直连 Agent 的 Mihomo API；Agent 主动通过主控 HTTPS 入口建立受认证的管理连接，Agent 进程不直接连接 PostgreSQL。
+主控端**不负责**运行或安装 DNS 数据面、Mihomo、TUN、DNS 劫持、透明代理或代理流量转发。这些运行时能力属于 Agent 节点，DNS 解析统一由 Agent 内 Mihomo 内置 DNS 负责。主控不需要直连 Agent 的 Mihomo API；Agent 主动通过主控 HTTPS 入口建立受认证的管理连接，Agent 进程不直接连接 PostgreSQL。
 
 ### 1.1 支持的部署方式
 
@@ -42,7 +42,7 @@ S5M-Server 主控负责：
 - 应用默认监听 `127.0.0.1:18086`，由 Nginx 等反向代理提供公网 HTTPS；不要将应用端口或 PostgreSQL 5432 直接暴露到公网。
 - 确保系统时间准确，并为 PostgreSQL 数据、应用状态和备份预留足够磁盘空间。
 
-Native 模式不需要安装 Docker，也不需要安装 Mihomo、SmartDNS 或 TUN 相关组件。
+Native 模式不需要安装 Docker，也不需要在主控主机安装 Mihomo、DNS daemon 或 TUN 相关组件。
 
 ### 2.2 获取源码
 
@@ -117,7 +117,7 @@ sudo install -o root -g root -m 0600 server/.env.example /etc/s5m-server/config.
 sudo bash scripts/install-server.sh --mode docker
 ```
 
-Compose 模式只部署 S5M-Server 和 PostgreSQL 17，不包含 Mihomo、SmartDNS 或 Agent sidecar。敏感配置保存在宿主机 `/etc/s5m-server/config.env`；数据库和应用持久化由 Compose named volumes 管理。
+Compose 模式只部署 S5M-Server 和 PostgreSQL 17，不包含 Mihomo 数据面或 Agent sidecar。敏感配置保存在宿主机 `/etc/s5m-server/config.env`；数据库和应用持久化由 Compose named volumes 管理。
 
 如使用预构建 Server 镜像，在 `config.env` 中将 `S5M_SERVER_IMAGE` 设置为已批准的固定版本标签；安装器要求使用固定的 `MAJOR.MINOR.PATCH` 版本标签，不要使用 `latest` 或 `dev` 作为生产版本锁定。未指定远程镜像时，安装器按当前源码构建本地镜像。
 
@@ -125,8 +125,8 @@ Compose 模式只部署 S5M-Server 和 PostgreSQL 17，不包含 Mihomo、SmartD
 
 ```bash
 cd /usr/local/src/S5M-Server/server
-sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
-sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns logs --tail=200 s5m-server postgres
+sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-server ps
+sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-server logs --tail=200 s5m-server postgres
 ```
 
 **禁止**在常规升级、停止或排障时执行 `docker compose down -v`、`docker volume rm` 或清理 PostgreSQL 数据卷。Native 与 Compose 之间不能直接切换安装命令；需要迁移时必须遵循 [Native / Compose 迁移手册](NATIVE-COMPOSE-MIGRATION-RUNBOOK_CN.md)。
@@ -149,7 +149,7 @@ sudo journalctl -u s5m-server -n 100 --no-pager
 
 ```bash
 cd /usr/local/src/S5M-Server/server
-sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
+sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-server ps
 curl -fsS http://127.0.0.1:18086/api/v1/health
 ```
 
@@ -176,9 +176,9 @@ sudo journalctl -u s5m-server -f
 
 ```bash
 cd /usr/local/src/S5M-Server/server
-sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns ps
-sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns logs --tail=200 s5m-server postgres
-sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-agent-smartdns restart s5m-server
+sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-server ps
+sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-server logs --tail=200 s5m-server postgres
+sudo docker compose --env-file /etc/s5m-server/config.env -p s5m-server restart s5m-server
 ```
 
 Compose 项目名称和配置文件必须与现有部署一致。不要在不确认项目身份时启动第二套 Compose 项目。
@@ -248,7 +248,7 @@ Native 升级失败时恢复旧二进制和 systemd unit，**不代表数据库 
 
 1. 不公开 `config.env`、`runtime.env`、数据库连接串、JWT、Agent API 密钥或证书私钥。
 2. 不将 PostgreSQL 5432 或应用端口 18086 直接暴露到公网；公网入口使用 HTTPS 反向代理。
-3. 不在主控主机安装或运行 Mihomo、SmartDNS、TUN 和代理转发服务。
+3. 不在主控主机安装或运行 Mihomo、DNS 数据面、TUN 和代理转发服务。
 4. 不将 Agent 节点数据、Agent 镜像卷或 Agent 凭据复用为主控数据库存储。
 5. 不删除或手工修改 Native/Compose 部署模式标记以绕过保护。
 6. 不执行 `docker compose down -v`、`docker volume rm` 或未经确认的 PostgreSQL 数据目录清理。

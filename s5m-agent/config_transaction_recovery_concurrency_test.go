@@ -93,14 +93,16 @@ func TestConcurrentInterruptedConfigRecoveryIsSerialized(t *testing.T) {
 		t.Fatal("second recovery did not finish after the first released the lock")
 	}
 
-	if got := restoreCalls.Load(); got != 3 {
-		t.Fatalf("only the first recovery should restore the three generic snapshots; SmartDNS uses its verified restore path; got %d restore calls", got)
+	if got := restoreCalls.Load(); got != 4 {
+		t.Fatalf("only the first recovery should discard the legacy resolver file and restore the three Mihomo snapshots; got %d restore calls", got)
 	}
 	if _, err := os.Lstat(configTransactionRecoveryPath()); !os.IsNotExist(err) {
 		t.Fatalf("recovery journal should be removed only after serialized restoration: %v", err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "smartdns.conf")); !os.IsNotExist(err) {
+		t.Fatalf("retired SmartDNS config must be removed during serialized recovery: %v", err)
+	}
 	for name, want := range map[string][]byte{
-		"smartdns.conf":                 []byte("old-smartdns"),
 		"config.yaml":                   []byte("old-mihomo"),
 		"controller-route-cidrs.json":   []byte("old-routes"),
 		"controller-config.yaml":        []byte("old-controller"),

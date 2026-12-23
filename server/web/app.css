@@ -1121,32 +1121,28 @@ html, body, #app {
 .smartdns-console-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .smartdns-console-header .card-title{margin:0}
 .smartdns-console-header .import-note{margin:5px 0 0}
-.smartdns-status-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 15px;background:var(--surface-muted);border:1px solid var(--border);border-radius:12px}
 .smartdns-status-head>div{display:flex;flex-direction:column;gap:3px;min-width:160px}
 .smartdns-status-head strong{font-size:14px;overflow-wrap:anywhere}
-.smartdns-status-description{margin:0;color:var(--sub);font-size:12px;max-width:680px}
-.smartdns-status-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.smartdns-status-item{display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px 13px;background:var(--surface-muted);border:1px solid var(--border);border-radius:10px}
+
 .smartdns-status-item>span,.smartdns-config-meta>span{font-size:12px;color:var(--sub)}
 .smartdns-status-item>strong{font-size:13px;font-weight:650;overflow-wrap:anywhere}
 .smartdns-error{margin-top:0}
 .smartdns-actions,.smartdns-inline-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.smartdns-section{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
-.smartdns-section>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;cursor:pointer;list-style:none;font-weight:650}
-.smartdns-section>summary::-webkit-details-marker{display:none}
-.smartdns-section>summary:after{content:'＋';color:var(--sub);font-size:17px}
-.smartdns-section[open]>summary:after{content:'－'}
-.smartdns-section>summary small{margin-left:auto;color:var(--sub);font-size:12px;font-weight:450;text-align:right}
-.smartdns-section-body{padding:0 16px 16px;border-top:1px solid var(--border)}
-.smartdns-section-body .import-note{margin:12px 0}
-.smartdns-inline-controls .el-select{width:min(100%,360px)}
+.node-config-section{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.node-config-section>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;cursor:pointer;list-style:none;font-weight:650}
+.node-config-section>summary::-webkit-details-marker{display:none}
+.node-config-section>summary:after{content:'＋';color:var(--sub);font-size:17px}
+.node-config-section[open]>summary:after{content:'－'}
+.node-config-section>summary small{margin-left:auto;color:var(--sub);font-size:12px;font-weight:450;text-align:right}
+.node-config-section-body{padding:0 16px 16px;border-top:1px solid var(--border)}
+.node-config-section-body .import-note{margin:12px 0}
 .smartdns-config-meta{display:flex;flex-direction:column;gap:5px;margin:12px 0}
 .smartdns-config-meta code{font-size:12px;overflow-wrap:anywhere;color:var(--sub)}
 .machine-smartdns{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--border)}
 .machine-smartdns-title{display:flex;align-items:center;gap:9px;flex:1 1 240px;min-width:0;flex-wrap:wrap}
 .machine-smartdns-title strong{font-size:13px}
-@media(max-width:900px){.smartdns-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.smartdns-status-grid{grid-template-columns:1fr 1fr}.smartdns-status-item{padding:10px}.smartdns-section>summary{align-items:flex-start;flex-wrap:wrap}.smartdns-section>summary small{width:100%;margin:0;text-align:left}.smartdns-actions>*{flex:1 1 auto}.smartdns-inline-controls .el-select{width:100%}.smartdns-status-head{display:block}.smartdns-status-description{margin-top:8px}}
+@media(max-width:900px){}
+@media(max-width:560px){.node-config-section>summary{align-items:flex-start;flex-wrap:wrap}.node-config-section>summary small{width:100%;margin:0;text-align:left}}
 
 
 /* Shared interaction and accessibility baseline. Keep focus visible for keyboard users. */
@@ -1285,8 +1281,7 @@ html, body, #app {
 .config-dns-input textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
 .node-yaml-editor textarea{min-height:360px}
 .smartdns-yaml-editor textarea{min-height:220px}
-.smartdns-status-grid{min-width:0}
-.smartdns-status-item{min-width:0;overflow-wrap:anywhere}
+
 .smartdns-status-item strong{overflow-wrap:anywhere;word-break:break-word}
 .smartdns-config-meta code{max-width:100%;overflow-wrap:anywhere;word-break:break-all}
 .node-config-actions>.el-button{min-width:0}

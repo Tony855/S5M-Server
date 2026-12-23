@@ -1,6 +1,12 @@
-name: S5M Agent SmartDNS Release
+name: S5M Agent Mihomo-only Release
 
 on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - ".github/workflows/release.yml"
+      - "s5m-agent/**"
+      - "scripts/tests/agent-empty-volume-registration.sh"
   workflow_dispatch:
     inputs:
       version:
@@ -17,13 +23,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: s5m-agent-smartdns-release-${{ github.ref }}
+  group: s5m-agent-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/tony855/s5m-agent-smartdns
-  NO_SMARTDNS_IMAGE_NAME: ghcr.io/tony855/s5m-agent-no-smartdns
-  SMARTDNS_COMMIT: 21c940edc65520849ba03544c5cf8d9cf326e680
+  IMAGE_NAME: ghcr.io/tony855/s5m-agent
 
 jobs:
   agent-go-validation:
@@ -39,14 +43,12 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       image_tags: ${{ steps.version.outputs.image_tags }}
-      no_smartdns_image_tags: ${{ steps.version.outputs.no_smartdns_image_tags }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Checkout full history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-
       - name: Validate tag and source branch
         id: version
         shell: bash
@@ -67,264 +69,53 @@ jobs:
             tag="$INPUT_VERSION"
             prerelease="$INPUT_PRERELEASE"
             if [[ "$tag" =~ -(alpha|beta|rc)\.[0-9]+$ ]]; then
-              [[ "$prerelease" == "true" ]] || {
-                echo "Prerelease versions (alpha/beta/rc) must set prerelease=true." >&2
-                exit 1
-              }
+              [[ "$prerelease" == "true" ]] || { echo "Prerelease suffix requires prerelease=true." >&2; exit 1; }
             else
-              [[ "$prerelease" != "true" ]] || {
-                echo "prerelease=true requires an alpha, beta, or rc version suffix." >&2
-                exit 1
-              }
+              [[ "$prerelease" != "true" ]] || { echo "prerelease=true requires alpha/beta/rc suffix." >&2; exit 1; }
             fi
           elif [[ "$EVENT_NAME" == "pull_request" ]]; then
-            [[ "${GITHUB_BASE_REF:-}" == "main" ]] || {
-              echo "Release validation pull requests must target main." >&2
-              exit 1
-            }
-            # CI-only version: execute all build/runtime tests without publishing.
             tag="v0.0.0-ci"
             prerelease="true"
           else
-            [[ "$REF_TYPE" == "tag" ]] || {
-              echo "Release workflow only accepts main dispatches or version tags." >&2
-              exit 1
-            }
+            [[ "$REF_TYPE" == "tag" ]] || { echo "Release workflow accepts main dispatches, pull requests to dev, or version tags." >&2; exit 1; }
             tag="$REF_NAME"
             prerelease="false"
             [[ ! "$tag" =~ -(alpha|beta|rc)(\.|$) ]] || prerelease="true"
           fi
-
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             version="0.0.0-ci"
           else
             [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[0-9]+)?$ ]] || {
-              echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N, e.g. v1.2.0." >&2
+              echo "Invalid version: $tag. Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N." >&2
               exit 1
             }
             version="${tag#v}"
           fi
-          major_minor="$(printf '%s' "$version" | sed -E 's/^([0-9]+\.[0-9]+)\..*/\1/')"
-          # Publish immutable version tags first. Floating stable tags are
-          # promoted only after both image variants have been published.
           image_tags="$IMAGE_NAME:$version"
-          no_smartdns_image_tags="$NO_SMARTDNS_IMAGE_NAME:$version"
-
-          git fetch origin main --force
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            git fetch origin main --force
             git merge-base --is-ancestor "$COMMIT_SHA" origin/main || {
               echo "The release commit must already be contained in origin/main." >&2
               exit 1
             }
           fi
-
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]] &&
              git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             echo "Tag $tag already exists. Use a new version number." >&2
             exit 1
           fi
-
           {
             echo "tag=$tag"
             echo "version=$version"
-            echo "image_tags<<EOF"
-            printf '%s\n' "$image_tags"
-            echo "EOF"
-            echo "no_smartdns_image_tags<<EOF"
-            printf '%s\n' "$no_smartdns_image_tags"
-            echo "EOF"
+            echo "image_tags=$image_tags"
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
-  test-amd64:
-    name: AMD64 build and runtime verification
+  test-agent:
+    name: Unified Mihomo-only Agent build and runtime verification (${{ matrix.arch }})
     needs: [prepare, agent-go-validation]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Validate self-contained deployment bundle inputs
-        run: bash scripts/tests/release-deployment-bundle.sh
-      - name: SmartDNS config fault tests
-        run: sh s5m-agent/smartdns/tests/config-init-faults.sh
-      - name: Build AMD64 image
-        run: |
-          docker build --platform linux/amd64 \
-            --build-arg SMARTDNS_COMMIT="$SMARTDNS_COMMIT" \
-            -f s5m-agent/Dockerfile.smartdns \
-            -t s5m-agent-smartdns:release-amd64 .
-      - name: Verify image services and DNS
-        shell: bash
-        run: |
-          set -euo pipefail
-          container=s5m-release-amd64
-          network=s5m-release-amd64-ipv6
-          data_dir="$(mktemp -d)"
-          proxy_pid=""
-          cleanup() {
-            docker rm -f "$container" >/dev/null 2>&1 || true
-            docker network rm "$network" >/dev/null 2>&1 || true
-            if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" >/dev/null 2>&1 || true; wait "$proxy_pid" 2>/dev/null || true; fi
-            sudo rm -rf "$data_dir"
-          }
-          trap cleanup EXIT
-          # Exercise the exact first-install registration-pending state before seeding the DNS fixture.
-          bash scripts/tests/agent-empty-volume-registration.sh s5m-agent-smartdns:release-amd64
-          # CI-only fixture allows SmartDNS DoT while other processes stay fail-closed.
-          install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
-          # Model a successfully bound Agent; the empty-volume test above deliberately remains unbound.
-          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
-          chmod 0600 "$data_dir/agent.json"
-          printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:2 attempts:1\n' > "$data_dir/resolv.conf"
-          sudo modprobe tun || true
-          if [[ ! -c /dev/net/tun ]]; then
-            sudo mkdir -p /dev/net
-            sudo mknod /dev/net/tun c 10 200
-            sudo chmod 600 /dev/net/tun
-          fi
-          docker network create --ipv6 --subnet fd42:534d:5:3::/64 "$network" >/dev/null
-          proxy_gateway="$(docker network inspect "$network" | python3 -c 'import ipaddress, json, sys; configs=json.load(sys.stdin)[0]["IPAM"]["Config"]; print(next(ipaddress.ip_address(item["Gateway"]) for item in configs if item.get("Gateway") and ipaddress.ip_address(item["Gateway"]).version == 4))')"
-          [[ "$proxy_gateway" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]] || { echo "Could not resolve IPv4 Docker bridge gateway: $proxy_gateway" >&2; exit 1; }
-          sed "s/__CI_PROXY_GATEWAY__/${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
-          python3 scripts/tests/socks5-test-proxy.py --listen 0.0.0.0:1080 > "$data_dir/ci-socks5-proxy.log" 2>&1 &
-          proxy_pid=$!
-          for attempt in $(seq 1 20); do
-            if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' 2>/dev/null; then break; fi
-            sleep 0.25
-          done
-          python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' || { cat "$data_dir/ci-socks5-proxy.log"; exit 1; }
-          docker run -d --name "$container" --restart no \
-            --network "$network" --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun \
-            --dns=8.8.8.8 --dns=1.1.1.1 \
-            --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 \
-            -p 127.0.0.1::80/tcp -v "$data_dir/resolv.conf:/etc/resolv.conf:ro" -v "$data_dir:/data" \
-            s5m-agent-smartdns:release-amd64 >/dev/null
-          for attempt in $(seq 1 60); do
-            state="$(docker inspect --format '{{.State.Status}}' "$container")"
-            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container")"
-            [[ "$state" == running ]] || { docker logs "$container"; exit 1; }
-            [[ "$health" == healthy ]] && docker exec "$container" pidof smartdns >/dev/null 2>&1 && break
-            sleep 2
-          done
-          [[ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" == healthy ]]
-          docker exec "$container" pidof mihomo >/dev/null
-          docker exec "$container" pidof smartdns >/dev/null || { docker logs "$container" >&2 || true; exit 1; }
-          docker exec "$container" /healthcheck.sh
-          docker exec "$container" sh -exc '
-            test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 0
-            dig +short +time=4 +tries=1 @127.0.0.1 -p 6053 example.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-            dig +tcp +short +time=4 +tries=1 @127.0.0.1 -p 6053 example.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-            AAAA_UDP="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 6053 cloudflare.com AAAA)"
-            printf "%s\n" "$AAAA_UDP" | grep -Eq "^[0-9a-fA-F:]+$" || { echo "SmartDNS UDP AAAA query failed" >&2; exit 1; }
-            AAAA_TCP="$(dig +tcp +short +time=6 +tries=1 @127.0.0.1 -p 6053 cloudflare.com AAAA)"
-            printf "%s\n" "$AAAA_TCP" | grep -Eq "^[0-9a-fA-F:]+$" || { echo "SmartDNS TCP AAAA query failed" >&2; exit 1; }
-            dig +short +time=6 +tries=1 @127.0.0.1 -p 6054 www.baidu.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-            dig +tcp +short +time=6 +tries=1 @127.0.0.1 -p 6054 www.baidu.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-          '
-          if docker port "$container" 7890/tcp 2>/dev/null | grep -q .; then
-            echo "Unexpected public proxy port 7890" >&2
-            exit 1
-          fi
-          if docker port "$container" 8088/tcp 2>/dev/null | grep -q .; then
-            echo "Mihomo controller API 8088 must not be published" >&2
-            exit 1
-          fi
-
-  test-arm64:
-    name: ARM64 build and runtime verification
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build ARM64 image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: s5m-agent/Dockerfile.smartdns
-          platforms: linux/arm64
-          load: true
-          push: false
-          tags: s5m-agent-smartdns:release-arm64
-          build-args: |
-            SMARTDNS_COMMIT=${{ env.SMARTDNS_COMMIT }}
-      - name: Verify ARM64 services and DNS
-        shell: bash
-        run: |
-          set -euo pipefail
-          container=s5m-release-arm64
-          network=s5m-release-arm64-ipv6
-          data_dir="$(mktemp -d)"
-          proxy_pid=""
-          cleanup() {
-            docker rm -f "$container" >/dev/null 2>&1 || true
-            docker network rm "$network" >/dev/null 2>&1 || true
-            if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" >/dev/null 2>&1 || true; wait "$proxy_pid" 2>/dev/null || true; fi
-            sudo rm -rf "$data_dir"
-          }
-          trap cleanup EXIT
-          # Exercise the exact first-install registration-pending state on ARM64 before seeding the DNS fixture.
-          bash scripts/tests/agent-empty-volume-registration.sh s5m-agent-smartdns:release-arm64
-          # CI-only fixture allows SmartDNS DoT while other processes stay fail-closed.
-          install -m 0600 "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" "$data_dir/config.yaml"
-          # Model a successfully bound Agent; the empty-volume test above deliberately remains unbound.
-          printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data_dir/agent.json"
-          chmod 0600 "$data_dir/agent.json"
-          printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\noptions timeout:2 attempts:1\n' > "$data_dir/resolv.conf"
-          sudo modprobe tun || true
-          if [[ ! -c /dev/net/tun ]]; then
-            sudo mkdir -p /dev/net
-            sudo mknod /dev/net/tun c 10 200
-            sudo chmod 600 /dev/net/tun
-          fi
-          docker network create --ipv6 --subnet fd42:534d:5:4::/64 "$network" >/dev/null
-          proxy_gateway="$(docker network inspect "$network" | python3 -c 'import ipaddress, json, sys; configs=json.load(sys.stdin)[0]["IPAM"]["Config"]; print(next(ipaddress.ip_address(item["Gateway"]) for item in configs if item.get("Gateway") and ipaddress.ip_address(item["Gateway"]).version == 4))')"
-          [[ "$proxy_gateway" =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]] || { echo "Could not resolve IPv4 Docker bridge gateway: $proxy_gateway" >&2; exit 1; }
-          sed "s/__CI_PROXY_GATEWAY__/${proxy_gateway}/g" "$GITHUB_WORKSPACE/s5m-agent/smartdns/tests/ci-mihomo-config.yaml" > "$data_dir/config.yaml"
-          python3 scripts/tests/socks5-test-proxy.py --listen 0.0.0.0:1080 > "$data_dir/ci-socks5-proxy.log" 2>&1 &
-          proxy_pid=$!
-          for attempt in $(seq 1 20); do
-            if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' 2>/dev/null; then break; fi
-            sleep 0.25
-          done
-          python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",1080),timeout=1); s.close()' || { cat "$data_dir/ci-socks5-proxy.log"; exit 1; }
-          docker run -d --name "$container" --platform linux/arm64 --restart no \
-            --network "$network" --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun \
-            --dns=8.8.8.8 --dns=1.1.1.1 \
-            --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0 \
-            -p 127.0.0.1::80/tcp -v "$data_dir/resolv.conf:/etc/resolv.conf:ro" -v "$data_dir:/data" \
-            s5m-agent-smartdns:release-arm64 >/dev/null
-          for attempt in $(seq 1 60); do
-            state="$(docker inspect --format '{{.State.Status}}' "$container")"
-            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$container")"
-            [[ "$state" == running ]] || { docker logs "$container"; exit 1; }
-            [[ "$health" == healthy ]] && docker exec "$container" pidof smartdns >/dev/null 2>&1 && break
-            sleep 2
-          done
-          [[ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" == healthy ]]
-          docker exec "$container" pidof mihomo >/dev/null
-          docker exec "$container" pidof smartdns >/dev/null || { docker logs "$container" >&2 || true; exit 1; }
-          docker exec "$container" /healthcheck.sh
-          docker exec "$container" sh -exc '
-            test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 0
-            dig +short +time=4 +tries=1 @127.0.0.1 -p 6053 example.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-            dig +tcp +short +time=4 +tries=1 @127.0.0.1 -p 6053 example.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-            AAAA_UDP="$(dig +short +time=6 +tries=1 @127.0.0.1 -p 6053 cloudflare.com AAAA)"
-            printf "%s\n" "$AAAA_UDP" | grep -Eq "^[0-9a-fA-F:]+$" || { echo "SmartDNS UDP AAAA query failed" >&2; exit 1; }
-            AAAA_TCP="$(dig +tcp +short +time=6 +tries=1 @127.0.0.1 -p 6053 cloudflare.com AAAA)"
-            printf "%s\n" "$AAAA_TCP" | grep -Eq "^[0-9a-fA-F:]+$" || { echo "SmartDNS TCP AAAA query failed" >&2; exit 1; }
-            dig +short +time=6 +tries=1 @127.0.0.1 -p 6054 www.baidu.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-            dig +tcp +short +time=6 +tries=1 @127.0.0.1 -p 6054 www.baidu.com A | grep -Eq "^[0-9]{1,3}([.][0-9]{1,3}){3}$"
-          '
-
-
-  test-no-smartdns:
-    name: No-SmartDNS image build and runtime verification
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -337,7 +128,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build no-SmartDNS image
+      - name: Build unified Agent image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
@@ -345,21 +136,28 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           push: false
-          tags: s5m-agent-no-smartdns:release-${{ matrix.arch }}
-      - name: Verify no-SmartDNS runtime
+          tags: s5m-agent:release-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.title=S5M Agent Mihomo-only
+            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Verify first-install registration and runtime DNS
         shell: bash
         run: |
           set -euo pipefail
-          name="s5m-release-no-smartdns-${{ matrix.arch }}"
+          image="s5m-agent:release-${{ matrix.arch }}"
+          bash scripts/tests/agent-empty-volume-registration.sh "$image"
+          name="s5m-release-agent-${{ matrix.arch }}"
           data="$(mktemp -d)"
           cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; sudo rm -rf "$data"; }
           trap cleanup EXIT
-          bash scripts/tests/agent-empty-volume-registration.sh "s5m-agent-no-smartdns:release-${{ matrix.arch }}"
           printf '%s\n' '{"central_url":"https://master.invalid","token":"ci-test-binding-token"}' > "$data/agent.json"
           chmod 0600 "$data/agent.json"
           sudo modprobe tun || true
           if [[ ! -c /dev/net/tun ]]; then sudo mkdir -p /dev/net; sudo mknod /dev/net/tun c 10 200; sudo chmod 600 /dev/net/tun; fi
-          docker run -d --name "$name" --platform "${{ matrix.platform }}" --restart no --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun -p 127.0.0.1::80/tcp -v "$data:/data" "s5m-agent-no-smartdns:release-${{ matrix.arch }}" >/dev/null
+          docker run -d --name "$name" --platform "${{ matrix.platform }}" --restart no \
+            --cap-add=NET_ADMIN --device=/dev/net/tun:/dev/net/tun \
+            -p 127.0.0.1::80/tcp -v "$data:/data" "$image" >/dev/null
           for attempt in $(seq 1 60); do
             state="$(docker inspect --format '{{.State.Status}}' "$name")"
             health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$name")"
@@ -369,7 +167,14 @@ jobs:
           done
           [[ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" == healthy ]] || { docker logs "$name"; exit 1; }
           docker exec "$name" /healthcheck.sh
-          docker exec "$name" sh -ec 'test ! -e /usr/sbin/smartdns; ! pidof smartdns; grep -q "127.0.0.1:5353" /app/default-config.yaml'
+          docker exec "$name" pidof mihomo >/dev/null
+          docker exec "$name" sh -ec '
+            test ! -e /usr/sbin/smartdns
+            ! command -v smartdns
+            ! pidof smartdns
+            grep -q "127.0.0.1:5353" /app/default-config.yaml
+            ! grep -Eq "127\.0\.0\.1:605[34]" /app/default-config.yaml
+          '
 
   test-routeros:
     name: RouterOS image build and runtime verification (${{ matrix.arch }})
@@ -466,13 +271,14 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+
   publish:
     concurrency:
       group: s5m-agent-ghcr-publish-${{ github.repository }}
       queue: max
-    name: Publish versioned multi-arch SmartDNS image
+    name: Publish unified multi-arch Agent image
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [prepare, test-amd64, test-arm64]
+    needs: [prepare, test-agent, test-routeros]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -487,33 +293,30 @@ jobs:
           GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
         run: |
           set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5MGHCR." >&2; exit 1; }
-      - name: Log in to GHCR with dedicated package token
+          test -n "$GHCR_USERNAME"
+          test -n "$GHCR_TOKEN"
+      - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets['S5MGHCR'] }}
-      - name: Build and push immutable version tags
+      - name: Build and push immutable multi-arch version tag
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: s5m-agent/Dockerfile.smartdns
+          file: s5m-agent/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          build-args: |
-            SMARTDNS_COMMIT=${{ env.SMARTDNS_COMMIT }}
-          tags: |
-            ${{ needs.prepare.outputs.image_tags }}
+          tags: ${{ needs.prepare.outputs.image_tags }}
           labels: |
-            org.opencontainers.image.title=S5M Agent + SmartDNS
+            org.opencontainers.image.title=S5M Agent Mihomo-only
             org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
-      - name: Verify published SmartDNS image identity and architectures
+      - name: Verify published image identity and architectures
         env:
           IMAGE_REF: ${{ needs.prepare.outputs.image_tags }}
           GHCR_USERNAME: ${{ github.repository_owner }}
@@ -522,48 +325,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Inspect the remote platform-specific manifests directly. Pulling both
-          # platforms into the same local Docker tag can leave the first
-          # platform cached and make docker image inspect report stale metadata.
           sudo apt-get update
           sudo apt-get install -y skopeo
           for expected_arch in amd64 arm64; do
-            metadata="$(skopeo inspect \
-              --override-os linux \
-              --override-arch "$expected_arch" \
-              --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
-              --format '{{.Architecture}}|{{ index .Labels "org.opencontainers.image.source" }}|{{ index .Labels "org.opencontainers.image.revision" }}' \
-              "docker://${IMAGE_REF}")"
+            metadata="$(skopeo inspect --override-os linux --override-arch "$expected_arch" --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" --format '{{.Architecture}}|{{ index .Labels "org.opencontainers.image.source" }}|{{ index .Labels "org.opencontainers.image.revision" }}' "docker://${IMAGE_REF}")"
             IFS='|' read -r actual_arch source revision <<< "$metadata"
-            [[ "$actual_arch" == "$expected_arch" ]] || {
-              echo "Unexpected architecture: $actual_arch (expected $expected_arch)" >&2
-              exit 1
-            }
-            [[ "$source" == "https://github.com/Tony855/S5M-Server" ]] || {
-              echo "Unexpected OCI source: $source" >&2
-              exit 1
-            }
-            [[ "$revision" == "$EXPECTED_REVISION" ]] || {
-              echo "Unexpected OCI revision: $revision (expected $EXPECTED_REVISION)" >&2
-              exit 1
-            }
+            [[ "$actual_arch" == "$expected_arch" ]]
+            [[ "$source" == "https://github.com/Tony855/S5M-Server" ]]
+            [[ "$revision" == "$EXPECTED_REVISION" ]]
           done
 
-
-  publish-no-smartdns:
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    name: Publish versioned no-SmartDNS multi-arch image
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [prepare, test-no-smartdns, agent-go-validation]
+  promote-stable-tags:
+    name: Promote verified Agent rolling tags
+    needs: [prepare, publish]
     runs-on: ubuntu-latest
+    if: needs.prepare.outputs.prerelease != 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     permissions:
-      contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Validate GHCR credentials
         env:
@@ -571,119 +350,24 @@ jobs:
           GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
         run: |
           set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5MGHCR." >&2; exit 1; }
-      - name: Log in to GHCR with dedicated package token
+          test -n "$GHCR_USERNAME"
+          test -n "$GHCR_TOKEN"
+      - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets['S5MGHCR'] }}
-      - name: Build and push versioned no-SmartDNS image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: s5m-agent/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ needs.prepare.outputs.no_smartdns_image_tags }}
-          labels: |
-            org.opencontainers.image.title=S5M Agent without SmartDNS
-            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            org.opencontainers.image.source=https://github.com/Tony855/S5M-Server
-            org.opencontainers.image.revision=${{ github.sha }}
-          provenance: true
-          sbom: true
-      - name: Verify published no-SmartDNS image identity and architectures
-        env:
-          IMAGE_REF: ${{ needs.prepare.outputs.no_smartdns_image_tags }}
-          GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
-          EXPECTED_REVISION: ${{ github.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Inspect the remote platform-specific manifests directly. Pulling both
-          # platforms into the same local Docker tag can leave the first
-          # platform cached and make docker image inspect report stale metadata.
-          sudo apt-get update
-          sudo apt-get install -y skopeo
-          for expected_arch in amd64 arm64; do
-            metadata="$(skopeo inspect \
-              --override-os linux \
-              --override-arch "$expected_arch" \
-              --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
-              --format '{{.Architecture}}|{{ index .Labels "org.opencontainers.image.source" }}|{{ index .Labels "org.opencontainers.image.revision" }}' \
-              "docker://${IMAGE_REF}")"
-            IFS='|' read -r actual_arch source revision <<< "$metadata"
-            [[ "$actual_arch" == "$expected_arch" ]] || {
-              echo "Unexpected architecture: $actual_arch (expected $expected_arch)" >&2
-              exit 1
-            }
-            [[ "$source" == "https://github.com/Tony855/S5M-Server" ]] || {
-              echo "Unexpected OCI source: $source" >&2
-              exit 1
-            }
-            [[ "$revision" == "$EXPECTED_REVISION" ]] || {
-              echo "Unexpected OCI revision: $revision (expected $EXPECTED_REVISION)" >&2
-              exit 1
-            }
-          done
-
-  promote-stable-tags:
-    concurrency:
-      group: s5m-agent-ghcr-publish-${{ github.repository }}
-      queue: max
-    name: Promote stable GHCR tags after both images publish
-    needs: [prepare, publish, publish-no-smartdns]
-    runs-on: ubuntu-latest
-    permissions:
-      packages: write
-    steps:
-      - name: Skip floating tags for prereleases
-        if: needs.prepare.outputs.prerelease == 'true'
-        run: echo "Prerelease images keep immutable version tags only."
-      - name: Set up Buildx
-        if: needs.prepare.outputs.prerelease != 'true'
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Validate GHCR credentials
-        if: needs.prepare.outputs.prerelease != 'true'
-        env:
-          GHCR_USERNAME: ${{ github.repository_owner }}
-          GHCR_TOKEN: ${{ secrets['S5MGHCR'] }}
-        run: |
-          set -euo pipefail
-          test -n "$GHCR_USERNAME" || { echo "Missing GitHub repository owner for GHCR login." >&2; exit 1; }
-          test -n "$GHCR_TOKEN" || { echo "Missing repository Actions secret S5MGHCR." >&2; exit 1; }
-      - name: Log in to GHCR with dedicated package token
-        if: needs.prepare.outputs.prerelease != 'true'
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets['S5MGHCR'] }}
-      - name: Promote both image variants together
-        if: needs.prepare.outputs.prerelease != 'true'
+      - name: Promote version to latest and major.minor
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
         run: |
-          set -Eeuo pipefail
+          set -euo pipefail
+          image=ghcr.io/tony855/s5m-agent
+          docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
           major_minor="${VERSION%.*}"
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
-          done
-          # Normal releases update rolling convenience tags, but never move
-          # the explicitly selected stable channel. Stable is promoted by
-          # the separate promote-stable workflow.
-          for image in \
-            ghcr.io/tony855/s5m-agent-smartdns \
-            ghcr.io/tony855/s5m-agent-no-smartdns; do
-            docker buildx imagetools create --tag "${image}:${major_minor}" "${image}:${VERSION}"
-            docker buildx imagetools create --tag "${image}:latest" "${image}:${VERSION}"
-          done
+          docker buildx imagetools create --tag "${image}:${major_minor}" "${image}:${VERSION}"
+          docker buildx imagetools create --tag "${image}:latest" "${image}:${VERSION}"
 
   server-container-release:
     name: Publish S5M-Server image using the release version
@@ -697,8 +381,16 @@ jobs:
       packages: write
 
   github-release:
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' &&
+      needs.prepare.result == 'success' &&
+      needs.test-agent.result == 'success' &&
+      needs.test-routeros.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.promote-stable-tags.result == 'success' || needs.promote-stable-tags.result == 'skipped') &&
+      (needs.server-container-release.result == 'success' || needs.server-container-release.result == 'skipped')
     name: Create GitHub Release
-    needs: [prepare, test-amd64, test-arm64, test-no-smartdns, test-routeros, publish, publish-no-smartdns, promote-stable-tags, server-container-release]
+    needs: [prepare, test-agent, test-routeros, publish, promote-stable-tags, server-container-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -713,7 +405,7 @@ jobs:
           pattern: s5m-agent-routeros-release-*
           path: dist
           merge-multiple: true
-      - name: Build downloadable deployment assets
+      - name: Build deployment bundle and unified image archives
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           GHCR_USERNAME: ${{ github.repository_owner }}
@@ -730,121 +422,52 @@ jobs:
           install -m 0644 s5m-agent/docker-compose.tun.yml "dist/${package}/s5m-agent/docker-compose.tun.yml"
           install -D -m 0644 docs/deployment/AGENT-DEPLOYMENT.md "dist/${package}/docs/deployment/AGENT-DEPLOYMENT.md"
           if [[ -f LICENSE ]]; then install -m 0644 LICENSE "dist/${package}/LICENSE"; fi
-          cat > "dist/${package}/README.txt" <<'EOF'
-          S5M Agent deployment bundle
-          ==========================
-          This archive contains the interactive deployment script, Docker Compose
-          examples, and deployment documentation for this exact source release.
-          
-          Start with:
-            chmod 0755 scripts/deploy-s5m-agent.sh
-            sudo ./scripts/deploy-s5m-agent.sh
-          
-          Official multi-architecture container images are published separately
-          to GHCR. See the GitHub Release notes for exact docker pull commands.
-          EOF
+          printf '%s\n' "S5M Agent Mihomo-only deployment bundle" "Use scripts/deploy-s5m-agent.sh to install the matching release image." > "dist/${package}/README.txt"
           tar -C dist -czf "dist/${package}.tar.gz" "${package}"
           (cd dist && zip -qr "${package}.zip" "${package}")
-
-          # Export each published architecture as a Docker-loadable archive.
           sudo apt-get update
           sudo apt-get install -y skopeo
-          for variant in smartdns no-smartdns; do
-            if [[ "$variant" == smartdns ]]; then
-              image="ghcr.io/tony855/s5m-agent-smartdns"
-            else
-              image="ghcr.io/tony855/s5m-agent-no-smartdns"
-            fi
-
-            # Fail the Release if the published tag is not a real two-architecture OCI index.
-            manifest="$(skopeo inspect --raw --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
-            printf '%s' "$manifest" | jq -e '
-              [.manifests[]? | select(.platform.os == "linux") | .platform.architecture] |
-              unique | sort == ["amd64", "arm64"]
-            ' >/dev/null || {
-              echo "Published image ${image}:${VERSION} is missing linux/amd64 or linux/arm64." >&2
-              exit 1
-            }
-
-            for arch in amd64 arm64; do
-              archive="s5m-agent-${VERSION}-${variant}-linux-${arch}.docker.tar"
-              skopeo copy --override-os linux --override-arch "$arch" \
-                --src-creds "${GHCR_USERNAME}:${GHCR_TOKEN}" \
-                "docker://${image}:${VERSION}" \
-                "docker-archive:dist/${archive}:${image}:${VERSION}"
-              gzip -9 "dist/${archive}"
-            done
+          image=ghcr.io/tony855/s5m-agent
+          manifest="$(skopeo inspect --raw --creds "${GHCR_USERNAME}:${GHCR_TOKEN}" "docker://${image}:${VERSION}")"
+          printf '%s' "$manifest" | jq -e '[.manifests[]? | select(.platform.os == "linux") | .platform.architecture] | unique | sort == ["amd64","arm64"]' >/dev/null
+          for arch in amd64 arm64; do
+            archive="s5m-agent-${VERSION}-linux-${arch}.docker.tar"
+            skopeo copy --override-os linux --override-arch "$arch" --src-creds "${GHCR_USERNAME}:${GHCR_TOKEN}" "docker://${image}:${VERSION}" "docker-archive:dist/${archive}:${image}:${VERSION}"
+            gzip -9 "dist/${archive}"
           done
           (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
-          for required in \
-            "dist/${package}.tar.gz" \
-            "dist/${package}.zip" \
-            "dist/${package}/scripts/lib/agent-image-export.sh" \
-            "dist/s5m-agent-${VERSION}-smartdns-linux-amd64.docker.tar.gz" \
-            "dist/s5m-agent-${VERSION}-smartdns-linux-arm64.docker.tar.gz" \
-            "dist/s5m-agent-${VERSION}-no-smartdns-linux-amd64.docker.tar.gz" \
-            "dist/s5m-agent-${VERSION}-no-smartdns-linux-arm64.docker.tar.gz" \
-            "dist/s5m-agent-${VERSION}-routeros-amd64.tar.gz" \
-            "dist/s5m-agent-${VERSION}-routeros-arm64.tar.gz" \
-            "dist/SHA256SUMS"; do
+          for required in "dist/${package}.tar.gz" "dist/${package}.zip" "dist/s5m-agent-${VERSION}-linux-amd64.docker.tar.gz" "dist/s5m-agent-${VERSION}-linux-arm64.docker.tar.gz" "dist/s5m-agent-${VERSION}-routeros-amd64.tar.gz" "dist/s5m-agent-${VERSION}-routeros-arm64.tar.gz" "dist/SHA256SUMS"; do
             test -s "$required" || { echo "Missing release asset: $required" >&2; exit 1; }
           done
           (cd dist && sha256sum -c SHA256SUMS)
-          ls -lh dist
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: S5M Agent + SmartDNS ${{ needs.prepare.outputs.tag }}
+          name: S5M Agent Mihomo-only ${{ needs.prepare.outputs.tag }}
           generate_release_notes: true
           files: |
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.tar.gz
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-deployment.zip
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-amd64.docker.tar.gz
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-smartdns-linux-arm64.docker.tar.gz
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-amd64.docker.tar.gz
-            dist/s5m-agent-${{ needs.prepare.outputs.version }}-no-smartdns-linux-arm64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-linux-amd64.docker.tar.gz
+            dist/s5m-agent-${{ needs.prepare.outputs.version }}-linux-arm64.docker.tar.gz
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-routeros-amd64.tar.gz
             dist/s5m-agent-${{ needs.prepare.outputs.version }}-routeros-arm64.tar.gz
             dist/SHA256SUMS
           append_body: true
           body: |
             ## Downloads
+            - Deployment bundle with the interactive installer and Compose examples.
+            - Unified Mihomo-only Agent image archives for linux/amd64 and linux/arm64.
+            - RouterOS-only Agent + Mihomo archives for AMD64 and ARM64. RouterOS images are Release attachments only and are not published to GHCR.
+            - SHA256SUMS for integrity verification.
 
-            Release assets include:
-            - Deployment bundle (.tar.gz and .zip) with the interactive deployment script and Compose examples.
-            - Docker-loadable image archives for SmartDNS and no-SmartDNS, each for linux/amd64 and linux/arm64.
-            - RouterOS-only Agent + Mihomo image archives for AMD64 and ARM64. RouterOS images are Release attachments only and are not published to GHCR.
-            - SHA256SUMS for integrity verification. Verify with: sha256sum -c SHA256SUMS.
+            ## Container image
+            `docker pull ghcr.io/tony855/s5m-agent:${{ needs.prepare.outputs.version }}`
+            `docker pull ghcr.io/tony855/s5m-agent:stable`
 
-            To import a downloaded image archive, decompress it and run docker load -i <image-archive.tar>.
-
-            ## Container images
-
-            Multi-architecture images are published to GitHub Container Registry for `linux/amd64` and `linux/arm64`.
-
-            **S5M Agent + SmartDNS**
-            ```bash
-            # Exact immutable release
-            docker pull ghcr.io/tony855/s5m-agent-smartdns:${{ needs.prepare.outputs.version }}
-            # Explicitly selected stable release (promoted manually)
-            docker pull ghcr.io/tony855/s5m-agent-smartdns:stable
-            ```
-            [Open SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-smartdns)
-
-            **S5M Agent without SmartDNS**
-            ```bash
-            # Exact immutable release
-            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:${{ needs.prepare.outputs.version }}
-            # Explicitly selected stable release (promoted manually)
-            docker pull ghcr.io/tony855/s5m-agent-no-smartdns:stable
-            ```
-            [Open no-SmartDNS image package](https://github.com/users/Tony855/packages/container/package/s5m-agent-no-smartdns)
-
-            ## Release channel
-            The stable channel is promoted manually by the `Promote S5M Agent Stable Release` workflow using an exact existing release version. Ordinary releases do not move the `stable` image tags or change the GitHub Latest Release selection. Alpha/Beta/RC releases cannot be promoted.
+            The stable channel is promoted separately using an exact verified release version. Alpha/Beta/RC releases cannot be promoted.
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           make_latest: false
           fail_on_unmatched_files: true

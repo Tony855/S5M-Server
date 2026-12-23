@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 type agentRuntimeMode string
@@ -21,7 +20,7 @@ const (
 	agentRuntimeLocked agentRuntimeMode = "locked"
 )
 
-const agentRuntimeStateSchemaVersion = 2
+const agentRuntimeStateSchemaVersion = 3
 
 type agentRuntimeLifecycleState struct {
 	SchemaVersion int `json:"schema_version"`
@@ -34,13 +33,14 @@ type agentRuntimeLifecycleState struct {
 	ActivatedGeneration uint64 `json:"activated_generation"`
 	PolicySHA256 string `json:"policy_sha256"`
 	LastKnownGoodSHA256 string `json:"last_known_good_sha256"`
-	LastKnownGoodSmartDNSSHA256 string `json:"last_known_good_smartdns_sha256"`
+	// Deprecated in-memory compatibility only; schema v3 never persists SmartDNS digests.
+	LastKnownGoodSmartDNSSHA256 string `json:"-"`
 	LastKnownGoodGeneration uint64 `json:"last_known_good_generation"`
 	AppliedSHA256 string `json:"applied_sha256,omitempty"`
-	AppliedSmartDNSSHA256 string `json:"applied_smartdns_sha256,omitempty"`
+	AppliedSmartDNSSHA256 string `json:"-"`
 	PendingRequestID string `json:"pending_request_id,omitempty"`
 	PendingPolicySHA256 string `json:"pending_policy_sha256,omitempty"`
-	PendingSmartDNSSHA256 string `json:"pending_smartdns_sha256,omitempty"`
+	PendingSmartDNSSHA256 string `json:"-"`
 	PendingFrom agentRuntimeMode `json:"pending_from,omitempty"`
 	LastActivatedRequestID string `json:"last_activated_request_id,omitempty"`
 	ActivationReceiptPending bool `json:"activation_receipt_pending,omitempty"`
@@ -55,8 +55,7 @@ func agentRuntimeLifecycleStatePath() string {
 
 func currentAgentRuntimeCapability() string {
 	if isRouterOSRuntime() { return "routeros" }
-	if !smartDNSFeatureSupported() { return "no_smartdns" }
-	return "smartdns"
+	return "mihomo_only"
 }
 
 func validAgentRuntimeSHA256(value string, optional bool) bool {
@@ -82,7 +81,7 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	default:
 		return fmt.Errorf("%w: unknown mode %q", errAgentRuntimeStateCorrupt, s.Mode)
 	}
-	if s.Capability != "smartdns" && s.Capability != "no_smartdns" && s.Capability != "routeros" {
+	if s.Capability != "smartdns" && s.Capability != "no_smartdns" && s.Capability != "mihomo_only" && s.Capability != "routeros" {
 		return fmt.Errorf("%w: invalid image capability", errAgentRuntimeStateCorrupt)
 	}
 	if s.PolicyActivated != s.EverManaged {
@@ -100,11 +99,8 @@ func validateAgentRuntimeLifecycleState(s agentRuntimeLifecycleState) error {
 	}
 	if !validAgentRuntimeSHA256(s.PolicySHA256, true) ||
 		!validAgentRuntimeSHA256(s.LastKnownGoodSHA256, true) ||
-		!validAgentRuntimeSHA256(s.LastKnownGoodSmartDNSSHA256, true) ||
 		!validAgentRuntimeSHA256(s.AppliedSHA256, true) ||
-		!validAgentRuntimeSHA256(s.AppliedSmartDNSSHA256, true) ||
-		!validAgentRuntimeSHA256(s.PendingPolicySHA256, true) ||
-		!validAgentRuntimeSHA256(s.PendingSmartDNSSHA256, true) {
+		!validAgentRuntimeSHA256(s.PendingPolicySHA256, true) {
 		return fmt.Errorf("%w: invalid policy digest", errAgentRuntimeStateCorrupt)
 	}
 	if s.Mode == agentRuntimeManaged && (!s.PolicyActivated || s.Generation == 0 ||
@@ -147,6 +143,24 @@ func readAgentRuntimeLifecycleState() (agentRuntimeLifecycleState, error) {
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: %v", errAgentRuntimeStateCorrupt, err)
 	}
+	// Schema v2 persisted separate SmartDNS digests. Migrate them away exactly
+	// once: lifecycle identity and the Mihomo digest remain authoritative.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: %v", errAgentRuntimeStateCorrupt, err)
+	}
+	var version int
+	if err := json.Unmarshal(raw["schema_version"], &version); err != nil {
+		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: missing schema version", errAgentRuntimeStateCorrupt)
+	}
+	if version == 2 {
+		delete(raw, "last_known_good_smartdns_sha256")
+		delete(raw, "applied_smartdns_sha256")
+		delete(raw, "pending_smartdns_sha256")
+		raw["schema_version"] = json.RawMessage("3")
+		data, err = json.Marshal(raw)
+		if err != nil { return agentRuntimeLifecycleState{}, fmt.Errorf("%w: %v", errAgentRuntimeStateCorrupt, err) }
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var state agentRuntimeLifecycleState
@@ -154,8 +168,20 @@ func readAgentRuntimeLifecycleState() (agentRuntimeLifecycleState, error) {
 		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: %v", errAgentRuntimeStateCorrupt, err)
 	}
 	if err := validateAgentRuntimeLifecycleState(state); err != nil { return agentRuntimeLifecycleState{}, err }
-	if state.Capability != currentAgentRuntimeCapability() {
-		return agentRuntimeLifecycleState{}, fmt.Errorf("%w: image capability changed from %s to %s", errAgentRuntimeStateCorrupt, state.Capability, currentAgentRuntimeCapability())
+	currentCapability := currentAgentRuntimeCapability()
+	migrated := version == 2
+	if state.Capability != currentCapability {
+		// One-way migration from historical image markers to the Mihomo-only runtime.
+		if (state.Capability != "smartdns" && state.Capability != "no_smartdns") || currentCapability != "mihomo_only" {
+			return agentRuntimeLifecycleState{}, fmt.Errorf("%w: image capability changed from %s to %s", errAgentRuntimeStateCorrupt, state.Capability, currentCapability)
+		}
+		state.Capability = currentCapability
+		migrated = true
+	}
+	if migrated {
+		if err := writeAgentRuntimeLifecycleState(state); err != nil {
+			return agentRuntimeLifecycleState{}, fmt.Errorf("migrate legacy Agent lifecycle state to schema v3: %w", err)
+		}
 	}
 	return state, nil
 }
@@ -179,7 +205,7 @@ func initializeAgentRuntimeLifecycleState() error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err == nil { return nil }
 	if !os.IsNotExist(err) { return fmt.Errorf("refusing to replace invalid Agent runtime state: %w", err) }
-	_, bindingErr := readSmartDNSFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
+	_, bindingErr := readTransactionFileNoFollow(filepath.Join(mihomoHome(), "agent.json"), 64<<10)
 	if bindingErr != nil && !os.IsNotExist(bindingErr) {
 		return fmt.Errorf("cannot establish clean unbound installation: %w", bindingErr)
 	}
@@ -228,22 +254,7 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 // validateAgentUnchangedConfigForLifecycle prevents an unchanged response from
 // acknowledging a controller snapshot that is not the Agent's durably activated
 // Managed generation. Bootstrap compatibility is limited to generation zero.
-// validateAgentSmartDNSSnapshotPair rejects partial SmartDNS snapshots. A
-// digest without bytes (or bytes without a digest) cannot be part of an immutable
-// cross-component Apply transaction.
-func validateAgentSmartDNSSnapshotPair(yamlPayload, digest string) error {
-	hasPayload := strings.TrimSpace(yamlPayload) != ""
-	hasDigest := strings.TrimSpace(digest) != ""
-	if hasPayload != hasDigest {
-		return fmt.Errorf("SmartDNS YAML and SHA-256 must be supplied together")
-	}
-	if hasDigest && !validAgentRuntimeSHA256(strings.TrimSpace(digest), false) {
-		return fmt.Errorf("SmartDNS snapshot SHA-256 is invalid")
-	}
-	return nil
-}
-
-func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, smartDNSDigest string) error {
+func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil {
 		return fmt.Errorf("cannot validate unchanged config against Agent lifecycle state: %w", err)
@@ -257,24 +268,23 @@ func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, s
 	if state.Mode != agentRuntimeManaged || state.Generation != generation ||
 		state.AppliedGeneration != generation || state.AcknowledgedGeneration != generation ||
 		state.ActivatedGeneration != generation || state.PolicySHA256 != policyDigest ||
-		state.LastKnownGoodSHA256 != policyDigest || state.LastKnownGoodSmartDNSSHA256 != smartDNSDigest {
+		state.LastKnownGoodSHA256 != policyDigest {
 		return fmt.Errorf("controller unchanged response does not match the durably active Agent generation and digest set")
 	}
 	return nil
 }
 
 // beginAgentManagedPolicyApply durably reserves a strictly newer generation
-// and binds it to one request and both canonical payload digests before mutation.
-func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+// and binds it to one request and the canonical Mihomo policy digest before mutation.
+func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
-	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) ||
-		!validAgentRuntimeSHA256(smartDNSDigest, true) {
+	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) {
 		return fmt.Errorf("policy transaction request identity or digest is invalid")
 	}
 	if state.Mode == agentRuntimeManagedPending {
 		if state.Generation == generation && state.PendingRequestID == requestID &&
-			state.PendingPolicySHA256 == policyDigest && state.PendingSmartDNSSHA256 == smartDNSDigest {
+			state.PendingPolicySHA256 == policyDigest {
 			return nil // Resume only the exact durable transaction after reconnect/restart.
 		}
 		return fmt.Errorf("a different Agent policy transaction is already pending")
@@ -293,23 +303,20 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 	state.Generation = generation
 	state.PendingRequestID = requestID
 	state.PendingPolicySHA256 = policyDigest
-	state.PendingSmartDNSSHA256 = smartDNSDigest
 	return writeAgentRuntimeLifecycleState(state)
 }
 
 // markAgentManagedPolicyApplied records a successful local transaction only;
 // it does not imply Master acknowledgement or Managed activation.
-func markAgentManagedPolicyApplied(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+func markAgentManagedPolicyApplied(generation uint64, requestID, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending || state.Generation != generation ||
-		state.PendingRequestID != requestID || state.PendingPolicySHA256 != policyDigest ||
-		state.PendingSmartDNSSHA256 != smartDNSDigest {
+		state.PendingRequestID != requestID || state.PendingPolicySHA256 != policyDigest {
 		return fmt.Errorf("Applied transition does not match the pending Agent transaction")
 	}
 	state.AppliedGeneration = generation
 	state.AppliedSHA256 = policyDigest
-	state.AppliedSmartDNSSHA256 = smartDNSDigest
 	return writeAgentRuntimeLifecycleState(state)
 }
 
@@ -319,8 +326,7 @@ func acknowledgeAgentManagedPolicy(generation uint64, requestID, policyDigest st
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending || state.AppliedGeneration != generation ||
-		state.PendingRequestID != requestID || state.AppliedSHA256 != policyDigest ||
-		state.AppliedSmartDNSSHA256 != state.PendingSmartDNSSHA256 {
+		state.PendingRequestID != requestID || state.AppliedSHA256 != policyDigest {
 		return fmt.Errorf("Master acknowledgement does not match the applied Agent transaction")
 	}
 	state.AcknowledgedGeneration = generation
@@ -344,24 +350,22 @@ func activateAgentManagedPolicy(generation uint64, requestID, digest string) err
 	state.ActivatedGeneration = generation
 	state.PolicySHA256 = digest
 	state.LastKnownGoodSHA256 = digest
-	state.LastKnownGoodSmartDNSSHA256 = state.AppliedSmartDNSSHA256
 	state.LastKnownGoodGeneration = generation
 	state.LastActivatedRequestID = requestID
 	state.ActivationReceiptPending = true
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	return writeAgentRuntimeLifecycleState(state)
 }
 
 // acknowledgeAgentManagedActivationReceipt clears the retry latch only after the
 // controller confirms this exact locally activated generation and digest pair.
-func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if (state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked) || !state.ActivationReceiptPending ||
 		state.ActivatedGeneration != generation || state.LastActivatedRequestID != requestID ||
-		state.PolicySHA256 != policyDigest || state.LastKnownGoodSmartDNSSHA256 != smartDNSDigest {
+		state.PolicySHA256 != policyDigest {
 		return fmt.Errorf("controller activation receipt acknowledgement does not match the locally activated generation")
 	}
 	state.ActivationReceiptPending = false
@@ -384,7 +388,6 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 		state.Mode = agentRuntimeManaged
 		state.AppliedGeneration = state.LastKnownGoodGeneration
 		state.AppliedSHA256 = state.LastKnownGoodSHA256
-		state.AppliedSmartDNSSHA256 = state.LastKnownGoodSmartDNSSHA256
 		state.AcknowledgedGeneration = state.LastKnownGoodGeneration
 		state.ActivatedGeneration = state.LastKnownGoodGeneration
 		state.PolicySHA256 = state.LastKnownGoodSHA256
@@ -394,14 +397,13 @@ func abortAgentManagedPolicyApply(rollbackSucceeded bool, restoredDigest string)
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	return writeAgentRuntimeLifecycleState(state)
 }
 
 // recoverLockedAgentRuntimeAfterConfigTransactionRecovery returns a previously
 // Managed Agent to its exact LKG only after startup recovery has restored the
 // prepared transaction's file snapshots and those snapshots match the durable
-// LKG digest pair. This narrowly repairs a lock caused by an interrupted
+// Mihomo LKG digest. This narrowly repairs a lock caused by an interrupted
 // rollback; unrelated Locked states without a recovered prepared journal stay
 // Locked.
 func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransactionRecoveryRecord) error {
@@ -420,26 +422,11 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	if controllerConfigHash(record.Mihomo.Data) != state.LastKnownGoodSHA256 {
 		return nil
 	}
-	restoredSmartDNSHash := ""
-	if record.SmartDNS.Existed {
-		restoredSmartDNSHash = controllerConfigHash(record.SmartDNS.Data)
-	}
-	if restoredSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
-		return nil
-	}
+	// A current Mihomo-only image owns exactly one runtime snapshot. Historical
+	// SmartDNS hashes may still exist in a schema-v2 state during migration, but
+	// they must not block recovery or cause the removed daemon/file to be read.
 	currentMihomo, err := os.ReadFile(mihomoConfigPath())
 	if err != nil || controllerConfigHash(currentMihomo) != state.LastKnownGoodSHA256 {
-		return nil
-	}
-	currentSmartDNS, err := readSmartDNSFileNoFollow(smartDNSConfigPath, 8<<10)
-	if err != nil && !os.IsNotExist(err) {
-		return nil
-	}
-	currentSmartDNSHash := ""
-	if len(currentSmartDNS) > 0 {
-		currentSmartDNSHash = controllerConfigHash(currentSmartDNS)
-	}
-	if currentSmartDNSHash != state.LastKnownGoodSmartDNSSHA256 {
 		return nil
 	}
 
@@ -450,11 +437,9 @@ func recoverLockedAgentRuntimeAfterConfigTransactionRecovery(record configTransa
 	state.ActivatedGeneration = state.LastKnownGoodGeneration
 	state.PolicySHA256 = state.LastKnownGoodSHA256
 	state.AppliedSHA256 = state.LastKnownGoodSHA256
-	state.AppliedSmartDNSSHA256 = state.LastKnownGoodSmartDNSSHA256
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	return writeAgentRuntimeLifecycleState(state)
 }
 
@@ -465,7 +450,6 @@ func lockAgentRuntimeLifecycle(reason string) error {
 	state.PendingFrom = ""
 	state.PendingRequestID = ""
 	state.PendingPolicySHA256 = ""
-	state.PendingSmartDNSSHA256 = ""
 	if reason == "" { reason = "unspecified" }
 	_ = reason
 	return writeAgentRuntimeLifecycleState(state)

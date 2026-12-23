@@ -13,17 +13,9 @@ assert_image_override() {
   [[ "$count" == 1 ]] || { echo "$file has unexpected image override count: $count" >&2; exit 1; }
 }
 
-assert_image_override "s5m-agent/docker-compose.yml" "S5M_AGENT_IMAGE" "ghcr.io/tony855/s5m-agent-smartdns:dev"
-assert_image_override "s5m-agent/smartdns/docker-compose.example.yml" "S5M_AGENT_IMAGE" "ghcr.io/tony855/s5m-agent-smartdns:dev"
-assert_image_override "docker/smartdns/compose.example.yaml" "SMARTDNS_IMAGE" "ghcr.io/tony855/s5m-smartdns:latest"
+# The Agent now has one canonical image; retired SmartDNS/no-SmartDNS Compose
+# examples and their dedicated release workflows are no longer part of this test.
+assert_image_override "s5m-agent/docker-compose.yml" "S5M_AGENT_IMAGE" "ghcr.io/tony855/s5m-agent:latest"
 assert_image_override "server/docker-compose.yml" "S5M_SERVER_IMAGE" "s5m-agent-smartdns-server:local"
 
-grep -Fq 'S5M_AGENT_IMAGE' docs/deployment/AGENT-DEPLOYMENT.md
-grep -Fq 'SMARTDNS_IMAGE' docs/deployment/AGENT-DEPLOYMENT.md
-# The standalone SmartDNS Compose image must match the package published by its workflow.
-grep -Fqx '  IMAGE_NAME: ghcr.io/tony855/s5m-smartdns' .github/workflows/smartdns-image.yml
-grep -Fq 'ghcr.io/tony855/s5m-smartdns:latest' docs/deployment/AGENT-DEPLOYMENT.md
-grep -Fq 'S5M_SERVER_IMAGE' server/DOCKER_DEPLOY.md
-grep -Fq 'manifest-list/index digest' docs/deployment/AGENT-DEPLOYMENT.md
-
-echo "Compose image override references and production digest guidance verified."
+echo "Active Compose image override references verified."

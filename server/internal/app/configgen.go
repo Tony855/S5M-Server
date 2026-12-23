@@ -40,12 +40,12 @@ dns:
     # Mihomo DoH/DoT requests must obey the generated proxy rules.
     respect-rules: true
     nameserver:
-        - 127.0.0.1:6053
+        - https://dns.cloudflare.com/dns-query
+        - https://dns.google/dns-query
     nameserver-policy:
         "bind.v2net.cc":
             - tls://223.5.5.5
             - tls://223.6.6.6
-        "geosite:cn": 127.0.0.1:6054
     fallback:
         - https://dns.cloudflare.com/dns-query
         - https://dns.google/dns-query
@@ -83,9 +83,6 @@ func indent(s, prefix string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-
-// buildConfigForMachineWithSmartDNSOverride evaluates a requested node SmartDNS
-// state without committing that desired state before the Agent acknowledges it.
 
 // The WebSocket publisher may request the pre-rendered Mihomo document only
 // after it has a fresh ingress contract; all other callers remain fail-closed.

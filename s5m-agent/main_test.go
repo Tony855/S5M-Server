@@ -1712,18 +1712,9 @@ func TestReportHeartbeatWebSocketSuccess(t *testing.T) {
 				t.Errorf("unexpected heartbeat payload: %#v", msg)
 				return
 			}
-			wantSmartDNS := map[string]any{
-				"smartdns_image_included": true,
-				"smartdns_available": true,
-				"smartdns_running": true,
-				"smartdns_dns_healthy": true,
-				"smartdns_version": "SmartDNS 1.2026.01",
-				"smartdns_config_sha256": "abc123",
-				"smartdns_last_error": "",
-			}
-			for key, want := range wantSmartDNS {
-				if got := msg.Status[key]; got != want {
-					t.Errorf("heartbeat SmartDNS field %q = %#v, want %#v", key, got, want)
+			for key := range msg.Status {
+				if strings.HasPrefix(strings.ToLower(key), "smartdns_") {
+					t.Errorf("legacy SmartDNS heartbeat field %q must not be sent", key)
 				}
 			}
 			if err := conn.WriteJSON(map[string]any{"type": "heartbeat.ack", "id": msg.ID, "ok": true}); err != nil {
@@ -2314,66 +2305,37 @@ func TestEnsureV2NetDirectRuleDeduplicatesExistingRules(t *testing.T) {
 	}
 }
 
-func TestSmartDNSDefaultConfigHijacksSystemDNSForControllerBootstrap(t *testing.T) {
-	data, err := os.ReadFile("smartdns/default-config-smartdns.yaml")
-	if err != nil {
-		t.Fatalf("read SmartDNS default config: %v", err)
-	}
+func TestDefaultConfigUsesMihomoDNSWithIndependentBootstrap(t *testing.T) {
+	data, err := os.ReadFile("default-config.yaml")
+	if err != nil { t.Fatalf("read Mihomo default config: %v", err) }
 	var config map[string]interface{}
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		t.Fatalf("parse SmartDNS default config: %v", err)
-	}
+	if err := yaml.Unmarshal(data, &config); err != nil { t.Fatalf("parse Mihomo default config: %v", err) }
 	dns, ok := config["dns"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default DNS section missing: %#v", config["dns"])
+	if !ok { t.Fatalf("Mihomo DNS section missing: %#v", config["dns"]) }
+	if dns["enable"] != true || dns["listen"] != "127.0.0.1:5353" {
+		t.Fatalf("Mihomo DNS listener is not enabled on local endpoint: %#v", dns)
 	}
-	policy, ok := dns["nameserver-policy"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default nameserver-policy missing: %#v", dns["nameserver-policy"])
-	}
-	resolvers, ok := policy["bind.v2net.cc"].([]interface{})
-	if !ok || len(resolvers) != 2 || resolvers[0] != "tls://223.5.5.5" || resolvers[1] != "tls://223.6.6.6" {
-		t.Fatalf("controller domain must use independent DoH resolvers: %#v", policy["bind.v2net.cc"])
-	}
-	mode, ok := dns["fake-ip-filter-mode"].(string)
-	if !ok || mode != "blacklist" {
-		t.Fatalf("SmartDNS default must explicitly use Fake-IP blacklist mode: %#v", dns["fake-ip-filter-mode"])
-	}
-	filters, ok := dns["fake-ip-filter"].([]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default fake-ip-filter missing: %#v", dns["fake-ip-filter"])
-	}
-	for _, required := range []string{"v2net.cc", "*.v2net.cc", "+.v2net.cc", "bind.v2net.cc"} {
-		found := false
-		for _, raw := range filters {
-			if raw == required {
-				found = true
-				break
-			}
+	if dns["respect-rules"] != true { t.Fatalf("Mihomo DNS upstreams must respect routing rules: %#v", dns["respect-rules"]) }
+	if _, exists := dns["nameserver-policy"]; exists { t.Fatalf("legacy per-domain DNS policy remains: %#v", dns["nameserver-policy"]) }
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver", "nameserver"} {
+		resolvers, ok := dns[key].([]interface{})
+		if !ok || len(resolvers) == 0 { t.Errorf("Mihomo DNS %s is empty: %#v", key, dns[key]); continue }
+		for _, resolver := range resolvers {
+			if resolver != "223.5.5.5" && resolver != "223.6.6.6" { t.Errorf("unexpected resolver in %s: %#v", key, resolver) }
 		}
-		if !found {
-			t.Errorf("SmartDNS default must exclude controller domain from Fake-IP: %q missing in %#v", required, filters)
-		}
+	}
+	raw := string(data)
+	if strings.Contains(raw, "6053") || strings.Contains(raw, "6054") || strings.Contains(strings.ToLower(raw), "smartdns") {
+		t.Fatal("Mihomo-only default config contains legacy SmartDNS listeners or references")
 	}
 	tun, ok := config["tun"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default TUN section missing: %#v", config["tun"])
-	}
+	if !ok { t.Fatalf("Mihomo TUN section missing: %#v", config["tun"]) }
 	hijack, ok := tun["dns-hijack"].([]interface{})
-	if !ok {
-		t.Fatalf("SmartDNS default must hijack system DNS: %#v", tun["dns-hijack"])
-	}
+	if !ok { t.Fatalf("Mihomo must hijack system DNS: %#v", tun["dns-hijack"]) }
 	for _, required := range []string{"any:53", "tcp://any:53"} {
 		found := false
-		for _, raw := range hijack {
-			if raw == required {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("SmartDNS default DNS hijack missing %q: %#v", required, hijack)
-		}
+		for _, item := range hijack { if item == required { found = true; break } }
+		if !found { t.Errorf("Mihomo DNS hijack missing %q: %#v", required, hijack) }
 	}
 }
 
@@ -3081,82 +3043,27 @@ func TestEnsureMihomoRuntimeVersionRollsBackWhenRecoveryHealthFails(t *testing.T
 	}
 }
 
-func TestDecodeAgentWSJSONStrictRejectsAmbiguousAndUnknownContractFields(t *testing.T) {
+func TestDecodeAgentWSJSONStrictRejectsRetiredResolverPayloadFields(t *testing.T) {
 	type configResponse struct {
-		Type            string                              `json:"type"`
-		ID              string                              `json:"id"`
-		IngressContract *smartDNSPerClientIngressContract    `json:"ingress_contract,omitempty"`
+		Type string `json:"type"`
+		ID string `json:"id"`
+		YAML string `json:"yaml"`
+		SHA256 string `json:"sha256"`
 	}
-	tests := []struct {
-		name string
-		data string
-	}{
-		{
-			name: "duplicate top-level type",
-			data: `{"type":"config.sync","type":"config.unchanged","id":"cfg-1"}`,
-		},
-		{
-			name: "duplicate nested readiness",
-			data: `{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true,"ready":false,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[]}}`,
-		},
-		{
-			name: "case-insensitive alias for nested readiness",
-			data: `{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true,"Ready":false,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[]}}`,
-		},
-		{
-			name: "Unicode case-fold alias for ingress contract",
-			data: `{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[]},"ingre\u017Fs_contract":null}`,
-		},
-		{
-			name: "noncanonical top-level field spelling",
-			data: `{"Type":"config.sync","id":"cfg-1"}`,
-		},
-		{
-			name: "unknown nested contract field",
-			data: `{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[],"allow_public_dns":true}}`,
-		},
-		{
-			name: "unknown nested mapping field",
-			data: `{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[{"client_cidr":"192.168.50.0/24","proxy_name":"proxy-a","listener_name":"s5m-smartdns-16001","listener_address":"127.0.0.1","listener_port":16001,"public_bind":true}]}}`,
-		},
-		{
-			name: "unknown top-level instruction field",
-			data: `{"type":"config.sync","id":"cfg-1","skip_ingress_attestation":true}`,
-		},
-		{
-			name: "trailing second JSON value",
-			data: `{"type":"config.sync","id":"cfg-1"} {}`,
-		},
+	tests := []struct{name, data string}{
+		{name: "legacy ingress contract", data: `{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"ready":true}}`},
+		{name: "legacy SmartDNS YAML", data: `{"type":"config.sync","id":"cfg-1","smartdns_yaml":"bind 127.0.0.1:6053"}`},
+		{name: "legacy SmartDNS digest", data: `{"type":"config.sync","id":"cfg-1","smartdns_sha256":"aaaaaaaa"}`},
+		{name: "duplicate top-level member", data: `{"type":"config.sync","type":"config.unchanged","id":"cfg-1"}`},
+		{name: "noncanonical top-level spelling", data: `{"Type":"config.sync","id":"cfg-1"}`},
+		{name: "trailing second JSON value", data: `{"type":"config.sync","id":"cfg-1"} {}`},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var response configResponse
-			if err := decodeAgentWSJSONStrict([]byte(tt.data), &response); err == nil {
-				t.Fatal("strict WebSocket decoder accepted ambiguous or unknown instruction data")
-			}
-		})
-	}
-}
-
-func TestDecodeAgentWSJSONStrictAcceptsContractBoundConfigResponse(t *testing.T) {
-	type configResponse struct {
-		Type            string                           `json:"type"`
-		ID              string                           `json:"id"`
-		IngressContract *smartDNSPerClientIngressContract `json:"ingress_contract,omitempty"`
-	}
-	data := []byte(`{"type":"config.sync","id":"cfg-1","ingress_contract":{"version":1,"mapping_version":2,"ready":true,"ipv4_address":"172.31.10.2","ipv6_address":"","client_cidrs":["192.168.50.0/24"],"mappings":[{"client_cidr":"192.168.50.0/24","family":"ipv4","group_name":"s5m-smartdns-group-16001-26001","proxy_name":"proxy-v4","listener_name":"s5m-smartdns-ipv4-16001","listener_address":"127.0.0.1","listener_port":16001},{"client_cidr":"192.168.50.0/24","family":"ipv6","group_name":"s5m-smartdns-group-16001-26001","proxy_name":"proxy-v6","listener_name":"s5m-smartdns-ipv6-26001","listener_address":"127.0.0.1","listener_port":26001}]}}`)
-	var response configResponse
-	if err := decodeAgentWSJSONStrict(data, &response); err != nil {
-		t.Fatalf("valid contract-bound config response rejected: %v", err)
-	}
-	if response.Type != "config.sync" || response.ID != "cfg-1" || response.IngressContract == nil ||
-		response.IngressContract.Version != smartDNSPerClientIngressContractVersion ||
-		response.IngressContract.MappingVersion != smartDNSPerClientMappingContractVersion ||
-		len(response.IngressContract.Mappings) != 2 ||
-		response.IngressContract.Mappings[0].ListenerPort != 16001 ||
-		response.IngressContract.Mappings[1].ListenerPort != 26001 {
-		t.Fatalf("strict decoder did not preserve the contract: %+v", response)
-	}
+	for _, tc := range tests { t.Run(tc.name, func(t *testing.T) {
+		var response configResponse
+		if err := decodeAgentWSJSONStrict([]byte(tc.data), &response); err == nil {
+			t.Fatal("strict decoder accepted retired or ambiguous config payload")
+		}
+	}) }
 }
 
 func TestDecodeAgentWSJSONStrictRejectsUnknownCommandInstructionFields(t *testing.T) {
@@ -3167,7 +3074,7 @@ func TestDecodeAgentWSJSONStrictRejectsUnknownCommandInstructionFields(t *testin
 	}
 	data := []byte(`{"type":"command.deliver","id":"poll-1","command":{"id":"cmd-1","type":"configure_smartdns","config":"bind 127.0.0.1:6053","unexpected_runtime_override":true}}`)
 	if err := decodeAgentWSJSONStrict(data, &envelope); err == nil {
-		t.Fatal("strict WebSocket decoder accepted an unknown command instruction field")
+		t.Fatal("strict WebSocket decoder accepted a retired SmartDNS command payload")
 	}
 }
 
@@ -3448,29 +3355,6 @@ func TestClassifyAgentConnectionFailureSeparatesHTTPAndWebSocket(t *testing.T) {
 	}
 }
 
-
-func TestAgentManagedRollbackDigestsMatchSkipsUnmanagedSmartDNS(t *testing.T) {
-	mihomoHash := strings.Repeat("a", 64)
-	localSmartDNSHash := strings.Repeat("b", 64)
-	managedSmartDNSHash := strings.Repeat("c", 64)
-	cases := []struct {
-		name string
-		observedSmartDNS string
-		lastKnownGoodSmartDNS string
-		want bool
-	}{
-		{name: "Agent-local SmartDNS is not part of LKG", observedSmartDNS: localSmartDNSHash, lastKnownGoodSmartDNS: "", want: true},
-		{name: "managed SmartDNS LKG must match", observedSmartDNS: managedSmartDNSHash, lastKnownGoodSmartDNS: managedSmartDNSHash, want: true},
-		{name: "managed SmartDNS mismatch fails verification", observedSmartDNS: localSmartDNSHash, lastKnownGoodSmartDNS: managedSmartDNSHash, want: false},
-		{name: "missing managed SmartDNS bytes fail verification", observedSmartDNS: "", lastKnownGoodSmartDNS: managedSmartDNSHash, want: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := agentManagedRollbackDigestsMatch(mihomoHash, tc.observedSmartDNS, mihomoHash, tc.lastKnownGoodSmartDNS)
-			if got != tc.want { t.Fatalf("rollback digest match=%v, want %v", got, tc.want) }
-		})
-	}
-}
 
 func TestRunAgentConnectionAttemptDropsFailureWhenBindingChangesDuringProbe(t *testing.T) {
 	previousGeneration := agentBindingGeneration.Load()

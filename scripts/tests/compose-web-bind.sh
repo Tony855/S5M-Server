@@ -3,7 +3,6 @@ set -euo pipefail
 
 compose_files=(
   "s5m-agent/docker-compose.yml"
-  "s5m-agent/smartdns/docker-compose.example.yml"
 )
 
 for compose_file in "${compose_files[@]}"; do

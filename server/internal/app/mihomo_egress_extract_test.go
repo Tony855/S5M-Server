@@ -55,10 +55,19 @@ proxy-providers:
 			if item.DirectAllowlist {
 				t.Errorf("provider download must not be a direct allowlist candidate: %+v", item)
 			}
-		case "dns-bootstrap-dot":
+		case "dns-bootstrap-dot", "dns-bootstrap-udp", "dns-bootstrap-tcp":
 			bootstrap++
-			if !item.DirectAllowlist || item.Transport != "tls" {
-				t.Errorf("literal DoT bootstrap should be explicit: %+v", item)
+			if !item.DirectAllowlist {
+				t.Errorf("bootstrap endpoint should be explicit: %+v", item)
+			}
+			if item.Purpose == "dns-bootstrap-dot" && item.Transport != "tls" {
+				t.Errorf("DoT bootstrap must use TLS transport: %+v", item)
+			}
+			if item.Purpose == "dns-bootstrap-udp" && item.Transport != "udp" {
+				t.Errorf("UDP bootstrap must use UDP transport: %+v", item)
+			}
+			if item.Purpose == "dns-bootstrap-tcp" && item.Transport != "tcp" {
+				t.Errorf("TCP bootstrap must use TCP transport: %+v", item)
 			}
 		case "dns-upstream-routed":
 			dns++
@@ -393,12 +402,29 @@ func TestExtractControllerEgressCandidate(t *testing.T) {
 	}
 }
 
+func TestCollectBootstrapDNSEndpointsAcceptsUDPAndTCP(t *testing.T) {
+	for _, endpoint := range []string{"223.5.5.5", "udp://223.5.5.5", "tcp://1.1.1.1:53", "tls://223.6.6.6"} {
+		var got []MihomoEgressCandidate
+		if err := collectBootstrapDNSEndpoints(&got, endpoint, "dns.default-nameserver"); err != nil {
+			t.Errorf("expected public bootstrap endpoint %q to be accepted: %v", endpoint, err)
+			continue
+		}
+		if len(got) != 1 || !got[0].DirectAllowlist {
+			t.Errorf("unexpected bootstrap candidate for %q: %+v", endpoint, got)
+		}
+	}
+	for _, endpoint := range []string{"udp://192.0.2.1", "udp://resolver.example.net", "https://223.5.5.5/dns-query"} {
+		var got []MihomoEgressCandidate
+		if err := collectBootstrapDNSEndpoints(&got, endpoint, "dns.default-nameserver"); err == nil {
+			t.Errorf("expected invalid bootstrap endpoint %q to be rejected", endpoint)
+		}
+	}
+}
+
 func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
 	templates := []string{
 		"../../../s5m-agent/default-config.yaml",
-		"../../../s5m-agent/default-config-no-smartdns.yaml",
 		"../../../s5m-agent/default-config-routeros.yaml",
-		"../../../s5m-agent/smartdns/default-config-smartdns.yaml",
 	}
 	for _, path := range templates {
 		t.Run(path, func(t *testing.T) {
@@ -413,7 +439,7 @@ func TestExtractMihomoEgressCandidatesFromRepositoryTemplates(t *testing.T) {
 			var bootstrap, routedDNS int
 			for _, candidate := range got {
 				switch candidate.Purpose {
-				case "dns-bootstrap-dot":
+				case "dns-bootstrap-dot", "dns-bootstrap-udp", "dns-bootstrap-tcp":
 					bootstrap++
 					if !candidate.DirectAllowlist {
 						t.Errorf("DoT bootstrap candidate lacks explicit allowlist eligibility: %+v", candidate)

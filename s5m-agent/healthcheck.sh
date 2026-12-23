@@ -1,13 +1,8 @@
 #!/bin/sh
 set -eu
 
-MIHOMO_HOME="${MIHOMO_HOME:-/data}"
-SMARTDNS_CONFIG_PATH="${SMARTDNS_CONFIG_PATH:-$MIHOMO_HOME/smartdns.conf}"
-SMARTDNS_DISABLED_PATH="${SMARTDNS_DISABLED_PATH:-$(dirname "$SMARTDNS_CONFIG_PATH")/smartdns.disabled}"
-MIHOMO_CONFIG_PATH="$MIHOMO_HOME/config.yaml"
-
 fail() {
-  printf 'SmartDNS healthcheck failed: %s\n' "$*" >&2
+  printf 'S5M Agent healthcheck failed: %s\n' "$*" >&2
   exit 1
 }
 
@@ -61,84 +56,58 @@ run_dns_probe() {
   fi
 }
 
-run_dns_noerror_probe() {
+# AAAA lookups may validly return NOERROR with an empty answer section.
+# Verify DNS protocol health rather than requiring a public AAAA record.
+run_dns_response_probe() {
   label="$1"
   shift
   if ! output="$("$@" 2>&1)"; then
     fail "$label command failed: $output"
   fi
   if ! printf '%s\n' "$output" | grep -Eq 'status: NOERROR'; then
-    fail "$label returned no NOERROR DNS response: $output"
+    fail "$label returned no valid DNS response: $output"
   fi
 }
 
 agent_state="$(wget -T 3 -O - http://127.0.0.1:80/api/config 2>&1)" || fail "target=http://127.0.0.1:80/api/config protocol=HTTP method=GET: $agent_state"
-
-# A clean data volume has no registration credentials yet. Keep the
-# container available for first-time binding, but do not claim DNS readiness:
-# SmartDNS upstream traffic remains fail-closed until the Master sends a route.
-if printf '%s\n' "$agent_state" | grep -Eq '"config_exists"[[:space:]]*:[[:space:]]*false' &&
-   printf '%s\n' "$agent_state" | grep -Eq '"config_readable"[[:space:]]*:[[:space:]]*true' &&
-   printf '%s\n' "$agent_state" | grep -Eq '"config_valid"[[:space:]]*:[[:space:]]*true' &&
-   printf '%s\n' "$agent_state" | grep -Eq '"has_token"[[:space:]]*:[[:space:]]*false'; then
-  # SmartDNS intentionally stays stopped until the host restores a fresh ingress proof.
-  printf 'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready\n'
-  # Keep the container running, but report Docker health as unhealthy until binding
-  # completes the proxy-route guard and full DNS probes.
+if printf '%s' "$agent_state" | grep -Eq '"config_exists"[[:space:]]*:[[:space:]]*false' &&
+   printf '%s' "$agent_state" | grep -Eq '"config_readable"[[:space:]]*:[[:space:]]*true' &&
+   printf '%s' "$agent_state" | grep -Eq '"config_valid"[[:space:]]*:[[:space:]]*true' &&
+   printf '%s' "$agent_state" | grep -Eq '"has_token"[[:space:]]*:[[:space:]]*false'; then
+  printf 'Registration pending: Agent is not bound; registration page remains available but DNS is NOT ready\\n' >&2
   exit 1
 fi
 
-
+CONFIG_FILE="${MIHOMO_HOME:-/data}/config.yaml"
+[ -s "$CONFIG_FILE" ] || fail "Mihomo config is missing or empty: $CONFIG_FILE"
 pidof mihomo >/dev/null 2>&1 || fail "Mihomo process is not running"
 
-# A deliberate disable is healthy only after SmartDNS has fully stopped.
-# Do not hide a stuck SmartDNS process behind a successful Mihomo fallback probe.
-if [ -f "$SMARTDNS_DISABLED_PATH" ]; then
-  pidof smartdns >/dev/null 2>&1 && fail "SmartDNS is still running while disabled"
-  dns_listener="$(awk '
-    /^dns:[[:space:]]*$/ { in_dns=1; next }
-    in_dns && /^[^[:space:]]/ { in_dns=0 }
-    in_dns && /^[[:space:]]*listen:[[:space:]]*/ {
-      sub(/^[[:space:]]*listen:[[:space:]]*/, "")
-      gsub(/"/, "")
-      print
-      exit
-    }
-  ' "$MIHOMO_CONFIG_PATH")"
-  dns_port="${dns_listener##*:}"
-  case "$dns_port" in
-    ""|*[!0-9]*) fail "Mihomo DNS listen port is missing or invalid" ;;
-  esac
-  run_dns_probe "fallback UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
-  run_dns_probe "fallback TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
-  run_dns_probe "fallback domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
-  run_dns_probe "fallback domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=3 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
-  if grep -Eq '^  ipv6:[[:space:]]*true$' "$MIHOMO_CONFIG_PATH"; then
-    run_dns_noerror_probe "fallback UDP AAAA" dig +time=3 +tries=1 +noall +comments +answer @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
-    run_dns_noerror_probe "fallback TCP AAAA" dig +tcp +time=3 +tries=1 +noall +comments +answer @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
-  fi
-  exit 0
-fi
+dns_listener="$(awk '
+  /^dns:[[:space:]]*$/ { in_dns=1; next }
+  in_dns && /^[^[:space:]]/ { in_dns=0 }
+  in_dns && /^[[:space:]]*listen:[[:space:]]*/ {
+    sub(/^[[:space:]]*listen:[[:space:]]*/, "")
+    gsub(/["'\'' ]/, "")
+    print
+    exit
+  }
+' "$CONFIG_FILE")"
+dns_port="${dns_listener##*:}"
+case "$dns_port" in
+  ""|*[!0-9]*) fail "Mihomo DNS listen port is missing or invalid" ;;
+esac
 
-# Once registration is committed, every Docker healthcheck revalidates the
-# SmartDNS proxy route before probing DNS. This promotes the same container
-# from registration-pending to production-ready without a redeploy.
-if ! route_diagnostic="$(/app/s5m-agent --validate-smartdns-upstream-for-deployment 2>&1)"; then
-  fail "check=smartdns-proxy-egress target=Mihomo external-controller protocol=HTTP method=GET: $route_diagnostic"
-fi
-pidof smartdns >/dev/null 2>&1 || fail "SmartDNS process is not running"
+run_dns_probe "UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=4 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
+run_dns_probe "TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=4 +tries=1 +short @127.0.0.1 -p "$dns_port" example.com A
+run_dns_probe "domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=4 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
+run_dns_probe "domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=4 +tries=1 +short @127.0.0.1 -p "$dns_port" www.baidu.com A
 
-# Require real A and AAAA address records over both transports.
-run_dns_probe "primary UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6053 example.com A
-run_dns_probe "primary UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6053 cloudflare.com AAAA
-run_dns_probe "primary TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6053 example.com A
-run_dns_probe "primary TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6053 cloudflare.com AAAA
-
-# The domestic listener must be tested with a domain covered by the china-dot policy.
-if grep -Fqx 'bind 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH"; then
-  grep -Fqx 'bind-tcp 127.0.0.1:6054 -group china-dot' "$SMARTDNS_CONFIG_PATH" || fail "domestic TCP listener is missing"
-  run_dns_probe "domestic UDP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
-  run_dns_probe "domestic UDP AAAA" '^[0-9a-fA-F:]+$' dig +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.qq.com AAAA
-  run_dns_probe "domestic TCP A" '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.baidu.com A
-  run_dns_probe "domestic TCP AAAA" '^[0-9a-fA-F:]+$' dig +tcp +time=2 +tries=1 +short @127.0.0.1 -p 6054 www.qq.com AAAA
+if awk '
+  /^dns:[[:space:]]*$/ { in_dns=1; next }
+  in_dns && /^[^[:space:]]/ { in_dns=0 }
+  in_dns && /^[[:space:]]+ipv6:[[:space:]]*true([[:space:]]*(#.*)?)$/ { found=1 }
+  END { exit !found }
+' "$CONFIG_FILE"; then
+  run_dns_response_probe "UDP AAAA" dig +time=4 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
+  run_dns_response_probe "TCP AAAA" dig +tcp +time=4 +tries=1 +noall +comments @127.0.0.1 -p "$dns_port" cloudflare.com AAAA
 fi

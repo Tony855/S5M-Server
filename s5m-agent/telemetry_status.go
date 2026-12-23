@@ -69,7 +69,6 @@ func collectMihomoStatus() map[string]any {
 		"connections": 0, "config_sha256": "", "runtime_config_sha256": "", "last_error": "",
 		"mihomo_runtime_rules_verified": false, "mihomo_runtime_config_readback": false, "runtime_config_generation": uint64(0),
 	}
-	collectSmartDNSStatus(status)
 	status["mihomo_process_running"] = exec.Command("pidof", "mihomo").Run() == nil
 	// Preserve the last known telemetry even when the config file or Mihomo
 	// version endpoint is temporarily unavailable.
