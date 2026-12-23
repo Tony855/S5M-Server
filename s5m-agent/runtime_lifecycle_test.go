@@ -306,7 +306,7 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndMihomoDigest(t *
 	cases := []struct { name string; generation uint64; policy string }{
 		{name: "stale generation", generation: 2, policy: policyDigest},
 		{name: "future generation", generation: 4, policy: policyDigest, },
-		{name: "wrong policy digest", generation: 3, policy: testRuntimeDigest('c'), smart: smartDNSDigest},
+		{name: "wrong policy digest", generation: 3, policy: testRuntimeDigest('c')},
 		}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
