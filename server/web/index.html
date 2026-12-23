@@ -595,8 +595,8 @@
                   <el-input class="config-dns-input" aria-label="备用 DNS 上游服务器，每行一个地址" v-model="configDnsFallback" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="每行一个备用 DoH/DoT 地址；不需要时留空" />
                 </div>
                 <div>
-                  <div style="font-weight:600;margin-bottom:8px;">启动 Bootstrap DNS（default-nameserver）</div>
-                  <el-input class="config-dns-input" aria-label="Bootstrap DNS 服务器，每行一个地址" v-model="configDnsDefaultNameservers" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="建议使用可直连的 IP 字面地址 DoT/UDP 引导解析器" />
+                  <div style="font-weight:600;margin-bottom:8px;">Mihomo DNS 引导解析器（default-nameserver）</div>
+                  <el-input class="config-dns-input" aria-label="Bootstrap DNS 服务器，每行一个地址" v-model="configDnsDefaultNameservers" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="填写 Mihomo 内置 DNS 启动时使用的解析器地址" />
                 </div>
                 <div>
                   <div style="font-weight:600;margin-bottom:8px;">代理节点域名解析（proxy-server-nameserver）</div>
@@ -606,7 +606,7 @@
                   <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用 DNS 设置到 YAML 草稿</el-button>
                 </div>
               </div>
-              <p class="section-hint">DNS 上游由 Mihomo 原生处理；请保留 respect-rules，并确保代理节点域名可通过独立 Bootstrap DNS 解析。设置按设备保存，应用前检查失败关闭行为。</p>
+              <p class="section-hint">DNS 上游由 Mihomo 原生处理；请保留 respect-rules，并确保 proxy-server-nameserver 可独立解析代理节点域名。此处属于 Mihomo 客户端 DNS，与上方 Agent 控制面 Bootstrap DoH 相互独立。</p>
               <p class="section-hint">Fake-IP、nameserver-policy、respect-rules 和 TUN DNS 劫持等高级参数仍保留在本设备完整 YAML 中。</p>
             </div>
           </el-tab-pane>
