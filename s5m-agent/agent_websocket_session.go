@@ -250,7 +250,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		// is also replayed here because the process may have stopped after the
 		// Master acknowledged Activated but before the local LKG rename completed.
 		if err := sendActivationReceipt(lifecycleState); err != nil { return recordAgentConfigSyncFailure(err) }
-		if lifecycleState.ActivatedGeneration > 0 {
+		if lifecycleState.ActivatedGeneration > 0 && lifecycleState.PendingRequestID == "" {
 			if err := promotePendingAgentBootstrapDNSForGeneration(lifecycleState.ActivatedGeneration); err != nil {
 				_ = lockAgentRuntimeLifecycle("recovered Activated receipt could not promote Bootstrap DNS LKG")
 				return recordAgentConfigSyncFailure(fmt.Errorf("恢复 Bootstrap DNS LKG 提升失败，Agent 已锁定: %w", err))
