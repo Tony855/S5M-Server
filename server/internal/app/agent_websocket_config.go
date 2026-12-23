@@ -19,6 +19,11 @@ type agentWSConfigTransaction struct {
 	BaseGeneration uint64 `json:"base_generation,omitempty"`
 	BaseGenerationKnown bool `json:"base_generation_known,omitempty"`
 	DesiredSHA256  string `json:"desired_sha256"`
+	State          string `json:"state"`
+	ApplyState     string `json:"apply_state,omitempty"`
+	RollbackState  string `json:"rollback_state,omitempty"`
+	AppliedSHA256  string `json:"applied_sha256,omitempty"`
+	SourceYAMLSHA256 string `json:"source_yaml_sha256,omitempty"`
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
 	ActivatedAt int64 `json:"activated_at,omitempty"`
@@ -115,6 +120,7 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	transaction.ApplyState = msg.ApplyState
 	transaction.RollbackState = msg.RollbackState
 	transaction.AppliedSHA256 = msg.AppliedSHA256
+	// but are cleared from all newly persisted Mihomo-only state.
 	transaction.Message = sanitizeAgentWebSocketText(msg.Message)
 	transaction.ServerReceivedAt = time.Now().Unix()
 	encoded, err := json.Marshal(transaction)
