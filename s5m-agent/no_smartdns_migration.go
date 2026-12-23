@@ -1,9 +1,5 @@
 package main
 
-// smartDNSFeatureSupported is retained only for legacy decode/validation
-// callers. Unified Agent images never ship or enable the SmartDNS runtime.
-func smartDNSFeatureSupported() bool { return false }
-
 import (
 	"bytes"
 	"fmt"
@@ -15,6 +11,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 )
+
+// smartDNSFeatureSupported is retained only for legacy decode/validation
+// callers. Unified Agent images never ship or enable the SmartDNS runtime.
+func smartDNSFeatureSupported() bool { return false }
+
 
 // migrateNoSmartDNSConfigForImage is the unified-image startup entry point.
 // All Agent images are Mihomo-only, so legacy resolver references are always
