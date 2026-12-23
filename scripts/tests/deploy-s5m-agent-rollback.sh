@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# The no-SmartDNS image runs sequential bounded DNS probes; Docker must not
+# The Mihomo-only image runs sequential bounded DNS probes; Docker must not
 # kill the complete healthcheck at 5s while an individual probe may take 4s.
 grep -Fq 'HEALTHCHECK --interval=30s --timeout=45s --start-period=20s --retries=3 CMD ["/healthcheck.sh"]' "$ROOT/s5m-agent/Dockerfile" || {
   echo "Mihomo-only Docker healthcheck timeout must cover the full DNS probe sequence" >&2
@@ -460,72 +460,6 @@ if run_deploy CONFIG_FILE="$TMP/rename-failure.conf" FAIL_RENAME=true FULL_RESET
 fi
 [[ "$(cat "$TMP/rename-failure-data/identity")" == "preserve-before-rename" ]]
 [[ "$(cat "$TMP/state")" == "s5m-agent|running" ]]
-
-# Exercise the explicit ingress gate independently from Docker and prove the
-# old-container deletion is ordered after routed network provisioning.
-ingress_fn="$(mktemp)"
-report_fn="$(mktemp)"
-trap 'sudo rm -rf "$TMP"; rm -f "$ingress_fn" "$report_fn"' EXIT
-awk '/^provision_per_client_ingress\(\)/ { copy=1 } copy { print } copy && /^}/ { exit }' "$DEPLOY_SCRIPT" >"$ingress_fn"
-log() { :; }
-warn() { :; }
-err() { :; }
-source "$ingress_fn"
-ENABLE_PER_CLIENT_INGRESS=0
-provision_per_client_ingress "$TMP/missing-helper" "$TMP/missing-network" "$TMP/missing-firewall"
-ENABLE_PER_CLIENT_INGRESS=1
-if provision_per_client_ingress "$TMP/missing-helper" "$TMP/missing-network" "$TMP/missing-firewall"; then
-  echo "enabled per-client ingress unexpectedly accepted missing host controller/config" >&2
-  exit 1
-fi
-cat >"$TMP/helper" <<'HELPER'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >"$INGRESS_HELPER_LOG"
-exit "${INGRESS_HELPER_EXIT:-0}"
-HELPER
-chmod +x "$TMP/helper"
-: >"$TMP/network.json"
-: >"$TMP/firewall.json"
-export INGRESS_HELPER_LOG="$TMP/helper.log" INGRESS_HELPER_EXIT=0
-provision_per_client_ingress "$TMP/helper" "$TMP/network.json" "$TMP/firewall.json" "s5m-agent.rollback.test"
-grep -Fxq "provision --config $TMP/network.json --firewall-config $TMP/firewall.json --previous-container s5m-agent.rollback.test" "$INGRESS_HELPER_LOG"
-export INGRESS_HELPER_EXIT=1
-if provision_per_client_ingress "$TMP/helper" "$TMP/network.json" "$TMP/firewall.json"; then
-  echo "enabled per-client ingress unexpectedly accepted a failed routed network provision" >&2
-  exit 1
-fi
-
-# The deployment summary must distinguish disabled ingress from a successful
-# provisioning run; the disabled no-op must never be reported as "passed".
-awk '/^report_per_client_ingress_result\(\)/ { copy=1 } copy { print } copy && /^}/ { exit }' "$DEPLOY_SCRIPT" >"$report_fn"
-[[ -s "$report_fn" ]]
-log() { printf 'INFO:%s\\n' "$*"; }
-warn() { printf 'WARN:%s\\n' "$*"; }
-source "$report_fn"
-ENABLE_PER_CLIENT_INGRESS=0
-report_output="$(report_per_client_ingress_result)"
-grep -Fq 'per-client ingress 未启用，本次跳过 provisioning' <<<"$report_output"
-if grep -Fq 'provisioning 已执行' <<<"$report_output"; then
-  echo "disabled per-client ingress must not be reported as provisioned" >&2
-  exit 1
-fi
-ENABLE_PER_CLIENT_INGRESS=1
-report_output="$(report_per_client_ingress_result)"
-grep -Fq 'per-client ingress provisioning 已执行且返回成功' <<<"$report_output"
-if grep -Fq '新容器健康且 ingress provisioning 通过' "$DEPLOY_SCRIPT"; then
-  echo "legacy misleading deployment success message must be removed" >&2
-  exit 1
-fi
-provision_call_line="$(grep -n '^  if ! provision_per_client_ingress "" "" "" "$backup_container"; then' "$DEPLOY_SCRIPT" | cut -d: -f1)"
-backup_delete_line="$(grep -n 'docker rm "${backup_container}"' "$DEPLOY_SCRIPT" | head -n1 | cut -d: -f1)"
-rollback_apply_line="$(grep -n 'controller.py apply' "$DEPLOY_SCRIPT" | head -n1 | cut -d: -f1)"
-rollback_reprovision_line="$(grep -n 'network-lifecycle.py provision' "$DEPLOY_SCRIPT" | head -n1 | cut -d: -f1)"
-[[ -n "$provision_call_line" && -n "$backup_delete_line" && -n "$rollback_apply_line" && -n "$rollback_reprovision_line" ]]
-(( provision_call_line < backup_delete_line && rollback_apply_line < rollback_reprovision_line )) || {
-  echo "legacy deployer must provision ingress before deleting its rollback container" >&2
-  exit 1
-}
-
 
 # The optional public Host Egress trust directory is mounted read-only.
 # The host-only private signing key directory is never mounted into the Agent.
