@@ -7,6 +7,7 @@ on:
       - ".github/workflows/release.yml"
       - "s5m-agent/**"
       - "scripts/tests/agent-empty-volume-registration.sh"
+      - "scripts/tests/mihomo-doh-proxy-egress.py"
   workflow_dispatch:
     inputs:
       version:
@@ -175,6 +176,12 @@ jobs:
             grep -q "127.0.0.1:5353" /app/default-config.yaml
             ! grep -Eq "127\.0\.0\.1:605[34]" /app/default-config.yaml
           '
+
+      - name: Verify isolated Mihomo DoH proxy egress
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/tests/mihomo-doh-proxy-egress.py "s5m-agent:release-${{ matrix.arch }}"
 
   test-routeros:
     name: RouterOS image build and runtime verification (${{ matrix.arch }})
