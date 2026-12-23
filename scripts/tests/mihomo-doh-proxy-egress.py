@@ -224,7 +224,7 @@ def main() -> None:
             created_containers.append(proxy_name)
             run(["docker", "network", "connect", doh_net, proxy_name])
             proxy_ip = run(["docker", "inspect", "-f",
-                            f"{{{{.NetworkSettings.Networks.{client_net}.IPAddress}}}}", proxy_name])
+                            f'{{{{(index .NetworkSettings.Networks "{client_net}").IPAddress}}}}', proxy_name])
             ipaddress.ip_address(proxy_ip)
             wait_log(proxy_log, "SOCKS_READY")
 
