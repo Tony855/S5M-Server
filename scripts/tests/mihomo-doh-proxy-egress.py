@@ -314,6 +314,33 @@ dns:
             query("proxy-recovered.test", "A", "198.51.100.42")
             wait_count(doh_log, "QUERY A", previous_queries + 1)
             print("PASS: DNS recovers after the SOCKS proxy returns")
+        except Exception:
+            # Preserve the evidence before the finally block removes the
+            # containers and TemporaryDirectory. A failed DNS query alone is
+            # not enough to distinguish Mihomo routing, TLS, SOCKS, or DoH
+            # server failures on either architecture.
+            import traceback
+            print("FAIL: isolated Mihomo DoH proxy egress harness", file=sys.stderr)
+            traceback.print_exc()
+            for label, path in (("DoH helper log", doh_log), ("SOCKS helper log", proxy_log)):
+                try:
+                    print(f"--- {label}: {path} ---", file=sys.stderr)
+                    print(path.read_text(errors="replace"), file=sys.stderr)
+                except OSError as exc:
+                    print(f"unable to read {label}: {exc}", file=sys.stderr)
+            for name in created_containers:
+                print(f"--- docker inspect/logs: {name} ---", file=sys.stderr)
+                inspected = subprocess.run(
+                    ["docker", "inspect", name], text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+                )
+                print(inspected.stdout[-12000:], file=sys.stderr)
+                logged = subprocess.run(
+                    ["docker", "logs", name], text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+                )
+                print(logged.stdout[-20000:], file=sys.stderr)
+            raise
         finally:
             for name in reversed(created_containers):
                 subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
