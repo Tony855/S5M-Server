@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 )
@@ -31,8 +30,6 @@ type configTransactionRecoveryRecord struct {
 var (
 	configTransactionRecoveryMu sync.Mutex
 	transactionWriteRecoveryRecord = writeConfigTransactionRecoveryRecord
-	transactionStopSmartDNS = smartDNSServiceStop
-	transactionSmartDNSProcessRunning = func() bool { return exec.Command("pidof", "smartdns").Run() == nil }
 	transactionRestoreFileSnapshot = restoreFileSnapshot
 	transactionRemoveRecoveryJournal = os.Remove
 	transactionSyncRecoveryDirectory = syncTransactionDirectory

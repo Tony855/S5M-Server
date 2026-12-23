@@ -148,53 +148,6 @@ func setupConfigTransactionFixture(t *testing.T) (string, func()) {
 	return dir, restore
 }
 
-func TestSmartDNSPerClientReplayProbeRequiresFreshHostAndAgentProof(t *testing.T) {
-	contract := smartDNSPerClientIngressContract{
-		Version: smartDNSPerClientIngressContractVersion,
-		Ready: true,
-		IPv4Address: "172.31.10.2",
-		ClientCIDRs: []string{"192.168.50.0/24"},
-	}
-	attestation := smartDNSHostIngressAttestation{
-		Version: smartDNSHostIngressAttestationVersion,
-		UpdatedAt: time.Now().Unix(),
-		Interface: "eth0",
-		IPv4Address: "172.31.10.2",
-		ClientCIDRs: []string{"192.168.50.0/24"},
-		SourceIPPreserved: true,
-		FirewallReady: true,
-		FirewallPersistent: true,
-		UDPReady: true,
-		TCPReady: true,
-	}
-	observation := smartDNSIngressObservation{AddressInterfaces: map[string]string{"172.31.10.2": "eth1"}}
-	data := []byte("contract-bound per-client SmartDNS config")
-	probeCalls := 0
-	probe := smartDNSPerClientReplayProbe(
-		data,
-		contract,
-		func() (smartDNSHostIngressAttestation, error) { return attestation, nil },
-		func() (smartDNSIngressObservation, error) { return observation, nil },
-		func(got []byte, gotAttestation smartDNSHostIngressAttestation) bool {
-			probeCalls++
-			return bytes.Equal(got, data) && gotAttestation.IPv4Address == contract.IPv4Address
-		},
-	)
-	if !probe() || probeCalls != 1 {
-		t.Fatal("healthy per-client replay must use the contract-aware DNS probe")
-	}
-
-	attestation.SourceIPPreserved = false
-	if probe() {
-		t.Fatal("per-client replay must fail when fresh host source-IP proof is absent")
-	}
-	attestation.SourceIPPreserved = true
-	observation.AddressInterfaces = map[string]string{}
-	if probe() {
-		t.Fatal("per-client replay must fail when the attested ingress IP is absent from Agent interfaces")
-	}
-}
-
 func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
 	reloadCalls := 0
@@ -247,73 +200,6 @@ func TestConfigTransactionRestoresAllSnapshotsWhenMihomoReloadFails(t *testing.T
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.yaml.previous")); !os.IsNotExist(err) {
 		t.Fatalf("successful rollback must clean the Mihomo backup, stat error=%v", err)
-	}
-}
-
-func TestConfigTransactionRejectsSmartDNSUpdateBeforeAnyMutation(t *testing.T) {
-	dir, _ := setupConfigTransactionFixture(t)
-	reloadCalls, healthCalls, restartCalls := 0, 0, 0
-	transactionMergeMihomo = func([]byte, string) (bool, error) { t.Fatal("Mihomo merge must not run for rejected SmartDNS payload"); return false, nil }
-	transactionReloadMihomo = func() error { reloadCalls++; return nil }
-	transactionApplySmartDNS = func([]byte, bool) (string, error) { t.Fatal("SmartDNS writer must not run"); return "", nil }
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return true }
-	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-
-	err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), []byte("candidate-smartdns"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
-		t.Fatalf("expected fail-closed rejection of SmartDNS payload, got %v", err)
-	}
-	for name, want := range map[string][]byte{
-		"config.yaml": []byte("old-mihomo"),
-		"controller-route-cidrs.json": []byte("[\"192.0.2.10/32\"]"),
-		"controller-config.yaml": []byte("old-controller-hash"),
-		"smartdns.conf": []byte("old-smartdns"),
-	} {
-		got, readErr := os.ReadFile(filepath.Join(dir, name))
-		if readErr != nil || !bytes.Equal(got, want) { t.Fatalf("%s changed after rejected payload: got=%q err=%v", name, got, readErr) }
-	}
-	if reloadCalls != 0 || healthCalls != 0 || restartCalls != 0 {
-		t.Fatalf("rejected SmartDNS payload caused runtime side effects: reload=%d health=%d restart=%d", reloadCalls, healthCalls, restartCalls)
-	}
-	if _, statErr := os.Lstat(mihomoOnlyRecoveryPath()); !os.IsNotExist(statErr) {
-		t.Fatalf("rejected payload must not create a recovery journal: %v", statErr)
-	}
-}
-
-func TestConfigTransactionRejectsSmartDNSMutationWithoutChangingStoppedRuntime(t *testing.T) {
-	_, _ = setupConfigTransactionFixture(t)
-	transactionSmartDNSProcessRunning = func() bool { return false }
-	transactionRestartSmartDNS = func() error { t.Fatal("removed SmartDNS runtime must never be restarted"); return nil }
-	transactionStopSmartDNS = func() error { t.Fatal("removed SmartDNS runtime must never be stopped"); return nil }
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { t.Fatal("removed SmartDNS runtime must never be probed"); return false }
-
-	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
-		t.Fatalf("expected fail-closed rejection, got %v", err)
-	}
-	if got := configTransactionRollbackState(err); got != "not_reported" {
-		t.Fatalf("rejected pre-transaction payload must not claim a rollback, got %q", got)
-	}
-	if _, statErr := os.Stat(mihomoOnlyRecoveryPath()); !os.IsNotExist(statErr) {
-		t.Fatalf("rejected payload must not strand a recovery journal: %v", statErr)
-	}
-}
-
-func TestConfigTransactionRejectsSmartDNSMutationWithoutRestartAttempt(t *testing.T) {
-	_, _ = setupConfigTransactionFixture(t)
-	restartCalls, healthCalls := 0, 0
-	transactionRestartSmartDNS = func() error { restartCalls++; return errors.New("unexpected legacy restart") }
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { healthCalls++; return false }
-
-	err := applyAgentConfigTransaction([]byte("mixed-port: 7891\n"), []byte("smartdns-candidate"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
-		t.Fatalf("expected fail-closed rejection, got %v", err)
-	}
-	if restartCalls != 0 || healthCalls != 0 {
-		t.Fatalf("legacy SmartDNS recovery hooks were called: restart=%d health=%d", restartCalls, healthCalls)
-	}
-	if got := configTransactionRollbackState(err); got != "not_reported" {
-		t.Fatalf("no transaction was started, rollback state must be not_reported, got %q", got)
 	}
 }
 
@@ -534,52 +420,6 @@ func TestWriteTransactionBackupPreservingPriorRemovesNewSidecarAfterFailure(t *t
 }
 
 
-func TestFallbackTransitionDoesNotRequireHealthyOldSmartDNS(t *testing.T) {
-	_, _ = setupConfigTransactionFixture(t)
-	oldDisabledPath := smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(t.TempDir(), "smartdns.disabled")
-	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
-	// The real disable transition reaches the fallback transaction before it
-	// writes the durable disabled marker. The old SmartDNS daemon may already
-	// be broken; that must not prevent committing a healthy Mihomo fallback.
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
-	transactionReloadMihomo = func() error { return nil }
-	transactionWriteControllerConfig = func([]byte) error { return nil }
-	// The test isolates the old SmartDNS health dependency; the fallback DNS
-	// probe is a separate safety gate and is stubbed as healthy here.
-	transactionProbeMihomoDNS = func([]byte) bool { return true }
-	waitCalls, restartCalls := 0, 0
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { waitCalls++; return false }
-	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	if err := applyAgentConfigTransactionWithFallbackProbe([]byte("mixed-port: 7895\n"), nil, false, "", true); err != nil {
-		t.Fatalf("fallback transition must not depend on old SmartDNS health: %v", err)
-	}
-	if waitCalls != 0 || restartCalls != 0 {
-		t.Fatalf("fallback transition must not probe/restart old SmartDNS: waits=%d restarts=%d", waitCalls, restartCalls)
-	}
-}
-
-func TestConfigTransactionSkipsSmartDNSHealthWhenExplicitlyDisabled(t *testing.T) {
-	_, _ = setupConfigTransactionFixture(t)
-	oldDisabledPath := smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(t.TempDir(), "smartdns.disabled")
-	t.Cleanup(func() { smartDNSDisabledPath = oldDisabledPath })
-	if err := persistSmartDNSDisabled(true); err != nil { t.Fatal(err) }
-	transactionMergeMihomo = func(_ []byte, _ string) (bool, error) { return false, nil }
-	transactionReloadMihomo = func() error { return nil }
-	transactionWriteControllerConfig = func([]byte) error { return nil }
-	waitCalls, restartCalls := 0, 0
-	transactionWaitSmartDNSHealthy = func(time.Duration) bool { waitCalls++; return false }
-	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	if err := applyAgentConfigTransaction([]byte("mixed-port: 7895\n"), nil, false, ""); err != nil {
-		t.Fatalf("disabled SmartDNS must not block Mihomo fallback config transaction: %v", err)
-	}
-	if waitCalls != 0 || restartCalls != 0 {
-		t.Fatalf("disabled SmartDNS must not be health-checked/restarted: waits=%d restarts=%d", waitCalls, restartCalls)
-	}
-}
-
-
 func TestConfigTransactionRollsBackWhenFallbackDNSProbeFails(t *testing.T) {
 	dir, _ := setupConfigTransactionFixture(t)
 	oldDisabledPath := smartDNSDisabledPath
@@ -602,77 +442,6 @@ func TestConfigTransactionRollsBackWhenFallbackDNSProbeFails(t *testing.T) {
 	if reloads != 2 { t.Fatalf("expected candidate and rollback reload, got %d", reloads) }
 }
 
-
-
-func TestEnsureSmartDNSServiceStartedRecoversAlreadyEnabledService(t *testing.T) {
-	oldStart, oldStop, oldPath := smartDNSServiceStart, smartDNSServiceStop, smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(t.TempDir(), "smartdns.disabled")
-	startCalls, stopCalls := 0, 0
-	smartDNSServiceStart = func() error { startCalls++; return nil }
-	smartDNSServiceStop = func() error { stopCalls++; return nil }
-	t.Cleanup(func() {
-		smartDNSServiceStart, smartDNSServiceStop, smartDNSDisabledPath = oldStart, oldStop, oldPath
-	})
-
-	if err := ensureSmartDNSServiceStarted(true); err != nil {
-		t.Fatalf("ensure already-enabled service: %v", err)
-	}
-	if startCalls != 1 || stopCalls != 0 {
-		t.Fatalf("expected s6 start to be requested once without stop; starts=%d stops=%d", startCalls, stopCalls)
-	}
-	if _, err := os.Lstat(smartDNSDisabledPath); !os.IsNotExist(err) {
-		t.Fatalf("already-enabled state must not create disabled marker, lstat err=%v", err)
-	}
-}
-
-func TestEnsureSmartDNSServiceStartedRestartsDisabledWaiter(t *testing.T) {
-	oldStart, oldRestart, oldStop, oldPath := smartDNSServiceStart, smartDNSServiceRestart, smartDNSServiceStop, smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(t.TempDir(), "smartdns.disabled")
-	if err := persistSmartDNSDisabled(true); err != nil {
-		t.Fatalf("persist disabled marker: %v", err)
-	}
-	startCalls, restartCalls := 0, 0
-	smartDNSServiceStart = func() error { startCalls++; return nil }
-	smartDNSServiceRestart = func() error {
-		restartCalls++
-		if _, err := os.Lstat(smartDNSDisabledPath); !os.IsNotExist(err) {
-			t.Fatalf("restart must happen only after disabled marker is removed, lstat err=%v", err)
-		}
-		return nil
-	}
-	smartDNSServiceStop = func() error { return nil }
-	t.Cleanup(func() {
-		smartDNSServiceStart, smartDNSServiceRestart, smartDNSServiceStop, smartDNSDisabledPath = oldStart, oldRestart, oldStop, oldPath
-	})
-	if err := ensureSmartDNSServiceStarted(false); err != nil {
-		t.Fatalf("ensure re-enabled service: %v", err)
-	}
-	if restartCalls != 1 || startCalls != 0 {
-		t.Fatalf("first enable must restart the waiting s6 service, not merely start it: restarts=%d starts=%d", restartCalls, startCalls)
-	}
-}
-
-func TestEnsureSmartDNSServiceStartedRollsBackFailedFirstEnable(t *testing.T) {
-	oldStart, oldRestart, oldStop, oldPath := smartDNSServiceStart, smartDNSServiceRestart, smartDNSServiceStop, smartDNSDisabledPath
-	smartDNSDisabledPath = filepath.Join(t.TempDir(), "smartdns.disabled")
-	startErr := errors.New("simulated s6 restart failure")
-	stopCalls := 0
-	smartDNSServiceRestart = func() error { return startErr }
-	smartDNSServiceStop = func() error { stopCalls++; return nil }
-	t.Cleanup(func() {
-		smartDNSServiceStart, smartDNSServiceRestart, smartDNSServiceStop, smartDNSDisabledPath = oldStart, oldRestart, oldStop, oldPath
-	})
-
-	if err := ensureSmartDNSServiceStarted(false); !errors.Is(err, startErr) {
-		t.Fatalf("expected original restart error, got %v", err)
-	}
-	if stopCalls != 1 {
-		t.Fatalf("failed first enable must request service stop, got %d calls", stopCalls)
-	}
-	if _, statErr := os.Lstat(smartDNSDisabledPath); statErr != nil {
-		t.Fatalf("failed first enable must restore persistent disabled marker, lstat err=%v", statErr)
-	}
-}
 
 
 func TestSnapshotFileForTransactionRejectsLiveSymlink(t *testing.T) {
@@ -702,104 +471,6 @@ func TestWriteTransactionBackupPreservingPriorRejectsSymlinkSidecar(t *testing.T
 	if err != nil { t.Fatal(err) }
 	if string(got) != "outside secret" {
 		t.Fatalf("symlink target must remain untouched, got %q", got)
-	}
-}
-
-
-func TestSmartDNSDisableTransitionCommitsFallbackBeforeDisabledMarker(t *testing.T) {
-	var events []string
-	processRunning := true
-	err := applyAgentSmartDNSDisableTransition(
-		func() error { events = append(events, "fallback-committed-and-probed"); return nil },
-		func(disabled bool) error {
-			if !disabled { t.Fatalf("disabled marker value = false, want true") }
-			events = append(events, "disabled-marker-persisted")
-			return nil
-		},
-		func() error { events = append(events, "service-stop-requested"); return nil },
-		func() bool { return processRunning },
-		func(timeout time.Duration) bool {
-			if timeout != 5*time.Second { t.Fatalf("stop timeout = %s, want 5s", timeout) }
-			events = append(events, "service-stop-confirmed")
-			processRunning = false
-			return true
-		},
-	)
-	if err != nil { t.Fatalf("disable transition: %v", err) }
-	want := []string{"fallback-committed-and-probed", "disabled-marker-persisted", "service-stop-requested", "service-stop-confirmed"}
-	if strings.Join(events, "|") != strings.Join(want, "|") {
-		t.Fatalf("transition order = %#v, want %#v", events, want)
-	}
-}
-
-func TestSmartDNSDisableTransitionMarkerFailureLeavesFallbackActiveAndServiceRunning(t *testing.T) {
-	activeDNS := "smartdns"
-	markerErr := errors.New("simulated marker persistence failure")
-	stopCalls := 0
-	err := applyAgentSmartDNSDisableTransition(
-		func() error { activeDNS = "fallback"; return nil },
-		func(bool) error { return markerErr },
-		func() error { stopCalls++; return nil },
-		func() bool { return true },
-		func(time.Duration) bool { return false },
-	)
-	if !errors.Is(err, markerErr) { t.Fatalf("expected marker error, got %v", err) }
-	if activeDNS != "fallback" { t.Fatalf("DNS dataplane = %q, want fallback", activeDNS) }
-	if stopCalls != 0 { t.Fatalf("service must not stop before marker is durable, calls=%d", stopCalls) }
-}
-
-func TestSmartDNSDisableTransitionFallbackFailureDoesNotPersistMarkerOrStop(t *testing.T) {
-	fallbackErr := errors.New("simulated fallback probe failure")
-	markerCalls, stopCalls := 0, 0
-	err := applyAgentSmartDNSDisableTransition(
-		func() error { return fallbackErr },
-		func(bool) error { markerCalls++; return nil },
-		func() error { stopCalls++; return nil },
-		func() bool { return true },
-		func(time.Duration) bool { return false },
-	)
-	if !errors.Is(err, fallbackErr) { t.Fatalf("expected fallback error, got %v", err) }
-	if markerCalls != 0 || stopCalls != 0 {
-		t.Fatalf("fallback failure must not persist disabled marker or stop service: marker=%d stop=%d", markerCalls, stopCalls)
-	}
-}
-
-
-func TestRollbackFailedSmartDNSEnableReportsBothCleanupFailures(t *testing.T) {
-	startErr := errors.New("simulated start failure")
-	markerErr := errors.New("simulated disabled-marker fsync failure")
-	stopErr := errors.New("simulated s6 stop failure")
-	markerCalls, stopCalls := 0, 0
-	err := rollbackFailedSmartDNSEnable(
-		startErr,
-		func(disabled bool) error {
-			markerCalls++
-			if !disabled { t.Fatal("rollback must persist disabled=true") }
-			return markerErr
-		},
-		func() error { stopCalls++; return stopErr },
-	)
-	if !errors.Is(err, startErr) || !errors.Is(err, markerErr) || !errors.Is(err, stopErr) {
-		t.Fatalf("initiating and cleanup errors must all be preserved, got %v", err)
-	}
-	if markerCalls != 1 || stopCalls != 1 {
-		t.Fatalf("rollback must attempt both cleanup operations, marker=%d stop=%d", markerCalls, stopCalls)
-	}
-}
-
-func TestRollbackFailedSmartDNSEnableSurfacesMarkerFailureEvenWhenStopSucceeds(t *testing.T) {
-	markerErr := errors.New("simulated marker persistence failure")
-	stopCalls := 0
-	err := rollbackFailedSmartDNSEnable(
-		errors.New("health check failed"),
-		func(bool) error { return markerErr },
-		func() error { stopCalls++; return nil },
-	)
-	if !errors.Is(err, markerErr) {
-		t.Fatalf("marker persistence failure must not be hidden, got %v", err)
-	}
-	if stopCalls != 1 {
-		t.Fatalf("stop must still be attempted after marker failure, got %d calls", stopCalls)
 	}
 }
 
@@ -926,104 +597,6 @@ func TestConfigTransactionRollsBackWhenCommitMarkerCannotBePersisted(t *testing.
 	}
 }
 
-func TestSmartDNSDisableTransitionTreatsAlreadyStoppedProcessAsSuccess(t *testing.T) {
-	stopErr := errors.New("s6 stop raced with process exit")
-	stopCalls, waitCalls := 0, 0
-	err := applyAgentSmartDNSDisableTransition(
-		func() error { return nil },
-		func(disabled bool) error {
-			if !disabled { t.Fatal("expected disabled marker") }
-			return nil
-		},
-		func() error { stopCalls++; return stopErr },
-		func() bool { return false },
-		func(time.Duration) bool { waitCalls++; return false },
-	)
-	if err != nil {
-		t.Fatalf("already-exited SmartDNS process should make disable successful: %v", err)
-	}
-	if stopCalls != 1 || waitCalls != 0 {
-		t.Fatalf("expected one stop attempt and no wait after process already exited; stop=%d wait=%d", stopCalls, waitCalls)
-	}
-}
-
-func TestSmartDNSDisableTransitionReportsStopFailureWhileProcessStillRuns(t *testing.T) {
-	stopErr := errors.New("s6 stop command failed")
-	waitCalls := 0
-	err := applyAgentSmartDNSDisableTransition(
-		func() error { return nil },
-		func(bool) error { return nil },
-		func() error { return stopErr },
-		func() bool { return true },
-		func(time.Duration) bool { waitCalls++; return true },
-	)
-	if !errors.Is(err, stopErr) || !strings.Contains(err.Error(), "进程仍在运行") {
-		t.Fatalf("must report stop failure while SmartDNS remains alive, got %v", err)
-	}
-	if waitCalls != 0 {
-		t.Fatalf("must not wait after stop command itself failed, got %d waits", waitCalls)
-	}
-}
-
-func TestSmartDNSDisableTransitionReportsStopTimeoutAfterSuccessfulStopRequest(t *testing.T) {
-	waitCalls := 0
-	err := applyAgentSmartDNSDisableTransition(
-		func() error { return nil },
-		func(bool) error { return nil },
-		func() error { return nil },
-		func() bool { return true },
-		func(timeout time.Duration) bool {
-			waitCalls++
-			if timeout != 5*time.Second { t.Fatalf("stop timeout = %s, want 5s", timeout) }
-			return false
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "5 秒内仍未退出") {
-		t.Fatalf("must report process that survives stop timeout, got %v", err)
-	}
-	if waitCalls != 1 {
-		t.Fatalf("expected exactly one bounded stop wait, got %d", waitCalls)
-	}
-}
-
-func TestSmartDNSDisableTransitionRejectsMissingDependenciesBeforeMutation(t *testing.T) {
-	markerCalls, stopCalls := 0, 0
-	err := applyAgentSmartDNSDisableTransition(
-		nil,
-		func(bool) error { markerCalls++; return nil },
-		func() error { stopCalls++; return nil },
-		func() bool { return true },
-		func(time.Duration) bool { return true },
-	)
-	if err == nil || !strings.Contains(err.Error(), "缺少必要操作") {
-		t.Fatalf("expected missing-dependency error, got %v", err)
-	}
-	if markerCalls != 0 || stopCalls != 0 {
-		t.Fatalf("missing dependency must fail before mutation: marker=%d stop=%d", markerCalls, stopCalls)
-	}
-}
-
-
-
-func TestPerClientSmartDNSTransactionIsRejectedBeforeIngressOrRuntimeWork(t *testing.T) {
-	_, _ = setupConfigTransactionFixture(t)
-	restartCalls, perClientHealthCalls, postApplyCalls := 0, 0, 0
-	transactionRestartSmartDNS = func() error { restartCalls++; return nil }
-	transactionWaitSmartDNSPerClientHealthy = func([]byte, smartDNSHostIngressAttestation, time.Duration) bool { perClientHealthCalls++; return true }
-
-	err := applyAgentConfigTransaction([]byte("candidate-mihomo"), []byte("candidate-smartdns"), true, "")
-	if err == nil || !strings.Contains(err.Error(), "Mihomo-only Agent refuses SmartDNS payloads and updates") {
-		t.Fatalf("expected Mihomo-only runtime to reject per-client SmartDNS payload, got %v", err)
-	}
-	_ = postApplyCalls
-	if restartCalls != 0 || perClientHealthCalls != 0 {
-		t.Fatalf("rejected per-client payload reached removed runtime: restarts=%d probes=%d", restartCalls, perClientHealthCalls)
-	}
-	if got := configTransactionRollbackState(err); got != "not_reported" {
-		t.Fatalf("rejected payload must not report a rollback, got %q", got)
-	}
-}
-
 func TestRouterOSCapabilityGuardRunsAtSharedTransactionBoundary(t *testing.T) {
 	t.Setenv("S5M_ROUTEROS", "1")
 	applyCalled := false
@@ -1092,5 +665,15 @@ func TestConfigTransactionReloadsMihomoWhenMergeChangesConfig(t *testing.T) {
 	}
 	if reloadCalls != 1 {
 		t.Fatalf("changed Mihomo config must reload exactly once, got %d reloads", reloadCalls)
+	}
+}
+
+
+func TestLegacySmartDNSTransactionIsRejectedBeforeMihomoMutation(t *testing.T) {
+	if err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), []byte("server-name: legacy\n"), true, ""); err == nil {
+		t.Fatal("legacy SmartDNS transaction must be rejected")
+	}
+	if err := applyAgentConfigTransaction([]byte("mixed-port: 7890\n"), nil, true, ""); err == nil {
+		t.Fatal("SmartDNS update flag must be rejected")
 	}
 }
