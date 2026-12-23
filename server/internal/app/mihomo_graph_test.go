@@ -1,3 +1,7 @@
+package app
+
+import ("testing"; "strings")
+
 func TestValidateMihomoProxyGraphAcceptsExplicitProxyDNSRoutingModifiers(t *testing.T) {
 	input := `dns:
   respect-rules: false
