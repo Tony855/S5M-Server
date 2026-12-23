@@ -262,7 +262,6 @@ type agentCommand struct {
 	Config          string                              `json:"config"`
 	Enabled         *bool                               `json:"enabled"`
 	MihomoConfig    string                              `json:"mihomo_config"`
-	IngressContract *smartDNSPerClientIngressContract   `json:"ingress_contract,omitempty"`
 }
 
 // processAgentCommandWebSocket polls and acknowledges commands through the authenticated WebSocket protocol.

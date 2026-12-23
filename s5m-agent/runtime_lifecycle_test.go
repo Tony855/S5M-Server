@@ -344,9 +344,6 @@ func TestAgentPendingPolicyTransactionResumesOnlyExactIdentityAfterReconnect(t *
 func TestAgentRuntimeLifecycleMigratesSchemaV2AndDropsLegacySmartDNSDigests(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	t.Cleanup(func() { agentSupportsSmartDNS = previous })
 
 	policyDigest := testRuntimeDigest('a')
 	smartDigest := testRuntimeDigest('b')
