@@ -44,6 +44,7 @@ type agentWSMessage struct {
 	Config                  string         `json:"config,omitempty"`
 	ConfigGeneration        uint64         `json:"config_generation,omitempty"`
 	AppliedSHA256           string         `json:"applied_sha256,omitempty"`
+	BootstrapDNSSHA256      string         `json:"bootstrap_dns_sha256,omitempty"`
 	ApplyState              string         `json:"apply_state,omitempty"`
 	RollbackState           string         `json:"rollback_state,omitempty"`
 	HostEgressTransactionID string         `json:"host_egress_transaction_id,omitempty"`
