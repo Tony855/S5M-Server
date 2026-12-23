@@ -35,6 +35,15 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	} else if existing.BaseGeneration != 0 {
 		return false
 	}
+	yamlSnapshot, ok := snapshot["yaml"].(string)
+	if !ok {
+		return false
+	}
+	sum := sha256.Sum256([]byte(yamlSnapshot))
+	actualSHA256 := hex.EncodeToString(sum[:])
+	if actualSHA256 != existing.DesiredSHA256 {
+		return false
+	}
 	return snapshot["id"] == existing.ID &&
 		snapshot["config_generation"] == float64(existing.Generation) &&
 		snapshot["sha256"] == existing.DesiredSHA256
