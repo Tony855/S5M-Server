@@ -2,6 +2,9 @@ package main
 
 import "time"
 
+type smartDNSHostIngressAttestation struct{}
+
+
 // Test-only legacy seams prove recovery never starts, stops, or probes the
 // retired SmartDNS runtime while old transaction journals remain readable.
 var (

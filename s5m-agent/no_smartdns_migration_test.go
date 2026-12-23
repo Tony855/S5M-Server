@@ -1,6 +1,5 @@
 package main
 
-var agentSupportsSmartDNS = "false"
 
 import (
 	"os"
@@ -93,9 +92,6 @@ func TestMigrateNoSmartDNSConfigRejectsMalformedConfigWithoutMutation(t *testing
 }
 
 func TestNormalizeNoSmartDNSYAMLForControllerPush(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	defer func() { agentSupportsSmartDNS = previous }()
 	input := []byte(`dns:
   enable: true
   listen: 127.0.0.1:5353
@@ -116,18 +112,6 @@ rules:
 		if !strings.Contains(string(got), keep) { t.Fatalf("controller config lost %s: %s", keep, got) }
 	}
 }
-
-func TestNoSmartDNSBuildReportsControlUnsupported(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	defer func() { agentSupportsSmartDNS = previous }()
-	status := map[string]any{}
-	collectSmartDNSStatus(status)
-	if status["smartdns_available"] != false { t.Fatalf("SmartDNS should be unavailable: %#v", status) }
-	if status["smartdns_control_supported"] != false { t.Fatalf("SmartDNS controls should be unsupported: %#v", status) }
-	if status["smartdns_enabled"] != false { t.Fatalf("SmartDNS should report disabled: %#v", status) }
-}
-
 
 func TestMigrateNoSmartDNSConfigSecuresPlainBootstrapResolvers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
@@ -453,9 +437,6 @@ rules:
 }
 
 func TestNoSmartDNSMigrationEntryPointRunsForNoSmartDNSImage(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	defer func() { agentSupportsSmartDNS = previous }()
 
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte("dns:\n  enable: true\n  nameserver: [127.0.0.1:6053]\n")

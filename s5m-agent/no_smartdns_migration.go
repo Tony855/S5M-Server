@@ -12,9 +12,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// smartDNSFeatureSupported is retained only for legacy decode/validation
-// callers. Unified Agent images never ship or enable the SmartDNS runtime.
-func smartDNSFeatureSupported() bool { return false }
+// smartDNSConfigPath is retained solely to locate and remove the legacy
+// SmartDNS file during an upgrade from older Agent images.
+func legacySmartDNSConfigPathFromEnv() string {
+	if path := strings.TrimSpace(os.Getenv("SMARTDNS_CONFIG_PATH")); path != "" {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(mihomoHome(), "smartdns.conf")
+}
+
+var smartDNSConfigPath = legacySmartDNSConfigPathFromEnv()
 
 
 // migrateNoSmartDNSConfigForImage is the unified-image startup entry point.

@@ -193,10 +193,6 @@ func applyAgentConfigTransactionWithControllerPayload(mihomoYAML, smartDNSConfig
 	return applyAgentMihomoConfigTransaction(normalized, controllerPayload, centralURL)
 }
 
-func applyAgentConfigTransactionWithIngress(_, _ []byte, _ bool, _ string, _ smartDNSPerClientIngressContract) error {
-	return fmt.Errorf("per-client SmartDNS ingress is unsupported by the Mihomo-only Agent")
-}
-
 func applyAgentConfigTransactionWithSmartDNSApply(_, _ []byte, _ bool, _ string, _ bool, _ []byte, _ bool, _ func([]byte, bool) (string, error), _ func() error) error {
 	return fmt.Errorf("SmartDNS transaction is unsupported by the Mihomo-only Agent")
 }
