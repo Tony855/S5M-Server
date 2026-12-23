@@ -351,10 +351,14 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if len(payloadJSON) > 2<<20 {
 		return fmt.Errorf("Agent 配置事务快照超过 2 MiB 限制")
 	}
+	bootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(payloadJSON, configGeneration)
+	if bootstrapErr != nil {
+		return fmt.Errorf("验证 Bootstrap DNS 不可变快照失败: %w", bootstrapErr)
+	}
 	pending := agentWSConfigTransaction{
 		ID: requestID, Generation: configGeneration,
 		BaseGeneration: clientGeneration, BaseGenerationKnown: true,
-		DesiredSHA256: hash, State: "pending",
+		DesiredSHA256: hash, BootstrapDNSSHA256: bootstrapDigest, State: "pending",
 		SourceYAMLSHA256: sourceHash,
 		IssuedAt: time.Now().Unix(),
 		Payload: json.RawMessage(payloadJSON),
