@@ -161,7 +161,15 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 					case strings.EqualFold(token,"RULES"), strings.EqualFold(token,"PROXY"), strings.EqualFold(token,"REJECT"), strings.EqualFold(token,"REJECT-DROP"), outboundNames[token]:
 						if routeSeen { return fmt.Errorf("%s DNS endpoint 包含多个路由目标",source) }
 						routeSeen = true
-						if strings.EqualFold(token,"REJECT") || strings.EqualFold(token,"REJECT-DROP") { pinnedTarget = strings.ToUpper(token) }
+						if strings.EqualFold(token,"REJECT") {
+							// REJECT is the fail-closed placeholder emitted while no managed
+							// PROXY group exists. Promote that placeholder when a proxy
+							// becomes available; otherwise a node would remain permanently
+							// DNS-disabled after its first no-proxy configuration.
+							if target == "PROXY" { pinnedTarget = "PROXY" } else { pinnedTarget = "REJECT" }
+						} else if strings.EqualFold(token,"REJECT-DROP") {
+							pinnedTarget = "REJECT-DROP"
+						}
 					case strings.Contains(token,"="):
 						if !strings.EqualFold(token,"h3=true") || len(options)>0 {
 							return fmt.Errorf("%s DNS endpoint 包含不支持或重复的 modifier %q",source,token)
