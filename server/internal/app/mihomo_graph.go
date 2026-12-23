@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"net/netip"
 	"strings"
 
 	"gopkg.in/yaml.v3"
