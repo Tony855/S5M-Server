@@ -95,7 +95,8 @@ proxy-groups:
   - name: PROXY
     type: select
     proxies: [edge-node]
-rules: []
+rules:
+  - MATCH,PROXY
 dns:
   enable: true
   respect-rules: true
