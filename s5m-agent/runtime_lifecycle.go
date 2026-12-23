@@ -255,22 +255,7 @@ func validateAgentConfigGenerationForLifecycle(generation uint64) error {
 // validateAgentUnchangedConfigForLifecycle prevents an unchanged response from
 // acknowledging a controller snapshot that is not the Agent's durably activated
 // Managed generation. Bootstrap compatibility is limited to generation zero.
-// validateAgentSmartDNSSnapshotPair rejects partial SmartDNS snapshots. A
-// digest without bytes (or bytes without a digest) cannot be part of an immutable
-// cross-component Apply transaction.
-func validateAgentSmartDNSSnapshotPair(yamlPayload, digest string) error {
-	hasPayload := strings.TrimSpace(yamlPayload) != ""
-	hasDigest := strings.TrimSpace(digest) != ""
-	if hasPayload != hasDigest {
-		return fmt.Errorf("SmartDNS YAML and SHA-256 must be supplied together")
-	}
-	if hasDigest && !validAgentRuntimeSHA256(strings.TrimSpace(digest), false) {
-		return fmt.Errorf("SmartDNS snapshot SHA-256 is invalid")
-	}
-	return nil
-}
-
-func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, smartDNSDigest string) error {
+func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil {
 		return fmt.Errorf("cannot validate unchanged config against Agent lifecycle state: %w", err)
@@ -291,8 +276,8 @@ func validateAgentUnchangedConfigForLifecycle(generation uint64, policyDigest, s
 }
 
 // beginAgentManagedPolicyApply durably reserves a strictly newer generation
-// and binds it to one request and both canonical payload digests before mutation.
-func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+// and binds it to one request and the canonical Mihomo policy digest before mutation.
+func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if requestID == "" || len(requestID) > 128 || !validAgentRuntimeSHA256(policyDigest, false) {
@@ -324,7 +309,7 @@ func beginAgentManagedPolicyApply(generation uint64, requestID, policyDigest, sm
 
 // markAgentManagedPolicyApplied records a successful local transaction only;
 // it does not imply Master acknowledgement or Managed activation.
-func markAgentManagedPolicyApplied(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+func markAgentManagedPolicyApplied(generation uint64, requestID, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if state.Mode != agentRuntimeManagedPending || state.Generation != generation ||
@@ -376,7 +361,7 @@ func activateAgentManagedPolicy(generation uint64, requestID, digest string) err
 
 // acknowledgeAgentManagedActivationReceipt clears the retry latch only after the
 // controller confirms this exact locally activated generation and digest pair.
-func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, policyDigest, smartDNSDigest string) error {
+func acknowledgeAgentManagedActivationReceipt(generation uint64, requestID, policyDigest string) error {
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { return err }
 	if (state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked) || !state.ActivationReceiptPending ||
