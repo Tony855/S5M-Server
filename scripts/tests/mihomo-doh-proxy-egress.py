@@ -10,8 +10,8 @@ from __future__ import annotations
 import ipaddress
 import os
 import pathlib
-import shutil
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -171,9 +171,9 @@ def wait_count(path: pathlib.Path, needle: str, count: int, timeout: float = 20)
     raise RuntimeError(f"timed out waiting for {count} occurrences of {needle} in {path}")
 
 def main() -> None:
-    if len(os.sys.argv) != 2:
+    if len(sys.argv) != 2:
         raise SystemExit("usage: mihomo-doh-proxy-egress.py <agent-image>")
-    image = os.sys.argv[1]
+    image = sys.argv[1]
     suffix = uuid.uuid4().hex[:8]
     client_net, doh_net = f"dns-client-{suffix}", f"dns-doh-{suffix}"
     doh_name, proxy_name, mihomo_name = (f"dns-{x}-{suffix}" for x in ("server", "proxy", "mihomo"))
@@ -273,7 +273,6 @@ dns:
                     raise RuntimeError(f"{name} {record} expected {expect}, got {result!r}")
                 return result
 
-            wait_log(root / "missing.log", "never", timeout=0.1) if False else None
             time.sleep(2)
             query("first.test", "A", "198.51.100.42")
             query("first.test", "AAAA", "2001:db8::42")
