@@ -47,7 +47,6 @@ class DNSHandler(BaseHTTPRequestHandler):
         if len(query) < 17:
             self.send_error(400)
             return
-        qtype = struct.unpack("!H", query[-4:-2])[0]
         question_end = 12
         while question_end < len(query) and query[question_end] != 0:
             label_len = query[question_end]
@@ -57,6 +56,7 @@ class DNSHandler(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         question = query[12:question_end]
+        qtype = struct.unpack("!H", query[question_end - 4:question_end - 2])[0]
         answer = b""
         if qtype == 1:
             rdata = socket.inet_aton("198.51.100.42")
@@ -160,6 +160,15 @@ def wait_log(path: pathlib.Path, needle: str, timeout: float = 20) -> None:
             return
         time.sleep(0.2)
     raise RuntimeError(f"timed out waiting for {needle} in {path}")
+
+def wait_count(path: pathlib.Path, needle: str, count: int, timeout: float = 20) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        current = path.read_text(errors="replace").count(needle) if path.exists() else 0
+        if current >= count:
+            return
+        time.sleep(0.2)
+    raise RuntimeError(f"timed out waiting for {count} occurrences of {needle} in {path}")
 
 def main() -> None:
     if len(os.sys.argv) != 2:
@@ -274,6 +283,7 @@ dns:
                 raise RuntimeError(f"DoH server did not receive both A and AAAA queries: {doh_records}")
             print("PASS: Mihomo A/AAAA DoH queries reached the isolated server through SOCKS")
 
+            previous_queries = doh_log.read_text(errors="replace").count("QUERY A")
             run(["docker", "stop", proxy_name])
             time.sleep(1)
             query("proxy-down.test", "A", None)
@@ -283,7 +293,7 @@ dns:
             run(["docker", "start", proxy_name])
             wait_log(proxy_log, "SOCKS_READY")
             query("proxy-recovered.test", "A", "198.51.100.42")
-            wait_log(doh_log, "QUERY A")
+            wait_count(doh_log, "QUERY A", previous_queries + 1)
             print("PASS: DNS recovers after the SOCKS proxy returns")
         finally:
             for name in reversed(created_containers):
