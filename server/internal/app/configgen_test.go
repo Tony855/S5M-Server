@@ -88,6 +88,40 @@ func TestSetAgentDNSRespectRulesRejectsExplicitDirectDNSUpstream(t *testing.T) {
 	}
 }
 
+func TestSetAgentDNSRespectRulesPromotesFailClosedPlaceholderWhenProxyReturns(t *testing.T) {
+	input := `proxies:
+  - {name: edge-node, type: socks5, server: 192.0.2.10, port: 1080}
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [edge-node]
+dns:
+  enable: true
+  respect-rules: true
+  nameserver:
+    - https://dns.cloudflare.com/dns-query#REJECT
+  fallback:
+    - https://dns.google/dns-query#REJECT
+  nameserver-policy:
+    "+.example.test":
+      - https://policy.example.net/dns-query#REJECT
+`
+	got, err := setAgentDNSRespectRules(input)
+	if err != nil { t.Fatal(err) }
+	for _, want := range []string{
+		"https://dns.cloudflare.com/dns-query#PROXY",
+		"https://dns.google/dns-query#PROXY",
+		"https://policy.example.net/dns-query#PROXY",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("previous no-proxy REJECT placeholder was not promoted after managed PROXY returned (%s):\n%s", want, got)
+		}
+	}
+	if err := validateMihomoProxyGraph(got, false); err != nil {
+		t.Fatalf("promoted DNS upstreams must validate: %v", err)
+	}
+}
+
 func TestSetAgentDNSRespectRulesUsesRejectWhenProxyGroupUnavailable(t *testing.T) {
 	input := "dns:\n  nameserver: [https://resolver.example.net/dns-query#RULES]\n"
 	got, err := setAgentDNSRespectRules(input)
