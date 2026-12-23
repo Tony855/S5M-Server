@@ -28,7 +28,7 @@ func TestProbeMihomoDNSFallbackRequiresIPv6AddressWhenEnabled(t *testing.T) {
 	}
 }
 
-func TestProbeMihomoDNSFallbackRejectsAAAA NODATA(t *testing.T) {
+func TestProbeMihomoDNSFallbackRejectsAAAANODATA(t *testing.T) {
 	config := []byte("dns:\n  listen: 127.0.0.1:5353\n  ipv6: true\n")
 	runDig := func(args ...string) ([]byte, error) {
 		if len(args) > 0 && args[len(args)-1] == "AAAA" {
