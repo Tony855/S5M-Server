@@ -48,7 +48,7 @@ This document records the currently implemented controller/Agent contract and di
 
 The machine-code page uses the existing `s5m_next_token` browser storage key and sends the Bearer token to the authenticated endpoint. Agent online status must be based on the controller's persisted timestamp of the latest authenticated WebSocket heartbeat, not on configuration requests or the last config pull. Configuration retrieval is a separate operation and must never refresh the Agent heartbeat timestamp.
 
-The combined Agent + SmartDNS image healthcheck verifies the Agent HTTP API, Mihomo process, and SmartDNS process. The Agent heartbeat reports SmartDNS binary availability, process state, version, config SHA-256, and a real local DNS probe. A missing/non-executable SmartDNS binary and config/version/process/probe failures must produce an actionable `smartdns_last_error`; a running process alone does not imply DNS health.
+The Mihomo-only Agent healthcheck verifies the Agent HTTP API, Mihomo process/API, active runtime configuration generation and digest, and real DNS A/AAAA probes. SmartDNS is not installed, started, queried, or reported by this runtime. A running Mihomo process alone does not imply DNS health.
 
 
 ## Complete per-Agent Mihomo configuration and kernel update workflow
@@ -61,10 +61,21 @@ The combined Agent + SmartDNS image healthcheck verifies the Agent HTTP API, Mih
 - Kernel update commands require a dedicated Agent JWT and an authenticated controller administrator. Pending commands are acknowledged and retained as the latest result in the controller's Agent list.
 
 
+## Per-device Agent control-plane Bootstrap DoH
+
+- `GET/PUT /api/v1/nodes/{code}/bootstrap-dns` reads or saves the control-plane Bootstrap DoH endpoint for one authorized device. Settings are device-scoped and are not exposed through generic settings.
+- The endpoint must be a literal IP address. The TLS server name is separately configured and is used for SNI and certificate hostname verification. Only HTTPS/443 is accepted; the path defaults to `/dns-query`.
+- Saving a Bootstrap DNS endpoint invalidates the prior one-shot Apply authorization. It does not create a generation or push configuration by itself. The administrator must explicitly run the existing “校验并应用配置” action.
+- When present, the immutable `config.sync` envelope includes `bootstrap_dns` with `schema_version`, `generation`, `endpoint_ip`, `tls_server_name`, `port`, `path`, and `sha256`. Its generation must equal `config_generation`; its digest is the SHA-256 of the canonical object with the `sha256` field empty.
+- Agent stages the candidate separately from the active Bootstrap DNS Last-Known-Good file. It does not use the candidate for control-plane lookups before Mihomo Apply succeeds and the Master acknowledges the Activated receipt.
+- Agent includes `bootstrap_dns_sha256` in both `config.ack` and `config.activated`. Master verifies each receipt against the exact immutable transaction snapshot and echoes the digest in the acknowledgement.
+- A failed Apply removes only the matching pending candidate after the failure receipt is durably recorded; the previous active Bootstrap DNS LKG remains unchanged. Promotion is replay-safe across reconnects.
+- This Bootstrap resolver is only for Agent-to-Master control-plane hostname resolution. Mihomo client DNS continues to use Mihomo's own DNS engine and configured proxy-egress policy; the two paths must not be merged.
+
 ## Device-scoped proxy ownership and UI state semantics
 
-- A proxy resource is bound to at most one node device. An empty `machine_code` is an unbound staging record and is excluded from every device's generated Mihomo and SmartDNS configuration.
+- A proxy resource is bound to at most one node device. An empty `machine_code` is an unbound staging record and is excluded from every device's generated Mihomo configuration.
 - The retired `__GLOBAL__` owner is not a valid device or global proxy pool. Historical rows are normalized by migration `00005_retire_global_proxy_ownership.sql` to the unbound state; new input using the sentinel is rejected.
 - The S5M business routing modes remain `global`, `rule`, `split`, `return`, and `game`. Business mode `global` is not the retired `__GLOBAL__` resource owner and is not Mihomo's native `mode: rule`.
-- Mihomo DNS and SmartDNS are separate configuration and status domains. UI/API consumers must not collapse desired configuration, capability, device enablement, process state, synchronization state, and DNS probe health into one boolean.
+- Mihomo's built-in DNS is the sole client/dataplane DNS runtime. Agent control-plane Bootstrap DoH is a separate, optional resolver path and must not be confused with Mihomo client DNS upstreams.
 - Device Agent/Mihomo health is not an independent per-proxy health probe. Do not present it as such unless a dedicated per-proxy probe/API is implemented.
