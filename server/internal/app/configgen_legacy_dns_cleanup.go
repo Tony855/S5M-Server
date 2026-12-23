@@ -16,7 +16,35 @@ var legacyAgentDNSResolverValues = map[string]bool{
 }
 
 func isLegacyAgentDNSResolver(node *yaml.Node) bool {
-	return node != nil && node.Kind == yaml.ScalarNode && legacyAgentDNSResolverValues[strings.TrimSpace(node.Value)]
+	if node == nil || node.Kind != yaml.ScalarNode {
+		return false
+	}
+	value := strings.TrimSpace(strings.Trim(node.Value, "\\\"'"))
+	if schemeEnd := strings.Index(value, "://"); schemeEnd >= 0 {
+		scheme := strings.ToLower(value[:schemeEnd])
+		switch scheme {
+		case "udp", "tcp", "tls", "quic", "http", "https":
+			value = value[schemeEnd+3:]
+			if pathStart := strings.IndexAny(value, "/?#"); pathStart >= 0 {
+				value = value[:pathStart]
+			}
+		}
+	}
+	value = strings.TrimSpace(value)
+	if legacyAgentDNSResolverValues[value] {
+		return true
+	}
+	return strings.EqualFold(value, "localhost:6053") || strings.EqualFold(value, "localhost:6054")
+}
+
+func legacyDNSFallbackResolverNodesForKey(key string, domestic bool) []*yaml.Node {
+	if key == "default-nameserver" || key == "proxy-server-nameserver" {
+		return []*yaml.Node{
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tls://223.5.5.5"},
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tls://223.6.6.6"},
+		}
+	}
+	return legacyDNSFallbackResolverNodes(domestic)
 }
 
 func legacyDNSFallbackResolverNodes(domestic bool) []*yaml.Node {
@@ -59,9 +87,10 @@ func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
 	for i := 0; i+1 < len(dns.Content); i += 2 {
 		key, value := dns.Content[i].Value, dns.Content[i+1]
 		switch key {
-		case "nameserver":
+		case "nameserver", "fallback", "default-nameserver", "proxy-server-nameserver":
+			fallback := legacyDNSFallbackResolverNodesForKey(key, false)
 			if value.Kind == yaml.ScalarNode && isLegacyAgentDNSResolver(value) {
-				dns.Content[i+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: legacyDNSFallbackResolverNodes(false)}
+				dns.Content[i+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: fallback}
 				changed = true
 				continue
 			}
@@ -79,7 +108,7 @@ func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
 			}
 			if removed {
 				if len(kept) == 0 {
-					kept = legacyDNSFallbackResolverNodes(false)
+					kept = fallback
 				}
 				value.Content = kept
 				changed = true
@@ -92,7 +121,7 @@ func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
 				policyName, policyServers := strings.TrimSpace(value.Content[j].Value), value.Content[j+1]
 				domestic := strings.EqualFold(policyName, "geosite:cn")
 				if policyServers.Kind == yaml.ScalarNode && isLegacyAgentDNSResolver(policyServers) {
-					value.Content[j+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: legacyDNSFallbackResolverNodes(domestic)}
+					value.Content[j+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: legacyDNSFallbackResolverNodesForKey("nameserver-policy", domestic)}
 					changed = true
 					continue
 				}
@@ -113,7 +142,7 @@ func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
 				}
 				if removed {
 					if len(kept) == 0 {
-						kept = legacyDNSFallbackResolverNodes(domestic || removedDomestic)
+						kept = legacyDNSFallbackResolverNodesForKey("nameserver-policy", domestic || removedDomestic)
 					}
 					policyServers.Content = kept
 					changed = true

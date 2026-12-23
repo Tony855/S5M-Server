@@ -436,7 +436,7 @@ rules:
 	}
 }
 
-func TestNoSmartDNSMigrationEntryPointRunsForNoSmartDNSImage(t *testing.T) {
+func TestLegacyDNSMigrationEntryPointRunsForUnifiedAgentImage(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte("dns:\n  enable: true\n  nameserver: [127.0.0.1:6053]\n")
@@ -444,16 +444,16 @@ func TestNoSmartDNSMigrationEntryPointRunsForNoSmartDNSImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := migrateNoSmartDNSConfigForImage(path); err != nil {
-		t.Fatalf("no-SmartDNS image migration failed: %v", err)
+		t.Fatalf("unified Agent legacy DNS migration failed: %v", err)
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(got), "127.0.0.1:6053") {
-		t.Fatalf("no-SmartDNS image retained a retired SmartDNS resolver: %s", got)
+		t.Fatalf("unified Agent retained a retired DNS resolver: %s", got)
 	}
 	if _, err := os.Stat(path + ".pre-no-smartdns"); err != nil {
-		t.Fatalf("no-SmartDNS image must retain the original config backup: %v", err)
+		t.Fatalf("unified Agent migration must retain the original config backup: %v", err)
 	}
 }
