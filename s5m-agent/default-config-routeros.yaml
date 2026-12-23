@@ -1,4 +1,4 @@
-# Standalone S5M Agent + Mihomo image: no SmartDNS dependency.
+# Standalone S5M Agent + Mihomo image: Mihomo built-in DNS is the only DNS runtime.
 allow-lan: false
 mode: rule
 log-level: info
