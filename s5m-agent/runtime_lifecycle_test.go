@@ -23,10 +23,8 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 	mihomoLKG := []byte("last-known-good-mihomo")
 	if err := os.WriteFile(mihomoConfigPath(), mihomoLKG, 0600); err != nil { t.Fatal(err) }
 	policyHash := controllerConfigHash(mihomoLKG)
-	// Legacy SmartDNS LKG metadata may still be present in a migrated v2
-	// lifecycle record. The Mihomo-only recovery path must not require a
-	// SmartDNS file or a SmartDNS journal member.
-	smartDNSHash := testRuntimeDigest('f')
+	// The Mihomo-only recovery path must not require a legacy DNS daemon
+	// file or a legacy journal member.
 	record := configTransactionRecoveryRecord{
 		Version: 1, Phase: "prepared",
 		Mihomo: transactionRecoveryFile{Data: mihomoLKG, Existed: true},
@@ -36,9 +34,9 @@ func TestRecoverLockedLifecycleOnlyAfterPreparedSnapshotMatchesLKG(t *testing.T)
 		Mode: agentRuntimeLocked, EverManaged: true, PolicyActivated: true,
 		Generation: 6, AppliedGeneration: 5, AcknowledgedGeneration: 5,
 		ActivatedGeneration: 5, PolicySHA256: policyHash,
-		LastKnownGoodSHA256: policyHash, LastKnownGoodSmartDNSSHA256: smartDNSHash,
+		LastKnownGoodSHA256: policyHash,
 		LastKnownGoodGeneration: 5, AppliedSHA256: policyHash,
-		AppliedSmartDNSSHA256: smartDNSHash, LastActivatedRequestID: "lkg-request-5",
+		LastActivatedRequestID: "lkg-request-5",
 		Capability: currentAgentRuntimeCapability(),
 	}
 	if err := writeAgentRuntimeLifecycleState(state); err != nil { t.Fatal(err) }
@@ -346,7 +344,6 @@ func TestAgentRuntimeLifecycleMigratesSchemaV2AndDropsLegacySmartDNSDigests(t *t
 	t.Setenv("MIHOMO_HOME", dir)
 
 	policyDigest := testRuntimeDigest('a')
-	smartDigest := testRuntimeDigest('b')
 	legacy := agentRuntimeLifecycleState{
 		SchemaVersion: 2,
 		Mode: agentRuntimeManaged,
@@ -358,10 +355,8 @@ func TestAgentRuntimeLifecycleMigratesSchemaV2AndDropsLegacySmartDNSDigests(t *t
 		ActivatedGeneration: 12,
 		PolicySHA256: policyDigest,
 		LastKnownGoodSHA256: policyDigest,
-		LastKnownGoodSmartDNSSHA256: smartDigest,
 		LastKnownGoodGeneration: 12,
 		AppliedSHA256: policyDigest,
-		AppliedSmartDNSSHA256: smartDigest,
 		LastActivatedRequestID: "legacy-request-12",
 		ActivationReceiptPending: true,
 		Capability: "smartdns",

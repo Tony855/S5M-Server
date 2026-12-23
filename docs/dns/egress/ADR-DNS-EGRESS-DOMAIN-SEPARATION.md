@@ -1,8 +1,10 @@
-# ADR: Separate DNS Egress Policy from Business Proxy Routing
+# Historical ADR: Separate DNS Egress Policy from Business Proxy Routing
 
-- Status: Proposed architecture; implementation and packet-level acceptance are not complete.
-- Date: 2026-12-08
-- Scope: Linux Agent with/without SmartDNS, SmartDNS shared and per-client modes, and RouterOS as a separate platform contract.
+- Status: **Superseded on 2026-12-23** by [DNS-Mihomo-Architecture-Refactor-CN.md](../architecture/DNS-Mihomo-Architecture-Refactor-CN.md).
+- Date: 2026-12-08 (historical proposal)
+- Scope: Archived design exploration only; it is not a current implementation contract.
+
+> This ADR records the earlier multi-runtime SmartDNS design. S5M now uses Mihomo's built-in DNS only. SmartDNS shared/per-client modes, their listeners, and their routing groups are retired; do not implement or validate new runtime behavior from this historical proposal. Use the superseding Mihomo-only architecture document for current requirements.
 
 ## Context
 
