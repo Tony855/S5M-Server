@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"strconv"
@@ -27,19 +29,36 @@ type agentWSBootstrapDNSPayload struct {
 // agentWSBootstrapDNSDigestFromPayload verifies the Bootstrap DNS digest using
 // the same canonical field order as the Agent before binding it to ACK state.
 func agentWSBootstrapDNSDigestFromPayload(payload []byte, generation uint64) (string, error) {
-	var envelope struct {
-		ConfigGeneration uint64 `json:"config_generation"`
-		BootstrapDNS *agentWSBootstrapDNSPayload `json:"bootstrap_dns"`
-	}
+	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &envelope); err != nil {
 		return "", fmt.Errorf("解析 Bootstrap DNS 配置快照失败: %w", err)
 	}
-	if envelope.BootstrapDNS == nil {
+	for key := range envelope {
+		switch key {
+		case "type", "id", "sha256", "yaml", "config_generation", "bootstrap_dns":
+		default:
+			return "", fmt.Errorf("Bootstrap DNS 配置快照包含未知字段 %q", key)
+		}
+	}
+	var payloadGeneration uint64
+	if raw := envelope["config_generation"]; len(raw) == 0 || json.Unmarshal(raw, &payloadGeneration) != nil {
+		return "", fmt.Errorf("Bootstrap DNS 快照缺少有效的 Mihomo generation")
+	}
+	rawConfig, exists := envelope["bootstrap_dns"]
+	if !exists || bytes.Equal(bytes.TrimSpace(rawConfig), []byte("null")) {
 		return "", nil
 	}
-	config := *envelope.BootstrapDNS
+	var config agentWSBootstrapDNSPayload
+	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		return "", fmt.Errorf("Bootstrap DNS 配置包含未知或无效字段: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return "", fmt.Errorf("Bootstrap DNS 配置包含尾随数据")
+	}
 	if config.SchemaVersion != 1 || config.Generation == 0 || config.Generation != generation ||
-		envelope.ConfigGeneration != generation || config.Port != 443 ||
+		payloadGeneration != generation || config.Port != 443 ||
 		config.EndpointIP == "" || config.TLSServerName == "" ||
 		config.Path == "" || !strings.HasPrefix(config.Path, "/") ||
 		strings.ContainsAny(config.Path, "?#\r\n") || len(config.Path) > 256 {
