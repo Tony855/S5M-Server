@@ -160,7 +160,7 @@ func TestExtractMihomoDNSUpstreamsRejectsDanglingProxyAndDirectOverride(t *testi
 }
 
 
-func TestExtractMihomoDNSUpstreamsExcludesOnlyAgentLocalSmartDNSStubs(t *testing.T) {
+func TestExtractMihomoDNSUpstreamsIgnoresLegacyAgentDNSStubs(t *testing.T) {
 	config := `dns:
   enable: true
   respect-rules: true

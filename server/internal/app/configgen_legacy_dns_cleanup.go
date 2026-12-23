@@ -8,18 +8,18 @@ import (
 )
 
 // Legacy SmartDNS listener cleanup is retained only to sanitize old persisted Agent YAML.
-var smartDNSLoopbackResolverValues = map[string]bool{
+var legacyAgentDNSResolverValues = map[string]bool{
 	"127.0.0.1:6053": true,
 	"127.0.0.1:6054": true,
 	"[::1]:6053": true,
 	"[::1]:6054": true,
 }
 
-func isSmartDNSLoopbackResolver(node *yaml.Node) bool {
-	return node != nil && node.Kind == yaml.ScalarNode && smartDNSLoopbackResolverValues[strings.TrimSpace(node.Value)]
+func isLegacyAgentDNSResolver(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.ScalarNode && legacyAgentDNSResolverValues[strings.TrimSpace(node.Value)]
 }
 
-func fallbackResolverNodes(domestic bool) []*yaml.Node {
+func legacyDNSFallbackResolverNodes(domestic bool) []*yaml.Node {
 	values := []string{"https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"}
 	if domestic {
 		values = []string{"https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"}
@@ -31,11 +31,11 @@ func fallbackResolverNodes(domestic bool) []*yaml.Node {
 	return nodes
 }
 
-// routeAgentDNSFallbackIfSmartDNS removes every reference to the local SmartDNS
+// removeLegacyAgentDNSResolverReferences removes every reference to the local SmartDNS
 // listeners, including the domestic nameserver-policy endpoint. A fallback of
 // dns.nameserver alone is insufficient because nameserver-policy takes
 // precedence for matching domains such as geosite:cn.
-func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
+func removeLegacyAgentDNSResolverReferences(yml string) (string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(yml), &doc); err != nil {
 		return "", fmt.Errorf("解析 Agent DNS 回退配置失败: %w", err)
@@ -60,8 +60,8 @@ func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
 		key, value := dns.Content[i].Value, dns.Content[i+1]
 		switch key {
 		case "nameserver":
-			if value.Kind == yaml.ScalarNode && isSmartDNSLoopbackResolver(value) {
-				dns.Content[i+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: fallbackResolverNodes(false)}
+			if value.Kind == yaml.ScalarNode && isLegacyAgentDNSResolver(value) {
+				dns.Content[i+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: legacyDNSFallbackResolverNodes(false)}
 				changed = true
 				continue
 			}
@@ -71,7 +71,7 @@ func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
 			kept := make([]*yaml.Node, 0, len(value.Content))
 			removed := false
 			for _, server := range value.Content {
-				if isSmartDNSLoopbackResolver(server) {
+				if isLegacyAgentDNSResolver(server) {
 					removed = true
 					continue
 				}
@@ -79,7 +79,7 @@ func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
 			}
 			if removed {
 				if len(kept) == 0 {
-					kept = fallbackResolverNodes(false)
+					kept = legacyDNSFallbackResolverNodes(false)
 				}
 				value.Content = kept
 				changed = true
@@ -91,8 +91,8 @@ func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
 			for j := 0; j+1 < len(value.Content); j += 2 {
 				policyName, policyServers := strings.TrimSpace(value.Content[j].Value), value.Content[j+1]
 				domestic := strings.EqualFold(policyName, "geosite:cn")
-				if policyServers.Kind == yaml.ScalarNode && isSmartDNSLoopbackResolver(policyServers) {
-					value.Content[j+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: fallbackResolverNodes(domestic)}
+				if policyServers.Kind == yaml.ScalarNode && isLegacyAgentDNSResolver(policyServers) {
+					value.Content[j+1] = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: legacyDNSFallbackResolverNodes(domestic)}
 					changed = true
 					continue
 				}
@@ -102,7 +102,7 @@ func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
 				kept := make([]*yaml.Node, 0, len(policyServers.Content))
 				removed, removedDomestic := false, false
 				for _, server := range policyServers.Content {
-					if isSmartDNSLoopbackResolver(server) {
+					if isLegacyAgentDNSResolver(server) {
 						removed = true
 						if strings.Contains(server.Value, ":6054") {
 							removedDomestic = true
@@ -113,7 +113,7 @@ func routeAgentDNSFallbackIfSmartDNS(yml string) (string, error) {
 				}
 				if removed {
 					if len(kept) == 0 {
-						kept = fallbackResolverNodes(domestic || removedDomestic)
+						kept = legacyDNSFallbackResolverNodes(domestic || removedDomestic)
 					}
 					policyServers.Content = kept
 					changed = true

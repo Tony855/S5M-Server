@@ -176,7 +176,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 	// Runtime DNS projection is Mihomo-native and independent of resolver
 	// health reports. Preserve the operator's upstreams and routing policy.
-	yaml, err := applyAgentRuntimeDNS(sourceYAML, false)
+	yaml, err := applyAgentNativeDNSPolicy(sourceYAML, false)
 	if err != nil {
 		return err
 	}

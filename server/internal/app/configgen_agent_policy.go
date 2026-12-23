@@ -139,7 +139,7 @@ func pinMihomoDNSUpstreamsToProxy(root *yaml.Node) error {
 		case yaml.ScalarNode:
 			value := strings.TrimSpace(node.Value)
 			if value == "" { return fmt.Errorf("%s 不能为空",source) }
-			if isMihomoLocalSmartDNSStub(value) { return nil }
+			if isLegacyAgentDNSResolverStub(value) { return nil }
 			base, fragment, hasFragment := strings.Cut(value,"#")
 			if base == "" { return fmt.Errorf("%s DNS endpoint 无效",source) }
 			if strings.EqualFold(base,"system") || strings.HasPrefix(strings.ToLower(base),"dhcp://") {
@@ -261,13 +261,13 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 	root.Content = filtered
 	// Keep the Agent proxy listener private to the container itself. Publishing
 	// Keep the shared mixed listener and a separate loopback-only SOCKS listener.
-	// SmartDNS Bootstrap uses only the dedicated SOCKS port; it is never published.
+	// Keep a dedicated loopback SOCKS listener for bootstrap/control-plane use; it is never published.
 	setScalar(root, "mixed-port", "7890", "!!int")
 	setScalar(root, "socks-port", "7891", "!!int")
 	setScalar(root, "allow-lan", "false", "!!bool")
 	setScalar(root, "bind-address", "127.0.0.1", "!!str")
 	setScalar(root, "external-controller", "127.0.0.1:8088", "!!str")
-	// PROCESS-NAME rules route SmartDNS DoT sockets through the selected proxy.
+	// Process metadata remains available for Mihomo rule evaluation.
 	setScalar(root, "find-process-mode", "strict", "!!str")
 	// Preserve AAAA answers end-to-end; TUN auto-route handles IPv6 traffic.
 	setScalar(root, "ipv6", "true", "!!bool")
@@ -442,9 +442,8 @@ func normalizeAgentProxyConfigOnce(yml string) (string, error) {
 			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "CN"})
 	}
 
-	// Do not synthesize a resolver policy for SmartDNS. Mihomo's native DoH
-	// upstreams remain the sole resolver path; explicit operator policies are
-	// preserved and independently pinned by the DNS egress policy below.
+	// Mihomo's native encrypted upstreams remain the sole resolver path; explicit
+	// operator policies are preserved and independently pinned below.
 	if err := pinMihomoDNSUpstreamsToProxy(&doc); err != nil { return "", fmt.Errorf("固定 DNS 上游代理出口失败: %w", err) }
 
 	// Exclude private/local ranges from TUN route capture and also exclude literal

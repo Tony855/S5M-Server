@@ -46,7 +46,7 @@ func (a *App) buildMihomoOnlyConfigForMachine(machineCode string) (string, error
 		if err != nil {
 			return "", err
 		}
-		yml, err = applyAgentRuntimeDNS(yml, false)
+		yml, err = applyAgentNativeDNSPolicy(yml, false)
 		if err != nil {
 			return "", fmt.Errorf("生成 Mihomo 原生 DNS 配置失败: %w", err)
 		}

@@ -1378,7 +1378,7 @@ func TestApplyAgentRuntimeDNSAlwaysUsesMihomoNativeResolvers(t *testing.T) {
 		{name: "legacy unhealthy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := applyAgentRuntimeDNS(input, tc.healthy, tc.domestic...)
+			got, err := applyAgentNativeDNSPolicy(input, tc.healthy, tc.domestic...)
 			if err != nil { t.Fatalf("apply Mihomo-only DNS projection: %v", err) }
 			var config map[string]any
 			if err := yaml.Unmarshal([]byte(got), &config); err != nil { t.Fatalf("decode config: %v", err) }
@@ -1394,7 +1394,7 @@ func TestApplyAgentRuntimeDNSAlwaysUsesMihomoNativeResolvers(t *testing.T) {
 func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndIgnoresLegacyHealth(t *testing.T) {
 	source := "dns:\n  enable: true\n  nameserver:\n    - 1.1.1.1\n    - 8.8.8.8\n  default-nameserver:\n    - 223.5.5.5\n"
 	for _, healthy := range []bool{true, false} {
-		got, err := applyAgentRuntimeDNS(source, healthy)
+		got, err := applyAgentNativeDNSPolicy(source, healthy)
 		if err != nil { t.Fatalf("apply Mihomo-only runtime DNS: %v", err) }
 		if !strings.Contains(got, "1.1.1.1") || !strings.Contains(got, "8.8.8.8") {
 			t.Fatalf("operator DNS upstreams were not preserved (healthy=%v):\n%s", healthy, got)
@@ -1407,7 +1407,7 @@ func TestApplyAgentRuntimeDNSDoesNotMutateSourceAndIgnoresLegacyHealth(t *testin
 		t.Fatal("runtime transformation mutated the persisted source string")
 	}
 	generated := "dns:\n  enable: true\n  nameserver:\n    - 127.0.0.1:6053\n  default-nameserver:\n    - 223.5.5.5\n"
-	safeFallback, err := applyAgentRuntimeDNS(generated, true)
+	safeFallback, err := applyAgentNativeDNSPolicy(generated, true)
 	if err != nil { t.Fatalf("remove legacy generated SmartDNS DNS: %v", err) }
 	if strings.Contains(safeFallback, "127.0.0.1:6053") || !strings.Contains(safeFallback, "dns.cloudflare.com") {
 		t.Fatalf("generated SmartDNS endpoint was not replaced by Mihomo native DoH:\n%s", safeFallback)
@@ -1501,154 +1501,6 @@ func TestSmartDNSProcessRoutingRuleOmittedWithoutUsableProxy(t *testing.T) {
 
 
 
-func TestSmartDNSSharedFallbackPipelineKeepsMachineProxyScopeAndClientRules(t *testing.T) {
-	proxies := []Proxy{
-		{Name: "global-egress", Type: "socks5", Server: "192.0.2.10", Port: 1080, MachineCode: "node-a", Enabled: true},
-		{Name: "node-a-egress", Type: "socks5", Server: "192.0.2.11", Port: 1081, MachineCode: "node-a", Enabled: true, SourceCIDR: "192.168.18.23/32"},
-		{Name: "node-b-private", Type: "socks5", Server: "192.0.2.12", Port: 1082, MachineCode: "node-b", Enabled: true},
-		{Name: "disabled-node-a", Type: "socks5", Server: "192.0.2.13", Port: 1083, MachineCode: "node-a", Enabled: false},
-	}
-	const machine = "node-a"
-	generated, err := buildConfigFromProxiesWithMode(proxies, machine, "test-secret", "rule", "controller.example.com")
-	if err != nil { t.Fatalf("generate machine config: %v", err) }
-
-	refs := make([]SmartDNSProxyRef, 0, len(proxies))
-	for _, p := range proxies {
-		if p.MachineCode == machine {
-			refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled})
-		}
-	}
-	plan, err := BuildSmartDNSRoutingPlan(SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy}, refs)
-	if err != nil { t.Fatalf("build routing plan: %v", err) }
-	withSmartDNS, err := applySmartDNSSharedFallback(generated, plan)
-	if err != nil { t.Fatalf("apply shared fallback: %v", err) }
-
-	custom := `mixed-port: 7890
-dns:
-  enable: true
-rules:
-  - DOMAIN,custom.example.com,DIRECT
-`
-	merged, err := mergeManagedProxySections(custom, withSmartDNS)
-	if err != nil { t.Fatalf("merge managed sections: %v", err) }
-
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(merged), &doc); err != nil { t.Fatalf("decode merged config: %v", err) }
-	rawGroups, ok := doc["proxy-groups"].([]any)
-	if !ok { t.Fatalf("proxy-groups missing after merge: %#v", doc["proxy-groups"]) }
-	var smartGroup map[string]any
-	for _, raw := range rawGroups {
-		group, ok := raw.(map[string]any)
-		if ok && group["name"] == SmartDNSGroupName { smartGroup = group }
-	}
-	if smartGroup == nil { t.Fatalf("SmartDNS fallback group missing after custom YAML merge: %#v", rawGroups) }
-	groupNames := smartGroup["proxies"].([]any)
-	if len(groupNames) != 2 || groupNames[0] != "global-egress" || groupNames[1] != "node-a-egress" {
-		t.Fatalf("fallback group must contain only enabled global + node-a proxies in deterministic order: %#v", groupNames)
-	}
-	proxyNames := map[string]bool{}
-	for _, raw := range doc["proxies"].([]any) {
-		proxy := raw.(map[string]any)
-		proxyNames[proxy["name"].(string)] = true
-	}
-	for _, name := range groupNames {
-		if !proxyNames[name.(string)] { t.Errorf("fallback references proxy absent from generated proxies: %v", name) }
-	}
-	if proxyNames["node-b-private"] || proxyNames["disabled-node-a"] { t.Fatalf("machine config leaked foreign or disabled proxy: %#v", proxyNames) }
-
-	rules := doc["rules"].([]any)
-	smartIndex, sourceIndex, customIndex, terminalIndex := -1, -1, -1, -1
-	bootstrapV4Index, bootstrapV6Index, dnsPodV4AIndex, dnsPodV4BIndex, aliV6AIndex, aliV6BIndex := -1, -1, -1, -1, -1, -1
-	for i, raw := range rules {
-		rule := raw.(string)
-		if rule == "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" { bootstrapV4Index = i }
-		if rule == "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" { bootstrapV6Index = i }
-		if rule == "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve" { dnsPodV4AIndex = i }
-		if rule == "IP-CIDR,120.53.53.53/32,DIRECT,no-resolve" { dnsPodV4BIndex = i }
-		if rule == "IP-CIDR6,2400:3200::1/128,DIRECT,no-resolve" { aliV6AIndex = i }
-		if rule == "IP-CIDR6,2400:3200:baba::1/128,DIRECT,no-resolve" { aliV6BIndex = i }
-		if rule == "PROCESS-NAME,smartdns,"+SmartDNSGroupName { smartIndex = i }
-		if rule == "SRC-IP-CIDR,192.168.18.23/32,node-a-egress" { sourceIndex = i }
-		if rule == "DOMAIN,custom.example.com,DIRECT" { customIndex = i }
-		if strings.HasPrefix(rule, "MATCH,") { terminalIndex = i }
-	}
-	if smartIndex < 0 || sourceIndex < 0 || customIndex < 0 || terminalIndex < 0 || bootstrapV4Index < 0 || bootstrapV6Index < 0 || dnsPodV4AIndex < 0 || dnsPodV4BIndex < 0 || aliV6AIndex < 0 || aliV6BIndex < 0 {
-		t.Fatalf("expected DNS bootstrap, SmartDNS, client, custom and terminal rules: %#v", rules)
-	}
-	if bootstrapV4Index >= smartIndex || bootstrapV6Index >= smartIndex || dnsPodV4AIndex >= smartIndex || dnsPodV4BIndex >= smartIndex || aliV6AIndex >= smartIndex || aliV6BIndex >= smartIndex || smartIndex >= sourceIndex || sourceIndex >= customIndex || customIndex >= terminalIndex {
-		t.Fatalf("rule priority/order changed: smart=%d source=%d custom=%d terminal=%d rules=%#v", smartIndex, sourceIndex, customIndex, terminalIndex, rules)
-	}
-}
-
-func TestSmartDNSSharedFallbackPipelineFailsClosedWithoutMachineProxy(t *testing.T) {
-	proxies := []Proxy{
-		{Name: "node-b-only", Type: "socks5", Server: "192.0.2.20", Port: 1080, MachineCode: "node-b", Enabled: true},
-	}
-	// Match BuildConfigForMachine's exact eligibility filter: only rows owned
-	// by the current device may populate this Agent's fallback group.
-	refs := make([]SmartDNSProxyRef, 0, len(proxies))
-	for _, p := range proxies {
-		if p.MachineCode == "node-a" {
-			refs = append(refs, SmartDNSProxyRef{Name: p.Name, Enabled: p.Enabled})
-		}
-	}
-	_, err := BuildSmartDNSRoutingPlan(
-		SmartDNSRoutingConfig{Mode: SmartDNSProxyModeShared, Strategy: SmartDNSDefaultStrategy},
-		refs,
-	)
-	if err == nil { t.Fatal("shared SmartDNS must fail closed when the target machine has no enabled proxy") }
-}
-
-
-func TestMergeManagedProxySectionsPreservesCustomGroupsAndAddsSmartDNSFallback(t *testing.T) {
-	custom := `proxy-groups:
-  - name: MANUAL-SELECT
-    type: select
-    proxies:
-      - DIRECT
-  - name: SMARTDNS-PROXY
-    type: fallback
-    proxies:
-      - old-node
-    url: https://www.gstatic.com/generate_204
-    interval: 60
-rules:
-  - DOMAIN,custom.example.com,DIRECT
-`
-	generated := `proxies:
-  - name: node-a
-    type: socks5
-    server: 192.0.2.10
-    port: 1080
-proxy-groups:
-  - name: SMARTDNS-PROXY
-    type: fallback
-    proxies:
-      - node-a
-    url: https://www.gstatic.com/generate_204
-    interval: 60
-rules:
-  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
-  - MATCH,REJECT
-`
-	generated = withSmartDNSBootstrapRules(generated)
-	got, err := mergeManagedProxySections(custom, generated)
-	if err != nil { t.Fatalf("merge proxy groups: %v", err) }
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
-	groups := doc["proxy-groups"].([]any)
-	if len(groups) != 2 { t.Fatalf("expected custom + migrated managed groups, got %#v", groups) }
-	names := map[string]bool{}
-	for _, raw := range groups { names[raw.(map[string]any)["name"].(string)] = true }
-	if !names["MANUAL-SELECT"] || !names[SmartDNSGroupName] { t.Fatalf("custom or SmartDNS group lost: %#v", names) }
-	for _, raw := range groups {
-		group := raw.(map[string]any)
-		if group["name"] == SmartDNSGroupName && group["url"] != "https://www.gstatic.com/generate_204" {
-			t.Fatalf("legacy SmartDNS group was not upgraded to dual-stack health check: %#v", group)
-		}
-	}
-}
-
 func TestMergeManagedProxySectionsRejectsReservedSmartDNSGroupCollision(t *testing.T) {
 	custom := `proxy-groups:
   - name: SMARTDNS-PROXY
@@ -1672,49 +1524,6 @@ rules:
 	}
 }
 
-
-func TestPerClientListenerMustBeAppliedAfterAgentNormalization(t *testing.T) {
-	input := `mixed-port: 7890
-proxies:
-  - name: node-a-egress
-    type: socks5
-    server: 192.0.2.10
-    port: 1080
-listeners:
-  - name: stale-listener
-    type: socks
-    listen: 0.0.0.0
-    port: 19080
-`
-	normalized, err := normalizeAgentProxyConfig(input)
-	if err != nil { t.Fatalf("normalize Agent config: %v", err) }
-	var before map[string]any
-	if err := yaml.Unmarshal([]byte(normalized), &before); err != nil { t.Fatalf("decode normalized YAML: %v", err) }
-	if _, exists := before["listeners"]; exists { t.Fatal("normalizer must remove untrusted/pre-existing listeners before managed listeners are generated") }
-
-	plan, err := BuildSmartDNSRoutingPlan(
-		SmartDNSRoutingConfig{Mode: SmartDNSProxyModePerClient, Clients: []SmartDNSClientRoute{{ClientCIDR: "192.168.50.10/32", ProxyName: "node-a-egress", ListenPort: 19081}}},
-		[]SmartDNSProxyRef{{Name: "node-a-egress", Enabled: true}},
-	)
-	if err != nil { t.Fatalf("build per-client plan: %v", err) }
-	final, err := applySmartDNSPerClientListeners(normalized, plan)
-	if err != nil { t.Fatalf("apply managed per-client listener after normalization: %v", err) }
-	var after map[string]any
-	if err := yaml.Unmarshal([]byte(final), &after); err != nil { t.Fatalf("decode final YAML: %v", err) }
-	listeners, ok := after["listeners"].([]any)
-	if !ok || len(listeners) != 2 { t.Fatalf("managed IPv4/IPv6 listener pair missing after normalization: %#v", after["listeners"]) }
-	want := []struct{name string; port int}{
-		{name: "s5m-smartdns-ipv4-19081", port: 19081},
-		{name: "s5m-smartdns-ipv6-26000", port: 26000},
-	}
-	for i, raw := range listeners {
-		listener, ok := raw.(map[string]any)
-		if !ok { t.Fatalf("listener has unexpected type: %#v", raw) }
-		if listener["name"] != want[i].name || listener["listen"] != "127.0.0.1" || listener["port"] != want[i].port || listener["proxy"] != "node-a-egress" || listener["udp"] != true {
-			t.Fatalf("per-client family listener is not isolated/pinned: %#v", listener)
-		}
-	}
-}
 
 func TestBuildConfigForMachineIgnoresLegacyPerClientSmartDNSRouting(t *testing.T) {
 	store, err := OpenStore(filepath.Join(t.TempDir(), "mihomo-only-legacy-routing.db"))
@@ -1846,58 +1655,6 @@ func TestBuildConfigForMachineIgnoresLegacySmartDNSNoProxySetting(t *testing.T) 
 	got,err:=(&App{store:store}).BuildConfigForMachine("node-a"); if err!=nil {t.Fatal(err)}
 	for _,stale:=range []string{"SMARTDNS-PROXY","PROCESS-NAME,smartdns,","127.0.0.1:6053","127.0.0.1:6054"} {if strings.Contains(got,stale){t.Fatalf("legacy SmartDNS routing leaked %q:\n%s",stale,got)}}
 }
-func TestMergeManagedProxySectionsRefreshesSmartDNSFallbackMembership(t *testing.T) {
-	custom := `proxies:
-  - name: old-node
-    type: socks5
-    server: 192.0.2.1
-    port: 1080
-proxy-groups:
-  - name: SMARTDNS-PROXY
-    type: fallback
-    proxies: [old-node]
-    url: https://www.gstatic.com/generate_204
-    interval: 30
-rules:
-  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
-  - MATCH,REJECT
-`
-	generated := `proxies:
-  - name: current-node
-    type: socks5
-    server: 192.0.2.2
-    port: 1080
-proxy-groups:
-  - name: SMARTDNS-PROXY
-    type: fallback
-    proxies: [current-node]
-    url: https://www.gstatic.com/generate_204
-    interval: 30
-    timeout: 5000
-    lazy: false
-    expected-status: 204
-rules:
-  - PROCESS-NAME,smartdns,SMARTDNS-PROXY
-  - MATCH,REJECT
-`
-	generated = withSmartDNSBootstrapRules(generated)
-	got, err := mergeManagedProxySections(custom, generated)
-	if err != nil { t.Fatalf("refresh managed SmartDNS group: %v", err) }
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(got), &doc); err != nil { t.Fatal(err) }
-	groups := doc["proxy-groups"].([]any)
-	if len(groups) != 1 { t.Fatalf("expected one refreshed group, got %#v", groups) }
-	group := groups[0].(map[string]any)
-	members := group["proxies"].([]any)
-	if len(members) != 1 || members[0] != "current-node" {
-		t.Fatalf("stale fallback membership was not refreshed: %#v", members)
-	}
-	if group["expected-status"] != 204 || group["lazy"] != false {
-		t.Fatalf("new health-check options were not refreshed: %#v", group)
-	}
-}
-
-
 func TestMergeManagedProxySectionsInjectsGeneratedNodesIntoCustomPROXYGroup(t *testing.T) {
 	custom := `mode: rule
 proxies:
@@ -2175,7 +1932,7 @@ func TestApplyAgentRuntimeDNSFallbackRemovesPrimaryAndDomesticSmartDNS(t *testin
   default-nameserver:
     - tls://223.5.5.5
 `
-	got, err := applyAgentRuntimeDNS(source, false)
+	got, err := applyAgentNativeDNSPolicy(source, false)
 	if err != nil {
 		t.Fatalf("apply SmartDNS fallback: %v", err)
 	}
@@ -2234,7 +1991,7 @@ func TestApplyAgentRuntimeDNSFallbackFiltersOnlySmartDNSFromMixedLists(t *testin
       - 127.0.0.1:6054
       - 223.5.5.5
 `
-	got, err := applyAgentRuntimeDNS(source, false)
+	got, err := applyAgentNativeDNSPolicy(source, false)
 	if err != nil { t.Fatal(err) }
 	var root map[string]any
 	if err := yaml.Unmarshal([]byte(got), &root); err != nil { t.Fatal(err) }
@@ -2248,33 +2005,12 @@ func TestApplyAgentRuntimeDNSFallbackFiltersOnlySmartDNSFromMixedLists(t *testin
 	}
 }
 
-func TestMergeManagedProxyGroupValuesRefreshesExistingURLTestGroup(t *testing.T) {
-	custom := []any{map[string]any{
-		"name": SmartDNSGroupName, "type": "url-test",
-		"proxies": []any{"old-node"}, "url": "https://www.gstatic.com/generate_204", "interval": 30,
-	}}
-	generated := []any{map[string]any{
-		"name": SmartDNSGroupName, "type": "url-test",
-		"proxies": []any{"new-node"}, "url": "https://www.gstatic.com/generate_204",
-		"interval": 30, "tolerance": 50,
-	}}
-	got, err := mergeManagedProxyGroupValues(custom, generated)
-	if err != nil { t.Fatal(err) }
-	if len(got) != 1 { t.Fatalf("expected one managed group, got %#v", got) }
-	group := got[0].(map[string]any)
-	members := group["proxies"].([]any)
-	if len(members) != 1 || members[0] != "new-node" || group["tolerance"] != 50 || group["url"] != "https://www.gstatic.com/generate_204" {
-		t.Fatalf("url-test group was not refreshed atomically: %#v", group)
-	}
-}
-
-
 func TestApplyAgentRuntimeDNSNeverRestoresLegacySmartDNSPolicy(t *testing.T) {
 	input := `dns:
   nameserver:
     - https://dns.cloudflare.com/dns-query
 `
-	got, err := applyAgentRuntimeDNS(input, true)
+	got, err := applyAgentNativeDNSPolicy(input, true)
 	if err != nil { t.Fatal(err) }
 	if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
 		t.Fatalf("legacy SmartDNS listener was injected into native DNS config: %s", got)
@@ -2291,7 +2027,7 @@ func TestApplyAgentRuntimeDNSPreservesDomesticDoHWithoutSmartDNS(t *testing.T) {
     geosite:cn:
       - https://dns.alidns.com/dns-query
 `
-	got, err := applyAgentRuntimeDNS(input, true, false)
+	got, err := applyAgentNativeDNSPolicy(input, true, false)
 	if err != nil { t.Fatal(err) }
 	if strings.Contains(got, "127.0.0.1:6053") || strings.Contains(got, "127.0.0.1:6054") {
 		t.Fatalf("legacy SmartDNS listeners remained in DNS config: %s", got)
@@ -2357,8 +2093,8 @@ func TestRouteAgentDNSFallbackIfSmartDNSSupportsScalarNameserver(t *testing.T) {
   nameserver-policy:
     geosite:cn: 127.0.0.1:6054
 `
-	got, err := routeAgentDNSFallbackIfSmartDNS(input)
-	if err != nil { t.Fatalf("routeAgentDNSFallbackIfSmartDNS: %v", err) }
+	got, err := removeLegacyAgentDNSResolverReferences(input)
+	if err != nil { t.Fatalf("removeLegacyAgentDNSResolverReferences: %v", err) }
 	for _, stale := range []string{"127.0.0.1:6053", "127.0.0.1:6054"} {
 		if strings.Contains(got, stale) { t.Fatalf("scalar DNS fallback retained %q:\n%s", stale, got) }
 	}

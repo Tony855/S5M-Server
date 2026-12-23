@@ -9,8 +9,8 @@ import (
 
 // agentHasHealthySmartDNS reports whether the authenticated Agent heartbeat
 // confirms that the combined image has a working local SmartDNS resolver.
-// applyAgentRuntimeDNS derives the outgoing Agent config without mutating its persisted source.
-func applyAgentRuntimeDNS(yml string, _ bool, _ ...bool) (string, error) {
+// applyAgentNativeDNSPolicy derives the outgoing Agent config without mutating its persisted source.
+func applyAgentNativeDNSPolicy(yml string, _ bool, _ ...bool) (string, error) {
 	// SmartDNS is no longer a runtime capability. Always remove its generated
 	// loopback listeners and routing exceptions, regardless of stale heartbeat
 	// fields or legacy desired-state settings. Mihomo owns DNS resolution and

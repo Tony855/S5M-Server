@@ -169,10 +169,9 @@ func appendMihomoBootstrapDNS(out *[]MihomoDNSUpstream, raw any, key string) err
 }
 
 
-// isMihomoLocalSmartDNSStub recognizes only the two loopback listeners that
-// the Agent config generator owns. Other private/loopback literals remain
-// rejected by parseMihomoDNSURL.
-func isMihomoLocalSmartDNSStub(endpoint string) bool {
+// isLegacyAgentDNSResolverStub recognizes only retired loopback DNS endpoints
+// from persisted configurations. Other private/loopback literals remain rejected.
+func isLegacyAgentDNSResolverStub(endpoint string) bool {
 	if strings.Contains(endpoint, "://") {
 		return false
 	}
@@ -190,10 +189,9 @@ func appendMihomoDNSValues(out *[]MihomoDNSUpstream, raw any, sourcePath, role, 
 		return err
 	}
 	for index, endpoint := range values {
-		// The Agent intentionally points Mihomo at its own SmartDNS listeners.
-		// These loopback stubs are local service hops, not public DNS egress
-		// endpoints, so keep them out of the Plan v2 upstream inventory.
-		if isMihomoLocalSmartDNSStub(endpoint) {
+		// The persisted configuration may still contain retired loopback DNS endpoints.
+		// They are migration artifacts, not public DNS egress endpoints.
+		if isLegacyAgentDNSResolverStub(endpoint) {
 			continue
 		}
 		path := sourcePath
