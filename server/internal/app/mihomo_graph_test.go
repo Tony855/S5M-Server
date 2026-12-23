@@ -1,6 +1,6 @@
 package app
 
-import ("testing"; "strings")
+import "testing"
 
 func TestValidateMihomoProxyGraphAcceptsExplicitProxyDNSRoutingModifiers(t *testing.T) {
 	input := `dns:
