@@ -551,7 +551,7 @@
                 <span>Agent 控制面 Bootstrap DoH</span>
                 <el-tag :type="bootstrapDNSConfigured ? 'success' : 'info'" effect="light">{{ bootstrapDNSConfigured ? '已配置' : '尚未配置' }}</el-tag>
               </div>
-              <p class="import-note">仅用于 Agent 解析主控端域名，不是客户端 DNS 上游。Agent 直接连接固定 IP 的 HTTPS/443 DoH 端点，并验证 TLS 主机名；配置按设备独立保存。保存后还需在“Mihomo 配置”页点击“校验并应用配置”，才会进入同一配置 generation。</p>
+              <p class="import-note">仅用于 Agent 解析主控端域名，不是客户端 DNS 上游。Agent 直接连接固定 IP 的 HTTPS/443 DoH 端点，并验证 TLS 主机名；配置按设备独立保存。仅在 Agent 已更新到支持 Bootstrap DoH 的版本后启用。保存后还需在“Mihomo 配置”页点击“校验并应用配置”，才会进入同一配置 generation。</p>
               <div v-if="bootstrapDNSError" class="instance-summary-error" role="alert">{{ bootstrapDNSError }}</div>
               <div class="config-network-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0;">
                 <div>
