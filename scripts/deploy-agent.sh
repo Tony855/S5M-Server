@@ -160,37 +160,6 @@ valid_port "$PROXY_PORT" PROXY_PORT
 [[ -n "$IMAGE" && -n "$CONTAINER_NAME" && -n "$DATA_DIR" ]] || die "IMAGE、CONTAINER_NAME、DATA_DIR 不能为空。"
 [[ "$CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || die "CONTAINER_NAME 格式不合法。"
 [[ "$ENABLE_TUN" == "0" || "$ENABLE_TUN" == "1" ]] || die "ENABLE_TUN 只能是 0 或 1。"
-[[ "$ENABLE_PER_CLIENT_INGRESS" == "0" || "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS 只能是 0 或 1。"
-[[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || die "ENABLE_PER_CLIENT_INGRESS_IPV6 只能是 0 或 1。"
-if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
-  die "ENABLE_PER_CLIENT_INGRESS_IPV6=1 requires ENABLE_PER_CLIENT_INGRESS=1."
-fi
-if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
-  python3 - /etc/s5m-agent-ingress/network.json <<'PY'
-import ipaddress, json, os, stat, subprocess, sys
-path = sys.argv[1]
-try:
-    st = os.stat(path, follow_symlinks=False)
-    if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o077:
-        raise ValueError("network.json must be root-owned mode 0600 or stricter")
-    with open(path, encoding="utf-8") as stream:
-        cfg = json.load(stream)
-    if not all(cfg.get(key) for key in ("ipv6_subnet", "ipv6_gateway", "ipv6_address")):
-        raise ValueError("network.json must define the IPv6 subnet, gateway and ingress address")
-    if not any(ipaddress.ip_network(item, strict=True).version == 6 for item in cfg.get("client_cidrs", [])):
-        raise ValueError("network.json must include at least one IPv6 client CIDR")
-    bridge = json.loads(subprocess.check_output(["docker", "network", "inspect", "bridge"], text=True))[0]
-    if not any(":" in item.get("Subnet", "") and item.get("Gateway") for item in bridge.get("IPAM", {}).get("Config", [])):
-        raise ValueError("Docker default bridge must have an IPv6 gateway to preserve IPv6 egress")
-    addresses = json.loads(subprocess.check_output(["ip", "-j", "addr", "show", "dev", cfg["interface"]], text=True))
-    if not any(item.get("family") == "inet6" and item.get("scope") == "global" for dev in addresses for item in dev.get("addr_info", [])):
-        raise ValueError("trusted host interface must have a global IPv6 address")
-except Exception as exc:
-    print(f"IPv6 ingress preflight failed: {exc}", file=sys.stderr)
-    raise SystemExit(1)
-PY
-  [[ "$?" == "0" ]] || die "IPv6 routed ingress prerequisites are not satisfied; refusing container replacement."
-fi
 [[ "$PULL_IMAGE" == "0" || "$PULL_IMAGE" == "1" ]] || die "PULL_IMAGE 只能是 0 或 1。"
 [[ "$BIND_IP" =~ ^[0-9a-fA-F:.]+$ ]] || die "BIND_IP 格式不正确。"
 if (( WEB_PORT > 0 )); then
@@ -260,14 +229,6 @@ args+=(-e "S5M_HOSTNAME=$S5M_HOSTNAME" -v "$DATA_DIR:/data")
 (( PROXY_PORT > 0 )) && args+=(-p "$PROXY_BIND_ADDR:$PROXY_PORT:7890/tcp")
 if [[ "$ENABLE_TUN" == "1" ]]; then
   args+=(--cap-add NET_ADMIN --device /dev/net/tun:/dev/net/tun)
-fi
-if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-  # Host-side ephemeral ports are bound only to loopback. Routed endpoints
-  # are added by network-lifecycle.py with an empty Docker HostPort.
-  args+=(-p "127.0.0.1::6055/udp" -p "127.0.0.1::6055/tcp")
-  if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
-    args+=(-p "[::1]::6055/udp" -p "[::1]::6055/tcp")
-  fi
 fi
 
 # A failed docker stop can still leave the container stopped (for example,
