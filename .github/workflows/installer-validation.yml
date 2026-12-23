@@ -138,7 +138,6 @@ on:
       - "scripts/tests/deploy-s5m-agent-hardening.sh"
       - "scripts/tests/deploy-s5m-agent-latest-menu.sh"
       - "scripts/tests/deploy-s5m-agent-helper-bootstrap.sh"
-      - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
       - "scripts/s5m-deploy.sh"
       - "scripts/tests/s5m-deploy-image-identity.sh"
