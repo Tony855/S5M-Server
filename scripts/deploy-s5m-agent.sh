@@ -106,8 +106,6 @@ IMAGE="ghcr.io/tony855/s5m-agent:latest"
 DATA_DIR="/opt/s5m-agent/data"
 TZ_VAL="Asia/Shanghai"
 RESTART_POLICY="unless-stopped"
-ENABLE_PER_CLIENT_INGRESS="0"
-ENABLE_PER_CLIENT_INGRESS_IPV6="0"
 HOST_EGRESS_ATTESTATION_MOUNT=()
 
 # 端口映射（数组内成对出现：参数 值 参数 值 ...）
@@ -163,6 +161,12 @@ if [[ -e "${CONFIG_FILE}" || -L "${CONFIG_FILE}" ]]; then
   # shellcheck disable=SC1090
   source "${CONFIG_FILE}"
 fi
+
+if [[ "${ENABLE_PER_CLIENT_INGRESS:-0}" == "1" || "${ENABLE_PER_CLIENT_INGRESS_IPV6:-0}" == "1" ]]; then
+  err "Per-client DNS ingress 已从 Mihomo-only Agent 移除；请删除旧配置中的 ENABLE_PER_CLIENT_INGRESS 选项"
+  exit 2
+fi
+unset ENABLE_PER_CLIENT_INGRESS ENABLE_PER_CLIENT_INGRESS_IPV6
 
 # Report the host OS name rather than Docker's generated container hostname.
 S5M_HOSTNAME="${S5M_HOSTNAME:-$(hostname)}"
@@ -258,15 +262,6 @@ WIPE_DATA="$(normalize_data_wipe_flag "$WIPE_DATA")" || exit 2
 
 # Resolve the pulled image reference to a content-addressed local image ID.
 # The configured IMAGE remains unchanged for subsequent update/pull operations.
-prepare_ingress_attestation_dir() {
-  local path="/run/s5m-agent-ingress"
-  if [[ -L "$path" || ( -e "$path" && ! -d "$path" ) ]]; then
-    err "宿主机 ingress attestation 路径不安全：$path"
-    return 1
-  fi
-  install -d -o root -g root -m 0755 -- "$path" || return 1
-  [[ -d "$path" && ! -L "$path" ]] || { err "无法安全创建 ingress attestation 目录：$path"; return 1; }
-}
 
 
 prepare_host_egress_attestation_mount() {
@@ -437,10 +432,6 @@ ports_display() {
     [[ "${p}" == "-p" ]] && continue
     out+=("${p}")
   done
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    out+=("127.0.0.1::6055/udp" "127.0.0.1::6055/tcp")
-    :
-  fi
   if [[ ${#out[@]} -eq 0 ]]; then
     echo "（无）"
   else
@@ -533,8 +524,6 @@ save_config() {
     printf 'DATA_DIR=%q\n' "$DATA_DIR"
     printf 'TZ_VAL=%q\n' "$TZ_VAL"
     printf 'RESTART_POLICY=%q\n' "$RESTART_POLICY"
-    printf 'ENABLE_PER_CLIENT_INGRESS=%q\n' "$ENABLE_PER_CLIENT_INGRESS"
-    printf 'ENABLE_PER_CLIENT_INGRESS_IPV6=%q\n' "$ENABLE_PER_CLIENT_INGRESS_IPV6"
     write_config_array PORT_MAP
     write_config_array DEVICE_MAP
     write_config_array CAP_ADD
@@ -584,13 +573,7 @@ PYPORT
 }
 
 # ---------- 验证 ----------
-validate_ingress_options() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "0" || "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || { err "ENABLE_PER_CLIENT_INGRESS 必须是 0 或 1"; return 1; }
-  [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "0" || "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]] || { err "ENABLE_PER_CLIENT_INGRESS_IPV6 必须是 0 或 1"; return 1; }
-  if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" && "$ENABLE_PER_CLIENT_INGRESS" != "1" ]]; then
-    err "ENABLE_PER_CLIENT_INGRESS_IPV6=1 需要同时启用 ENABLE_PER_CLIENT_INGRESS"
-    return 1
-  fi
+validate_port_map_security() {
   local spec
   for spec in "${PORT_MAP[@]}"; do
     [[ "$spec" == "-p" ]] && continue
@@ -602,79 +585,18 @@ validate_ingress_options() {
       warn "管理 Web 端口将直接绑定公网/所有宿主机接口；HTTP 无 TLS，请确认访问控制和防火墙已配置"
     fi
     if [[ "$spec" =~ :6055(/|$) ]]; then
-      err "禁止在 PORT_MAP 中手工映射 6055；请使用 ENABLE_PER_CLIENT_INGRESS 以确保仅 loopback/routed-only 映射"
+      err "6055 已是退役的 DNS ingress 端口，禁止发布"
       return 1
     fi
   done
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    local ingress_help
-    ingress_help="$(docker network connect --help 2>&1)" || true
-    [[ "$ingress_help" == *"--gw-priority"* ]] || { err "当前 Docker CLI 不支持 network connect --gw-priority"; return 1; }
-  fi
-  if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
-    python3 - /etc/s5m-agent-ingress/network.json <<'PY'
-import ipaddress, json, os, stat, subprocess, sys
-path = sys.argv[1]
-try:
-    st = os.stat(path, follow_symlinks=False)
-    if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o077:
-        raise ValueError("network.json must be root-owned mode 0600 or stricter")
-    with open(path, encoding="utf-8") as stream:
-        cfg = json.load(stream)
-    if not all(cfg.get(key) for key in ("ipv6_subnet", "ipv6_gateway", "ipv6_address")):
-        raise ValueError("network.json must define the IPv6 subnet, gateway and ingress address")
-    if not any(ipaddress.ip_network(item, strict=True).version == 6 for item in cfg.get("client_cidrs", [])):
-        raise ValueError("network.json must include at least one IPv6 client CIDR")
-    bridge = json.loads(subprocess.check_output(["docker", "network", "inspect", "bridge"], text=True))[0]
-    if not any(":" in item.get("Subnet", "") and item.get("Gateway") for item in bridge.get("IPAM", {}).get("Config", [])):
-        raise ValueError("Docker default bridge must have an IPv6 gateway to preserve IPv6 egress")
-    addresses = json.loads(subprocess.check_output(["ip", "-j", "addr", "show", "dev", cfg["interface"]], text=True))
-    if not any(item.get("family") == "inet6" and item.get("scope") == "global" for dev in addresses for item in dev.get("addr_info", [])):
-        raise ValueError("trusted host interface must have a global IPv6 address")
-except Exception as exc:
-    print(f"IPv6 ingress preflight failed: {exc}", file=sys.stderr)
-    raise SystemExit(1)
-PY
-    [[ "$?" == "0" ]] || { err "IPv6 routed ingress prerequisites are not satisfied"; return 1; }
-  fi
 }
 
-validate_ingress_port_publication() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || return 0
-  s5m_validate_ingress_port_publication "$CONTAINER_NAME" "$ENABLE_PER_CLIENT_INGRESS_IPV6"
-}
+
 # Per-client ingress is an explicit deployment contract. Do not discard the
 # previous container until the routed Docker endpoint is attached successfully.
-provision_per_client_ingress() {
-  [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]] || return 0
-  local helper="${1:-/usr/local/libexec/s5m-agent-ingress/network-lifecycle.py}"
-  local network_config="${2:-/etc/s5m-agent-ingress/network.json}"
-  local firewall_config="${3:-/etc/s5m-agent-ingress/config.json}"
-  local previous_container="${4:-}"
-  local -a provision_args=(provision --config "$network_config" --firewall-config "$firewall_config")
-  if [[ ! -x "$helper" || ! -f "$network_config" || ! -f "$firewall_config" ]]; then
-    err "per-client ingress 已启用，但缺少 host controller/network/firewall 配置"
-    return 1
-  fi
-  if [[ -n "$previous_container" ]]; then
-    provision_args+=(--previous-container "$previous_container")
-  fi
-  if ! "$helper" "${provision_args[@]}"; then
-    err "routed Docker ingress provisioning 失败"
-    return 1
-  fi
-  log "Routed DNS ingress network attached; firewall/physical proof gates remain enforced."
-}
 
 # Report the actual ingress mode instead of treating the disabled no-op as a
 # successful provisioning operation.
-report_per_client_ingress_result() {
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    log "per-client ingress provisioning 已执行且返回成功；防火墙/物理路径证明仍由独立门禁验收。"
-  else
-    warn "per-client ingress 未启用，本次跳过 provisioning；这不代表 ingress 已配置或验收通过。"
-  fi
-}
 
 DEPLOYMENT_REGISTRATION_PENDING=0
 DEPLOYMENT_READINESS_DEGRADED=0
@@ -741,7 +663,6 @@ verify_container() {
     return 1
   fi
 
-  if ! validate_ingress_port_publication; then
     err "per-client DNS 6055 端口映射不安全"
     return 1
   fi
@@ -765,7 +686,7 @@ verify_container() {
   docker logs "${CONTAINER_NAME}" 2>&1 | grep -iE 'tun|error|fatal' | tail -10 || true
   log "监听端口："
   ss -lntup 2>/dev/null | grep -E ':(80|7890)\b' || echo "  （无匹配，稍后再查看）"
-  log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及路由验证决定；per-client ingress 状态将在部署事务完成后单独报告。数据目录：${DATA_DIR}"
+  log "容器基础启动验证通过；DNS readiness 由 Agent 绑定及 Mihomo 路由验证决定。数据目录：${DATA_DIR}"
   return 0
 }
 
@@ -1023,7 +944,6 @@ do_recreate() {
   # Validate port and path settings before touching the running container.
   validate_port_map || { err "端口映射校验失败，旧容器保持不变"; return 1; }
   validate_data_dir_path || return 1
-  prepare_ingress_attestation_dir || return 1
   prepare_host_egress_attestation_mount || return 1
 
   # Confirm destructive intent before touching the current container or data.
@@ -1034,9 +954,8 @@ do_recreate() {
     check_host_tun || warn "宿主机 TUN 不可用，Mihomo 的 TUN 模式可能无法启动（其余功能不受影响）"
   fi
 
-  # Validate all ingress publication and router-family prerequisites before
-  # pulling or stopping the existing service.
-  validate_ingress_options || return 1
+  # Validate all published ports before pulling or stopping the existing service.
+  validate_port_map_security || return 1
   # Validate ports and pull the candidate image while the current service is
   # still running. Registry/network failure must never take the old Agent offline.
   if ! check_port_conflict; then
@@ -1181,23 +1100,16 @@ do_recreate() {
     fi
   fi
 
-  local -a effective_port_map=("${PORT_MAP[@]}")
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    effective_port_map+=("-p" "127.0.0.1::6055/udp" "-p" "127.0.0.1::6055/tcp")
-    if [[ "$ENABLE_PER_CLIENT_INGRESS_IPV6" == "1" ]]; then
-      effective_port_map+=("-p" "[::1]::6055/udp" "-p" "[::1]::6055/tcp")
-    fi
-  fi
+
 
   log "启动新容器 ${CONTAINER_NAME}"
   if ! docker run -d \
       --name "${CONTAINER_NAME}" \
       --restart "${RESTART_POLICY}" \
-      "${effective_port_map[@]}" \
+      "${PORT_MAP[@]}" \
       "${DEVICE_MAP[@]}" \
       "${CAP_ADD[@]}" \
       -v "${DATA_DIR}:/data" \
-      -v "/run/s5m-agent-ingress:/run/s5m-agent-ingress:ro" \
       "${HOST_EGRESS_ATTESTATION_MOUNT[@]}" \
       -e TZ="${TZ_VAL}" \
       -e "S5M_HOSTNAME=${S5M_HOSTNAME}" \
@@ -1218,30 +1130,6 @@ do_recreate() {
     return 1
   fi
 
-  if ! provision_per_client_ingress "" "" "" "$backup_container"; then
-    err "per-client ingress provisioning 未完成，正在回滚新容器"
-    docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-    if rollback_recreate "${wipe_data}" "${wipe_backup_path}" "${backup_container}"; then
-      if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" &&
-            -x /usr/local/libexec/s5m-agent-ingress/controller.py &&
-            -f /etc/s5m-agent-ingress/config.json ]]; then
-        if /usr/local/libexec/s5m-agent-ingress/controller.py apply; then
-          if [[ -n "${backup_container}" && -x /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py &&
-                -f /etc/s5m-agent-ingress/network.json ]]; then
-            /usr/local/libexec/s5m-agent-ingress/network-lifecycle.py provision \
-              --config /etc/s5m-agent-ingress/network.json \
-              --firewall-config /etc/s5m-agent-ingress/config.json ||
-              warn "旧容器已恢复，但 routed ingress endpoint 重新挂载失败；per-client 保持 fail-closed。"
-          fi
-        else
-          warn "旧容器回滚后无法刷新 host ingress attestation；per-client 保持 fail-closed。"
-        fi
-      fi
-    fi
-    return 1
-  fi
-
-  report_per_client_ingress_result
 
   if [[ -n "${wipe_backup_path}" ]]; then
     prune_wipe_backups
@@ -1544,11 +1432,7 @@ exec_deploy_auto() {
   echo "  docker logs -f ${CONTAINER_NAME}"
   echo "  docker restart ${CONTAINER_NAME}"
   echo "  docker inspect ${CONTAINER_NAME} --format '{{.State.Health.Status}}'"
-  if [[ "$ENABLE_PER_CLIENT_INGRESS" == "1" ]]; then
-    echo
-    echo "Per-client DNS ingress 的 routed network provision 已自动尝试；请确认上方结果。"
-    echo "仍需配置上游路由器静态路由并完成真实 LAN UDP/TCP 源地址验收。"
-  fi
+
   echo
   echo "提示：不带参数运行本脚本可进入交互式管理菜单"
 }
