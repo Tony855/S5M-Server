@@ -79,3 +79,34 @@ func TestValidAgentWSConfigSnapshotVerifiesYAMLDigest(t *testing.T) {
 		}
 	})
 }
+
+func TestLegacyAgentDNSCleanupMatchesTransportSchemesAcrossResolverFields(t *testing.T) {
+	input := `dns:
+  nameserver: [udp://127.0.0.1:6053, 9.9.9.9]
+  fallback: [https://[::1]:6054/dns-query]
+  default-nameserver: [tcp://localhost:6053]
+  proxy-server-nameserver: [tls://127.0.0.1:6054]
+  nameserver-policy:
+    "geosite:cn": [udp://localhost:6054]
+`
+	got, err := removeLegacyAgentDNSResolverReferences(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []string{"6053", "6054", "localhost", "[::1]"} {
+		if strings.Contains(got, stale) {
+			t.Fatalf("legacy resolver %q survived cleanup: %s", stale, got)
+		}
+	}
+	for _, want := range []string{
+		"9.9.9.9",
+		"https://dns.cloudflare.com/dns-query",
+		"tls://223.5.5.5",
+		"tls://223.6.6.6",
+		"https://dns.alidns.com/dns-query",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("cleanup lost expected replacement or valid resolver %q: %s", want, got)
+		}
+	}
+}
