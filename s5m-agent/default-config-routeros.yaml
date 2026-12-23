@@ -17,32 +17,32 @@ dns:
   listen: 127.0.0.1:5353
   # RouterOS has no TUN/transparent routing; return real DNS A/AAAA answers.
   enhanced-mode: redir-host
-  # Bootstrap resolvers are encrypted and independent of the proxy being built.
+  # Literal-IP DoT bootstrap is separate from client DNS upstream traffic.
   default-nameserver:
     - tls://223.5.5.5
     - tls://223.6.6.6
   proxy-server-nameserver:
     - tls://223.5.5.5
     - tls://223.6.6.6
-  # DNS upstream sockets follow Mihomo routing rules, preventing direct DNS egress.
+  # Query upstreams fail closed until Master Apply pins them to the managed PROXY group.
   respect-rules: true
   nameserver:
-    - https://dns.cloudflare.com/dns-query
-    - https://dns.google/dns-query
+    - https://dns.cloudflare.com/dns-query#REJECT
+    - https://dns.google/dns-query#REJECT
   nameserver-policy:
-    # Resolve the controller domain through independent DoT bootstrap DNS.
+    # All client DNS policy entries remain fail-closed before a proxy is configured.
     "bind.v2net.cc":
-      - tls://223.5.5.5
-      - tls://223.6.6.6
+      - tls://223.5.5.5#REJECT
+      - tls://223.6.6.6#REJECT
     "+.v2net.cc":
-      - tls://223.5.5.5
-      - tls://223.6.6.6
+      - tls://223.5.5.5#REJECT
+      - tls://223.6.6.6#REJECT
     "geosite:cn":
-      - tls://223.5.5.5
-      - tls://223.6.6.6
+      - tls://223.5.5.5#REJECT
+      - tls://223.6.6.6#REJECT
   fallback:
-    - https://dns.cloudflare.com/dns-query
-    - https://dns.google/dns-query
+    - https://dns.cloudflare.com/dns-query#REJECT
+    - https://dns.google/dns-query#REJECT
   fallback-filter:
     geoip: true
     geoip-code: CN
@@ -50,7 +50,7 @@ proxies: []
 proxy-groups: []
 rules:
   - DOMAIN,bind.v2net.cc,DIRECT
-  # Permit only the literal-IP DoT bootstrap endpoints required for v2net.cc.
+  # Permit only literal-IP DoT bootstrap endpoints; query policies above stay REJECT until configured.
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT

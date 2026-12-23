@@ -12,6 +12,7 @@ import (
 
 type agentConfigApplyAuthorization struct {
 	NodeYAMLSHA256  string `json:"node_yaml_sha256"`
+	BootstrapDNSSourceSHA256 string `json:"bootstrap_dns_source_sha256,omitempty"`
 	BaseGeneration  uint64 `json:"base_generation"`
 	IssuedAt        int64  `json:"issued_at"`
 }
@@ -92,8 +93,13 @@ func (a *App) authorizeAgentConfigApply(machineCode string, expectedYAML ...stri
 		}
 	}
 
+	bootstrapSourceHash, err := agentBootstrapDNSSourceHash(settings[agentBootstrapDNSSettingsKey(machineCode)])
+	if err != nil {
+		return fmt.Errorf("读取当前设备 Bootstrap DNS 授权摘要失败: %w", err)
+	}
 	authorization := agentConfigApplyAuthorization{
 		NodeYAMLSHA256: agentConfigSourceHash(nodeConfig.YAML),
+		BootstrapDNSSourceSHA256: bootstrapSourceHash,
 		BaseGeneration: generation,
 		IssuedAt: time.Now().Unix(),
 	}
@@ -109,7 +115,7 @@ func (a *App) authorizeAgentConfigApply(machineCode string, expectedYAML ...stri
 	return nil
 }
 
-func validAgentConfigApplyAuthorization(raw, nodeYAML string, generation uint64) bool {
+func validAgentConfigApplyAuthorization(raw, nodeYAML string, generation uint64, bootstrapSourceHash string) bool {
 	if strings.TrimSpace(raw) == "" {
 		return false
 	}
@@ -122,5 +128,6 @@ func validAgentConfigApplyAuthorization(raw, nodeYAML string, generation uint64)
 		authorization.IssuedAt <= now+60 &&
 		now-authorization.IssuedAt <= 24*60*60 &&
 		authorization.NodeYAMLSHA256 == agentConfigSourceHash(nodeYAML) &&
+		authorization.BootstrapDNSSourceSHA256 == bootstrapSourceHash &&
 		authorization.BaseGeneration == generation
 }

@@ -143,6 +143,12 @@ createApp({
     const configDnsFallback = ref('');
     const configDnsDefaultNameservers = ref('');
     const configDnsProxyServerNameservers = ref('');
+    const bootstrapDNSForm = reactive({ endpoint_ip: '1.1.1.1', tls_server_name: 'cloudflare-dns.com', port: 443, path: '/dns-query' });
+    const bootstrapDNSConfigured = ref(false);
+    const bootstrapDNSLoading = ref(false);
+    const bootstrapDNSSaving = ref(false);
+    const bootstrapDNSError = ref('');
+    let bootstrapDNSLoadGeneration = 0;
     const selectedConfigNode = ref('');
     const savingConfig = ref(false);
     const applyingConfig = ref(false);
@@ -257,6 +263,7 @@ createApp({
       // the selected-node watcher only runs when the identity actually changes.
       if (alreadySelected && target) {
         loadNodeConfig();
+        loadBootstrapDNSSettings();
       }
     };
 
@@ -1872,11 +1879,65 @@ createApp({
       subUrlError.value = code && !subUrl.value ? '当前设备尚未生成订阅链接；请点击“生成/轮换订阅链接”。' : '';
     };
 
+    const loadBootstrapDNSSettings = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      const generation = ++bootstrapDNSLoadGeneration;
+      bootstrapDNSConfigured.value = false;
+      bootstrapDNSError.value = '';
+      Object.assign(bootstrapDNSForm, { endpoint_ip: '1.1.1.1', tls_server_name: 'cloudflare-dns.com', port: 443, path: '/dns-query' });
+      if (!code) return;
+      bootstrapDNSLoading.value = true;
+      try {
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/bootstrap-dns');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || '读取 Bootstrap DNS 设置失败');
+        if (generation !== bootstrapDNSLoadGeneration || String(selectedConfigNode.value || '').trim() !== code) return;
+        Object.assign(bootstrapDNSForm, data.settings || {});
+        bootstrapDNSConfigured.value = data.configured === true;
+      } catch (e) {
+        if (generation === bootstrapDNSLoadGeneration) {
+          bootstrapDNSError.value = e && e.message ? e.message : '读取 Bootstrap DNS 设置失败';
+        }
+      } finally {
+        if (generation === bootstrapDNSLoadGeneration) bootstrapDNSLoading.value = false;
+      }
+    };
+
+    const saveBootstrapDNSSettings = async () => {
+      const code = String(selectedConfigNode.value || '').trim();
+      if (!code) return showMsg('请先选择设备', 'warning');
+      if (bootstrapDNSSaving.value || bootstrapDNSLoading.value) return;
+      const payload = {
+        endpoint_ip: String(bootstrapDNSForm.endpoint_ip || '').trim(),
+        tls_server_name: String(bootstrapDNSForm.tls_server_name || '').trim(),
+        port: Number(bootstrapDNSForm.port) || 443,
+        path: String(bootstrapDNSForm.path || '').trim()
+      };
+      bootstrapDNSSaving.value = true;
+      bootstrapDNSError.value = '';
+      try {
+        const res = await api('/api/v1/nodes/' + encodeURIComponent(code) + '/bootstrap-dns', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || '保存 Bootstrap DNS 设置失败');
+        if (String(selectedConfigNode.value || '').trim() !== code) return;
+        bootstrapDNSConfigured.value = true;
+        showMsg(data.message || '本设备 Bootstrap DNS 设置已保存', 'success');
+      } catch (e) {
+        bootstrapDNSError.value = e && e.message ? e.message : '保存 Bootstrap DNS 设置失败';
+        showMsg(bootstrapDNSError.value, 'error');
+      } finally {
+        bootstrapDNSSaving.value = false;
+      }
+    };
+
     // A device switch must invalidate late subscription requests and clear the
     // previous device's URL. Loading settings never rotates a subscription token.
     watch(selectedConfigNode, () => {
       subscriptionLoadGeneration++;
       loadSettings();
+      loadBootstrapDNSSettings();
     });
 
     const generateSubscriptionLink = async () => {
@@ -1981,6 +2042,7 @@ createApp({
       getUnboundCount, getMachineProxyCount, machineCodeOptionLabel, proxyGroupLabel, machineCodeStatus, nodeConfigState, openProxiesForMachine, openNodeConfigForMachine,
       newMachineCode, generatedToken, generating, agentEntries, agentLoading, agentRefreshing, agentSearch, agentStatusFilter, filteredAgentEntries, deviceNoteDialog, deviceNoteMachineCode, deviceNoteDraft, savingDeviceNote, openDeviceNoteEditor, saveDeviceNote,
       configYaml, configTunEnabled, configDnsEnabled, configDnsNameservers, configDnsFallback, configDnsDefaultNameservers, configDnsProxyServerNameservers, syncConfigQuickSettingsFromYaml, applyConfigQuickSettings, applyNodeConfig, applyingConfig,
+      bootstrapDNSForm, bootstrapDNSConfigured, bootstrapDNSLoading, bootstrapDNSSaving, bootstrapDNSError, loadBootstrapDNSSettings, saveBootstrapDNSSettings,
       selectedConfigNode, selectedAgentNode, savingConfig, publishing, subUrl, subUrlError, generateSubscriptionLink, revokeSubscriptionLink,
       kernelUpdateDialog, kernelUpdateMachineCode, kernelUpdateVersion, kernelUpdateSHA256, queueingKernelUpdate, kernelUpdateInfo, kernelUpdateInfoLoading,
       openAgentKernelUpdate, loadAgentKernelUpdateInfo, queueAgentKernelUpdate,

@@ -1,17 +1,92 @@
 package app
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
+
+type agentWSBootstrapDNSPayload struct {
+	SchemaVersion int `json:"schema_version"`
+	Generation uint64 `json:"generation"`
+	EndpointIP string `json:"endpoint_ip"`
+	TLSServerName string `json:"tls_server_name"`
+	Port int `json:"port"`
+	Path string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// agentWSBootstrapDNSDigestFromPayload verifies the Bootstrap DNS digest using
+// the same canonical field order as the Agent before binding it to ACK state.
+func agentWSBootstrapDNSDigestFromPayload(payload []byte, generation uint64) (string, error) {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		return "", fmt.Errorf("解析 Bootstrap DNS 配置快照失败: %w", err)
+	}
+	for key := range envelope {
+		switch key {
+		case "type", "id", "sha256", "yaml", "config_generation", "bootstrap_dns":
+		default:
+			return "", fmt.Errorf("Bootstrap DNS 配置快照包含未知字段 %q", key)
+		}
+	}
+	var payloadGeneration uint64
+	if raw := envelope["config_generation"]; len(raw) == 0 || json.Unmarshal(raw, &payloadGeneration) != nil {
+		return "", fmt.Errorf("Bootstrap DNS 快照缺少有效的 Mihomo generation")
+	}
+	rawConfig, exists := envelope["bootstrap_dns"]
+	if !exists || bytes.Equal(bytes.TrimSpace(rawConfig), []byte("null")) {
+		return "", nil
+	}
+	var config agentWSBootstrapDNSPayload
+	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		return "", fmt.Errorf("Bootstrap DNS 配置包含未知或无效字段: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return "", fmt.Errorf("Bootstrap DNS 配置包含尾随数据")
+	}
+	if config.SchemaVersion != 1 || config.Generation == 0 || config.Generation != generation ||
+		payloadGeneration != generation || config.Port != 443 ||
+		config.EndpointIP == "" || !validAgentBootstrapDNSTLSName(config.TLSServerName) ||
+		config.Path == "" || !strings.HasPrefix(config.Path, "/") ||
+		strings.ContainsAny(config.Path, "?#\r\n") || len(config.Path) > 256 {
+		return "", fmt.Errorf("Bootstrap DNS snapshot fields or generation are invalid")
+	}
+	if net.ParseIP(config.EndpointIP) == nil {
+		return "", fmt.Errorf("Bootstrap DNS endpoint must be a literal IP")
+	}
+	if len(config.SHA256) != 64 || config.SHA256 != strings.ToLower(config.SHA256) {
+		return "", fmt.Errorf("Bootstrap DNS snapshot digest format is invalid")
+	}
+	decoded, err := hex.DecodeString(config.SHA256)
+	if err != nil || len(decoded) != 32 {
+		return "", fmt.Errorf("Bootstrap DNS snapshot digest format is invalid")
+	}
+	expected := config.SHA256
+	config.SHA256 = ""
+	canonical, err := json.Marshal(config)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canonical)
+	actual := hex.EncodeToString(sum[:])
+	if actual != expected {
+		return "", fmt.Errorf("Bootstrap DNS snapshot digest mismatch")
+	}
+	return expected, nil
+}
 
 // validAgentWSConfigSnapshot verifies the immutable payload before either
 // replaying or advancing beyond a failed transaction.
@@ -44,6 +119,10 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 	if actualSHA256 != existing.DesiredSHA256 {
 		return false
 	}
+	bootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(existing.Payload, existing.Generation)
+	if bootstrapErr != nil || bootstrapDigest != existing.BootstrapDNSSHA256 {
+		return false
+	}
 	return snapshot["id"] == existing.ID &&
 		snapshot["config_generation"] == float64(existing.Generation) &&
 		snapshot["sha256"] == existing.DesiredSHA256
@@ -54,7 +133,28 @@ func validAgentWSConfigSnapshot(existing agentWSConfigTransaction) bool {
 // after the previous transaction has a verified rollback and the caller is
 // back at its recorded base generation. Resolver health is not part of the
 // Mihomo-only transaction contract.
-func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, desiredSHA256 string) bool {
+func sameAgentWSBootstrapDNSSettings(payload []byte, desired *agentWSBootstrapDNSPayload) bool {
+	var envelope struct {
+		BootstrapDNS *agentWSBootstrapDNSPayload `json:"bootstrap_dns"`
+	}
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		return false
+	}
+	if envelope.BootstrapDNS == nil || desired == nil {
+		return envelope.BootstrapDNS == nil && desired == nil
+	}
+	current := envelope.BootstrapDNS
+	return current.SchemaVersion == desired.SchemaVersion &&
+		current.EndpointIP == desired.EndpointIP &&
+		current.TLSServerName == desired.TLSServerName &&
+		current.Port == desired.Port && current.Path == desired.Path
+}
+
+// failedAgentWSConfigCanBeSuperseded permits a new immutable snapshot only
+// after the previous transaction has a verified rollback and the caller is
+// back at its recorded base generation. Resolver health is not part of the
+// Mihomo-only transaction contract.
+func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, requestID string, activeGeneration uint64, runtimeMode, clientHash, desiredSHA256 string, desiredBootstrapDNS *agentWSBootstrapDNSPayload) bool {
 	rollbackVerified := existing.RollbackState == "succeeded"
 	recoveredFromPreparedJournal := existing.RollbackState == "failed" &&
 		(runtimeMode == "managed" || runtimeMode == "bootstrap_direct")
@@ -72,7 +172,8 @@ func failedAgentWSConfigCanBeSuperseded(existing agentWSConfigTransaction, reque
 		(!generationMatches && !legacyRollbackMatches) || !runtimeModeCompatible {
 		return false
 	}
-	return desiredSHA256 != existing.DesiredSHA256
+	return desiredSHA256 != existing.DesiredSHA256 ||
+		!sameAgentWSBootstrapDNSSettings(existing.Payload, desiredBootstrapDNS)
 }
 
 func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, clientHash string, clientGeneration uint64, runtimeMode string) error {
@@ -217,6 +318,21 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return fmt.Errorf("Agent 配置 generation 已损坏，拒绝继续下发: %w", err)
 		}
 	}
+	bootstrapSourceHash, err := agentBootstrapDNSSourceHash(generationSettings[agentBootstrapDNSSettingsKey(machineCode)])
+	if err != nil {
+		return fmt.Errorf("当前设备 Bootstrap DNS 设置无效，拒绝授权或下发配置: %w", err)
+	}
+	var currentBootstrapDNS *agentWSBootstrapDNSPayload
+	if currentGeneration > 0 {
+		currentBootstrapDNS, err = buildAgentBootstrapDNSConfig(generationSettings[agentBootstrapDNSSettingsKey(machineCode)], currentGeneration)
+		if err != nil {
+			return fmt.Errorf("当前设备 Bootstrap DNS 设置无效，拒绝创建配置事务: %w", err)
+		}
+	}
+	currentBootstrapDigest := ""
+	if currentBootstrapDNS != nil {
+		currentBootstrapDigest = currentBootstrapDNS.SHA256
+	}
 	var active agentWSConfigTransaction
 	activeRaw := strings.TrimSpace(generationSettings[transactionKey])
 	activeValid := activeRaw != "" &&
@@ -225,6 +341,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		active.Generation == currentGeneration &&
 		active.DesiredSHA256 == hash && active.AppliedSHA256 == hash &&
 		active.SourceYAMLSHA256 == sourceHash &&
+		active.BootstrapDNSSHA256 == currentBootstrapDigest &&
 		validAgentWSConfigSnapshot(active)
 	if currentGeneration > 0 && clientGeneration == currentGeneration &&
 		activeValid && clientHash == hash {
@@ -235,7 +352,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 
 	authorizationValid := validAgentConfigApplyAuthorization(
-		generationSettings[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, currentGeneration,
+		generationSettings[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, currentGeneration, bootstrapSourceHash,
 	)
 	bootstrap := currentGeneration == 0 && activeRaw == ""
 	policyReview, err := a.store.AgentPolicyReview(machineCode)
@@ -264,7 +381,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 	if failedTransaction != nil && !failedAgentWSConfigCanBeSuperseded(
 		*failedTransaction, requestID, clientGeneration, runtimeMode,
-		clientHash, hash,
+		clientHash, hash, currentBootstrapDNS,
 	) {
 		if err := writeAgentWSJSON(conn, machineCode, map[string]any{
 			"type": "config.failed.wait", "id": requestID,
@@ -279,10 +396,17 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 		return fmt.Errorf("Agent 配置 generation 已耗尽")
 	}
 	configGeneration := currentGeneration + 1
+	bootstrapDNS, err := buildAgentBootstrapDNSConfig(generationSettings[agentBootstrapDNSSettingsKey(machineCode)], configGeneration)
+	if err != nil {
+		return fmt.Errorf("生成 Bootstrap DNS 不可变快照失败: %w", err)
+	}
 	payload := map[string]any{
 		"type": "config.sync", "id": requestID,
 		"sha256": hash, "yaml": yaml,
 		"config_generation": configGeneration,
+	}
+	if bootstrapDNS != nil {
+		payload["bootstrap_dns"] = bootstrapDNS
 	}
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -291,10 +415,14 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	if len(payloadJSON) > 2<<20 {
 		return fmt.Errorf("Agent 配置事务快照超过 2 MiB 限制")
 	}
+	bootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(payloadJSON, configGeneration)
+	if bootstrapErr != nil {
+		return fmt.Errorf("验证 Bootstrap DNS 不可变快照失败: %w", bootstrapErr)
+	}
 	pending := agentWSConfigTransaction{
 		ID: requestID, Generation: configGeneration,
 		BaseGeneration: clientGeneration, BaseGenerationKnown: true,
-		DesiredSHA256: hash, State: "pending",
+		DesiredSHA256: hash, BootstrapDNSSHA256: bootstrapDigest, State: "pending",
 		SourceYAMLSHA256: sourceHash,
 		IssuedAt: time.Now().Unix(),
 		Payload: json.RawMessage(payloadJSON),
