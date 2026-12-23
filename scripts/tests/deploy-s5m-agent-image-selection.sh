@@ -173,8 +173,8 @@ run_menu "$TMP/inspect-failure.conf" MOCK_INSPECT_FAIL=1
 cmp -s "$TMP/inspect-failure.expected" "$TMP/inspect-failure.conf"
 
 # Explicit data wipe must verify an external archive, retain the previous
-# container under a rollback name, and delete that rollback only after routed
-# ingress provisioning succeeds.
+# container under a rollback name, and delete that rollback only after the
+# replacement container passes its health/readiness gate.
 grep -Fq '破坏性清理前备份持久化数据到' "$SCRIPT"
 grep -Fq '数据备份、权限或完整性校验失败，拒绝删除数据' "$SCRIPT"
 grep -Fq 'mktemp --suffix=.tar.gz "${DATA_DIR}.backup.' "$SCRIPT"
@@ -187,11 +187,11 @@ grep -Fq 'member.mode & 0o7000' "$SCRIPT"
 backup_line="$(grep -nF 'tar -C "$(dirname -- "${DATA_DIR}")" -czf "${wipe_backup_path}" "$(basename -- "${DATA_DIR}")"' "$SCRIPT" | cut -d: -f1)"
 container_rename_line="$(grep -nF 'docker rename "${CONTAINER_NAME}" "${backup_container}"' "$SCRIPT" | head -n1 | cut -d: -f1)"
 data_remove_line="$(grep -nF 'if ! rm -rf -- "${DATA_DIR}"; then' "$SCRIPT" | head -n1 | cut -d: -f1)"
-ingress_provision_line="$(grep -nF 'if ! provision_per_client_ingress "" "" "" "$backup_container"; then' "$SCRIPT" | cut -d: -f1)"
+verify_line="$(grep -nF 'if ! verify_container; then' "$SCRIPT" | tail -n1 | cut -d: -f1)"
 backup_remove_line="$(grep -nF 'docker rm "${backup_container}"' "$SCRIPT" | head -n1 | cut -d: -f1)"
-[[ -n "$backup_line" && -n "$container_rename_line" && -n "$data_remove_line" && -n "$ingress_provision_line" && -n "$backup_remove_line" ]]
+[[ -n "$backup_line" && -n "$container_rename_line" && -n "$data_remove_line" && -n "$verify_line" && -n "$backup_remove_line" ]]
 (( backup_line < container_rename_line && container_rename_line < data_remove_line &&
-   data_remove_line < ingress_provision_line && ingress_provision_line < backup_remove_line ))
+   data_remove_line < verify_line && verify_line < backup_remove_line ))
 
 # A rollback may restart the previous container only after the archived data
 # has been restored successfully. A missing rollback container is not success.
