@@ -28,23 +28,26 @@ dns:
     - '+.v2net.cc'
     - "bind.v2net.cc"
     - "geosite:private"
-  # Bootstrap resolvers are independent of the proxy being built.
+  # Literal-IP DoT bootstrap is separate from client DNS upstream traffic.
   default-nameserver:
-    - 223.5.5.5
-    - 223.6.6.6
+    - tls://223.5.5.5
+    - tls://223.6.6.6
   proxy-server-nameserver:
-    - 223.5.5.5
-    - 223.6.6.6
-  # DNS upstream sockets follow Mihomo routing rules.
+    - tls://223.5.5.5
+    - tls://223.6.6.6
+  # Client DNS starts fail-closed and is pinned to PROXY after Master Apply.
   respect-rules: true
   nameserver:
-    - 223.5.5.5
-    - 223.6.6.6
+    - https://dns.cloudflare.com/dns-query#REJECT
+    - https://dns.google/dns-query#REJECT
+  fallback:
+    - https://dns.cloudflare.com/dns-query#REJECT
+    - https://dns.google/dns-query#REJECT
 proxies: []
 proxy-groups: []
 rules:
   - DOMAIN,bind.v2net.cc,DIRECT
-  # Permit only the literal-IP bootstrap DNS endpoints required for v2net.cc.
+  # Permit only literal-IP bootstrap DNS endpoints; query upstreams remain REJECT until configured.
   - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve
   - IP-CIDR,223.6.6.6/32,DIRECT,no-resolve
   - MATCH,REJECT
