@@ -42,7 +42,7 @@ func agentWSBootstrapDNSDigestFromPayload(payload []byte, generation uint64) (st
 		envelope.ConfigGeneration != generation || config.Port != 443 ||
 		config.EndpointIP == "" || config.TLSServerName == "" ||
 		config.Path == "" || !strings.HasPrefix(config.Path, "/") ||
-		strings.ContainsAny(config.Path, "?#\\r\\n") || len(config.Path) > 256 {
+		strings.ContainsAny(config.Path, "?#\r\n") || len(config.Path) > 256 {
 		return "", fmt.Errorf("Bootstrap DNS snapshot fields or generation are invalid")
 	}
 	if net.ParseIP(config.EndpointIP) == nil {
