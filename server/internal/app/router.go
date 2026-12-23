@@ -127,6 +127,8 @@ func (a *App) Router(static fs.FS) http.Handler {
 		"PUT /api/v1/nodes/{code}/proxy-mode":        a.handleSetMachineProxyMode,
 		"GET /api/v1/nodes/{code}/config":          a.handleGetNodeConfig,
 		"PUT /api/v1/nodes/{code}/config":          a.handleSaveNodeConfig,
+		"GET /api/v1/nodes/{code}/bootstrap-dns":   a.handleGetAgentBootstrapDNSSettings,
+		"PUT /api/v1/nodes/{code}/bootstrap-dns":   a.handleSaveAgentBootstrapDNSSettings,
 		"GET /api/v1/instances":                    a.handleListInstances,
 		"POST /api/v1/instances":                   a.handleCreateInstance,
 		"DELETE /api/v1/instances/{id}":            a.handleDeleteInstance,
