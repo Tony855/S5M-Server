@@ -144,7 +144,6 @@ func TestAgentRuntimeLifecycleSeparatesAppliedAcknowledgedAndActivated(t *testin
 	t.Setenv("MIHOMO_HOME", dir)
 	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
 	digest := testRuntimeDigest('a')
-	smartDigest := testRuntimeDigest('b')
 	if err := beginAgentManagedPolicyApply(1, "req-1", digest); err != nil { t.Fatal(err) }
 
 	state, err := readAgentRuntimeLifecycleState()
@@ -176,7 +175,7 @@ func TestAgentRuntimeLifecycleSeparatesAppliedAcknowledgedAndActivated(t *testin
 		!state.ActivationReceiptPending || state.LastActivatedRequestID != "req-1" {
 		t.Fatalf("activation must persist a pending controller receipt: %+v", state)
 	}
-	if err := acknowledgeAgentManagedActivationReceipt(1,"req-1",digest,smartDigest); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedActivationReceipt(1,"req-1",digest); err != nil { t.Fatal(err) }
 	state, err = readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatal(err) }
 	if state.ActivationReceiptPending { t.Fatalf("receipt ACK should clear retry latch: %+v",state) }
@@ -262,15 +261,15 @@ func TestActivationReceiptCanBeRetriedWithoutUnlockingLockedRuntime(t *testing.T
 	t.Setenv("MIHOMO_HOME", t.TempDir())
 	if err := initializeAgentRuntimeLifecycleState(); err != nil { t.Fatal(err) }
 	digest := testRuntimeDigest('a')
-	if err := beginAgentManagedPolicyApply(1,"req-locked",digest,""); err != nil { t.Fatal(err) }
-	if err := markAgentManagedPolicyApplied(1,"req-locked",digest,""); err != nil { t.Fatal(err) }
+	if err := beginAgentManagedPolicyApply(1,"req-locked",digest); err != nil { t.Fatal(err) }
+	if err := markAgentManagedPolicyApplied(1,"req-locked",digest); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(1,"req-locked",digest); err != nil { t.Fatal(err) }
 	if err := activateAgentManagedPolicy(1,"req-locked",digest); err != nil { t.Fatal(err) }
 	if err := lockAgentRuntimeLifecycle("test locked state"); err != nil { t.Fatal(err) }
 	state, err := readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatal(err) }
 	if state.Mode != agentRuntimeLocked || !state.ActivationReceiptPending { t.Fatalf("Locked must preserve the pending historical activation receipt: %+v",state) }
-	if err := acknowledgeAgentManagedActivationReceipt(1,"req-locked",digest,""); err != nil { t.Fatal(err) }
+	if err := acknowledgeAgentManagedActivationReceipt(1,"req-locked",digest); err != nil { t.Fatal(err) }
 	state, err = readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatal(err) }
 	if state.Mode != agentRuntimeLocked || state.ActivationReceiptPending { t.Fatalf("receipt ACK must not unlock the runtime: %+v",state) }
