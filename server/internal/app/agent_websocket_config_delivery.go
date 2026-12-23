@@ -318,6 +318,10 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 			return fmt.Errorf("Agent 配置 generation 已损坏，拒绝继续下发: %w", err)
 		}
 	}
+	bootstrapSourceHash, err := agentBootstrapDNSSourceHash(generationSettings[agentBootstrapDNSSettingsKey(machineCode)])
+	if err != nil {
+		return fmt.Errorf("当前设备 Bootstrap DNS 设置无效，拒绝授权或下发配置: %w", err)
+	}
 	var currentBootstrapDNS *agentWSBootstrapDNSPayload
 	if currentGeneration > 0 {
 		currentBootstrapDNS, err = buildAgentBootstrapDNSConfig(generationSettings[agentBootstrapDNSSettingsKey(machineCode)], currentGeneration)
@@ -348,7 +352,7 @@ func (a *App) sendAgentWSConfig(conn *websocket.Conn, machineCode, requestID, cl
 	}
 
 	authorizationValid := validAgentConfigApplyAuthorization(
-		generationSettings[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, currentGeneration,
+		generationSettings[agentConfigApplyAuthorizationKey(machineCode)], sourceYAML, currentGeneration, bootstrapSourceHash,
 	)
 	bootstrap := currentGeneration == 0 && activeRaw == ""
 	policyReview, err := a.store.AgentPolicyReview(machineCode)
