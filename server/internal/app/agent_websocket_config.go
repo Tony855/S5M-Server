@@ -23,6 +23,7 @@ type agentWSConfigTransaction struct {
 	ApplyState     string `json:"apply_state,omitempty"`
 	RollbackState  string `json:"rollback_state,omitempty"`
 	AppliedSHA256  string `json:"applied_sha256,omitempty"`
+	BootstrapDNSSHA256 string `json:"bootstrap_dns_sha256,omitempty"`
 	SourceYAMLSHA256 string `json:"source_yaml_sha256,omitempty"`
 	Message        string `json:"message,omitempty"`
 	ServerReceivedAt int64 `json:"server_received_at,omitempty"`
@@ -67,6 +68,11 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	var transaction agentWSConfigTransaction
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有有效的待确认配置事务")
+	}
+	expectedBootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(transaction.Payload, transaction.Generation)
+	if bootstrapErr != nil || expectedBootstrapDigest != transaction.BootstrapDNSSHA256 ||
+		msg.BootstrapDNSSHA256 != expectedBootstrapDigest {
+		return fmt.Errorf("配置事务 ACK 的 Bootstrap DNS 摘要与不可变快照不匹配")
 	}
 	// config.unchanged acknowledges the already-applied snapshot, not a
 	// newly allocated Apply transaction. Its request ID is fresh, while its
@@ -172,6 +178,11 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	var transaction agentWSConfigTransaction
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有可激活的配置事务")
+	}
+	expectedBootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(transaction.Payload, transaction.Generation)
+	if bootstrapErr != nil || expectedBootstrapDigest != transaction.BootstrapDNSSHA256 ||
+		msg.BootstrapDNSSHA256 != expectedBootstrapDigest {
+		return fmt.Errorf("Activated receipt 的 Bootstrap DNS 摘要与不可变快照不匹配")
 	}
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration ||
 		transaction.DesiredSHA256 != msg.AppliedSHA256 ||
