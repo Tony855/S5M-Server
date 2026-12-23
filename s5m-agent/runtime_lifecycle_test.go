@@ -403,9 +403,6 @@ func TestAgentRuntimeLifecycleMigratesSchemaV2AndDropsLegacySmartDNSDigests(t *t
 func TestAgentRuntimeLifecycleRejectsUnrelatedCapabilityChange(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIHOMO_HOME", dir)
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "false"
-	t.Cleanup(func() { agentSupportsSmartDNS = previous })
 
 	state := agentRuntimeLifecycleState{
 		SchemaVersion: agentRuntimeStateSchemaVersion,
