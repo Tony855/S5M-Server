@@ -566,7 +566,7 @@ if address:
  try: ipaddress.ip_address(address)
  except ValueError: raise SystemExit(f"宿主机绑定地址无效：{v}")
 if cp==7890 and address not in ('127.0.0.1','::1'): raise SystemExit(f"Mihomo 7890 仅允许绑定回环地址：{v}")
-if cp==6055: raise SystemExit(f"禁止直接发布受管 ingress 端口 6055：{v}")
+if cp in (6053, 6054, 6055): raise SystemExit(f"禁止发布已退役 DNS 端口 {cp}：{v}")
 PYPORT
     then return 1; fi
   done
@@ -584,8 +584,8 @@ validate_port_map_security() {
       fi
       warn "管理 Web 端口将直接绑定公网/所有宿主机接口；HTTP 无 TLS，请确认访问控制和防火墙已配置"
     fi
-    if [[ "$spec" =~ :6055(/|$) ]]; then
-      err "6055 已是退役的 DNS ingress 端口，禁止发布"
+    if [[ "$spec" =~ :605[345](/|$) ]]; then
+      err "6053/6054/6055 均为已退役 DNS 端口，禁止发布"
       return 1
     fi
   done
