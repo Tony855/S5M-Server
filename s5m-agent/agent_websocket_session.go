@@ -229,11 +229,14 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if (state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked) || state.ActivatedGeneration == 0 || state.LastActivatedRequestID == "" || state.PolicySHA256 == "" {
 				return fmt.Errorf("本地 Activated receipt retry state 不完整")
 			}
+			bootstrapDigest, digestErr := agentBootstrapDNSDigestForGeneration(state.ActivatedGeneration)
+			if digestErr != nil { return digestErr }
 			if err := writeAgentWSJSON(conn, map[string]any{"type":"config.activated","id":state.LastActivatedRequestID,
-				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
-			var ack struct { Type string `json:"type"`; ID string `json:"id"`; ConfigGeneration uint64 `json:"config_generation"`; OK bool `json:"ok"`; Message string `json:"message"` }
+				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256,
+				"bootstrap_dns_sha256":bootstrapDigest}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
+			var ack struct { Type string `json:"type"`; ID string `json:"id"`; ConfigGeneration uint64 `json:"config_generation"`; BootstrapDNSSHA256 string `json:"bootstrap_dns_sha256"`; OK bool `json:"ok"`; Message string `json:"message"` }
 			if err := readAgentWSJSONStrict(conn,&ack,30*time.Second); err != nil { return fmt.Errorf("读取 Activated receipt 确认失败: %w",err) }
-			if ack.Type != "config.activated.acknowledged" || ack.ID != state.LastActivatedRequestID || ack.ConfigGeneration != state.ActivatedGeneration || !ack.OK {
+			if ack.Type != "config.activated.acknowledged" || ack.ID != state.LastActivatedRequestID || ack.ConfigGeneration != state.ActivatedGeneration || ack.BootstrapDNSSHA256 != bootstrapDigest || !ack.OK {
 				return fmt.Errorf("主控端 Activated receipt 确认无效: %s",ack.Message)
 			}
 			if err := acknowledgeAgentManagedActivationReceipt(state.ActivatedGeneration,state.LastActivatedRequestID,state.PolicySHA256); err != nil {
@@ -294,10 +297,13 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if configResponse.ConfigGeneration == 0 {
 				return nil // Compatibility with legacy controllers that do not issue generations.
 			}
+			bootstrapDigest, digestErr := agentBootstrapDNSDigestForGeneration(configResponse.ConfigGeneration)
+			if digestErr != nil { return digestErr }
 			if err := writeAgentWSJSON(conn, map[string]any{
 				"type": "config.ack", "id": configRequestID,
 				"config_generation": configResponse.ConfigGeneration,
 				"apply_state": applyState, "applied_sha256": appliedHash,
+				"bootstrap_dns_sha256": bootstrapDigest,
 				"rollback_state": rollbackState, "message": message,
 			}); err != nil {
 				return fmt.Errorf("发送配置事务 ACK 失败: %w", err)
@@ -306,6 +312,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				Type string `json:"type"`
 				ID string `json:"id"`
 				ConfigGeneration uint64 `json:"config_generation"`
+				BootstrapDNSSHA256 string `json:"bootstrap_dns_sha256"`
 				OK bool `json:"ok"`
 				Message string `json:"message"`
 			}
@@ -313,7 +320,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return fmt.Errorf("读取配置事务 ACK 确认失败: %w", err)
 			}
 			if ack.Type != "config.acknowledged" || ack.ID != configRequestID ||
-				ack.ConfigGeneration != configResponse.ConfigGeneration || !ack.OK {
+				ack.ConfigGeneration != configResponse.ConfigGeneration || ack.BootstrapDNSSHA256 != bootstrapDigest || !ack.OK {
 				return fmt.Errorf("主控端配置事务 ACK 确认无效: %s", ack.Message)
 			}
 			return nil
