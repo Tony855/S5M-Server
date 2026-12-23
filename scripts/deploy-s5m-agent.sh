@@ -663,9 +663,6 @@ verify_container() {
     return 1
   fi
 
-    err "per-client DNS 6055 端口映射不安全"
-    return 1
-  fi
 
   log "当前状态："
   docker ps --filter "name=^/${CONTAINER_NAME}$" || true
