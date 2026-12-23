@@ -18,8 +18,9 @@ import time
 import uuid
 
 HELPER = r'''
-import os, select, socket, ssl, struct, sys, threading
+import base64, os, select, socket, ssl, struct, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 MODE = sys.argv[1]
 LOG = os.environ.get("LOG_FILE", "/tmp/helper.log")
@@ -39,11 +40,7 @@ def exact(sock, size):
     return data
 
 class DNSHandler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        if self.path != "/dns-query":
-            self.send_error(404)
-            return
-        query = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+    def send_dns_message(self, query):
         if len(query) < 17:
             self.send_error(400)
             return
@@ -72,9 +69,43 @@ class DNSHandler(BaseHTTPRequestHandler):
         log("QUERY " + kind)
         self.send_response(200)
         self.send_header("Content-Type", "application/dns-message")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(response)))
         self.end_headers()
         self.wfile.write(response)
+
+    def do_GET(self):
+        # RFC 8484 carries DNS wire messages in the base64url "dns" query
+        # parameter. Mihomo can use GET, so the harness must support it.
+        parsed = urlsplit(self.path)
+        if parsed.path != "/dns-query":
+            self.send_error(404)
+            return
+        encoded = parse_qs(parsed.query).get("dns", [""])[0]
+        if not encoded:
+            self.send_error(400)
+            return
+        try:
+            query = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        except (ValueError, base64.binascii.Error):
+            self.send_error(400)
+            return
+        self.send_dns_message(query)
+
+    def do_POST(self):
+        if self.path != "/dns-query":
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400)
+            return
+        if length <= 0 or length > 65535:
+            self.send_error(400)
+            return
+        self.send_dns_message(self.rfile.read(length))
+
     def log_message(self, *_args):
         pass
 
