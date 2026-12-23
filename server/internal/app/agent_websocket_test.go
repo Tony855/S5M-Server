@@ -2701,7 +2701,7 @@ func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneratio
 		t.Run(tt.name,func(t *testing.T){
 			clientHash:=tt.clientHash
 			if clientHash=="" { clientHash=tt.transaction.AppliedSHA256 }
-			got:=failedAgentWSConfigCanBeSuperseded(tt.transaction,tt.requestID,tt.activeGeneration,tt.runtimeMode,clientHash,tt.desiredSHA256)
+			got:=failedAgentWSConfigCanBeSuperseded(tt.transaction,tt.requestID,tt.activeGeneration,tt.runtimeMode,clientHash,tt.desiredSHA256,nil)
 			if got!=tt.want { t.Fatalf("failed transaction supersession = %v, want %v",got,tt.want) }
 		})
 	}

@@ -547,6 +547,36 @@
           </el-tab-pane>
           <el-tab-pane label="DNS 配置" name="dns">
             <div class="card-panel">
+              <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <span>Agent 控制面 Bootstrap DoH</span>
+                <el-tag :type="bootstrapDNSConfigured ? 'success' : 'info'" effect="light">{{ bootstrapDNSConfigured ? '已配置' : '尚未配置' }}</el-tag>
+              </div>
+              <p class="import-note">仅用于 Agent 解析主控端域名，不是客户端 DNS 上游。Agent 直接连接固定 IP 的 HTTPS/443 DoH 端点，并验证 TLS 主机名；配置按设备独立保存。仅在 Agent 已更新到支持 Bootstrap DoH 的版本后启用。保存后还需在“Mihomo 配置”页点击“校验并应用配置”，才会进入同一配置 generation。</p>
+              <div v-if="bootstrapDNSError" class="instance-summary-error" role="alert">{{ bootstrapDNSError }}</div>
+              <div class="config-network-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0;">
+                <div>
+                  <label class="section-hint" for="bootstrap-dns-endpoint-ip">DoH 端点 IP（必须是字面地址）</label>
+                  <el-input id="bootstrap-dns-endpoint-ip" v-model="bootstrapDNSForm.endpoint_ip" :disabled="!selectedConfigNode || bootstrapDNSLoading || bootstrapDNSSaving" placeholder="1.1.1.1" />
+                </div>
+                <div>
+                  <label class="section-hint" for="bootstrap-dns-tls-name">TLS 主机名（SNI / 证书校验）</label>
+                  <el-input id="bootstrap-dns-tls-name" v-model="bootstrapDNSForm.tls_server_name" :disabled="!selectedConfigNode || bootstrapDNSLoading || bootstrapDNSSaving" placeholder="cloudflare-dns.com" />
+                </div>
+                <div>
+                  <label class="section-hint" for="bootstrap-dns-path">DoH 路径</label>
+                  <el-input id="bootstrap-dns-path" v-model="bootstrapDNSForm.path" :disabled="!selectedConfigNode || bootstrapDNSLoading || bootstrapDNSSaving" placeholder="/dns-query" />
+                </div>
+                <div>
+                  <label class="section-hint">端口</label>
+                  <el-input model-value="443 / HTTPS" readonly disabled />
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+                <el-button size="small" @click="loadBootstrapDNSSettings" :loading="bootstrapDNSLoading" :disabled="!selectedConfigNode || bootstrapDNSSaving">重新读取</el-button>
+                <el-button size="small" type="primary" @click="saveBootstrapDNSSettings" :loading="bootstrapDNSSaving" :disabled="!selectedConfigNode || bootstrapDNSLoading">保存本设备 Bootstrap DNS</el-button>
+              </div>
+            </div>
+            <div class="card-panel">
               <div class="card-title">Mihomo DNS 设置</div>
               <p class="import-note">以下设置只修改当前设备的 Mihomo 原生 DNS YAML 草稿。Mihomo 负责 DNS 接管、缓存、上游解析与规则路由；DNS 上游流量必须遵循 respect-rules，经配置的代理出口发送。</p>
               <div class="config-network-grid device-dns-grid" role="group" aria-label="当前设备 DNS 设置">
@@ -565,8 +595,8 @@
                   <el-input class="config-dns-input" aria-label="备用 DNS 上游服务器，每行一个地址" v-model="configDnsFallback" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="每行一个备用 DoH/DoT 地址；不需要时留空" />
                 </div>
                 <div>
-                  <div style="font-weight:600;margin-bottom:8px;">启动 Bootstrap DNS（default-nameserver）</div>
-                  <el-input class="config-dns-input" aria-label="Bootstrap DNS 服务器，每行一个地址" v-model="configDnsDefaultNameservers" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="建议使用可直连的 IP 字面地址 DoT/UDP 引导解析器" />
+                  <div style="font-weight:600;margin-bottom:8px;">Mihomo DNS 引导解析器（default-nameserver）</div>
+                  <el-input class="config-dns-input" aria-label="Bootstrap DNS 服务器，每行一个地址" v-model="configDnsDefaultNameservers" type="textarea" :rows="2" :disabled="!selectedConfigNode" placeholder="填写 Mihomo 内置 DNS 启动时使用的解析器地址" />
                 </div>
                 <div>
                   <div style="font-weight:600;margin-bottom:8px;">代理节点域名解析（proxy-server-nameserver）</div>
@@ -576,7 +606,7 @@
                   <el-button size="small" @click="applyConfigQuickSettings" :disabled="!selectedConfigNode">应用 DNS 设置到 YAML 草稿</el-button>
                 </div>
               </div>
-              <p class="section-hint">DNS 上游由 Mihomo 原生处理；请保留 respect-rules，并确保代理节点域名可通过独立 Bootstrap DNS 解析。设置按设备保存，应用前检查失败关闭行为。</p>
+              <p class="section-hint">DNS 上游由 Mihomo 原生处理；请保留 respect-rules，并确保 proxy-server-nameserver 可独立解析代理节点域名。此处属于 Mihomo 客户端 DNS，与上方 Agent 控制面 Bootstrap DoH 相互独立。</p>
               <p class="section-hint">Fake-IP、nameserver-policy、respect-rules 和 TUN DNS 劫持等高级参数仍保留在本设备完整 YAML 中。</p>
             </div>
           </el-tab-pane>
