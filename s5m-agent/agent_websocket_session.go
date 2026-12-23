@@ -229,11 +229,14 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			if (state.Mode != agentRuntimeManaged && state.Mode != agentRuntimeLocked) || state.ActivatedGeneration == 0 || state.LastActivatedRequestID == "" || state.PolicySHA256 == "" {
 				return fmt.Errorf("本地 Activated receipt retry state 不完整")
 			}
+			bootstrapDigest, digestErr := agentBootstrapDNSDigestForGeneration(state.ActivatedGeneration)
+			if digestErr != nil { return digestErr }
 			if err := writeAgentWSJSON(conn, map[string]any{"type":"config.activated","id":state.LastActivatedRequestID,
-				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
-			var ack struct { Type string `json:"type"`; ID string `json:"id"`; ConfigGeneration uint64 `json:"config_generation"`; OK bool `json:"ok"`; Message string `json:"message"` }
+				"config_generation":state.ActivatedGeneration,"applied_sha256":state.PolicySHA256,
+				"bootstrap_dns_sha256":bootstrapDigest}); err != nil { return fmt.Errorf("发送 Activated receipt 失败: %w",err) }
+			var ack struct { Type string `json:"type"`; ID string `json:"id"`; ConfigGeneration uint64 `json:"config_generation"`; BootstrapDNSSHA256 string `json:"bootstrap_dns_sha256"`; OK bool `json:"ok"`; Message string `json:"message"` }
 			if err := readAgentWSJSONStrict(conn,&ack,30*time.Second); err != nil { return fmt.Errorf("读取 Activated receipt 确认失败: %w",err) }
-			if ack.Type != "config.activated.acknowledged" || ack.ID != state.LastActivatedRequestID || ack.ConfigGeneration != state.ActivatedGeneration || !ack.OK {
+			if ack.Type != "config.activated.acknowledged" || ack.ID != state.LastActivatedRequestID || ack.ConfigGeneration != state.ActivatedGeneration || ack.BootstrapDNSSHA256 != bootstrapDigest || !ack.OK {
 				return fmt.Errorf("主控端 Activated receipt 确认无效: %s",ack.Message)
 			}
 			if err := acknowledgeAgentManagedActivationReceipt(state.ActivatedGeneration,state.LastActivatedRequestID,state.PolicySHA256); err != nil {
@@ -243,8 +246,16 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		}
 		lifecycleState, stateErr := readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(fmt.Errorf("读取 Agent 生命周期状态以恢复待处理 Apply 失败: %w",stateErr)) }
-		// Retry after reconnect before requesting another generation.
+		// Retry after reconnect before requesting another generation. Promotion
+		// is also replayed here because the process may have stopped after the
+		// Master acknowledged Activated but before the local LKG rename completed.
 		if err := sendActivationReceipt(lifecycleState); err != nil { return recordAgentConfigSyncFailure(err) }
+		if lifecycleState.ActivatedGeneration > 0 && lifecycleState.PendingRequestID == "" {
+			if err := promotePendingAgentBootstrapDNSForGeneration(lifecycleState.ActivatedGeneration); err != nil {
+				_ = lockAgentRuntimeLifecycle("recovered Activated receipt could not promote Bootstrap DNS LKG")
+				return recordAgentConfigSyncFailure(fmt.Errorf("恢复 Bootstrap DNS LKG 提升失败，Agent 已锁定: %w", err))
+			}
+		}
 		lifecycleState, stateErr = readAgentRuntimeLifecycleState()
 		if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
 		configRequestID := fmt.Sprintf("cfg-%d", time.Now().UnixNano())
@@ -266,6 +277,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			ApplyState string `json:"apply_state"`
 			AppliedSHA256 string `json:"applied_sha256"`
 			RollbackState string `json:"rollback_state"`
+			BootstrapDNS *agentBootstrapDNSConfig `json:"bootstrap_dns,omitempty"`
 			Message        string `json:"message"`
 		}
 		if err := readAgentWSJSONStrict(conn, &configResponse, 90*time.Second); err != nil {
@@ -280,15 +292,26 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 		if err := validateAgentConfigGenerationForLifecycle(configResponse.ConfigGeneration); err != nil {
 			return recordAgentConfigSyncFailure(err)
 		}
+		if configResponse.BootstrapDNS != nil {
+			if configResponse.ConfigGeneration == 0 || configResponse.BootstrapDNS.Generation != configResponse.ConfigGeneration {
+				return recordAgentConfigSyncFailure(fmt.Errorf("Bootstrap DNS generation must match the immutable Mihomo config generation"))
+			}
+			if err := validateAgentBootstrapDNSConfig(*configResponse.BootstrapDNS); err != nil {
+				return recordAgentConfigSyncFailure(fmt.Errorf("主控端 Bootstrap DNS 快照无效: %w", err))
+			}
+		}
 
 		sendConfigACK := func(applyState, appliedHash, rollbackState, message string) error {
 			if configResponse.ConfigGeneration == 0 {
 				return nil // Compatibility with legacy controllers that do not issue generations.
 			}
+			bootstrapDigest, digestErr := agentBootstrapDNSDigestForGeneration(configResponse.ConfigGeneration)
+			if digestErr != nil { return digestErr }
 			if err := writeAgentWSJSON(conn, map[string]any{
 				"type": "config.ack", "id": configRequestID,
 				"config_generation": configResponse.ConfigGeneration,
 				"apply_state": applyState, "applied_sha256": appliedHash,
+				"bootstrap_dns_sha256": bootstrapDigest,
 				"rollback_state": rollbackState, "message": message,
 			}); err != nil {
 				return fmt.Errorf("发送配置事务 ACK 失败: %w", err)
@@ -297,6 +320,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				Type string `json:"type"`
 				ID string `json:"id"`
 				ConfigGeneration uint64 `json:"config_generation"`
+				BootstrapDNSSHA256 string `json:"bootstrap_dns_sha256"`
 				OK bool `json:"ok"`
 				Message string `json:"message"`
 			}
@@ -304,7 +328,7 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return fmt.Errorf("读取配置事务 ACK 确认失败: %w", err)
 			}
 			if ack.Type != "config.acknowledged" || ack.ID != configRequestID ||
-				ack.ConfigGeneration != configResponse.ConfigGeneration || !ack.OK {
+				ack.ConfigGeneration != configResponse.ConfigGeneration || ack.BootstrapDNSSHA256 != bootstrapDigest || !ack.OK {
 				return fmt.Errorf("主控端配置事务 ACK 确认无效: %s", ack.Message)
 			}
 			return nil
@@ -339,6 +363,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 			activatedState, stateErr := readAgentRuntimeLifecycleState()
 			if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
 			if err := sendActivationReceipt(activatedState); err != nil { return recordAgentConfigSyncFailure(err) }
+			if err := promotePendingAgentBootstrapDNSForGeneration(configResponse.ConfigGeneration); err != nil {
+				_ = lockAgentRuntimeLifecycle("Master activation receipt was acknowledged but Bootstrap DNS LKG promotion failed")
+				return recordAgentConfigSyncFailure(fmt.Errorf("主控端已确认激活，但 Bootstrap DNS LKG 提升失败，Agent 已锁定: %w", err))
+			}
 		case "config.failed.wait":
 			// Master has durably recorded the previous failed Apply and rollback.
 			// Keep the Agent in its prior lifecycle mode and expose the warning,
@@ -369,6 +397,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				_ = lockAgentRuntimeLifecycle("cannot persist recovered failed Apply rollback state")
 				return recordAgentConfigSyncFailure(fmt.Errorf("恢复失败事务回滚状态失败，Agent 已锁定: %w", err))
 			}
+			if err := discardPendingAgentBootstrapDNSForGeneration(configResponse.ConfigGeneration); err != nil {
+				_ = lockAgentRuntimeLifecycle("failed config transaction left an unremovable Bootstrap DNS candidate")
+				return recordAgentConfigSyncFailure(fmt.Errorf("清理失败事务 Bootstrap DNS Pending 失败，Agent 已锁定: %w", err))
+			}
 		case "config.unchanged":
 			if err := validateAgentUnchangedConfigForLifecycle(configResponse.ConfigGeneration, configResponse.SHA256); err != nil {
 				return recordAgentConfigSyncFailure(err)
@@ -388,7 +420,15 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				return recordAgentConfigSyncFailure(fmt.Errorf("WebSocket 配置 SHA-256 不匹配，拒绝应用（收到=%s，计算=%s，字节数=%d）", strings.TrimSpace(configResponse.SHA256), configHash, len(configResponse.YAML)))
 			}
 			if configResponse.ConfigGeneration > 0 {
+				if configResponse.BootstrapDNS != nil {
+					if err := stageAgentBootstrapDNSConfig(*configResponse.BootstrapDNS); err != nil {
+						return recordAgentConfigSyncFailure(fmt.Errorf("暂存 Bootstrap DNS Pending 失败，拒绝应用 Mihomo 配置: %w", err))
+					}
+				}
 				if err := beginAgentManagedPolicyApply(configResponse.ConfigGeneration, configRequestID, configHash); err != nil {
+					if configResponse.BootstrapDNS != nil {
+						_ = discardPendingAgentBootstrapDNSConfig(configResponse.ConfigGeneration, configResponse.BootstrapDNS.SHA256)
+					}
 					return recordAgentConfigSyncFailure(err)
 				}
 			}
@@ -433,6 +473,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 						_ = lockAgentRuntimeLifecycle("failed config apply rollback state could not be persisted after durable Master receipt")
 						return recordAgentConfigSyncFailure(fmt.Errorf("主控端已持久化失败结果，但 Agent 无法持久化生命周期回滚状态，Agent 已锁定: %w", err))
 					}
+					if err := discardPendingAgentBootstrapDNSForGeneration(configResponse.ConfigGeneration); err != nil {
+						_ = lockAgentRuntimeLifecycle("failed config apply left an unremovable Bootstrap DNS candidate")
+						return recordAgentConfigSyncFailure(fmt.Errorf("清理失败事务 Bootstrap DNS Pending 失败，Agent 已锁定: %w", err))
+					}
 				}
 				break
 			}
@@ -460,6 +504,10 @@ func runAgentWebSocketSession(cfg Config, bindingGeneration uint64) error {
 				activatedState, stateErr := readAgentRuntimeLifecycleState()
 				if stateErr != nil { return recordAgentConfigSyncFailure(stateErr) }
 				if err := sendActivationReceipt(activatedState); err != nil { return recordAgentConfigSyncFailure(err) }
+				if err := promotePendingAgentBootstrapDNSForGeneration(configResponse.ConfigGeneration); err != nil {
+					_ = lockAgentRuntimeLifecycle("Master activation receipt was acknowledged but Bootstrap DNS LKG promotion failed")
+					return recordAgentConfigSyncFailure(fmt.Errorf("主控端已确认激活，但 Bootstrap DNS LKG 提升失败，Agent 已锁定: %w", err))
+				}
 			}
 			fmt.Println("WebSocket 下发的 Mihomo 配置已完成健康检查并提交")
 		default:

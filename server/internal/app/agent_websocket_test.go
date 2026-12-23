@@ -3097,3 +3097,95 @@ func TestValidateAgentWSStatusPlanV2SchemaBindings(t *testing.T) {
 		if err:=validateAgentWSStatus(candidate);err==nil{t.Fatal("invalid Plan v2 heartbeat was accepted")}
 	})}
 }
+
+
+func TestAgentWSBootstrapDNSDigestIsBoundToImmutableSnapshot(t *testing.T) {
+	config := agentWSBootstrapDNSPayload{
+		SchemaVersion: 1, Generation: 13, EndpointIP: "1.1.1.1",
+		TLSServerName: "cloudflare-dns.com", Port: 443, Path: "/dns-query",
+	}
+	canonical, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(canonical)
+	config.SHA256 = hex.EncodeToString(sum[:])
+	payload, err := json.Marshal(map[string]any{
+		"id": "bootstrap-13", "config_generation": uint64(13),
+		"sha256": strings.Repeat("a", 64), "yaml": "mixed-port: 7890\n",
+		"bootstrap_dns": config,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := agentWSBootstrapDNSDigestFromPayload(payload, 13)
+	if err != nil || got != config.SHA256 {
+		t.Fatalf("valid Bootstrap DNS snapshot digest rejected: got=%q err=%v", got, err)
+	}
+	config.EndpointIP = "8.8.8.8"
+	tampered, err := json.Marshal(map[string]any{
+		"config_generation": uint64(13), "bootstrap_dns": config,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agentWSBootstrapDNSDigestFromPayload(tampered, 13); err == nil {
+		t.Fatal("tampered Bootstrap DNS endpoint must fail digest validation")
+	}
+	if _, err := agentWSBootstrapDNSDigestFromPayload(payload, 14); err == nil {
+		t.Fatal("Bootstrap DNS generation mismatch must be rejected")
+	}
+}
+
+func TestAgentWSApplyAndActivatedACKRequireBootstrapDigest(t *testing.T) {
+	app, code, _ := websocketTestApp(t)
+	policyHash := strings.Repeat("a", 64)
+	config := agentWSBootstrapDNSPayload{
+		SchemaVersion: 1, Generation: 17, EndpointIP: "1.1.1.1",
+		TLSServerName: "cloudflare-dns.com", Port: 443, Path: "/dns-query",
+	}
+	canonical, err := json.Marshal(config)
+	if err != nil { t.Fatal(err) }
+	sum := sha256.Sum256(canonical)
+	config.SHA256 = hex.EncodeToString(sum[:])
+	payload, err := json.Marshal(map[string]any{
+		"id": "bootstrap-request", "config_generation": uint64(17),
+		"sha256": policyHash, "yaml": "mixed-port: 7890\n",
+		"bootstrap_dns": config,
+	})
+	if err != nil { t.Fatal(err) }
+	transaction := agentWSConfigTransaction{
+		ID: "bootstrap-request", Generation: 17, DesiredSHA256: policyHash,
+		BootstrapDNSSHA256: config.SHA256, State: "pending", Payload: payload,
+	}
+	raw, err := json.Marshal(transaction)
+	if err != nil { t.Fatal(err) }
+	if err := app.store.UpdateSettings(map[string]string{"agent_config_transaction_"+code: string(raw)}); err != nil {
+		t.Fatal(err)
+	}
+	wrong := agentWSMessage{
+		ID: transaction.ID, ConfigGeneration: 17, ApplyState: "applied",
+		AppliedSHA256: policyHash, RollbackState: "none",
+		BootstrapDNSSHA256: strings.Repeat("b", 64),
+	}
+	if err := app.ackAgentWSConfig(code, wrong); err == nil {
+		t.Fatal("Apply ACK with wrong Bootstrap DNS digest must be rejected")
+	}
+	valid := wrong
+	valid.BootstrapDNSSHA256 = config.SHA256
+	if err := app.ackAgentWSConfig(code, valid); err != nil {
+		t.Fatalf("valid Apply ACK rejected: %v", err)
+	}
+	wrongActivated := agentWSMessage{
+		ID: transaction.ID, ConfigGeneration: 17, AppliedSHA256: policyHash,
+		BootstrapDNSSHA256: strings.Repeat("b", 64),
+	}
+	if err := app.ackAgentWSActivated(code, wrongActivated); err == nil {
+		t.Fatal("Activated receipt with wrong Bootstrap DNS digest must be rejected")
+	}
+	validActivated := wrongActivated
+	validActivated.BootstrapDNSSHA256 = config.SHA256
+	if err := app.ackAgentWSActivated(code, validActivated); err != nil {
+		t.Fatalf("valid Activated receipt rejected: %v", err)
+	}
+}
