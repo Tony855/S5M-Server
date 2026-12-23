@@ -8,33 +8,38 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 printf '#!/bin/sh\nexit 0\n' > "$TMP/mihomo.initial"
 chmod 0755 "$TMP/mihomo.initial"
 printf 'secret: test-secret\n' > "$TMP/default-config.yaml"
-printf '#!/bin/sh\n[ "$1" = "--ensure-v2net-dns-bootstrap-before-services" ] || exit 2\nexit 0\n' > "$TMP/s5m-agent-stub"
+printf '#!/bin/sh\ncase "$1" in --migrate-no-smartdns-config-before-services) echo migrate ;; --ensure-v2net-dns-bootstrap-before-services) echo bootstrap ;; *) exit 2 ;; esac\n' > "$TMP/s5m-agent-stub"
 chmod 0755 "$TMP/s5m-agent-stub"
+
+export S5M_AGENT_BINARY="$TMP/s5m-agent-stub"
 
 run_init() {
   MIHOMO_HOME="$1" MIHOMO_INITIAL_BIN="$TMP/mihomo.initial" \
-    DEFAULT_CONFIG_PATH="$TMP/default-config.yaml" \
-    S5M_AGENT_BINARY="$TMP/s5m-agent-stub" sh "$INIT"
+    DEFAULT_CONFIG_PATH="$TMP/default-config.yaml" sh -x "$INIT"
 }
 
 DATA="$TMP/data"
 mkdir -p "$DATA/bin"
 printf 'attacker-controlled sentinel\n' > "$TMP/sentinel"
 ln -s "$TMP/sentinel" "$DATA/bin/mihomo.tmp.$"
-run_init "$DATA"
+calls="$(run_init "$DATA")"
 test -x "$DATA/bin/mihomo"
 test "$(stat -c '%a' "$DATA/bin/mihomo")" = 700
 test "$(stat -c '%a' "$DATA/config.yaml")" = 600
 test "$(cat "$TMP/sentinel")" = "attacker-controlled sentinel"
 test -L "$DATA/bin/mihomo.tmp.$"
+test "$(printf '%s\n' "$calls" | sed -n '1p')" = migrate
+test "$(printf '%s\n' "$calls" | sed -n '2p')" = bootstrap
 if find "$DATA/bin" -maxdepth 1 -type f -name 'mihomo.tmp.*' | grep -q .; then
   echo "kernel temporary file was not cleaned up" >&2
   exit 1
 fi
 
 chmod 0644 "$DATA/config.yaml"
-run_init "$DATA"
+calls="$(run_init "$DATA")"
 test "$(stat -c '%a' "$DATA/config.yaml")" = 600
+test "$(printf '%s\n' "$calls" | sed -n '1p')" = migrate
+test "$(printf '%s\n' "$calls" | sed -n '2p')" = bootstrap
 
 BAD_CONFIG="$TMP/bad-config"
 mkdir -p "$BAD_CONFIG/bin"

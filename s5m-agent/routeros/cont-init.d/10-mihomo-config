@@ -114,7 +114,11 @@ if grep -Eq '^secret:[[:space:]]*"?(__S5M_GENERATED_SECRET__|__S5M_MIHOMO_SECRET
 fi
 
 
+# Remove retired SmartDNS listeners and routing from persistent volumes
+# before applying the controller bootstrap policy or starting either service.
+S5M_AGENT_BINARY="${S5M_AGENT_BINARY:-/app/s5m-agent}"
+"${S5M_AGENT_BINARY}" --migrate-no-smartdns-config-before-services
+
 # Ensure the controller domain has a dedicated DoT bootstrap path before
 # Mihomo and the Agent services start. This also repairs existing volumes.
-S5M_AGENT_BINARY="${S5M_AGENT_BINARY:-/app/s5m-agent}"
 "${S5M_AGENT_BINARY}" --ensure-v2net-dns-bootstrap-before-services
