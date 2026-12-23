@@ -121,7 +121,7 @@ func (a *App) authorizedMachineSettings(machineCode string) (map[string]string, 
 
 func (a *App) handleGetAgentBootstrapDNSSettings(w http.ResponseWriter, r *http.Request) {
 	code := strings.TrimSpace(r.PathValue("code"))
-	_, err := a.authorizedMachineSettings(code)
+	settings, err := a.authorizedMachineSettings(code)
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "不存在或未授权") {
@@ -166,7 +166,7 @@ func (a *App) handleSaveAgentBootstrapDNSSettings(w http.ResponseWriter, r *http
 	}
 	unlockNode := a.lockAgentWSCommand(code)
 	defer unlockNode()
-	settings, err := a.authorizedMachineSettings(code)
+	_, err := a.authorizedMachineSettings(code)
 	if err != nil {
 		status := http.StatusNotFound
 		if strings.Contains(err.Error(), "读取") {
