@@ -55,7 +55,7 @@ func assertDoTBootstrap(t *testing.T, dns map[string]any, key string) map[string
 	}
 	addresses := make(map[string]bool, len(values))
 	for _, value := range values {
-		if !strings.HasPrefix(value, "tls://") || strings.ContainsAny(value, "#/?") {
+		if !strings.HasPrefix(value, "tls://") || strings.ContainsAny(strings.TrimPrefix(value, "tls://"), "#/?") {
 			t.Fatalf("dns.%s must contain only direct literal-IP DoT bootstrap endpoints, got %q", key, value)
 		}
 		address := strings.TrimPrefix(value, "tls://")
