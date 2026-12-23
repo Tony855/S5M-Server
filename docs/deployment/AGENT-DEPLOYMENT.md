@@ -41,7 +41,7 @@ Agent 只使用 Mihomo 内置 DNS：DNS 监听、缓存和上游解析均由 Mih
 
 - 不要为 Agent 容器发布独立 DNS 端口。
 - 旧配置中的 `DNS_PORT` 必须为 `0`；非零值会被部署脚本拒绝。
-- DNS 上游使用 Mihomo 支持的地址格式；普通 UDP/TCP DNS 可用，DoH/DoT 不是强制要求。
+- 受管 DNS 上游由主控下发并受 Mihomo DNS 路由策略约束；推荐使用 DoH/DoT。显式配置 UDP/TCP/DoQ 时也必须经授权代理出口，不能成为故障时的 DIRECT fallback。
 - Agent 首次连接主控所需的 Bootstrap DNS 必须独立于主控下发的 Mihomo DNS 配置，避免启动依赖环。
 
 ## 常用配置
@@ -61,7 +61,7 @@ Agent 只使用 Mihomo 内置 DNS：DNS 监听、缓存和上游解析均由 Mih
 | `EXTRA_ENV_FILE` | 空 | 可选 Docker env-file |
 | `PULL_IMAGE` | `1` | 部署前拉取镜像 |
 
-现有安装的配置文件路径暂时保留为 `/etc/default/s5m-agent-smartdns`，这是部署入口的历史路径兼容项，不代表镜像或运行时仍包含 SmartDNS。
+新安装使用 `/etc/default/s5m-agent`；升级时仍兼容读取旧路径 `/etc/default/s5m-agent-smartdns`。旧路径仅用于配置迁移，不代表镜像或运行时包含 SmartDNS。
 
 ## Docker Compose
 
