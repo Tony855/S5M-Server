@@ -1,5 +1,7 @@
 package main
 
+var agentSupportsSmartDNS = "false"
+
 import (
 	"os"
 	"path/filepath"
@@ -420,11 +422,8 @@ dns:
 	}
 }
 
-func TestNoSmartDNSMigrationEntryPointSkipsSmartDNSImage(t *testing.T) {
-	previous := agentSupportsSmartDNS
-	agentSupportsSmartDNS = "true"
-	defer func() { agentSupportsSmartDNS = previous }()
 
+func TestNoSmartDNSMigrationEntryPointAlwaysSanitizesLegacyConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte(`dns:
   enable: true
@@ -439,21 +438,17 @@ rules:
   - PROCESS-NAME,smartdns,SMARTDNS-PROXY
   - MATCH,PROXY
 `)
-	if err := os.WriteFile(path, original, 0600); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(path, original, 0600); err != nil { t.Fatal(err) }
 	if err := migrateNoSmartDNSConfigForImage(path); err != nil {
-		t.Fatalf("SmartDNS image must skip no-SmartDNS migration: %v", err)
+		t.Fatalf("unified Mihomo-only image migration failed: %v", err)
 	}
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(got), "127.0.0.1:6053") || strings.Contains(string(got), "127.0.0.1:6054") {
+		t.Fatalf("unified image retained retired SmartDNS resolver references: %s", got)
 	}
-	if string(got) != string(original) {
-		t.Fatalf("SmartDNS image startup must preserve the exact Mihomo config; got:\n%s", got)
-	}
-	if _, err := os.Stat(path + ".pre-no-smartdns"); !os.IsNotExist(err) {
-		t.Fatalf("SmartDNS image must not create a no-SmartDNS backup, stat err=%v", err)
+	if _, err := os.Stat(path + ".pre-no-smartdns"); err != nil {
+		t.Fatalf("unified image must retain the original config backup: %v", err)
 	}
 }
 

@@ -1,5 +1,9 @@
 package main
 
+// smartDNSFeatureSupported is retained only for legacy decode/validation
+// callers. Unified Agent images never ship or enable the SmartDNS runtime.
+func smartDNSFeatureSupported() bool { return false }
+
 import (
 	"bytes"
 	"fmt"
