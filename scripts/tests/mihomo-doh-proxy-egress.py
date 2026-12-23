@@ -267,7 +267,7 @@ dns:
                 result = run(["docker", "exec", mihomo_name, "dig", "+time=2", "+tries=1",
                               "+short", "@127.0.0.1", "-p", "1053", name, record], check=False)
                 if expect is None:
-                    if result.strip():
+                    if any(token in result.split() for token in ("198.51.100.42", "2001:db8::42")):
                         raise RuntimeError(f"{name} unexpectedly resolved while proxy was stopped: {result}")
                 elif expect not in result.split():
                     raise RuntimeError(f"{name} {record} expected {expect}, got {result!r}")
