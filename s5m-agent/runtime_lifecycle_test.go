@@ -294,6 +294,7 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndMihomoDigest(t *
 		t.Fatalf("first-install Bootstrap Direct may accept legacy unchanged response: %v", err)
 	}
 	policyDigest := testRuntimeDigest('a')
+	smartDigest := testRuntimeDigest('b') // used only to construct a historical schema-v2 JSON payload
 	if err := beginAgentManagedPolicyApply(3, "req-3", policyDigest); err != nil { t.Fatal(err) }
 	if err := markAgentManagedPolicyApplied(3, "req-3", policyDigest); err != nil { t.Fatal(err) }
 	if err := acknowledgeAgentManagedPolicy(3, "req-3", policyDigest); err != nil { t.Fatal(err) }
