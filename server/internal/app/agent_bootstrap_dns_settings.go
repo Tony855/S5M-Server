@@ -138,8 +138,10 @@ func (a *App) handleGetAgentBootstrapDNSSettings(w http.ResponseWriter, r *http.
 	code := strings.TrimSpace(r.PathValue("code"))
 	settings, err := a.authorizedMachineSettings(code)
 	if err != nil {
-		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "不存在或未授权") {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "机器码无效") {
+			status = http.StatusBadRequest
+		} else if strings.Contains(err.Error(), "不存在或未授权") {
 			status = http.StatusNotFound
 		}
 		writeErr(w, status, err.Error())
@@ -183,9 +185,9 @@ func (a *App) handleSaveAgentBootstrapDNSSettings(w http.ResponseWriter, r *http
 	defer unlockNode()
 	_, err := a.authorizedMachineSettings(code)
 	if err != nil {
-		status := http.StatusNotFound
-		if strings.Contains(err.Error(), "读取") {
-			status = http.StatusInternalServerError
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "不存在或未授权") {
+			status = http.StatusNotFound
 		}
 		writeErr(w, status, err.Error())
 		return
