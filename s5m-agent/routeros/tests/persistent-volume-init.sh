@@ -16,7 +16,7 @@ export S5M_AGENT_CALLS="$TMP/agent-calls"
 
 run_init() {
   MIHOMO_HOME="$1" MIHOMO_INITIAL_BIN="$TMP/mihomo.initial" \
-    DEFAULT_CONFIG_PATH="$TMP/default-config.yaml" sh "$INIT"
+    DEFAULT_CONFIG_PATH="$TMP/default-config.yaml" sh -x "$INIT"
 }
 
 DATA="$TMP/data"
