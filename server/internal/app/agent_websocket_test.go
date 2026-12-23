@@ -2653,9 +2653,19 @@ func TestAgentWSConfigSnapshotRejectsRetiredSmartDNSFields(t *testing.T) {
 }
 
 func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneration(t *testing.T) {
-	desired := strings.Repeat("a", 64)
-	payload, err := json.Marshal(map[string]any{"id":"failed-request","config_generation":uint64(6),"sha256":desired})
-	if err != nil { t.Fatal(err) }
+	yamlSnapshot := "dns:\n  enable: true\n  listen: 127.0.0.1:5353\n"
+	sum := sha256.Sum256([]byte(yamlSnapshot))
+	desired := hex.EncodeToString(sum[:])
+	makePayload := func(id string, generation uint64, digest string) []byte {
+		payload, err := json.Marshal(map[string]any{
+			"id": id, "config_generation": generation, "sha256": digest, "yaml": yamlSnapshot,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return payload
+	}
+	payload := makePayload("failed-request", 6, desired)
 	base := agentWSConfigTransaction{
 		ID:"failed-request", Generation:6, BaseGeneration:5, BaseGenerationKnown:true,
 		DesiredSHA256:desired, State:"failed", RollbackState:"succeeded", Payload:payload,
@@ -2671,9 +2681,9 @@ func TestFailedAgentWSConfigCanOnlyAdvanceAfterVerifiedRollbackAndPriorGeneratio
 		want bool
 	}{
 		{name:"verified rollback with unchanged Mihomo config remains blocked",transaction:base,requestID:"next-request",activeGeneration:5,runtimeMode:"managed",desiredSHA256:desired,want:false},
-		{name:"generation gap rolls back to recorded base",transaction:func() agentWSConfigTransaction { x:=base; x.Generation=8; x.BaseGeneration=6; p,_:=json.Marshal(map[string]any{"id":x.ID,"config_generation":uint64(8),"sha256":desired}); x.Payload=p; return x }(),requestID:"next-request",activeGeneration:6,runtimeMode:"managed",desiredSHA256:strings.Repeat("c",64),want:true},
-		{name:"generation gap rejects a different active base",transaction:func() agentWSConfigTransaction { x:=base; x.Generation=8; x.BaseGeneration=6; p,_:=json.Marshal(map[string]any{"id":x.ID,"config_generation":uint64(8),"base_generation":uint64(6),"sha256":desired}); x.Payload=p; return x }(),requestID:"next-request",activeGeneration:5,runtimeMode:"managed",desiredSHA256:strings.Repeat("c",64),want:false},
-		{name:"known zero base generation remains valid",transaction:func() agentWSConfigTransaction { x:=base; x.Generation=1; x.BaseGeneration=0; x.BaseGenerationKnown=true; p,_:=json.Marshal(map[string]any{"id":x.ID,"config_generation":uint64(1),"sha256":desired}); x.Payload=p; return x }(),requestID:"next-request",activeGeneration:0,runtimeMode:"bootstrap_direct",desiredSHA256:strings.Repeat("c",64),want:true},
+		{name:"generation gap rolls back to recorded base",transaction:func() agentWSConfigTransaction { x:=base; x.Generation=8; x.BaseGeneration=6; x.Payload = makePayload(x.ID, 8, desired); return x }(),requestID:"next-request",activeGeneration:6,runtimeMode:"managed",desiredSHA256:strings.Repeat("c",64),want:true},
+		{name:"generation gap rejects a different active base",transaction:func() agentWSConfigTransaction { x:=base; x.Generation=8; x.BaseGeneration=6; x.Payload = makePayload(x.ID, 8, desired); return x }(),requestID:"next-request",activeGeneration:5,runtimeMode:"managed",desiredSHA256:strings.Repeat("c",64),want:false},
+		{name:"known zero base generation remains valid",transaction:func() agentWSConfigTransaction { x:=base; x.Generation=1; x.BaseGeneration=0; x.BaseGenerationKnown=true; x.Payload = makePayload(x.ID, 1, desired); return x }(),requestID:"next-request",activeGeneration:0,runtimeMode:"bootstrap_direct",desiredSHA256:strings.Repeat("c",64),want:true},
 		{name:"legacy transaction rejects mismatched restored digest",transaction:func() agentWSConfigTransaction { x:=base; x.BaseGeneration=0; x.BaseGenerationKnown=false; x.AppliedSHA256=strings.Repeat("e",64); return x }(),requestID:"next-request",activeGeneration:5,runtimeMode:"managed",clientHash:strings.Repeat("f",64),desiredSHA256:strings.Repeat("c",64),want:false},
 		{name:"legacy transaction accepts exact restored digest",transaction:func() agentWSConfigTransaction { x:=base; x.BaseGeneration=0; x.BaseGenerationKnown=false; x.AppliedSHA256=strings.Repeat("e",64); return x }(),requestID:"next-request",activeGeneration:5,runtimeMode:"managed",clientHash:strings.Repeat("e",64),desiredSHA256:strings.Repeat("c",64),want:true},
 		{name:"recorded base generation allows verified rollback",transaction:base,requestID:"next-request",activeGeneration:5,desiredSHA256:strings.Repeat("c",64),want:true},
