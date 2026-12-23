@@ -76,6 +76,21 @@ func decodeAgentBootstrapDNSSettings(raw string) (agentBootstrapDNSSettings, err
 	return config, nil
 }
 
+func agentBootstrapDNSSourceHash(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	settings, err := decodeAgentBootstrapDNSSettings(raw)
+	if err != nil {
+		return "", err
+	}
+	canonical, err := json.Marshal(settings)
+	if err != nil {
+		return "", err
+	}
+	return agentConfigSourceHash(string(canonical)), nil
+}
+
 func buildAgentBootstrapDNSConfig(raw string, generation uint64) (*agentWSBootstrapDNSPayload, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
