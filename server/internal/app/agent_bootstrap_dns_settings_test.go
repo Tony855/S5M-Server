@@ -96,3 +96,52 @@ func TestAgentBootstrapDNSSettingsBecomeGenerationBoundSnapshot(t *testing.T) {
 		t.Fatal("zero generation must not produce a Bootstrap DNS snapshot")
 	}
 }
+
+
+func TestAgentBootstrapDNSSnapshotRejectsUnknownNestedFields(t *testing.T) {
+	config, err := buildAgentBootstrapDNSConfig(`{"endpoint_ip":"1.1.1.1","tls_server_name":"cloudflare-dns.com","port":443,"path":"/dns-query"}`, 33)
+	if err != nil { t.Fatal(err) }
+	payload, err := json.Marshal(map[string]any{
+		"id": "bootstrap-33", "config_generation": uint64(33),
+		"sha256": strings.Repeat("a", 64), "yaml": "mixed-port: 7890\n",
+		"bootstrap_dns": map[string]any{
+			"schema_version": config.SchemaVersion, "generation": config.Generation,
+			"endpoint_ip": config.EndpointIP, "tls_server_name": config.TLSServerName,
+			"port": config.Port, "path": config.Path, "sha256": config.SHA256,
+			"unexpected": "must-not-be-ignored",
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	if _, err := agentWSBootstrapDNSDigestFromPayload(payload, 33); err == nil {
+		t.Fatal("unknown Bootstrap DNS fields must be rejected")
+	}
+}
+
+func TestFailedConfigCanBeSupersededWhenOnlyBootstrapDNSEndpointChanges(t *testing.T) {
+	yaml := "mixed-port: 7890\n"
+	sum := sha256.Sum256([]byte(yaml))
+	policyHash := hex.EncodeToString(sum[:])
+	oldConfig, err := buildAgentBootstrapDNSConfig(`{"endpoint_ip":"1.1.1.1","tls_server_name":"cloudflare-dns.com","port":443,"path":"/dns-query"}`, 7)
+	if err != nil { t.Fatal(err) }
+	payload, err := json.Marshal(map[string]any{
+		"type": "config.sync", "id": "failed-bootstrap-7",
+		"config_generation": uint64(7), "sha256": policyHash, "yaml": yaml,
+		"bootstrap_dns": oldConfig,
+	})
+	if err != nil { t.Fatal(err) }
+	existing := agentWSConfigTransaction{
+		ID: "failed-bootstrap-7", Generation: 7, BaseGeneration: 6, BaseGenerationKnown: true,
+		DesiredSHA256: policyHash, BootstrapDNSSHA256: oldConfig.SHA256,
+		State: "failed", RollbackState: "succeeded", Payload: payload,
+	}
+	changedConfig, err := buildAgentBootstrapDNSConfig(`{"endpoint_ip":"8.8.8.8","tls_server_name":"dns.google","port":443,"path":"/dns-query"}`, 8)
+	if err != nil { t.Fatal(err) }
+	if !failedAgentWSConfigCanBeSuperseded(existing, "retry-8", 6, "managed", policyHash, policyHash, changedConfig) {
+		t.Fatal("a verified rollback must allow a new explicit Apply when only the Bootstrap DNS endpoint changed")
+	}
+	unchangedConfig, err := buildAgentBootstrapDNSConfig(`{"endpoint_ip":"1.1.1.1","tls_server_name":"cloudflare-dns.com","port":443,"path":"/dns-query"}`, 8)
+	if err != nil { t.Fatal(err) }
+	if failedAgentWSConfigCanBeSuperseded(existing, "retry-8", 6, "managed", policyHash, policyHash, unchangedConfig) {
+		t.Fatal("an unchanged failed transaction must not be retried only because generation changed")
+	}
+}
