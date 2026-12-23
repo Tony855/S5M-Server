@@ -130,6 +130,10 @@ func removeMihomoOnlyRecoveryRecord() error {
 }
 
 func applyAgentMihomoConfigTransaction(mihomoYAML, controllerPayload []byte, centralURL string) error {
+	return applyAgentMihomoConfigTransactionWithCheck(mihomoYAML, controllerPayload, centralURL, nil)
+}
+
+func applyAgentMihomoConfigTransactionWithCheck(mihomoYAML, controllerPayload []byte, centralURL string, postApplyCheck func([]byte) error) error {
 	if len(mihomoYAML) == 0 { return fmt.Errorf("主控端 Mihomo 配置为空") }
 	if len(controllerPayload) == 0 { return fmt.Errorf("主控端原始配置载荷为空") }
 	if isRouterOSRuntime() {
@@ -235,6 +239,11 @@ func applyAgentMihomoConfigTransaction(mihomoYAML, controllerPayload []byte, cen
 		reloadRequired = true
 		if err := transactionReloadMihomo(); err != nil {
 			return rollback(fmt.Errorf("Mihomo 配置应用健康检查失败: %w", err))
+		}
+	}
+	if postApplyCheck != nil {
+		if err := postApplyCheck(mihomoYAML); err != nil {
+			return rollback(fmt.Errorf("Mihomo DNS 运行探测失败: %w", err))
 		}
 	}
 	if err := transactionWriteControllerConfig(controllerPayload); err != nil {

@@ -174,8 +174,14 @@ func applyAgentConfigTransactionWithFallbackProbe(mihomoYAML, smartDNSConfig []b
 	}
 	normalized, err := normalizeNoSmartDNSYAML(mihomoYAML)
 	if err != nil { return fmt.Errorf("清理遗留 SmartDNS DNS 引用失败: %w", err) }
-	if verifyFallbackDNS && (transactionProbeMihomoDNS == nil || !transactionProbeMihomoDNS(normalized)) {
-		return fmt.Errorf("Mihomo DNS A/AAAA 实际查询探测失败")
+	postApplyCheck := func(candidate []byte) error {
+		if transactionProbeMihomoDNS == nil || !transactionProbeMihomoDNS(candidate) {
+			return fmt.Errorf("Mihomo DNS A/AAAA 实际查询探测失败")
+		}
+		return nil
+	}
+	if verifyFallbackDNS {
+		return applyAgentMihomoConfigTransactionWithCheck(normalized, mihomoYAML, centralURL, postApplyCheck)
 	}
 	return applyAgentMihomoConfigTransaction(normalized, mihomoYAML, centralURL)
 }
@@ -186,10 +192,15 @@ func applyAgentConfigTransactionWithControllerPayload(mihomoYAML, smartDNSConfig
 	}
 	normalized, err := normalizeNoSmartDNSYAML(mihomoYAML)
 	if err != nil { return fmt.Errorf("清理遗留 SmartDNS DNS 引用失败: %w", err) }
-	if verifyFallbackDNS && (transactionProbeMihomoDNS == nil || !transactionProbeMihomoDNS(normalized)) {
-		return fmt.Errorf("Mihomo DNS A/AAAA 实际查询探测失败")
-	}
 	if len(controllerPayload) == 0 { controllerPayload = mihomoYAML }
+	if verifyFallbackDNS {
+		return applyAgentMihomoConfigTransactionWithCheck(normalized, controllerPayload, centralURL, func(candidate []byte) error {
+			if transactionProbeMihomoDNS == nil || !transactionProbeMihomoDNS(candidate) {
+				return fmt.Errorf("Mihomo DNS A/AAAA 实际查询探测失败")
+			}
+			return nil
+		})
+	}
 	return applyAgentMihomoConfigTransaction(normalized, controllerPayload, centralURL)
 }
 
