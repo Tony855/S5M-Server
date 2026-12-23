@@ -358,10 +358,12 @@ func (a *App) handleAgentWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if msg.Type == "config.ack" {
-				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"ok":true}); err != nil { return }
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,
+					"bootstrap_dns_sha256":msg.BootstrapDNSSHA256,"ok":true}); err != nil { return }
 			}
 			if msg.Type == "config.activated" {
-				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.activated.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,"ok":true}); err != nil { return }
+				if err := writeAgentWSJSON(conn, machineCode, map[string]any{"type":"config.activated.acknowledged","id":msg.ID,"config_generation":msg.ConfigGeneration,
+					"bootstrap_dns_sha256":msg.BootstrapDNSSHA256,"ok":true}); err != nil { return }
 			}
 			if msg.Type == "host_egress.ack" {
 				if err := writeAgentWSJSON(conn, machineCode, map[string]any{
