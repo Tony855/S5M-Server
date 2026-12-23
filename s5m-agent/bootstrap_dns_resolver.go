@@ -212,6 +212,20 @@ func promotePendingAgentBootstrapDNSForGeneration(generation uint64) error {
 	return promoteAgentBootstrapDNSPending(generation, pending.SHA256)
 }
 
+func discardPendingAgentBootstrapDNSForGeneration(generation uint64) error {
+	pending, err := readPendingAgentBootstrapDNSConfig()
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取待回滚 Bootstrap DNS 配置失败: %w", err)
+	}
+	if pending.Generation != generation {
+		return fmt.Errorf("待回滚 Bootstrap DNS generation 与 Mihomo generation 不匹配")
+	}
+	return discardPendingAgentBootstrapDNSConfig(generation, pending.SHA256)
+}
+
 func encodeBootstrapDNSQuery(id uint16, host string, qtype uint16) ([]byte, error) {
 	host = strings.TrimSuffix(strings.TrimSpace(host), ".")
 	if host == "" || len(host) > 253 || (qtype != 1 && qtype != 28) {
