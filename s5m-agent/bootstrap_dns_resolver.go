@@ -144,7 +144,15 @@ func stageAgentBootstrapDNSConfig(config agentBootstrapDNSConfig) error {
 // cleanup because the same generation/digest may safely be promoted again.
 func promoteAgentBootstrapDNSPending(generation uint64, digest string) error {
 	pending, err := readPendingAgentBootstrapDNSConfig()
-	if err != nil { return fmt.Errorf("读取 Bootstrap DNS pending 配置失败: %w", err) }
+	if err != nil {
+		if os.IsNotExist(err) {
+			current, currentErr := readAgentBootstrapDNSConfig()
+			if currentErr == nil && current.Generation == generation && current.SHA256 == digest {
+				return nil // Crash recovery after promotion but before receipt cleanup.
+			}
+		}
+		return fmt.Errorf("读取 Bootstrap DNS pending 配置失败: %w", err)
+	}
 	if pending.Generation != generation || pending.SHA256 != digest {
 		return fmt.Errorf("Bootstrap DNS activation receipt does not match pending generation/digest")
 	}
@@ -166,6 +174,42 @@ func promoteAgentBootstrapDNSPending(generation uint64, digest string) error {
 		return fmt.Errorf("remove promoted Bootstrap DNS pending file: %w", err)
 	}
 	return syncTransactionDirectory(filepath.Dir(bootstrapDNSPendingConfigPath()))
+}
+
+// discardPendingAgentBootstrapDNSConfig removes only the exact candidate owned
+// by a failed Mihomo generation. It never touches the active LKG.
+func discardPendingAgentBootstrapDNSConfig(generation uint64, digest string) error {
+	pending, err := readPendingAgentBootstrapDNSConfig()
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取待清理 Bootstrap DNS 配置失败: %w", err)
+	}
+	if pending.Generation != generation || pending.SHA256 != digest {
+		return fmt.Errorf("拒绝清理不属于当前事务的 Bootstrap DNS pending 配置")
+	}
+	if err := os.Remove(bootstrapDNSPendingConfigPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("删除 Bootstrap DNS pending 配置失败: %w", err)
+	}
+	return syncTransactionDirectory(filepath.Dir(bootstrapDNSPendingConfigPath()))
+}
+
+// promotePendingAgentBootstrapDNSForGeneration is safe to replay after a
+// reconnect: a missing pending file means no candidate was staged, while an
+// already-promoted exact LKG is accepted by promoteAgentBootstrapDNSPending.
+func promotePendingAgentBootstrapDNSForGeneration(generation uint64) error {
+	pending, err := readPendingAgentBootstrapDNSConfig()
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取待激活 Bootstrap DNS 配置失败: %w", err)
+	}
+	if pending.Generation != generation {
+		return fmt.Errorf("待激活 Bootstrap DNS generation 与 Mihomo generation 不匹配")
+	}
+	return promoteAgentBootstrapDNSPending(generation, pending.SHA256)
 }
 
 func encodeBootstrapDNSQuery(id uint16, host string, qtype uint16) ([]byte, error) {
