@@ -69,9 +69,17 @@ func (a *App) ackAgentWSConfig(machineCode string, msg agentWSMessage) error {
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有有效的待确认配置事务")
 	}
-	expectedBootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(transaction.Payload, transaction.Generation)
-	if bootstrapErr != nil || expectedBootstrapDigest != transaction.BootstrapDNSSHA256 ||
-		msg.BootstrapDNSSHA256 != expectedBootstrapDigest {
+	expectedBootstrapDigest := ""
+	if len(transaction.Payload) > 0 {
+		var bootstrapErr error
+		expectedBootstrapDigest, bootstrapErr = agentWSBootstrapDNSDigestFromPayload(transaction.Payload, transaction.Generation)
+		if bootstrapErr != nil || expectedBootstrapDigest != transaction.BootstrapDNSSHA256 {
+			return fmt.Errorf("配置事务 ACK 的 Bootstrap DNS 摘要与不可变快照不匹配")
+		}
+	} else if transaction.BootstrapDNSSHA256 != "" {
+		return fmt.Errorf("旧版配置事务不允许声明 Bootstrap DNS 摘要")
+	}
+	if msg.BootstrapDNSSHA256 != expectedBootstrapDigest {
 		return fmt.Errorf("配置事务 ACK 的 Bootstrap DNS 摘要与不可变快照不匹配")
 	}
 	// config.unchanged acknowledges the already-applied snapshot, not a
@@ -179,9 +187,17 @@ func (a *App) ackAgentWSActivated(machineCode string, msg agentWSMessage) error 
 	if err := json.Unmarshal([]byte(settings[key]), &transaction); err != nil {
 		return fmt.Errorf("当前 Agent 没有可激活的配置事务")
 	}
-	expectedBootstrapDigest, bootstrapErr := agentWSBootstrapDNSDigestFromPayload(transaction.Payload, transaction.Generation)
-	if bootstrapErr != nil || expectedBootstrapDigest != transaction.BootstrapDNSSHA256 ||
-		msg.BootstrapDNSSHA256 != expectedBootstrapDigest {
+	expectedBootstrapDigest := ""
+	if len(transaction.Payload) > 0 {
+		var bootstrapErr error
+		expectedBootstrapDigest, bootstrapErr = agentWSBootstrapDNSDigestFromPayload(transaction.Payload, transaction.Generation)
+		if bootstrapErr != nil || expectedBootstrapDigest != transaction.BootstrapDNSSHA256 {
+			return fmt.Errorf("Activated receipt 的 Bootstrap DNS 摘要与不可变快照不匹配")
+		}
+	} else if transaction.BootstrapDNSSHA256 != "" {
+		return fmt.Errorf("旧版配置事务不允许声明 Bootstrap DNS 摘要")
+	}
+	if msg.BootstrapDNSSHA256 != expectedBootstrapDigest {
 		return fmt.Errorf("Activated receipt 的 Bootstrap DNS 摘要与不可变快照不匹配")
 	}
 	if transaction.ID != msg.ID || transaction.Generation != msg.ConfigGeneration ||
