@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -69,7 +68,7 @@ func TestProbeMihomoDNSFallbackRejectsDigFailure(t *testing.T) {
 func TestProbeMihomoDNSFallbackRequiresAddressFamilyMatch(t *testing.T) {
 	config := []byte("dns:\n  listen: 127.0.0.1:5353\n  ipv6: true\n")
 	runDig := func(args ...string) ([]byte, error) {
-		if strings.HasSuffix(args[len(args)-1], "A") {
+		if args[len(args)-1] == "A" {
 			return []byte("2606:4700:4700::1111\n"), nil
 		}
 		return []byte("2606:4700:4700::1111\n"), nil
