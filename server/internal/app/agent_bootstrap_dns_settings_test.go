@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAgentBootstrapDNSSettingsArePerDeviceAndInvalidateApplyAuthorization(t *testing.T) {
@@ -145,5 +146,28 @@ func TestFailedConfigCanBeSupersededWhenOnlyBootstrapDNSEndpointChanges(t *testi
 	if err != nil { t.Fatal(err) }
 	if failedAgentWSConfigCanBeSuperseded(existing, "retry-8", 6, "managed", policyHash, policyHash, unchangedConfig) {
 		t.Fatal("an unchanged failed transaction must not be retried only because generation changed")
+	}
+}
+
+
+func TestAgentApplyAuthorizationIsBoundToBootstrapDNSSource(t *testing.T) {
+	yaml := "mixed-port: 7890\n"
+	bootstrapSourceHash := agentConfigSourceHash(`{"endpoint_ip":"1.1.1.1","tls_server_name":"cloudflare-dns.com","port":443,"path":"/dns-query"}`)
+	authorization := agentConfigApplyAuthorization{
+		NodeYAMLSHA256: agentConfigSourceHash(yaml),
+		BootstrapDNSSourceSHA256: bootstrapSourceHash,
+		BaseGeneration: 4,
+		IssuedAt: time.Now().Unix(),
+	}
+	raw, err := json.Marshal(authorization)
+	if err != nil { t.Fatal(err) }
+	if !validAgentConfigApplyAuthorization(string(raw), yaml, 4, bootstrapSourceHash) {
+		t.Fatal("authorization for exact Bootstrap DNS settings should be valid")
+	}
+	if validAgentConfigApplyAuthorization(string(raw), yaml, 4, agentConfigSourceHash("different endpoint")) {
+		t.Fatal("authorization must be invalid after Bootstrap DNS settings change")
+	}
+	if validAgentConfigApplyAuthorization(string(raw), yaml, 4, "") {
+		t.Fatal("authorization must not survive removal/change of Bootstrap DNS settings")
 	}
 }
