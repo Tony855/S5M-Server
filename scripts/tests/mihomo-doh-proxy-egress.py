@@ -186,9 +186,9 @@ def main() -> None:
 
         try:
             run(["docker", "pull", python_image])
-            run(["docker", "network", "create", client_net])
+            run(["docker", "network", "create", "--internal", client_net])
             created_networks.append(client_net)
-            run(["docker", "network", "create", doh_net])
+            run(["docker", "network", "create", "--internal", doh_net])
             created_networks.append(doh_net)
 
             run(["docker", "run", "-d", "--name", doh_name, "--network", doh_net,
@@ -251,7 +251,7 @@ dns:
                  "--mount", f"type=bind,src={config},dst=/tmp/config.yaml,readonly",
                  "--mount", f"type=bind,src={cert},dst=/tmp/test-ca.crt,readonly",
                  "-e", "SSL_CERT_FILE=/tmp/test-ca.crt",
-                 image, "/usr/local/bin/mihomo", "-d", "/tmp", "-f", "/tmp/config.yaml"])
+                 "--entrypoint", "/usr/local/bin/mihomo", image, "-d", "/tmp", "-f", "/tmp/config.yaml"])
             created_containers.append(mihomo_name)
 
             def query(name: str, record: str, expect: str | None) -> str:
@@ -279,6 +279,7 @@ dns:
             query("proxy-down.test", "A", None)
             print("PASS: DNS fails closed while the only permitted proxy path is down")
 
+            proxy_log.write_text("", encoding="utf-8")
             run(["docker", "start", proxy_name])
             wait_log(proxy_log, "SOCKS_READY")
             query("proxy-recovered.test", "A", "198.51.100.42")
