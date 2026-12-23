@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -39,30 +40,50 @@ func newConfiguredControlPlaneResolver(dnsAddress string) *net.Resolver {
 	}
 }
 
+// agentControlPlaneResolver remains available for legacy tests and explicit
+// S5M_CONTROL_DNS overrides. Production control-plane dialing uses the
+// Bootstrap DoH-aware lookup path below when an activated LKG is present.
 func agentControlPlaneResolver() *net.Resolver {
 	return newConfiguredControlPlaneResolver(agentControlPlaneDNSAddress())
 }
 
 func newAgentControlPlaneDialer() *net.Dialer {
-	return &net.Dialer{
-		Timeout:   10 * time.Second,
-		KeepAlive: 30 * time.Second,
-		Resolver:  agentControlPlaneResolver(),
-	}
+	return &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 }
 
 func dialAgentControlPlaneContext(ctx context.Context, network, address string) (net.Conn, error) {
 	started := time.Now()
-	conn, err := newAgentControlPlaneDialer().DialContext(ctx, network, address)
-	elapsed := time.Since(started)
-	if err != nil || elapsed >= 500*time.Millisecond {
-		if err != nil {
-			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s，失败: %v\n", elapsed, err)
-		} else {
-			fmt.Printf("Agent 控制面 TCP 拨号（包含平台 DNS）耗时 %s\n", elapsed)
+	host, port, splitErr := net.SplitHostPort(address)
+	if splitErr != nil {
+		return nil, fmt.Errorf("Agent 控制面地址无效: %w", splitErr)
+	}
+	ips := []net.IP(nil)
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+		ips = []net.IP{ip}
+	} else {
+		var lookupErr error
+		ips, lookupErr = lookupAgentControlPlaneHostIPs(ctx, host)
+		if lookupErr != nil {
+			return nil, lookupErr
 		}
 	}
-	return conn, err
+	var dialErrors []error
+	for _, ip := range ips {
+		target := net.JoinHostPort(ip.String(), port)
+		conn, err := newAgentControlPlaneDialer().DialContext(ctx, network, target)
+		if err == nil {
+			elapsed := time.Since(started)
+			if elapsed >= 500*time.Millisecond {
+				fmt.Printf("Agent 控制面 TCP 拨号（独立 Bootstrap DNS）耗时 %s\n", elapsed)
+			}
+			return conn, nil
+		}
+		dialErrors = append(dialErrors, err)
+	}
+	err := errors.Join(dialErrors...)
+	if err == nil { err = fmt.Errorf("Bootstrap DNS 未返回可用地址") }
+	fmt.Printf("Agent 控制面 TCP 拨号耗时 %s，失败: %v\n", time.Since(started), err)
+	return nil, err
 }
 
 func dialAgentWebSocket(dialer *websocket.Dialer, rawURL string, header http.Header) (*websocket.Conn, *http.Response, error) {
@@ -111,7 +132,17 @@ func lookupAgentControlPlaneHostIPs(ctx context.Context, host string) ([]net.IP,
 		ctx = context.Background()
 	}
 	started := time.Now()
-	ips, err := agentControlPlaneResolver().LookupIP(ctx, "ip", host)
+	var ips []net.IP
+	var err error
+	if _, statErr := os.Lstat(bootstrapDNSConfigPath()); statErr == nil {
+		ips, err = lookupAgentBootstrapDoHIP(ctx, host)
+	} else if !os.IsNotExist(statErr) {
+		err = fmt.Errorf("检查 Agent Bootstrap DNS LKG 文件失败: %w", statErr)
+	} else if dnsAddress := agentControlPlaneDNSAddress(); dnsAddress != "" {
+		ips, err = newConfiguredControlPlaneResolver(dnsAddress).LookupIP(ctx, "ip", host)
+	} else {
+		ips, err = net.DefaultResolver.LookupIP(ctx, "ip", host)
+	}
 	elapsed := time.Since(started)
 	if err != nil || elapsed >= 500*time.Millisecond {
 		if err != nil {
