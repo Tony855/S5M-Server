@@ -253,6 +253,13 @@ dns:
   listen: 127.0.0.1:1053
   enhanced-mode: redir-host
   respect-rules: true
+  # Required by Mihomo when respect-rules is enabled. The test DoH endpoint
+  # and SOCKS proxy both use literal IPs, so these encrypted bootstrap
+  # resolvers are not involved in resolving either test endpoint.
+  default-nameserver:
+    - tls://223.5.5.5
+  proxy-server-nameserver:
+    - tls://223.5.5.5
   nameserver:
     - https://{doh_ip}/dns-query#PROXY
 """, encoding="utf-8")
