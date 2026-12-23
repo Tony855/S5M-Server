@@ -82,12 +82,12 @@ func TestValidAgentWSConfigSnapshotVerifiesYAMLDigest(t *testing.T) {
 
 func TestLegacyAgentDNSCleanupMatchesTransportSchemesAcrossResolverFields(t *testing.T) {
 	input := `dns:
-  nameserver: [udp://127.0.0.1:6053, 9.9.9.9]
-  fallback: [https://[::1]:6054/dns-query]
-  default-nameserver: [tcp://localhost:6053]
-  proxy-server-nameserver: [tls://127.0.0.1:6054]
+  nameserver: ["udp://127.0.0.1:6053", "9.9.9.9"]
+  fallback: ["https://[::1]:6054/dns-query"]
+  default-nameserver: ["tcp://localhost:6053"]
+  proxy-server-nameserver: ["tls://127.0.0.1:6054"]
   nameserver-policy:
-    "geosite:cn": [udp://localhost:6054]
+    "geosite:cn": ["udp://localhost:6054"]
 `
 	got, err := removeLegacyAgentDNSResolverReferences(input)
 	if err != nil {
