@@ -179,7 +179,7 @@ func TestAgentRuntimeLifecycleSeparatesAppliedAcknowledgedAndActivated(t *testin
 	state, err = readAgentRuntimeLifecycleState()
 	if err != nil { t.Fatal(err) }
 	if state.ActivationReceiptPending { t.Fatalf("receipt ACK should clear retry latch: %+v",state) }
-	if err := acknowledgeAgentManagedActivationReceipt(1,"req-1",digest,smartDigest); err == nil { t.Fatal("duplicate local receipt ACK after latch cleared must be rejected") }
+	if err := acknowledgeAgentManagedActivationReceipt(1,"req-1",digest); err == nil { t.Fatal("duplicate local receipt ACK after latch cleared must be rejected") }
 }
 
 func TestAgentRuntimeLifecycleRejectsWrongIdentityDigestAndGeneration(t *testing.T) {
@@ -303,9 +303,9 @@ func TestAgentUnchangedConfigRequiresExactActivatedGenerationAndMihomoDigest(t *
 	if err := validateAgentUnchangedConfigForLifecycle(3, policyDigest); err != nil {
 		t.Fatalf("exact active generation and digest set should be accepted: %v", err)
 	}
-	cases := []struct { name string; generation uint64; policy, smart string }{
+	cases := []struct { name string; generation uint64; policy string }{
 		{name: "stale generation", generation: 2, policy: policyDigest},
-		{name: "future generation", generation: 4, policy: policyDigest, smart: smartDNSDigest},
+		{name: "future generation", generation: 4, policy: policyDigest, },
 		{name: "wrong policy digest", generation: 3, policy: testRuntimeDigest('c'), smart: smartDNSDigest},
 		}
 	for _, tc := range cases {
