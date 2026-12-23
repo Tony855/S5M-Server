@@ -262,6 +262,19 @@ dns:
                  "-e", "SSL_CERT_FILE=/tmp/test-ca.crt",
                  "--entrypoint", "/usr/local/bin/mihomo", image, "-d", "/tmp", "-f", "/tmp/config.yaml"])
             created_containers.append(mihomo_name)
+            # Fail with the actual Mihomo startup diagnostics instead of a later
+            # opaque docker-exec error if the daemon rejects the test config.
+            for _ in range(25):
+                state = run(["docker", "inspect", "-f", "{{.State.Status}}", mihomo_name], check=False)
+                if state == "running":
+                    break
+                if state == "exited" or state == "dead":
+                    logs_out = run(["docker", "logs", mihomo_name], check=False)
+                    raise RuntimeError(f"Mihomo test process exited during startup (state={state}):\\n{logs_out}")
+                time.sleep(0.2)
+            else:
+                logs_out = run(["docker", "logs", mihomo_name], check=False)
+                raise RuntimeError(f"Mihomo test process did not become ready: {logs_out}")
 
             def query(name: str, record: str, expect: str | None) -> str:
                 result = run(["docker", "exec", mihomo_name, "dig", "+time=2", "+tries=1",
