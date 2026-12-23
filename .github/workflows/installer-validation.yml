@@ -72,7 +72,6 @@ on:
       - ".github/workflows/release.yml"
       - "scripts/tests/deploy-s5m-agent-hardening.sh"
       - "scripts/tests/deploy-s5m-agent-latest-menu.sh"
-      - "scripts/host-ingress/**"
       - "scripts/host-egress/**"
       - "scripts/s5m-deploy.sh"
       - "scripts/tests/s5m-deploy-access-message.sh"
@@ -180,7 +179,7 @@ jobs:
           for script in scripts/install-server.sh scripts/install-server-native.sh scripts/tests/native-postgres-partial-init-recovery.sh scripts/install-server-compose.sh scripts/tests/compose-installer-failure-contract.sh scripts/lib/config-env-transaction.sh scripts/lib/deployment-mode.sh scripts/lib/native-first-install-rollback.sh scripts/lib/configure-server-domain.sh scripts/tests/server-installer-contract.sh scripts/tests/native-server-installer-contract.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-runtime-env-sync.sh scripts/tests/native-server-port-migration.sh scripts/tests/native-upgrade-rollback-fault-injection.sh scripts/tests/native-systemd-manager-integration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh; do bash -n "$script"; done
           bash -n scripts/deploy-agent.sh
           bash -n scripts/deploy-s5m-agent.sh
-          bash -n scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh scripts/host-egress/docker-dns-capture-lab.sh
+          bash -n scripts/host-egress/install-host-controller.sh scripts/host-egress/docker-dns-capture-lab.sh
           bash -n scripts/host-egress/docker-dns-capture-lab.sh
           bash -n scripts/s5m-deploy.sh
           bash -n scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/tests/compose-image-overrides.sh
@@ -312,13 +311,13 @@ jobs:
         run: python3 scripts/tests/postgres-test-runner-guard.py
 
       - name: Run ShellCheck errors
-        run: shellcheck --severity=error scripts/install.sh scripts/tests/installer-final-result-summary.sh scripts/lib/check-server-readiness.sh scripts/tests/server-readiness-smoke.sh scripts/install-server.sh scripts/install-server-native.sh scripts/tests/native-postgres-partial-init-recovery.sh scripts/install-server-compose.sh scripts/tests/compose-installer-failure-contract.sh scripts/lib/configure-server-domain.sh scripts/lib/deployment-mode.sh scripts/tests/deployment-mode-atomic-write.sh scripts/lib/native-first-install-rollback.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-server-port-migration.sh scripts/tests/native-upgrade-rollback-fault-injection.sh scripts/tests/native-systemd-manager-integration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/native-server-installer-contract.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-ingress/install-host-controller.sh scripts/host-ingress/uninstall-host-controller.sh scripts/host-egress/install-host-controller.sh s5m-agent/cont-init.d/18-mmdb-bootstrap s5m-agent/cont-init.d/17-geosite-bootstrap scripts/tests/geosite-bootstrap.sh scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
+        run: shellcheck --severity=error scripts/install.sh scripts/tests/installer-final-result-summary.sh scripts/lib/check-server-readiness.sh scripts/tests/server-readiness-smoke.sh scripts/install-server.sh scripts/install-server-native.sh scripts/tests/native-postgres-partial-init-recovery.sh scripts/install-server-compose.sh scripts/tests/compose-installer-failure-contract.sh scripts/lib/configure-server-domain.sh scripts/lib/deployment-mode.sh scripts/tests/deployment-mode-atomic-write.sh scripts/lib/native-first-install-rollback.sh scripts/tests/native-first-install-rollback.sh scripts/tests/native-server-port-migration.sh scripts/tests/native-upgrade-rollback-fault-injection.sh scripts/tests/native-systemd-manager-integration.sh scripts/tests/server-domain-tls-preflight.sh scripts/tests/native-server-installer-contract.sh scripts/tests/installer-secret-generation.sh scripts/tests/legacy-server-env-migration.sh scripts/lib/run-postgres-tests.sh scripts/deploy-agent.sh scripts/deploy-s5m-agent.sh scripts/lib/agent-image-export.sh scripts/tests/agent-image-export.sh scripts/tests/deploy-agent-data-policy.sh scripts/tests/deploy-s5m-agent-data-policy.sh scripts/s5m-deploy.sh scripts/tests/deploy-agent-rollback.sh scripts/tests/deploy-s5m-agent-rollback.sh scripts/tests/s5m-deploy-access-message.sh scripts/tests/s5m-deploy-image-identity.sh scripts/host-egress/install-host-controller.sh s5m-agent/cont-init.d/18-mmdb-bootstrap s5m-agent/cont-init.d/17-geosite-bootstrap scripts/tests/geosite-bootstrap.sh scripts/tests/mmdb-bootstrap-image-contract.sh scripts/tests/mmdb-readiness-healthcheck.sh scripts/tests/mmdb-bootstrap-runtime.sh
 
       - name: Verify immutable GitHub Action references
         run: bash scripts/tests/verify-workflow-action-pins.sh
       - name: Test persistent data directory path safety
         run: bash scripts/tests/data-dir-safety.sh
-      - name: Test Agent deployment rollback and DNS ingress fail-closed paths
+      - name: Test Agent deployment rollback and retired DNS configuration guards
         run: |
           bash scripts/tests/deploy-agent-rollback.sh
           bash scripts/tests/deploy-agent-dns-ingress-guard.sh
@@ -342,41 +341,6 @@ jobs:
         run: |
           python3 -m py_compile scripts/host-egress/controller.py scripts/host-egress/plan.py scripts/host-egress/evidence.py scripts/host-egress/generation.py scripts/host-egress/generate_plan.py scripts/host-egress/active_runtime_config.py
 
-      - name: Validate routed DNS ingress host installer and lifecycle
-        run: |
-          python3 -m py_compile scripts/host-ingress/controller.py scripts/host-ingress/network-lifecycle.py
-          python3 -m unittest discover -s scripts/host-ingress -p 'test_*.py'
-          install_dir=/usr/local/libexec/s5m-agent-ingress
-          sudo install -d -o root -g root -m 0755 "$install_dir"
-          trap 'sudo rm -rf "$install_dir"; rm -rf scripts/host-ingress/__pycache__' EXIT
-          sudo install -o root -g root -m 0755 scripts/host-ingress/controller.py "$install_dir/controller.py"
-          sudo install -o root -g root -m 0755 scripts/host-ingress/network-lifecycle.py "$install_dir/network-lifecycle.py"
-          systemd-analyze verify scripts/host-ingress/s5m-agent-ingress.service scripts/host-ingress/s5m-agent-ingress.timer
-
-
-  validate-agent-server-mirror:
-    name: Validate Agent server compatibility mirror
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: s5m_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d s5m_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      GOTOOLCHAIN: local
-      S5M_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
-      S5M_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/s5m_test?sslmode=disable
-      S5M_TEST_APP_DATABASE_URL: postgres://s5m_test_app:s5m-test-app-password@localhost:5432/s5m_test?sslmode=disable
-    steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
