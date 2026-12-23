@@ -2317,11 +2317,21 @@ func TestDefaultConfigUsesMihomoDNSWithIndependentBootstrap(t *testing.T) {
 	}
 	if dns["respect-rules"] != true { t.Fatalf("Mihomo DNS upstreams must respect routing rules: %#v", dns["respect-rules"]) }
 	if _, exists := dns["nameserver-policy"]; exists { t.Fatalf("legacy per-domain DNS policy remains: %#v", dns["nameserver-policy"]) }
-	for _, key := range []string{"default-nameserver", "proxy-server-nameserver", "nameserver"} {
+	for _, key := range []string{"default-nameserver", "proxy-server-nameserver"} {
 		resolvers, ok := dns[key].([]interface{})
 		if !ok || len(resolvers) == 0 { t.Errorf("Mihomo DNS %s is empty: %#v", key, dns[key]); continue }
 		for _, resolver := range resolvers {
-			if resolver != "223.5.5.5" && resolver != "223.6.6.6" { t.Errorf("unexpected resolver in %s: %#v", key, resolver) }
+			if resolver != "tls://223.5.5.5" && resolver != "tls://223.6.6.6" { t.Errorf("unexpected bootstrap resolver in %s: %#v", key, resolver) }
+		}
+	}
+	for _, key := range []string{"nameserver", "fallback"} {
+		resolvers, ok := dns[key].([]interface{})
+		if !ok || len(resolvers) == 0 { t.Errorf("Mihomo DNS %s is empty: %#v", key, dns[key]); continue }
+		for _, resolver := range resolvers {
+			value, ok := resolver.(string)
+			if !ok || (!strings.HasPrefix(value, "https://") && !strings.HasPrefix(value, "tls://")) || !strings.HasSuffix(value, "#REJECT") {
+				t.Errorf("client DNS %s must use encrypted fail-closed upstreams: %#v", key, resolver)
+			}
 		}
 	}
 	raw := string(data)
